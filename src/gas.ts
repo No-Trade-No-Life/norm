@@ -142,13 +142,26 @@ export function applyGasMargin(rawNanos: number, marginBps: number = GAS_MARGIN_
   return Math.ceil((rawNanos * (10_000 + marginBps)) / 10_000);
 }
 
-/** 请求刚进入 Worker 就已经发生的固有基础成本（300 + 10 + 1,041 + 5 + 0 = 1,356 纳）。 */
+/**
+ * 请求刚进入 Worker 就已经发生的固有基础成本（300 + 10 + 5 + 0 = 315 纳）。
+ *
+ * **CPU 定额不在这里**：它只对真正发往上游的那一次转发计（`GAS_FORWARD_BASE_NANOS`）。
+ * 被闸门挡下、路径不存在、鉴权失败的请求没有做推理那部分工作，就不该付推理的 CPU——
+ * 让它们按 1,041 纳结账会把「每次调用摊多少 CPU」这条曲线拉歪，定额怎么校都校不准。
+ */
 export const GAS_ENTRY_BASE_NANOS =
   GAS_SCHEDULE.worker_invocation +
   GAS_SCHEDULE.log_event +
-  GAS_SCHEDULE.cpu_base +
   GAS_SCHEDULE.d1_reads +
   GAS_SCHEDULE.read_subsidy;
+
+/**
+ * 一次**真正开始的转发**要计的基础 CPU（`cpu_base`，纳/次）。
+ *
+ * 与 `cpu_per_kb` 一起构成推理路径的 CPU 定额：只有走到了发往上游这一步才计，
+ * 二次重试再计一次（同一次请求确实又跑了一遍执行路径）。
+ */
+export const GAS_FORWARD_BASE_NANOS = GAS_SCHEDULE.cpu_base;
 
 /** 刷新消费者密钥最近使用时间的写入成本（1,000 纳，按 UTC 自然日节流）。 */
 export const GAS_CONSUMER_TOUCH_NANOS = D1_ROW_WRITES.consumer_touch * GAS_SCHEDULE.d1_row_write;
@@ -162,12 +175,12 @@ export const GAS_TOKEN_TRANSFER_NANOS = D1_ROW_WRITES.token_transfer * GAS_SCHED
 /** 写一次会话亲和的成本（1,000 纳：affinities WITHOUT ROWID 1 行）。 */
 export const GAS_AFFINITY_UPSERT_NANOS = D1_ROW_WRITES.affinity_upsert * GAS_SCHEDULE.d1_row_write;
 
-/** 一次完整推理执行的稳态最低 Gas（同日直通、非流式、无需 touch 与写亲和 = 3,015 纳）。 */
+/** 一次完整推理执行的稳态最低 Gas（同日直通、非流式、无需 touch 与写亲和 = 3,356 纳）。 */
 export const GAS_FLOOR_NANOS = applyGasMargin(GAS_ENTRY_BASE_NANOS + GAS_SETTLE_NANOS);
 
 /**
  * 默认余额安全阈值（10,000 纳 = $0.00001）：
- * 余裕覆盖「跨方言 + 流式 + 当日首次 touch + 写亲和」（5,516 纳：1,356 + 100 + 60 + 1,000 + 1,000 + 2,000 结算）；
+ * 余裕覆盖「跨方言 + 流式 + 当日首次 touch + 写亲和」（5,516 纳：315 + 1,041 + 100 + 60 + 1,000 + 1,000 + 2,000 结算）；
  * 更贵的纠偏重试路径由发往上游前的预算熔断兜底，不会欠费。
  * 余额低于该阈值时在入口直接 402 拒绝，0 次 D1 写、0 次上游调用。
  */

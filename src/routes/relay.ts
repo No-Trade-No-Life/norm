@@ -23,6 +23,7 @@ import {
 import {
   D1_ROW_WRITES,
   GAS_CONSUMER_TOUCH_NANOS,
+  GAS_FORWARD_BASE_NANOS,
   GAS_SCHEDULE,
   GAS_SETTLE_NANOS,
   GAS_TOKEN_TRANSFER_NANOS,
@@ -193,7 +194,8 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
     availableNanos: principal.balanceNanos,
     minBalanceNanos: minBalanceNanos(c.env),
   });
-  // 与体量成正比的 CPU 在入口一次计入（3 纳/KB），固定部分在 GAS_ENTRY_BASE_NANOS 里。
+  // 与体量成正比的 CPU 在入口一次计入（3 纳/KB）；按次计的 CPU 定额等到真正发往上游时才随
+  // attemptCpu 一起计（GAS_FORWARD_BASE_NANOS）——不做推理的请求不付推理的 CPU。
   gas.chargeCpuForBytes(inboundBytes);
   // 闸门 A（入口安全阈值）：低于安全阈值直接 402 拒绝，0 次 D1 写、0 次上游请求。
   if (!gas.canStart()) {
@@ -241,9 +243,11 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
     // 所以 Responses 客户端打给它一样一个字节都不动。
     const sameShape = entry.dialect === profile.dialect;
 
-    // 这一轮转发实际会产生的 CPU 成本：二次重试多一次基础 CPU，跨方言多桥接 CPU，流式多拆帧 CPU。
+    // 这一轮转发实际会产生的 CPU 成本：基础 CPU 每轮都算（入口不再预收），二次重试再多一次，
+    // 跨方言多桥接 CPU，流式多拆帧 CPU。
     const attemptCpu =
-      (attempt > 0 ? GAS_SCHEDULE.cpu_base : 0) +
+      GAS_FORWARD_BASE_NANOS +
+      (attempt > 0 ? GAS_FORWARD_BASE_NANOS : 0) +
       (sameShape ? 0 : GAS_SCHEDULE.cpu_bridge) +
       (stream ? GAS_SCHEDULE.cpu_stream : 0);
 
@@ -421,7 +425,7 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
       const retryEstimate =
         (D1_ROW_WRITES.provider_model_delete + (affinity ? D1_ROW_WRITES.affinity_delete : 0)) *
           GAS_SCHEDULE.d1_row_write +
-        GAS_SCHEDULE.cpu_base +
+        GAS_FORWARD_BASE_NANOS +
         GAS_SETTLE_NANOS;
       if (!gas.canAfford(retryEstimate)) {
         return upstreamFailure(c, accounting, failure);

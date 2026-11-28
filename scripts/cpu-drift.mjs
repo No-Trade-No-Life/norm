@@ -17,6 +17,9 @@
  * 拿空窗口报「漂了」只会叫醒一个无事可做的修复线程。
  *
  * 现行常数不在这里抄一份：直接读线上 `GET /api/v1/pricing` 的 `gas_fee.schedule`。
+ * 应收按代码真正怎么收来算：入口按次收 `worker_invocation + log_event + d1_reads`、
+ * 按体积收 `cpu_per_kb`；`cpu_base` 只对**真正发往上游的那一次转发**计（D1 里落一笔
+ * inference 就是一次转发），被闸门挡下或 4xx 的请求不付它。
  * 抄一份的话，改价那天忘了改脚本就会拿两套价去比（#97 之后已经发生过一次），
  * 而真正决定收多少钱的只有线上那一份。
  */
@@ -137,10 +140,15 @@ const fetchSchedule = async () => {
       const schedule = (await res.json())?.gas_fee?.schedule;
       const base = Number(schedule?.cpu_base);
       const perKb = Number(schedule?.cpu_per_kb);
-      if (!Number.isFinite(base) || !Number.isFinite(perKb) || base <= 0) {
-        throw new Error('价目表里没有 cpu_base / cpu_per_kb');
+      const entry =
+        Number(schedule?.worker_invocation ?? 0) +
+        Number(schedule?.log_event ?? 0) +
+        Number(schedule?.d1_reads ?? 0) +
+        Number(schedule?.read_subsidy ?? 0);
+      if (!Number.isFinite(base) || !Number.isFinite(perKb) || base <= 0 || entry <= 0) {
+        throw new Error('价目表里没有 cpu_base / cpu_per_kb / 入口基础成本');
       }
-      return { base, perKb };
+      return { base, perKb, entry };
     } catch (error) {
       lastError = error instanceof Error ? error.message : String(error);
       if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 2_000));
@@ -151,6 +159,7 @@ const fetchSchedule = async () => {
 const schedule = await fetchSchedule();
 const GAS_CPU_BASE_NANOS = schedule.base;
 const GAS_CPU_PER_KB_NANOS = schedule.perKb;
+const GAS_ENTRY_BASE_NANOS = schedule.entry;
 
 const end = new Date();
 const start = new Date(end.getTime() - hours * 3600_000);
@@ -192,9 +201,14 @@ const rows = JSON.parse(raw.slice(raw.indexOf('\n[\n') + 1))[0].results[0];
 
 const actualNanos = Math.round((cpuUs / 1000) * NANOS_PER_CPU_MS); // cpuUs(µs) → ms → 纳
 const kb = Math.ceil((rows.tok * BYTES_PER_TOKEN) / 1024);
-const expectedNanos = invocations * GAS_CPU_BASE_NANOS + kb * GAS_CPU_PER_KB_NANOS;
+// 与代码同构：入口那 315 纳对每次调用都收；cpu_base 只对落了一笔 inference 的转发收。
+const entryNanos = invocations * GAS_ENTRY_BASE_NANOS;
+const forwardNanos = rows.n * GAS_CPU_BASE_NANOS + kb * GAS_CPU_PER_KB_NANOS;
+const expectedNanos = entryNanos + forwardNanos;
 const ratio = expectedNanos === 0 ? 0 : actualNanos / expectedNanos;
 const drift = Math.abs(ratio - 1);
+// 建议值只调整推理侧的定额（入口那部分不随 CPU 走），解出让它对齐实测的那个系数。
+const scale = forwardNanos > 0 ? Math.max(0.1, (actualNanos - entryNanos) / forwardNanos) : 1;
 
 const summary = {
   window_hours: hours,
@@ -205,8 +219,8 @@ const summary = {
   actual_nanos: actualNanos,
   expected_nanos: expectedNanos,
   ratio: +ratio.toFixed(3),
-  suggested_cpu_base: Math.round(GAS_CPU_BASE_NANOS * (ratio || 1)),
-  suggested_cpu_per_kb: Math.max(1, Math.round(GAS_CPU_PER_KB_NANOS * (ratio || 1))),
+  suggested_cpu_base: Math.round(GAS_CPU_BASE_NANOS * scale),
+  suggested_cpu_per_kb: Math.max(1, Math.round(GAS_CPU_PER_KB_NANOS * scale)),
   cpu_base: GAS_CPU_BASE_NANOS,
   cpu_per_kb: GAS_CPU_PER_KB_NANOS,
   threshold,
@@ -215,7 +229,8 @@ const summary = {
 if (asJson) console.log(JSON.stringify(summary));
 else {
   console.log(`${hours}h 窗口：${invocations} 次调用 / ${rows.n} 次推理，CF 实测 CPU ${(cpuUs / 1000).toFixed(1)} ms`);
-  console.log(`线上定额（${PRICING_URL}）：cpu_base ${GAS_CPU_BASE_NANOS} / cpu_per_kb ${GAS_CPU_PER_KB_NANOS}`);
+  console.log(`线上定额（${PRICING_URL}）：入口 ${GAS_ENTRY_BASE_NANOS}/次，cpu_base ${GAS_CPU_BASE_NANOS}/次转发，cpu_per_kb ${GAS_CPU_PER_KB_NANOS}/KB`);
+  console.log(`其中入口收 ${entryNanos} 纳，推理侧收 ${forwardNanos} 纳`);
   console.log(`应收 ${expectedNanos} 纳 vs 实测 ${actualNanos} 纳 → 系数 ${ratio.toFixed(2)}`);
   console.log(`建议：cpu_base ${GAS_CPU_BASE_NANOS} → ${summary.suggested_cpu_base}，cpu_per_kb ${GAS_CPU_PER_KB_NANOS} → ${summary.suggested_cpu_per_kb}`);
 }
