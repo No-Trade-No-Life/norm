@@ -7,6 +7,7 @@ import { minBalanceNanos, type Env } from '../env';
 import {
   D1_ROW_WRITES,
   GAS_CONSUMER_TOUCH_NANOS,
+  GAS_FORWARD_BASE_NANOS,
   GAS_SETTLE_NANOS,
   GAS_TOKEN_TRANSFER_NANOS,
   GasMeter,
@@ -93,13 +94,15 @@ imageRoutes.post('/images/generations', async (c: ImageContext) => {
 
   // 闸门 B（发往上游前预算检查）：余额要够覆盖「记一笔消费者 + 跨用户转账 + 结算」这几次写库。
   const pendingTransfer = choice.via === 'pool' ? GAS_TOKEN_TRANSFER_NANOS : 0;
-  if (!gas.canAfford(pendingTouch + pendingTransfer + GAS_SETTLE_NANOS)) {
+  // 这次请求确定要发往上游了：基础 CPU 定额从这一刻起算（不做工作的请求不付它）。
+  if (!gas.canAfford(GAS_FORWARD_BASE_NANOS + pendingTouch + pendingTransfer + GAS_SETTLE_NANOS)) {
     fail(
       402,
       'insufficient_balance',
-      `余额不足：本次请求预计需要 ${gas.projectedTotal(pendingTouch + pendingTransfer + GAS_SETTLE_NANOS)} 纳美元 Gas，当前 ${principal.balanceNanos}`,
+      `余额不足：本次请求预计需要 ${gas.projectedTotal(GAS_FORWARD_BASE_NANOS + pendingTouch + pendingTransfer + GAS_SETTLE_NANOS)} 纳美元 Gas，当前 ${principal.balanceNanos}`,
     );
   }
+  gas.charge(GAS_FORWARD_BASE_NANOS);
   if (!consumerTouched) {
     await touchConsumer(c.env, principal.consumerId);
     gas.chargeD1Writes(D1_ROW_WRITES.consumer_touch);
