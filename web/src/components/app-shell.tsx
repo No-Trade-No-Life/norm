@@ -82,7 +82,7 @@ function SidebarBody({ collapsed, onNavigate }: { collapsed: boolean; onNavigate
     {
       labelKey: 'nav.group_tools',
       items: [
-        { to: '/', labelKey: 'nav.chat', icon: <MessagesSquareIcon /> },
+        { to: '/chat', labelKey: 'nav.chat', icon: <MessagesSquareIcon /> },
         { to: '/images', labelKey: 'nav.images', icon: <ImageIcon /> },
         { to: '/web-search', labelKey: 'nav.web_search', icon: <SearchIcon /> },
         { to: '/transcriptions', labelKey: 'nav.transcriptions', icon: <FileAudioIcon /> },
