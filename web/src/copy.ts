@@ -5,7 +5,7 @@
  */
 export const COPY = {
   'app.name': { zh: 'Norm', en: 'Norm' },
-  'app.tagline': { zh: '无站的中转站', en: 'A relay with no site' },
+  'app.tagline': { zh: '可验证的 AI 中转', en: 'Verifiable AI Relay' },
 
   'nav.group_tools': { zh: '工具', en: 'Tools' },
   'nav.chat': { zh: '多轮对话', en: 'Conversation' },
@@ -78,7 +78,10 @@ export const COPY = {
     zh: '导入会覆盖本机种子，并用新身份重新登录。',
     en: 'Importing replaces the local seed and signs in again with the new identity.',
   },
-  'identity.import_invalid': { zh: '种子无效：需要 32 字节的 base58 文本', en: 'Invalid seed: expected 32 bytes of base58' },
+  'identity.import_invalid': {
+    zh: '密钥无效：需要 32 或 64 字节的 base58 文本，或 Solana id.json 数组',
+    en: 'Invalid key: expected 32 or 64 bytes in base58, or a Solana id.json array',
+  },
   'identity.new_identity': { zh: '本机新身份', en: 'Fresh identity on this device' },
 
   'pg.title': { zh: '多轮对话', en: 'Conversation' },
@@ -780,7 +783,7 @@ export const COPY = {
   'at.policy_keys': { zh: '密钥策略', en: 'Keys' },
   'at.how_title': { zh: '如何自己复算', en: 'How to recompute' },
   'at.how_1': { zh: '克隆仓库并切到上面这个 commit。', en: 'Clone the repository and check out the commit above.' },
-  'at.how_2': { zh: '安装依赖并构建：pnpm i && pnpm build。', en: 'Install and build: pnpm i && pnpm build.' },
+  'at.how_2': { zh: '安装依赖并构建：{cmd}。', en: 'Install and build: {cmd}.' },
   'at.how_3': { zh: '对 dist 算一次 sha256，与本页的产物哈希对比。', en: 'Hash the dist folder and compare it with the assets hash here.' },
   'at.how_4': { zh: '数字一致，说明线上跑的就是这份源码；不一致，就不要把钱和密钥交给它。', en: 'If they match, production runs exactly this source. If not, do not trust it with keys or money.' },
   'at.load_failed': { zh: '发布证明加载失败', en: 'Failed to load attestation' },
@@ -788,8 +791,8 @@ export const COPY = {
 
   'ab.title': { zh: '关于 Norm', en: 'About Norm' },
   'ab.lead': {
-    zh: 'Norm 不是「一台你租给我的机器」，而是一份公开可复现的转发规则。任何人都可以部署它，任何人都可以核对它的字节。',
-    en: 'Norm is not a machine you rent from us. It is a public, reproducible forwarding rule that anyone can deploy and verify byte by byte.',
+    zh: 'Norm 是一份公开可复现的 AI 转发规则。源码、价目表与构建哈希全部公开，任何人都可以部署它，任何人都可以逐字节核对它。',
+    en: 'Norm is a public, reproducible AI forwarding rule. Source code, pricing and build hashes are all public — anyone can deploy it and verify it byte by byte.',
   },
   'ab.p1_title': { zh: 'Serverless，单一部署', en: 'Serverless, one deployment' },
   'ab.p1_body': {
@@ -817,16 +820,16 @@ export const COPY = {
     en: 'Every provider declares its source; signals are checked and published. Signals are not proofs, so raw base_url and check time are published too.',
   },
   'ab.not_title': { zh: '这一版不做什么', en: 'What this version does not do' },
-  'ab.not_1': { zh: '不做跨方言的工具调用：同格式直通时 tools 原样穿过，跨方言带 tools 直接 400。', en: 'No cross-dialect tool calls: tools pass through untouched on the diagonal, and a cross-dialect request with tools gets a 400.' },
-  'ab.not_2': { zh: '不做多租户运营后台、限速策略与模型路由。', en: 'No multi-tenant admin console, rate limits or model routing.' },
+  'ab.not_1': { zh: '不做多租户运营后台：没有管理员、没有用户列表、没有封禁。', en: 'No multi-tenant admin console: no admins, no user list, no bans.' },
+  'ab.not_2': { zh: '不做运营限速与黑盒倍率：所有计价与 Gas 规则随代码公开审查。', en: 'No arbitrary rate throttling or opaque markups: all pricing and gas rules ship in reviewable code.' },
   'ab.not_3': {
-    zh: '不做真实支付：没有充值入口，测试期按实际用量记账，余额可以为负。',
-    en: 'No real payments: no top-up entry — usage is metered as it happens, and the balance may go negative during the trial.',
+    zh: '不做真实支付：没有充值入口，测试期按实际用量记账，余额可以为负；链上出入金见路线图。',
+    en: 'No real payments yet: no top-up entry during the trial (balances may go negative); on-chain deposits and withdrawals are on the roadmap.',
   },
   'ab.fee_title': { zh: '计费', en: 'Billing' },
   'ab.fee_body': {
-    zh: 'Gas 费与 Token 费分开结算：Gas 费由 Norm 收取，从 300 纳美元起步按实际资源付费点动态累加（自有上游稳态直通非流式最低 2,420 纳美元，余额低于 10,000 纳美元提前拒单），成功失败都收；Token 费是用户间的价值转移——调用自己的上游只付 Gas 费（Token 账单直接付给上游厂商，Norm 不收 Token 费）；调用公共池（他人上游）时，Token 费直接转入该上游提供者的账户，失败时免收 Token 费。',
-    en: 'Gas and token fees are billed separately. Gas is paid to Norm, metered dynamically from 300 nano-USD along actual execution steps (2,420 nano-USD steady-state floor for own-upstream passthrough, pre-rejected below 10,000 nano-USD) and charged whether a call succeeds or fails. Token fees are a value transfer between users: calling your own upstream only costs Gas (you pay your vendor directly), while calling a public-pool upstream transfers the token fee directly to that provider owner’s account (waived on failure).',
+    zh: 'Gas 费与 Token 费分开结算：Gas 费由 Norm 收取，从 300 纳美元起步按实际资源付费点动态累加（自有上游稳态直通非流式基础 2,815 纳美元，另按出站体积 +400 纳/KB；正式模式余额低于 10,000 纳美元提前拒单），成功失败都收；Token 费是用户间的价值转移——调用自己的上游只付 Gas 费（Token 账单直接付给上游厂商，Norm 不收 Token 费）；调用公共池（他人上游）时，Token 费直接转入该上游提供者的账户，失败时免收 Token 费。',
+    en: 'Gas and token fees are billed separately. Gas is paid to Norm, metered dynamically from 300 nano-USD along actual execution steps (2,815 nano-USD base for own-upstream non-stream passthrough, plus 400 nano-USD/KB of output volume; production pre-rejects below 10,000 nano-USD) and charged whether a call succeeds or fails. Token fees are a value transfer between users: calling your own upstream only costs Gas (you pay your vendor directly), while calling a public-pool upstream transfers the token fee directly to that provider owner’s account (waived on failure).',
   },
 
   'common.loading': { zh: '加载中…', en: 'Loading…' },
@@ -864,7 +867,10 @@ export const COPY = {
   'us.kind_charge': { zh: '扣费', en: 'Charge' },
   'at.policy_logs_none': { zh: '不留请求体、不留响应体、不留上游提供商密钥', en: 'No request bodies, no responses, no provider keys' },
   'at.policy_storage_billing_only': { zh: 'D1 只存记账所需的最小字段（模型名、token 数、状态、延迟、费用）', en: 'D1 keeps only the minimum billing fields (model, token counts, status, latency, fee)' },
-  'at.policy_keys_sealed': { zh: '上游提供商密钥只在请求头里经过，不落库；库里只有客户端加密后的密文', en: 'provider keys only pass through request headers and are never stored; the database holds client-side ciphertext' },
+  'at.policy_keys_sealed': {
+    zh: '上游提供商密钥仅在创建/更换时经请求体传一次，服务端以 Worker secret 做 AES-256-GCM 封装入库，转发时现解现用',
+    en: 'Provider keys are sent once on create/update, sealed into D1 with a Worker secret using AES-256-GCM, and unsealed in memory per call',
+  },
 
   /* ── 首页 LandingPage：介绍 Norm 是什么 ── */
   'ld.nav_who': { zh: '谁在用', en: 'Who' },
@@ -876,11 +882,11 @@ export const COPY = {
   'ld.nav_call': { zh: '调用', en: 'Calling it' },
   'ld.cta_console': { zh: '进入控制台', en: 'Open console' },
   'ld.cta_source': { zh: '读源码', en: 'Read the source' },
-  'ld.eyebrow': { zh: 'Cloudflare Worker · D1 · 没有需要值守的机器', en: 'Cloudflare Worker · D1 · nothing to babysit' },
-  'ld.title': { zh: '无站的中转站。', en: 'A relay with no site.' },
+  'ld.eyebrow': { zh: '开源 · 零留存 · 可复算构建 · Cloudflare Worker + D1', en: 'Open source · ZDR · Reproducible build · Cloudflare Worker + D1' },
+  'ld.title': { zh: '可验证的 AI 中转。', en: 'A verifiable AI relay.' },
   'ld.lead': {
-    zh: '一份公开可复现的转发规则，而不是一台你租给我的机器。中转站站在明文链路上，所以这里只有一份收入：转发。你的 prompt 不是商品。',
-    en: 'A publicly reproducible routing rule, not a machine you rent from me. A relay sits on the plaintext path, so there is exactly one revenue here: forwarding. Your prompts are not merchandise.',
+    zh: '一份开源、零留存、可复算的转发规则。中转站站在明文链路上，所以这里只有一份收入：转发——源码、价目表与构建哈希全部公开，你的 prompt 不是商品。',
+    en: 'An open, zero-retention, reproducible forwarding rule. A relay sits on the plaintext path, so there is only one revenue here: forwarding — source code, pricing and build hashes are all public, and your prompts are not merchandise.',
   },
   'ld.cta_note': { zh: '无需注册：第一次签名即开户，余额从 0 开始。', en: 'No signup: the first signature opens the account at a zero balance.' },
   'ld.proof_label': { zh: '线上正在运行的字节', en: 'The bytes running live' },
@@ -945,15 +951,16 @@ export const COPY = {
   },
   'ld.fee_unit': { zh: '纳美元 / 次', en: 'nano-USD / call' },
   'ld.fee_base': { zh: 'Worker 调用起步', en: 'Worker invocation floor' },
-  'ld.fee_steady': { zh: '自有上游稳态直通（非流式）', en: 'own upstream, steady passthrough' },
+  'ld.fee_steady': { zh: '自有上游稳态直通（非流式，不含出站体积 CPU）', en: 'own upstream, steady passthrough (excl. output CPU)' },
+  'ld.fee_output_cpu': { zh: '出站体积 CPU（按输出 token × 4B 折算）', en: 'output volume CPU (output tokens × 4B)' },
   'ld.fee_stream': { zh: '流式', en: 'streaming' },
   'ld.fee_bridge': { zh: '跨方言桥接', en: 'cross-dialect bridge' },
-  'ld.fee_seal': { zh: '当日首次解封上游密钥', en: 'first key unseal of the day' },
+  'ld.fee_seal': { zh: '当日首次刷新消费钥匙活跃日', en: 'first consumer key touch of the day' },
   'ld.fee_affinity': { zh: '新会话写亲和', en: 'new session affinity write' },
   'ld.fee_transfer': { zh: '跨用户 Token 转账入账', en: 'cross-user token transfer' },
   'ld.fee_fail': { zh: '失败收 Gas，不收 Token', en: 'failures pay gas, never tokens' },
-  'ld.fee_floor': { zh: '余额低于 10,000 纳美元直接 402：0 次写库、0 次上游调用。', en: 'Below 10,000 nano-USD a request is refused with 402: zero database writes, zero upstream calls.' },
-  'ld.fee_sum': { zh: 'fee = gas + token。余额永不为负，全站价值严格守恒。', en: 'fee = gas + token. Balances never go negative and value is conserved site-wide.' },
+  'ld.fee_floor': { zh: '正式计费模式余额低于 10,000 纳美元直接 402（0 写库、0 上游调用）；测试期允许欠费。', en: 'Production refuses requests below 10,000 nano-USD with 402 (zero writes, zero upstream calls); overdraft is enabled during the trial.' },
+  'ld.fee_sum': { zh: 'fee = gas + token。Token 费在用户间严格守恒，Gas 按 1.0× 成本覆盖平台执行。', en: 'fee = gas + token. Token value is conserved strictly between users; Gas covers execution at 1.0× cost.' },
   'ld.at_title': { zh: '自己跑一遍', en: 'Run it yourself' },
   'ld.at_lead': {
     zh: '「中转站可信」不是一句承诺，而是一个可以自己跑一遍的构建：克隆、构建、复算，再和线上发布的哈希逐字对照。',
@@ -964,7 +971,7 @@ export const COPY = {
   'ld.no_defend': { zh: '防', en: 'Defended' },
   'ld.no_not': { zh: '不防', en: 'Not defended' },
   'ld.no_d1': { zh: '拖库：D1 里只有 AES-256-GCM 密文与 Token 的 SHA-256', en: 'Database dumps: D1 holds only AES-256-GCM ciphertext and token hashes' },
-  'ld.no_replay': { zh: '管理面重放：60 秒时间窗 + 请求自带幂等键', en: 'Admin replay: a 60s window plus caller-supplied idempotency keys' },
+  'ld.no_replay': { zh: '管理面鉴权：Ed25519 逐请求签名 + 60 秒时间窗，无密码、无 Cookie、无会话', en: 'Admin auth: per-request Ed25519 signatures with a 60s window — no passwords, cookies or sessions' },
   'ld.no_dest': { zh: '篡改转发目的地：base_url 钉死在库里，覆盖头一律忽略', en: 'Redirect tampering: base_url pinned in the database, override headers ignored' },
   'ld.no_code': { zh: '静默改线上逻辑：构建哈希公开在 /api/v1/attestation', en: 'Silent code changes: build hashes are public at /api/v1/attestation' },
   'ld.no_master': { zh: '拿到 NORM_MASTER_KEY 与 D1，即可解封上游密钥', en: 'Whoever holds NORM_MASTER_KEY and D1 can unseal provider keys' },
@@ -1029,7 +1036,7 @@ export const COPY = {
   'ld.ops_step_2': { zh: '流量跌了：机器仍在烧，闲置就是纯支出', en: 'Traffic falls: the machines keep burning; idle is pure cost' },
   'ld.ops_step_3': { zh: '余量摊进单价：消费者为没发生的峰值付钱', en: 'Headroom enters the unit price: the consumer pays for a peak that never came' },
   'ld.ops_answer_tag': { zh: 'Serverless 的做法', en: 'What serverless does' },
-  'ld.ops_answer_title': { zh: '没有站，也就没有运维费用', en: 'No site, therefore no operations bill' },
+  'ld.ops_answer_title': { zh: '按请求计量，没有常驻运维成本', en: 'Metered per request, no standing ops bill' },
   'ld.ops_answer_body': {
     zh: '一个 Cloudflare Worker + 一个 D1：按请求计量，闲置时一纳美元都不花，也不需要为峰值预留节点。上游提供商不必再养机器、排容量、盯水位——省下的不是一句口号，是账单上少掉的那一截。',
     en: 'One Cloudflare Worker and one D1: metered per request, nothing spent while idle, no nodes reserved for a peak. A provider no longer keeps machines, plans capacity or watches watermarks — what disappears is a line on the bill, not a slogan.',
