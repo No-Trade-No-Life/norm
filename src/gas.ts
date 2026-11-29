@@ -66,6 +66,12 @@ export const GAS_SCHEDULE = {
   /** D1 行写：$1.00 / 1M 行写（表行与每一条二级索引各计 1 行）。 */
   d1_row_write: 1_000,
   /**
+   * Workers Analytics Engine 写入：$0.25 / 1M data points = 250 纳/次。
+   * 结算时同步抄送一条请求级分析记录（`norm_requests`），供用户级与全站级聚合分析；
+   * 费用由下游用户承担（未来可允许用户配置开关）。
+   */
+  ae_write: 250,
+  /**
    * 免费只读操作的公共成本摊销（纳美元 / 次计费推理）：
    * 读操作不计费、不写库（忌讳「读导致写」），其 Worker + Log 成本按全站真实读写比
    * R × C_read 由计费推理/写操作全体交叉补贴。冷启动期先置 0，按线上实际读写比定期校准。
@@ -169,8 +175,9 @@ export const GAS_OUTPUT_BYTES_PER_TOKEN = 4;
 /** 刷新消费者密钥最近使用时间的写入成本（1,000 纳，按 UTC 自然日节流）。 */
 export const GAS_CONSUMER_TOUCH_NANOS = D1_ROW_WRITES.consumer_touch * GAS_SCHEDULE.d1_row_write;
 
-/** 结算落库成本（2,000 纳：消费方 principals 1 行 + requests WITHOUT ROWID 1 行）。 */
-export const GAS_SETTLE_NANOS = D1_ROW_WRITES.settle * GAS_SCHEDULE.d1_row_write;
+/** 结算落库成本（2,250 纳：消费方 principals 1 行 + requests WITHOUT ROWID 1 行 + AE 分析抄送 1 点 250）。 */
+export const GAS_SETTLE_NANOS =
+  D1_ROW_WRITES.settle * GAS_SCHEDULE.d1_row_write + GAS_SCHEDULE.ae_write;
 
 /** 跨用户 Token 价值转移的额外落库成本（1,000 纳：上游提供方 principals.earn_nanos 1 行）。 */
 export const GAS_TOKEN_TRANSFER_NANOS = D1_ROW_WRITES.token_transfer * GAS_SCHEDULE.d1_row_write;
@@ -178,12 +185,12 @@ export const GAS_TOKEN_TRANSFER_NANOS = D1_ROW_WRITES.token_transfer * GAS_SCHED
 /** 写一次会话亲和的成本（1,000 纳：affinities WITHOUT ROWID 1 行）。 */
 export const GAS_AFFINITY_UPSERT_NANOS = D1_ROW_WRITES.affinity_upsert * GAS_SCHEDULE.d1_row_write;
 
-/** 一次完整推理执行的稳态最低 Gas（同日直通、非流式、无需 touch 与写亲和 = 3,356 纳）。 */
+/** 一次完整结算的最低 Gas 底线（不含转发 CPU：入口 315 + 结算 2,250 = 2,565 纳）。 */
 export const GAS_FLOOR_NANOS = applyGasMargin(GAS_ENTRY_BASE_NANOS + GAS_SETTLE_NANOS);
 
 /**
  * 默认余额安全阈值（10,000 纳 = $0.00001）：
- * 余裕覆盖「跨方言 + 流式 + 当日首次 touch + 写亲和」（4,975 纳：315 + 500 + 100 + 60 + 1,000 + 1,000 + 2,000 结算）；
+ * 余裕覆盖「跨方言 + 流式 + 当日首次 touch + 写亲和」（5,225 纳：315 + 500 + 100 + 60 + 1,000 + 1,000 + 2,250 结算）；
  * 更贵的纠偏重试路径由发往上游前的预算熔断兜底，不会欠费。
  * 余额低于该阈值时在入口直接 402 拒绝，0 次 D1 写、0 次上游调用。
  */

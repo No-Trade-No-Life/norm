@@ -123,6 +123,16 @@ imageRoutes.post('/images/generations', async (c: ImageContext) => {
     return c.json({ error: 'provider_credential_unavailable', message: (error as Error).message }, 502);
   }
 
+  const telemetry = {
+    kind: 'image' as const,
+    dialect: 'images-generations',
+    protocol: provider.protocol,
+    via: choice.via,
+    stream: false,
+    bridged: false,
+    sticky: choice.sticky,
+    attempts: 1,
+  };
   const accounting: Accounting = {
     env: c.env,
     address,
@@ -139,6 +149,7 @@ imageRoutes.post('/images/generations', async (c: ImageContext) => {
     model: ask.model,
     // 图像价目不分时：档位是文本协议的事（DeepSeek 的高峰 / 低谷）。
     rate: null,
+    telemetry,
   };
 
   // 宿主模型逐个试：账户不同，可达的那条文本模型不同（同一个订阅里有的回 model_not_found，
@@ -148,6 +159,7 @@ imageRoutes.post('/images/generations', async (c: ImageContext) => {
   let failure: { status: number; contentType: string; text: string } | null = null;
   let upstreamStatus = 200;
   for (let index = 0; index < hosts.length; index += 1) {
+    telemetry.attempts = index + 1;
     const call = codec.encode(ask, hosts[index]);
     let reply: Response;
     try {

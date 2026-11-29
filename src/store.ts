@@ -1,3 +1,4 @@
+import { writeRequestPoint, type RequestTelemetry } from './analytics';
 import type { Env } from './env';
 import { audioCodecFor, type AudioAsk } from './audio';
 import { imageCodecFor, type ImageAsk } from './images';
@@ -319,6 +320,8 @@ export type RequestRecord = {
   feeNanos: number;
   unbilledNanos: number;
   at: number;
+  /** 仅用于 AE 分析抄送的路由与执行维度（不落 D1 `requests` 表）。 */
+  telemetry?: RequestTelemetry;
 };
 
 /**
@@ -1022,11 +1025,8 @@ export async function writeSettlement(env: Env, row: RequestRecord, charge: Sett
   const billed = charge.gasBilledNanos + charge.tokenBilledNanos;
   // 冻结出来的价减去真正扣到的，就是这一次没扣满的部分；扣满了就是 0。
   const unbilled = Math.max(row.gasFeeNanos + tokenDue - billed, 0);
-  const result = await requestInsert(
-    env,
-    { ...row, tokenNanos: tokenDue, feeNanos: billed, unbilledNanos: unbilled },
-    charge,
-  ).run();
+  const settledRow: RequestRecord = { ...row, tokenNanos: tokenDue, feeNanos: billed, unbilledNanos: unbilled };
+  const result = await requestInsert(env, settledRow, charge).run();
   const written = result.meta?.rows_written ?? 0;
   if (written !== D1_SETTLE_WRITES.request) {
     logError('d1_settle_write_drift', new Error(`requests 单行插入实际写了 ${written} 行`), {
@@ -1035,6 +1035,7 @@ export async function writeSettlement(env: Env, row: RequestRecord, charge: Sett
       expected: D1_SETTLE_WRITES.request,
     });
   }
+  writeRequestPoint(env.AE, settledRow, charge);
   return {
     billedNanos: billed,
     gasBilledNanos: charge.gasBilledNanos,

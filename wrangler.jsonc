@@ -28,6 +28,16 @@
     }
   ],
 
+  // 请求级分析抄送（Workers Analytics Engine，90 天滚动保留）：
+  // 面向用户级与全站级聚合分析，避免给 D1 `requests` 表加二级索引或全表扫描；
+  // 单次写入按列表价 250 纳美元计入动态 Gas（见 src/gas.ts）。
+  "analytics_engine_datasets": [
+    {
+      "binding": "AE",
+      "dataset": "norm_requests"
+    }
+  ],
+
   "vars": {
     // 余额安全阈值（纳美元）：余额低于此值时在转发入口直接 402 拒绝，0 D1 写、0 上游请求。
     // 动态 Gas 操作码单价表写在 src/gas.ts（随代码进入 source_sha256 可复现校验），不放部署变量里。

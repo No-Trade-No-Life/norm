@@ -116,6 +116,7 @@ function spyD1(db: DatabaseSync) {
 function settleGauge(gas: GasMeter): number {
   gas.chargeD1Writes(1);
   gas.chargeD1Writes(D1_SETTLE_WRITES.request);
+  gas.charge(GAS_SCHEDULE.ae_write);
   return gas.finalizeForSettlement();
 }
 
@@ -123,49 +124,50 @@ describe('GasMeter 动态累加与四条硬约束', () => {
   it('起步价与稳态/当日首次/跨方言/流式/写亲和各路径金额精确匹配列表价', () => {
     expect(GAS_SCHEDULE.worker_invocation).toBe(300);
     expect(GAS_SCHEDULE.log_event).toBe(10);
+    expect(GAS_SCHEDULE.ae_write).toBe(250);
     expect(GAS_SCHEDULE.read_subsidy).toBe(0);
     expect(GAS_MARGIN_BPS).toBe(0);
     expect(GAS_ENTRY_BASE_NANOS).toBe(315);
-    expect(GAS_SETTLE_NANOS).toBe(2_000);
+    expect(GAS_SETTLE_NANOS).toBe(2_250);
     expect(GAS_TOKEN_TRANSFER_NANOS).toBe(1_000);
     expect(D1_ROW_WRITES.token_transfer).toBe(1);
     expect(GAS_AFFINITY_UPSERT_NANOS).toBe(1_000);
-    expect(GAS_FLOOR_NANOS).toBe(2_315);
+    expect(GAS_FLOOR_NANOS).toBe(2_565);
     expect(DEFAULT_MIN_BALANCE_NANOS).toBe(10_000);
 
     // 1. 稳态同日直通、非流式、自有上游（无写亲和、无跨用户转账）：
-    //    入口 315 + 转发 CPU 500 + 结算 2 行(2,000) = 2,815
+    //    入口 315 + 转发 CPU 500 + 结算(D1 2 行 2,000 + AE 1 点 250) = 3,065
     const steady = new GasMeter({ availableNanos: 100_000 });
     steady.charge(GAS_FORWARD_BASE_NANOS);
-    expect(settleGauge(steady)).toBe(2_815);
-    expect(steady.finalTotal()).toBe(2_815);
+    expect(settleGauge(steady)).toBe(3_065);
+    expect(steady.finalTotal()).toBe(3_065);
 
     // 1b. 稳态同日直通、非流式、公共池/他人上游（额外 1 行上游入账写库，实测到才收）：
-    //     315 + 500 + 1,000 + 2,000 = 3,815
+    //     315 + 500 + 1,000 + 2,250 = 4,065
     const steadyPool = new GasMeter({ availableNanos: 100_000 });
     steadyPool.charge(GAS_FORWARD_BASE_NANOS);
     // chargeSettlement 实测到的转账行数（真扣到 Token 费才发生）：1 行
     steadyPool.chargeD1Writes(1);
-    expect(settleGauge(steadyPool)).toBe(3_815);
+    expect(settleGauge(steadyPool)).toBe(4_065);
 
-    // 2. 同日直通 + 流式：2,815 + 60 = 2,875
+    // 2. 同日直通 + 流式：3,065 + 60 = 3,125
     const steadyStream = new GasMeter({ availableNanos: 100_000 });
     steadyStream.charge(GAS_FORWARD_BASE_NANOS + GAS_SCHEDULE.cpu_stream);
-    expect(settleGauge(steadyStream)).toBe(2_875);
+    expect(settleGauge(steadyStream)).toBe(3_125);
 
-    // 3. 同日跨方言桥接 + 非流式：2,815 + 100 = 2,915
+    // 3. 同日跨方言桥接 + 非流式：3,065 + 100 = 3,165
     const bridge = new GasMeter({ availableNanos: 100_000 });
     bridge.charge(GAS_FORWARD_BASE_NANOS + GAS_SCHEDULE.cpu_bridge);
-    expect(settleGauge(bridge)).toBe(2_915);
+    expect(settleGauge(bridge)).toBe(3_165);
 
     // 4. 跨方言桥接 + 流式 + 当日首次 touch（1 行）+ 首次写亲和（WITHOUT ROWID 1 行）：
-    //    315 + 500 + 100 + 60 + 1,000 + 1,000 + 2,000 = 4,975
+    //    315 + 500 + 100 + 60 + 1,000 + 1,000 + 2,250 = 5,225
     const fullFirst = new GasMeter({ availableNanos: 10_000 });
     expect(fullFirst.canStart()).toBe(true);
     fullFirst.chargeD1Writes(1); // 亲和 UPSERT 的 meta.rows_written
     fullFirst.charge(GAS_FORWARD_BASE_NANOS + GAS_SCHEDULE.cpu_bridge + GAS_SCHEDULE.cpu_stream);
     fullFirst.chargeD1Writes(1); // consumers.last_used_at 的 meta.rows_written
-    expect(settleGauge(fullFirst)).toBe(4_975);
+    expect(settleGauge(fullFirst)).toBe(5_225);
   });
 
   it('测试期允许欠费：余额为 0 也放行，价格不变', () => {
@@ -174,7 +176,7 @@ describe('GasMeter 动态累加与四条硬约束', () => {
     expect(broke.canStart()).toBe(true);
     expect(broke.canAfford(1_000_000)).toBe(true);
     broke.charge(GAS_FORWARD_BASE_NANOS);
-    expect(settleGauge(broke)).toBe(2_815);
+    expect(settleGauge(broke)).toBe(3_065);
 
     // 关掉欠费时，同一个账户会被闸门挡在门外。
     expect(new GasMeter({ availableNanos: 0, allowOverdraft: false }).canStart()).toBe(false);
@@ -194,9 +196,9 @@ describe('GasMeter 动态累加与四条硬约束', () => {
   });
 
   it('约束 2：毛利倍数向上取整，绝不向下截断少收', () => {
-    expect(applyGasMargin(2_315, 0)).toBe(2_315);
-    // +10%（1,000 bps）：2,315 × 1.1 = 2,546.5 → 2,547
-    expect(applyGasMargin(2_315, 1_000)).toBe(2_547);
+    expect(applyGasMargin(2_565, 0)).toBe(2_565);
+    // +10%（1,000 bps）：2,565 × 1.1 = 2,821.5 → 2,822
+    expect(applyGasMargin(2_565, 1_000)).toBe(2_822);
     // 出现小数时向上取整：1 × 1.0001 = 1.0001 → 2
     expect(applyGasMargin(1, 1)).toBe(2);
   });
@@ -212,16 +214,16 @@ describe('GasMeter 动态累加与四条硬约束', () => {
     expect(minBalanceNanos({ MIN_BALANCE_NANOS: '15000' } as Env)).toBe(15_000);
     expect(minBalanceNanos({} as Env)).toBe(DEFAULT_MIN_BALANCE_NANOS);
 
-    // 闸门 C：余额不够覆盖「删模型(3行) + 删亲和(1行) + 二次 CPU + 结算(2行)」时放弃重试
+    // 闸门 C：余额不够覆盖「删模型(3行) + 删亲和(1行) + 二次 CPU + 结算(D1 2行 + AE 1点)」时放弃重试
     const tight = new GasMeter({ availableNanos: 6_000, allowOverdraft: false });
     tight.chargeD1Writes(D1_ROW_WRITES.consumer_touch); // 315 + 1,000 = 1,315
     const retryEstimate =
       (D1_ROW_WRITES.provider_model_delete + D1_ROW_WRITES.affinity_delete) * GAS_SCHEDULE.d1_row_write +
       GAS_FORWARD_BASE_NANOS +
       GAS_SETTLE_NANOS;
-    // 1,315 + 4,000 + 500 + 2,000 = 8,356 > 6,000 → 放弃重试
+    // 1,315 + 4,000 + 500 + 2,250 = 8,065 > 6,000 → 放弃重试
     expect(tight.canAfford(retryEstimate)).toBe(false);
-    // 结算本次第 1 次失败（1,315 + 2,000 = 3,315 <= 6,000）完全付得起
+    // 结算本次第 1 次失败（1,315 + 2,250 = 3,565 <= 6,000）完全付得起
     expect(tight.canAfford(GAS_SETTLE_NANOS)).toBe(true);
   });
 

@@ -195,7 +195,7 @@ pnpm install && pnpm build && pnpm attest
 
 - **纳美元整数记账**：单位一律是纳美元（1e-9 USD，不用浮点），避免极便宜调用被四舍五入为 0。
 - **Gas 费与 Token 费分开结算（价值转移）**：
-  - **动态 Gas 费（付给 Norm）**：单价表写在 `src/gas.ts`，从 **300 纳美元**（Worker 调用）起步，按实际经过的 Cloudflare 成本累加（异常日志摊销、基础/桥接/流式 CPU、D1 读上界与每一次真实 D1 行写）；自有上游稳态同日直通非流式为 **2,420 纳美元**（$0.00000242），流式 +60、跨方言桥接 +100、当日首次刷新密钥活跃日 +1,000、新会话写亲和 +1,000、跨用户 Token 转账入账 +1,000；
+  - **动态 Gas 费（付给 Norm）**：单价表写在 `src/gas.ts`，从 **300 纳美元**（Worker 调用）起步，按实际经过的 Cloudflare 成本累加（异常日志摊销、基础/出站/桥接/流式 CPU、D1 实测行读与行写、Analytics Engine 分析抄送）；自有上游稳态同日直通非流式基础为 **3,065 纳美元**（$0.00000307，含 250 纳 AE 抄送，另按出站体积 +400 纳/KB），流式 +60、跨方言桥接 +100、当日首次刷新密钥活跃日 +1,000、新会话写亲和 +1,000、跨用户 Token 转账入账 +1,000；
   - **Token 费（上游那边的 Token 价值，Norm 0 抽成）**：`input_tokens`（含缓存命中）/ `cached_tokens` / `output_tokens` 三项分开计价（价目表写在 `src/pricing.ts`，与 Gas 一起公开在 `GET /api/v1/pricing` 并进入 `source_sha256` 构建哈希）。**调用自己的上游时也按真价记 `token_nanos`，只是记成自转自**——同一账户的 `token_spend_nanos` 与 `earn_nanos` 同增，余额只减 Gas，账本因此答得出「这一次实际花了多少钱」，`norm.token_self_nanos` 就是其中自己转给自己的那部分；**调用公共池/他人上游时，实扣的 `token_billed_nanos` 直接转入该上游提供方的 `earn_nanos`**，上游提供方可在 `GET /api/v1/account/earnings` 与「用量与账本」页逐笔核对；
   -   - **供给 / 消费 / 净值**：同一把尺子量两端——**累计供给**（`earn_nanos`）是「我的上游被调用过多少 Token 价值」（他人调用 + 我自己用自有上游），**累计消费**（`token_spend_nanos`）是「我的下游调用掉多少 Token 价值」（他人/公共池上游 + 自有上游），**净值 = 供给 − 消费**（`net_supply_nanos`）就是我给其他用户提供的净价值；自己用自己的上游两边同增，净值不变。Gas 不进这条算式，它付给 Norm；
  `fee_nanos = gas_billed_nanos + token_billed_nanos = gas_fee_nanos + token_nanos − unbilled_nanos`，余额永不为负，全站价值严格守恒。

@@ -147,6 +147,16 @@ async function proxyAudio(c: AudioContext, ask: AudioAsk, wire: AudioWire): Prom
     model: ask.model,
     // 音频价目不分时：档位是文本协议的事（DeepSeek 的高峰 / 低谷）。
     rate: null,
+    telemetry: {
+      kind: 'audio',
+      dialect: `audio-${ask.kind}`,
+      protocol: provider.protocol,
+      via: choice.via,
+      stream: false,
+      bridged: false,
+      sticky: choice.sticky,
+      attempts: 1,
+    },
   };
 
   let reply: Response;

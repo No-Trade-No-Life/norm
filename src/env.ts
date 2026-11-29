@@ -4,6 +4,11 @@ export type Env = {
   DB: D1Database;
   ASSETS: Fetcher;
   /**
+   * 请求级分析抄送目标（Workers Analytics Engine，对应 wrangler.jsonc `norm_requests`）。
+   * 设为可选以兼容单测与未启用 AE 的自部署环境。
+   */
+  AE?: AnalyticsEngineDataset;
+  /**
    * 转发面余额安全阈值（纳美元）：余额低于该值时在入口直接 402 拒绝，
    * 不做任何 D1 写入也不打上游。实际生效值不会低于单次最低执行 Gas（GAS_FLOOR_NANOS）。
    */
