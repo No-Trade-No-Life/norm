@@ -77,10 +77,10 @@ describe('joinTranscript', () => {
 
 describe('micErrorKey', () => {
   it('点了不允许、没有麦克风、被别的程序占着，三种说法分开', () => {
-    expect(micErrorKey({ name: 'NotAllowedError' })).toBe('sp.record_denied');
-    expect(micErrorKey({ name: 'NotFoundError' })).toBe('sp.record_no_device');
-    expect(micErrorKey({ name: 'NotReadableError' })).toBe('sp.record_busy');
-    expect(micErrorKey(new Error('别的什么'))).toBe('sp.record_failed');
-    expect(micErrorKey(null)).toBe('sp.record_failed');
+    expect(micErrorKey({ name: 'NotAllowedError' })).toBe('mic.denied');
+    expect(micErrorKey({ name: 'NotFoundError' })).toBe('mic.no_device');
+    expect(micErrorKey({ name: 'NotReadableError' })).toBe('mic.busy');
+    expect(micErrorKey(new Error('别的什么'))).toBe('mic.failed');
+    expect(micErrorKey(null)).toBe('mic.failed');
   });
 });

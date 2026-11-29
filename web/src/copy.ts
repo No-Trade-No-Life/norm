@@ -154,6 +154,25 @@ export const COPY = {
   'tool.models_loading': { zh: '正在读模型总表…', en: 'Reading the model catalog…' },
   'tool.models_failed': { zh: '读不到模型总表', en: 'Could not read the model catalog' },
   'tool.bill_empty': { zh: '这次调用的账单会出现在这里。', en: 'This call’s bill appears here.' },
+
+  'mic.record': { zh: '录音', en: 'Record' },
+  'mic.stop': { zh: '停止', en: 'Stop' },
+  'mic.recording': { zh: '录音中', en: 'Recording' },
+  'mic.empty': { zh: '这段录音里没有声音', en: 'That recording came back empty' },
+  'mic.failed': { zh: '录音失败', en: 'Recording failed' },
+  'mic.denied': {
+    zh: '浏览器没有给麦克风权限：允许之后再来一次。',
+    en: 'The browser did not grant microphone access — allow it, then try again.',
+  },
+  'mic.no_device': { zh: '没找到可用的麦克风。', en: 'No microphone found.' },
+  'mic.busy': {
+    zh: '麦克风被别的程序占着：先关掉它再录。',
+    en: 'The microphone is held by another app — close it and record again.',
+  },
+  'mic.unsupported': {
+    zh: '这个浏览器（或非 HTTPS 页面）不支持直接录音。',
+    en: 'This browser (or a non-HTTPS page) cannot record audio.',
+  },
   'bill.partial': { zh: '账单头', en: 'from headers' },
   'bill.audio': { zh: '音频', en: 'Audio' },
   'bill.characters': { zh: '字数', en: 'Characters' },
@@ -245,6 +264,11 @@ export const COPY = {
   'tr.pick': { zh: '选择文件', en: 'Choose a file' },
   'tr.clear': { zh: '移除', en: 'Remove' },
   'tr.drop_hint': { zh: '支持常见音频格式，单个文件上限 24 MiB', en: 'Common audio formats, up to 24 MiB per file' },
+  'tr.record_hint': {
+    zh: '直接说一段：停下来之后，这段录音就是待转写的音频，替换掉已经选好的文件。',
+    en: 'Speak into the mic: once you stop, the clip becomes the audio to transcribe, replacing any picked file.',
+  },
+  'tr.record_preview': { zh: '先听一遍再送去转写', en: 'Listen before sending it off' },
   'tr.language': { zh: '语言', en: 'Language' },
   'tr.lang_auto': { zh: '自动识别', en: 'Detect' },
   'tr.language_hint': { zh: '交给上游自己认，或直接说清语言——通常更准。', en: 'Leave it to the upstream, or name the language — usually more accurate.' },
@@ -286,32 +310,14 @@ export const COPY = {
   'sp.need_model': { zh: '请填写模型名', en: 'Enter a model name' },
   'sp.need_voice': { zh: '请填写音色', en: 'Enter a voice' },
   'sp.failed': { zh: '合成失败', en: 'Speech failed' },
-  'sp.record': { zh: '录音', en: 'Record' },
   'sp.record_hint': {
     zh: '直接说话：录下来的这段会转成文字填进上面，再按「合成」念出来。',
     en: 'Just speak: the clip is transcribed into the box above, then hit Synthesize.',
   },
-  'sp.record_stop': { zh: '停止', en: 'Stop' },
-  'sp.recording': { zh: '录音中', en: 'Recording' },
   'sp.record_transcribing': { zh: '转写中…', en: 'Transcribing…' },
   'sp.record_filled': {
     zh: '已从录音填入文字（{duration} 音频 · 转写 {cost}）',
     en: 'Filled from your recording ({duration} of audio · {cost} to transcribe)',
-  },
-  'sp.record_empty': { zh: '这段录音里没有听出文字', en: 'No words came out of that recording' },
-  'sp.record_failed': { zh: '录音失败', en: 'Recording failed' },
-  'sp.record_denied': {
-    zh: '浏览器没有给麦克风权限：允许之后再来一次。',
-    en: 'The browser did not grant microphone access — allow it, then try again.',
-  },
-  'sp.record_no_device': { zh: '没找到可用的麦克风。', en: 'No microphone found.' },
-  'sp.record_busy': {
-    zh: '麦克风被别的程序占着：先关掉它再录。',
-    en: 'The microphone is held by another app — close it and record again.',
-  },
-  'sp.record_unsupported': {
-    zh: '这个浏览器（或非 HTTPS 页面）不支持直接录音。',
-    en: 'This browser (or a non-HTTPS page) cannot record audio.',
   },
 
   'pr.title': { zh: '上游提供商', en: 'Providers' },
