@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { nusd, perMillion, signedUsd, usd } from '../web/src/lib/format';
+import { decodeTps, nusd, perMillion, signedUsd, tps, usd } from '../web/src/lib/format';
 
 /**
  * 金额按**有效数字**给位数（三位），不按固定小数位：同一个账本里既有 $0.00075 的一次搜索、
@@ -67,5 +67,43 @@ describe('nusd：整数纳美元（只用在请求列表的两个构成列）', 
   it('合计仍走 usd()：同一个数在总消费那一列是美元', () => {
     expect(usd(752_000)).toBe('$0.000752');
     expect(nusd(750_000)).toBe('750,000 nUSD');
+  });
+});
+
+/**
+ * 速度两个口径的分工：逐行只给「扣掉首字」的那个。
+ *
+ * 首字是等待、出字才是速度；两者在明细里已经分列展示，速度若再把等待算进分母，
+ * 同一段时间就被说了第三遍，短回答还会被压成个位数。
+ */
+describe('decodeTps：逐行的出字速度', () => {
+  it('扣掉首字：200 token / (3.00 s − 200 ms)', () => {
+    expect(decodeTps(200, 3000, 200)).toBeCloseTo(71.43, 2);
+  });
+
+  it('非流式没有首字可扣，给不出这个口径', () => {
+    expect(decodeTps(200, 3000, null)).toBeNull();
+  });
+
+  it('生成时间不足 200 ms 时不给读数：抖动与收尾开销会主导结果', () => {
+    expect(decodeTps(20, 250, 200)).toBeNull();
+    expect(decodeTps(20, 400, 200)).toBeCloseTo(100, 6);
+  });
+
+  it('没有输出就没有速度：音频行、失败行、0 token 的流', () => {
+    expect(decodeTps(0, 3000, 200)).toBeNull();
+  });
+});
+
+describe('tps：读数形态', () => {
+  it('一位小数起步，两位数以上取整；单位随数字一起给', () => {
+    expect(tps(71.43)).toBe('71 tok/s');
+    expect(tps(7.14)).toBe('7.1 tok/s');
+    expect(tps(0.5)).toBe('0.5 tok/s');
+  });
+
+  it('没有样本是破折号，不是 0 tok/s', () => {
+    expect(tps(null)).toBe('—');
+    expect(tps(undefined)).toBe('—');
   });
 });

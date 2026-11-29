@@ -128,3 +128,32 @@ export function shortKey(address: string | null | undefined): string {
   if (address.length <= 10) return address;
   return `${address.slice(0, 4)}…${address.slice(-4)}`;
 }
+
+/**
+ * 速度：`88 tok/s`。一位小数就够——第四位有效数字不改变账本上的任何判断。
+ */
+export function tps(value: number | null | undefined): string {
+  if (value === null || value === undefined) return '—';
+  return `${value >= 10 ? Math.round(value) : value.toFixed(1)} tok/s`;
+}
+
+/**
+ * 一笔调用的生成速度：输出 token ÷ (总耗时 − 首字)。
+ *
+ * 为什么扣首字：总耗时里有「等第一个字」和「出字」两段，账本已经把它俩分列展示过；
+ * 速度若再把等待算进去，就成了同一段时间的第三次重复，而且短回答会被首字压成个位数。
+ *
+ * 为什么非流式没有这个数：非流式一次性返回，「第一个字」这个观测点根本不存在，扣不了它
+ * 就是另一个口径。把两个口径塞进同一列，这一列就没法横向比较了，所以留空。
+ *
+ * ASSUMPTION: 生成时间不足 200 ms 的不给读数。分母这么小时，帧到达的抖动与流收尾开销
+ * （半个 RTT、usage 帧、连接关闭）会主导结果——报一个偏高的数字比显示「—」更糟。
+ * 判断成「太短」时：这一行少一个读数，钱与 token 数不受影响；判断成「够长」时：多一个
+ * 偏高的读数，同样不影响记账。
+ */
+export function decodeTps(outputTokens: number, latencyMs: number, firstTokenMs: number | null): number | null {
+  if (firstTokenMs === null || outputTokens <= 0) return null;
+  const generating = latencyMs - firstTokenMs;
+  if (generating < 200) return null;
+  return (outputTokens / generating) * 1000;
+}

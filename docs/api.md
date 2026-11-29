@@ -55,7 +55,7 @@ message = "norm-v1\n" + METHOD + "\n" + PATH + "\n" + timestamp + "\n" + sha256h
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/v1/account/me` | `{address, label, balance_nanos, recharge_nanos, voucher_nanos, earn_nanos, gas_spend_nanos, token_spend_nanos, spend_nanos, net_supply_nanos, withdraw_nanos, requests, providers, usage:{input_tokens,cached_tokens,output_tokens}, billed:{gas_fee_nanos,gas_billed_nanos,token_nanos,token_billed_nanos,unbilled_nanos}, earned:{requests,input_tokens,cached_tokens,output_tokens,token_nanos}}` |
+| GET | `/api/v1/account/me` | `{address, label, balance_nanos, recharge_nanos, voucher_nanos, earn_nanos, gas_spend_nanos, token_spend_nanos, spend_nanos, net_supply_nanos, withdraw_nanos, requests, providers, usage:{input_tokens,cached_tokens,output_tokens}, billed:{gas_fee_nanos,gas_billed_nanos,token_nanos,token_billed_nanos,unbilled_nanos}, earned:{requests,input_tokens,cached_tokens,output_tokens,token_nanos}, latency:{avg_first_token_ms,avg_latency_ms,streamed_requests,decode_tps,e2e_tps,tps_requests}}` |
 | GET | `/api/v1/account/usage?limit=50&before=<request_id>` | 消费请求记录（不含内容），按 `request_id`（UUID v7）倒序游标翻页；每行顺带 `provider_label`（按 `providers` 主键查出），明细页不必再拉聚合 |
 | GET | `/api/v1/account/earnings?limit=50&before=<request_id>` | 上游 Token 收入记录（他人调用本账户上游转入的 Token 明细，含 `earn_before_nanos` / `earn_after_nanos`） |
 | GET | `/api/v1/account/ledger?limit=50&cursor=<rowid>` | 账户级记账流水（券 / 充值 / 提现），游标是上一页最后一行的 `cursor` |
@@ -85,6 +85,17 @@ Gas 费（付给 Norm）与 Token 费（上游那边的 Token 价值）分开处
   你自己的上游；
 - **净值**（`net_supply_nanos = earn_nanos − token_spend_nanos`）：你给其他用户提供的净值。自己用自己的
   上游时两边同增，净值不动；Gas 不进这条算式，它付给 Norm。
+
+`latency` 里有两个速度，口径不同、回答的问题也不同：
+
+```
+decode_tps = Σoutput_tokens / Σ(latency_ms − first_token_ms)   // 扣首字，只算「流式且有输出」的调用
+e2e_tps    = Σoutput_tokens / Σlatency_ms                      // 含首字，算上全部真正产出了字的调用
+```
+
+`decode_tps` 是上游出字有多快（`tps_requests` 是它的样本数），`e2e_tps` 是从发起到最后一个字到手有多快。
+两个都用「先求和再相除」，不是「每一笔的比值取平均」——后者会让 3 个 token 的回答与 3000 个的等权。
+`decode_tps` 为 `null` 表示没有可算的样本；非流式调用没有首字这个观测点，不进入它的分母。
 
 `input_tokens` **含**缓存命中，`cached_tokens` 是其中命中上游提供商缓存的量（按便宜的价算），
 `output_tokens` 单独计价。余额不够时 `unbilled_nanos` 大于 0，上游提供方仅收到实际扣到的 `token_billed_nanos`。

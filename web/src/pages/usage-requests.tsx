@@ -24,7 +24,7 @@ export function UsageRequestsPage() {
         }
       >
         {usage.query.isPending ? (
-          <SkeletonRows rows={6} cols={9} />
+          <SkeletonRows rows={6} cols={10} />
         ) : usage.query.isError ? (
           <div className="p-3">
             <ErrorNote title={t('common.error')} message={(usage.query.error as Error).message} />

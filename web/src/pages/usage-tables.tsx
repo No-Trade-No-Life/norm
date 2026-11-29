@@ -1,7 +1,7 @@
 import { Badge } from '../components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 import { useI18n } from '../i18n';
-import { latency, nusd, percent, safeHost, shortAddress, shortKey, signedUsd, tokens, usd, when } from '../lib/format';
+import { decodeTps, latency, nusd, percent, safeHost, shortAddress, shortKey, signedUsd, tokens, tps, usd, when } from '../lib/format';
 import type { ConsumerUsage, EarningRow, LedgerRow, ProviderUsage, RequestRow } from '../types';
 
 /**
@@ -59,6 +59,9 @@ export function RequestTable({ rows }: { rows: RequestRow[] }) {
           <TableHead className="w-28 sm:w-auto sm:min-w-32">{t('us.col_model')}</TableHead>
           <TableHead className="hidden w-16 sm:table-cell">{t('us.col_status')}</TableHead>
           <TableHead className="hidden w-20 text-right sm:table-cell">{t('us.col_latency')}</TableHead>
+          <TableHead className="hidden w-20 text-right sm:table-cell" title={t('us.tps_hint')}>
+            {t('us.tps_decode')}
+          </TableHead>
           <TableHead className="hidden w-32 text-right xl:table-cell">{t('us.col_tokens')}</TableHead>
           <TableHead className="w-[5.25rem] text-right">{t('us.col_total_cost')}</TableHead>
           <TableHead className="w-[5.5rem] text-right">{t('us.col_token_fee')}</TableHead>
@@ -103,6 +106,10 @@ export function RequestTable({ rows }: { rows: RequestRow[] }) {
                 {/* 首字是体感、总耗时是账单：分开显示，才看得出慢在哪一头。 */}
                 <span className="block">{row.first_token_ms === null ? '—' : latency(row.first_token_ms)}</span>
                 <span className="block text-[11px] text-muted-foreground">{latency(row.latency_ms)}</span>
+              </TableCell>
+              <TableCell className="hidden text-right text-xs tabular-nums sm:table-cell">
+                {/* 同一列只放一个口径：扣掉首字的出字速度。非流式扣不了首字，留空。 */}
+                {tps(decodeTps(row.output_tokens, row.latency_ms, row.first_token_ms))}
               </TableCell>
               <TableCell className="hidden text-right xl:table-cell">
                 <TokenTriple input={row.input_tokens} cached={row.cached_tokens} output={row.output_tokens} />

@@ -8,6 +8,15 @@ export type AccountRoutes = Hono<{ Bindings: Env; Variables: { principal: Identi
 
 export const accountRoutes: AccountRoutes = new Hono<{ Bindings: Env; Variables: { principal: Identity } }>();
 
+/**
+ * 速度：token / 秒，一位小数。
+ *
+ * 分母为 0 时返回 null 而不是 0：没有样本和「每秒 0 个 token」是两件事，前者该显示「—」。
+ */
+function tpsOf(tokens: number, ms: number): number | null {
+  return ms > 0 ? Math.round((tokens / ms) * 10_000) / 10 : null;
+}
+
 accountRoutes.get('/me', async (c) => {
   const principal = await findPrincipal(c.env, c.get('principal').address);
   const providers = await listProviders(c.env, principal.address);
@@ -25,7 +34,16 @@ accountRoutes.get('/me', async (c) => {
             -- 延迟分两个数：首字只对成功的流式调用有值，平均只在有值的那部分上算。
             COALESCE(AVG(CASE WHEN first_token_ms IS NOT NULL THEN first_token_ms END), 0) AS avg_first_token_ms,
             COALESCE(AVG(latency_ms), 0) AS avg_latency_ms,
-            COUNT(first_token_ms) AS streamed_requests
+            COUNT(first_token_ms) AS streamed_requests,
+            -- 速度的分子分母都留成和，比值在 JS 里除一次：Σtoken / Σ时间 是吞吐，AVG(输出/时间)
+            -- 是「每一笔权重相同」的另一种东西（3 token 的回答会与 3000 token 的回答等权）。
+            -- 生成速度只取「流式且有输出」的那批：非流式没有首字可扣，0 输出的那条流是在挂着，
+            -- 不是在出字，它只会往分母里加时间。
+            COALESCE(SUM(CASE WHEN first_token_ms IS NOT NULL AND output_tokens > 0 THEN output_tokens END), 0) AS decode_tokens,
+            COALESCE(SUM(CASE WHEN first_token_ms IS NOT NULL AND output_tokens > 0 THEN latency_ms - first_token_ms END), 0) AS decode_ms,
+            COUNT(CASE WHEN first_token_ms IS NOT NULL AND output_tokens > 0 THEN 1 END) AS decode_requests,
+            COALESCE(SUM(CASE WHEN output_tokens > 0 THEN output_tokens END), 0) AS e2e_tokens,
+            COALESCE(SUM(CASE WHEN output_tokens > 0 THEN latency_ms END), 0) AS e2e_ms
      FROM requests WHERE address = ?`,
   )
     .bind(principal.address)
@@ -42,6 +60,11 @@ accountRoutes.get('/me', async (c) => {
       avg_first_token_ms: number;
       avg_latency_ms: number;
       streamed_requests: number;
+      decode_tokens: number;
+      decode_ms: number;
+      decode_requests: number;
+      e2e_tokens: number;
+      e2e_ms: number;
     }>();
 
   // 累计供给的明细（他人用你的上游）：只有在确实收到过跨用户 Token 供给时才查请求表，
@@ -108,10 +131,15 @@ accountRoutes.get('/me', async (c) => {
       token_nanos: earnedTotals?.token_billed_nanos ?? 0,
     },
     // 延迟与缓存率：一个是体感，一个是钱；两者都只在有值的那部分上取平均。
+    // 速度给两个口径，因为它们回答两个问题：扣掉首字是「上游出字多快」，含首字是
+    // 「等这些字到手花了多久」。账本页把它们并排放在同一行，谁也不冒充谁。
     latency: {
       avg_first_token_ms: Math.round(totals?.avg_first_token_ms ?? 0),
       avg_latency_ms: Math.round(totals?.avg_latency_ms ?? 0),
       streamed_requests: totals?.streamed_requests ?? 0,
+      decode_tps: tpsOf(totals?.decode_tokens ?? 0, totals?.decode_ms ?? 0),
+      e2e_tps: tpsOf(totals?.e2e_tokens ?? 0, totals?.e2e_ms ?? 0),
+      tps_requests: totals?.decode_requests ?? 0,
     },
     created_at: principal.created_at,
   });
