@@ -87,11 +87,7 @@ export function joinTranscript(current: string, transcript: string): string {
   return base === '' ? next : `${base} ${next}`;
 }
 
-export type MicErrorKey =
-  | 'sp.record_denied'
-  | 'sp.record_no_device'
-  | 'sp.record_busy'
-  | 'sp.record_failed';
+export type MicErrorKey = 'mic.denied' | 'mic.no_device' | 'mic.busy' | 'mic.failed';
 
 /**
  * 麦克风没开成的原因 → 一句能照着做的文案。
@@ -105,13 +101,13 @@ export function micErrorKey(error: unknown): MicErrorKey {
       ? String((error as { name: string }).name)
       : '';
   if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'PermissionDeniedError') {
-    return 'sp.record_denied';
+    return 'mic.denied';
   }
   if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'OverconstrainedError') {
-    return 'sp.record_no_device';
+    return 'mic.no_device';
   }
   if (name === 'NotReadableError' || name === 'TrackStartError' || name === 'AbortError') {
-    return 'sp.record_busy';
+    return 'mic.busy';
   }
-  return 'sp.record_failed';
+  return 'mic.failed';
 }

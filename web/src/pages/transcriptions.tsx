@@ -1,4 +1,4 @@
-import { CheckIcon, CopyIcon, FileAudioIcon, Loader2Icon, XIcon } from 'lucide-react';
+import { CheckIcon, CopyIcon, FileAudioIcon, Loader2Icon, MicIcon, SquareIcon, XIcon } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { consumerError } from '../api';
@@ -13,6 +13,8 @@ import { useI18n } from '../i18n';
 import { useIdentity } from '../identity-context';
 import { formatBytes } from '../lib/audio';
 import { candidateModels } from '../lib/catalog';
+import { recordClock } from '../lib/recorder';
+import { useRecorder } from '../lib/use-recorder';
 import { useModelCatalog } from '../queries';
 
 /** 上游那条 24 MiB 的硬限制（`413 audio_too_large`）：在选文件的这一刻就拦住，别等传完。 */
@@ -25,6 +27,10 @@ const LANGUAGES = ['auto', 'zh', 'en', 'ja', 'ko'] as const;
  *
  * 转写按秒计价，价目表里没有的型号会在打出去之前被拒（`audio_model_unpriced`）——
  * 页面不做「猜一个近似型号」的兜底，猜错单位就是一笔错账。
+ *
+ * 音频有两个来路，都落在同一个 `file` 上：选一个已有的文件，或者直接对着麦克风说一段。
+ * 录音不是第二条转发面，只是「不想先拿手机录、再想办法把文件弄进浏览器」的那条近路；
+ * 走完还是同一个 multipart、同一笔按秒计价。录下来的那份留一个试听，先听一遍再花钱。
  */
 export function TranscriptionsPage() {
   const { t } = useI18n();
@@ -34,6 +40,9 @@ export function TranscriptionsPage() {
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [file, setFile] = useState<File | null>(null);
+  /** 录音来的那一份才有试听地址：选来的文件不动它，浏览器自己能放。 */
+  const [preview, setPreview] = useState<string | null>(null);
+  const previewRef = useRef<string | null>(null);
   const [model, setModel] = useState('qwen-audio-3.0-asr-flash');
   const [language, setLanguage] = useState<string>('auto');
   const [text, setText] = useState('');
@@ -42,18 +51,31 @@ export function TranscriptionsPage() {
   const [running, setRunning] = useState(false);
   const [copied, setCopied] = useState(false);
 
+  const recorder = useRecorder((recorded) => pick(recorded, true));
+
   // 清单里有音频输入的模型就跟着清单走；没有就留着手填的那个默认型号。
   useEffect(() => {
     if (options.length > 0) setModel((current) => (options.includes(current) ? current : options[0]));
   }, [options]);
 
-  const pick = (next: File | null) => {
+  /** 试听地址占着内存：换一份就释放上一份，离开页面也释放。 */
+  const replacePreview = (next: string | null) => {
+    if (previewRef.current) URL.revokeObjectURL(previewRef.current);
+    previewRef.current = next;
+    setPreview(next);
+  };
+  useEffect(() => () => {
+    if (previewRef.current) URL.revokeObjectURL(previewRef.current);
+  }, []);
+
+  const pick = (next: File | null, recorded = false) => {
     if (next && next.size > MAX_BYTES) {
       setError(t('tr.too_large'));
       return;
     }
     setError(null);
     setFile(next);
+    replacePreview(next !== null && recorded ? URL.createObjectURL(next) : null);
   };
 
   const transcribe = async () => {
@@ -97,6 +119,15 @@ export function TranscriptionsPage() {
     window.setTimeout(() => setCopied(false), 1500);
   };
 
+  const toggleRecording = () => {
+    if (recorder.recording) {
+      recorder.stop();
+      return;
+    }
+    setError(null);
+    recorder.start();
+  };
+
   return (
     <div className="flex min-h-full flex-col gap-4">
       <PageHeader
@@ -108,7 +139,19 @@ export function TranscriptionsPage() {
       <div className="grid gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
         <section className="flex flex-col gap-3 rounded-xl border border-border bg-card p-3">
           <div className="flex flex-col gap-1.5">
-            <Label>{t('tr.file')}</Label>
+            <div className="flex items-center justify-between gap-2">
+              <Label>{t('tr.file')}</Label>
+              <Button
+                variant={recorder.recording ? 'destructive' : 'ghost'}
+                size="xs"
+                onClick={toggleRecording}
+                disabled={running}
+                title={recorder.recording ? t('mic.stop') : t('tr.record_hint')}
+              >
+                {recorder.recording ? <SquareIcon className="size-3.5" /> : <MicIcon className="size-3.5" />}
+                {recorder.recording ? t('mic.stop') : t('mic.record')}
+              </Button>
+            </div>
             <input
               ref={inputRef}
               type="file"
@@ -116,14 +159,35 @@ export function TranscriptionsPage() {
               className="hidden"
               onChange={(event) => pick(event.target.files?.[0] ?? null)}
             />
-            {file ? (
-              <div className="flex items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-2 text-xs">
-                <FileAudioIcon className="size-4 shrink-0 text-muted-foreground" />
-                <span className="min-w-0 flex-1 truncate">{file.name}</span>
-                <span className="shrink-0 text-muted-foreground">{formatBytes(file.size)}</span>
-                <Button variant="ghost" size="icon-xs" aria-label={t('tr.clear')} onClick={() => pick(null)}>
-                  <XIcon />
+            {recorder.recording ? (
+              <div className="flex min-h-24 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-destructive/50 px-4 py-6 text-center text-xs">
+                <span className="flex items-center gap-2">
+                  <span className="size-2 animate-pulse rounded-full bg-destructive" aria-hidden="true" />
+                  <span className="text-foreground">{t('mic.recording')}</span>
+                  <code className="text-foreground tabular-nums">{recordClock(recorder.elapsedMs)}</code>
+                </span>
+                <span className="text-[11px] text-muted-foreground">{t('tr.record_hint')}</span>
+                <Button variant="ghost" size="xs" onClick={recorder.cancel}>
+                  {t('action.cancel')}
                 </Button>
+              </div>
+            ) : file ? (
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-2 text-xs">
+                  <FileAudioIcon className="size-4 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 flex-1 truncate">{file.name}</span>
+                  <span className="shrink-0 text-muted-foreground">{formatBytes(file.size)}</span>
+                  <Button variant="ghost" size="icon-xs" aria-label={t('tr.clear')} onClick={() => pick(null)}>
+                    <XIcon />
+                  </Button>
+                </div>
+                {preview ? (
+                  <>
+                    {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+                    <audio controls src={preview} className="h-9 w-full" />
+                    <p className="text-[11px] text-muted-foreground">{t('tr.record_preview')}</p>
+                  </>
+                ) : null}
               </div>
             ) : (
               <button
@@ -142,6 +206,8 @@ export function TranscriptionsPage() {
               </button>
             )}
           </div>
+
+          {recorder.error ? <ErrorNote title={t('mic.failed')} message={recorder.error} /> : null}
 
           <div className="grid gap-3 sm:grid-cols-2">
             <ModelPicker
@@ -180,7 +246,7 @@ export function TranscriptionsPage() {
           {error ? <ErrorNote title={t('tr.failed')} message={error} /> : null}
 
           <div className="flex items-center justify-end">
-            <Button onClick={() => void transcribe()} disabled={running}>
+            <Button onClick={() => void transcribe()} disabled={running || recorder.recording}>
               {running ? <Loader2Icon className="animate-spin" /> : null}
               {running ? t('tr.running') : t('tr.run')}
             </Button>
