@@ -18,7 +18,15 @@
 - 现在：所有下游 `sk-norm-…` 消费密钥共享账户总余额，没有单把钥匙的消费上限。
 - 目标：允许为每把消费密钥配置独立的硬预算帽（累计消费触顶即拒绝），作为防止失控 Agent 循环烧穿账户余额的保险丝，且不引入复杂的运营后台。
 
-## 待做：链上出入金（充值与随时提现）
+## 已实现（待主网部署激活）：链上出入金（Base 原生 USDC）
+
+- 零特权、不可升级合约 `contracts/src/NormVault.sol`（无 owner / guardian / pause / adminWithdraw，全部关键参数 `immutable`）
+- 按用户 32 字节 Ed25519 公钥经 `CREATE2` 推导专属无私钥 Base 充值地址，支持交易所直提，单次 `eth_call` 单调水表增量入账（零扫链）
+- 同 Worker 内单实例 `BaseRelayerDO` 无权限代发中继（支持 `$0.01` 固定代发费直提回交易所、金库缺现时单笔原子 `sweepAndWithdraw`）+ 永久 EIP-712 支票 `0` 手续费钱包自领逃生通道
+- 站点实收 Gas 守恒式提取与 `/api/v1/funds/reserve` 公开验资，`deposit_watermarks(address, rail)` 为未来扩展 Solana 等多链通道预留抽象
+- 后续动作：在 Base 主网部署 `NormVault`、写入合约地址与 Worker Secrets，验证真链充提闭环后将 `ALLOW_OVERDRAFT` 切回 `false`；远期可在此框架上扩展 Solana / CCTP 多链入金
+
+## 归档说明：早期出入金设计笔记
 
 - 现在：没有充值与提现入口，测试期按实际用量记账（余额可以为负）。
 - 目标：用 EVM 链上 USDC/USDT 充值，走 Midas 的纳美元账本（带 pre/post 余额链），同时支持**随时、无审批原路提现**剩余可用余额（不扣留沉淀资金）。

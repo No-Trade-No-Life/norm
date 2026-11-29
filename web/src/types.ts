@@ -495,3 +495,123 @@ export type Bill = {
   audio_ms?: number | null;
   audio_characters?: number | null;
 };
+
+/** 永久 EIP-712 提现支票载荷：不设过期时间，用户任何时候均可凭此在链上自领。 */
+export type WithdrawalVoucher = {
+  chain_id: number;
+  vault_address: string | null;
+  usdc_address: string;
+  withdraw_id: string;
+  recipient: string;
+  amount_usdc_raw: string;
+  signature: string;
+};
+
+export type WithdrawalStatus = 'pending' | 'submitted' | 'confirmed' | 'self_claim' | 'failed';
+export type WithdrawalMode = 'relay' | 'self';
+
+export type WithdrawalRecord = {
+  id: string;
+  withdraw_id_hex: string;
+  address: string;
+  rail: string;
+  mode: WithdrawalMode;
+  recipient: string;
+  gross_nanos: number;
+  relay_fee_nanos: number;
+  net_usdc_raw: number;
+  voucher_sig: string;
+  status: WithdrawalStatus;
+  tx_hash: string | null;
+  last_error: string | null;
+  created_at: number;
+  updated_at: number;
+  voucher: WithdrawalVoucher;
+};
+
+export type PublicGasWithdrawal = {
+  id: string;
+  withdraw_id_hex: string;
+  requested_by: string;
+  rail: string;
+  mode: WithdrawalMode;
+  recipient: string;
+  amount_nanos: number;
+  net_usdc_raw: number;
+  status: WithdrawalStatus;
+  tx_hash: string | null;
+  last_error: string | null;
+  created_at: number;
+  updated_at: number;
+};
+
+export type ReserveLedger = {
+  total_recharge_nanos: number;
+  total_user_withdraw_nanos: number;
+  total_gas_spend_nanos: number;
+  positive_balances_nanos: number;
+  overdraft_deficit_nanos: number;
+  total_gas_withdrawn_nanos: number;
+  withdrawable_gas_nanos: number;
+  expected_onchain_usdc_nanos: number;
+  total_unswept_usdc_raw: number;
+};
+
+export type FundsReserve = {
+  enabled: boolean;
+  rail: string;
+  chain_id: number;
+  usdc_address: string;
+  vault_address: string | null;
+  sweeper_init_code_hash: string | null;
+  signer_address: string | null;
+  explorer_url: string;
+  withdraw_signing_enabled: boolean;
+  relay_enabled: boolean;
+  relay_fee_nanos: number;
+  min_relay_withdraw_nanos: number;
+  min_self_withdraw_nanos: number;
+  ledger: ReserveLedger;
+  onchain: { vault_usdc_raw: string; checked_at: number } | null;
+  recent_gas_withdrawals: PublicGasWithdrawal[];
+};
+
+export type FundsOverview = {
+  enabled: boolean;
+  rail: string;
+  chain_id: number;
+  usdc_address: string;
+  vault_address: string | null;
+  sweeper_init_code_hash: string | null;
+  signer_address: string | null;
+  explorer_url: string;
+  withdraw_signing_enabled: boolean;
+  relay_enabled: boolean;
+  relay_fee_nanos: number;
+  min_relay_withdraw_nanos: number;
+  min_self_withdraw_nanos: number;
+  can_withdraw_gas: boolean;
+  deposit_address: string | null;
+  norm_pubkey_hex: string | null;
+  watermark: {
+    synced_usdc_raw: number;
+    unswept_usdc_raw: number;
+    updated_at: number | null;
+  };
+  balance_nanos: number;
+  recharge_nanos: number;
+  withdraw_nanos: number;
+  withdrawals: WithdrawalRecord[];
+};
+
+export type DepositSyncResponse = {
+  rail: string;
+  deposit_address: string;
+  swept_usdc_raw: number;
+  unswept_usdc_raw: number;
+  cumulative_usdc_raw: number;
+  synced_usdc_raw: number;
+  credited_nanos: number;
+  balance_nanos: number;
+  should_trigger_sweep: boolean;
+};

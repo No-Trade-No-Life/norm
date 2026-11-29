@@ -19,7 +19,12 @@ import type {
   ModelCatalog,
   ModelList,
   RequestRow,
+  DepositSyncResponse,
+  FundsOverview,
+  FundsReserve,
   TrustedHost,
+  WithdrawalMode,
+  WithdrawalRecord,
 } from './types';
 
 /** 登录：签名走通一次即开户。没有 body，签的是空字节串的 sha256。 */
@@ -405,6 +410,90 @@ export function useRevokeProvider() {
       void queryClient.invalidateQueries({ queryKey: ['providers'] });
       void queryClient.invalidateQueries({ queryKey: ['base-urls'] });
       void queryClient.invalidateQueries({ queryKey: ['me'] });
+    },
+  });
+}
+
+export function useFunds(enabled = true) {
+  const { identity } = useIdentity();
+  return useQuery({
+    queryKey: ['funds', identity.address],
+    enabled,
+    retry: false,
+    queryFn: () => requestJson<FundsOverview>({ path: '/api/v1/funds' }),
+  });
+}
+
+export function useFundsReserve() {
+  return useQuery({
+    queryKey: ['funds-reserve'],
+    retry: false,
+    queryFn: () => publicJson<FundsReserve>('/api/v1/funds/reserve'),
+  });
+}
+
+export function useSyncBaseDeposit() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      requestJson<DepositSyncResponse>({
+        path: '/api/v1/funds/sync',
+        method: 'POST',
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['funds'] });
+      void queryClient.invalidateQueries({ queryKey: ['funds-reserve'] });
+      void queryClient.invalidateQueries({ queryKey: ['me'] });
+      void queryClient.invalidateQueries({ queryKey: ['ledger'] });
+    },
+  });
+}
+
+export function useCreateWithdrawal() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { recipient: string; amount_nanos: number; mode: WithdrawalMode }) =>
+      requestJson<{ withdrawal: WithdrawalRecord; balance_nanos: number }>({
+        path: '/api/v1/funds/withdraw',
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['funds'] });
+      void queryClient.invalidateQueries({ queryKey: ['funds-reserve'] });
+      void queryClient.invalidateQueries({ queryKey: ['me'] });
+      void queryClient.invalidateQueries({ queryKey: ['ledger'] });
+    },
+  });
+}
+
+export function useRefreshWithdrawal() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      requestJson<{ withdrawal: WithdrawalRecord }>({
+        path: `/api/v1/funds/withdrawals/${encodeURIComponent(id)}/refresh`,
+        method: 'POST',
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['funds'] });
+      void queryClient.invalidateQueries({ queryKey: ['funds-reserve'] });
+    },
+  });
+}
+
+export function useCreateGasWithdrawal() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { recipient: string; amount_nanos: number; mode: WithdrawalMode }) =>
+      requestJson<{ withdrawal: Record<string, unknown> }>({
+        path: '/api/v1/funds/gas-withdraw',
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['funds-reserve'] });
+      void queryClient.invalidateQueries({ queryKey: ['funds'] });
     },
   });
 }

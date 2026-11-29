@@ -11,6 +11,7 @@ import { useI18n } from './i18n';
 import { AboutPage } from './pages/about';
 import { AttestationPage } from './pages/attestation';
 import { ConsumersPage } from './pages/consumers';
+import { FundsPage } from './pages/funds';
 import { ModelsPage } from './pages/models';
 import { ProvidersPage } from './pages/providers';
 import { ChatPage } from './pages/chat';
@@ -122,6 +123,7 @@ const ROUTES: Array<{ path: string; element: ReactNode }> = [
   { path: '/providers', element: <ProvidersPage /> },
   { path: '/models', element: <ModelsPage /> },
   { path: '/consumers', element: <ConsumersPage /> },
+  { path: '/funds', element: <FundsPage /> },
   // 账本拆成五页：每页只请求自己那一段数据。聚合最贵（要扫时间窗），单独一页。
   { path: '/usage', element: <UsagePage /> },
   { path: '/usage/requests', element: <UsageRequestsPage /> },

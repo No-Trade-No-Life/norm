@@ -32,6 +32,7 @@
     "hono": "^4.13.14",
     "linkit-react-components": "^0.6.3",
     "lucide-react": "^1.42.0",
+    "qrcode.react": "^4.2.0",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
     "react-router-dom": "^7.18.3",

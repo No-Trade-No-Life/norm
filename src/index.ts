@@ -17,6 +17,8 @@ import { imageRoutes } from './routes/images';
 import { searchRoutes } from './routes/search';
 import { relayRoutes } from './routes/relay';
 import { requestQueryRoutes } from './routes/requests';
+import { vaultPublicRoutes, vaultSignedRoutes } from './routes/vault';
+export { BaseRelayerDO } from './relayer-do';
 
 /**
  * 两个面各放一份身份：管理面是 `Identity`（地址 + 是否新开户），转发面是 `Principal`
@@ -30,6 +32,8 @@ const app = new Hono<App>();
 app.route('/api/v1', publicRoutes);
 // 价目表：账本要能被用户自己核算，所以它就是公开数据。
 app.route('/api/v1/pricing', pricingRoutes);
+// 公开验资：链上金库地址、账本总额与站点实收 Gas 明细均可匿名核对。
+app.route('/api/v1/funds', vaultPublicRoutes);
 
 /**
  * 登录只是「签名走通一次」：地址首次出现时由 authenticate 自动开户。
@@ -73,6 +77,7 @@ function signedOnly() {
     await next();
   });
   signed.route('/account', accountRoutes);
+  signed.route('/funds', vaultSignedRoutes);
   signed.route('/providers', providerRoutes);
   signed.route('/trusted-hosts', trustedHostRoutes);
   // 模型总表：账户现在到底能调哪些模型，由管理面回答（不带下游 Token）。

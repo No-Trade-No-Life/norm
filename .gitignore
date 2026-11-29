@@ -5,3 +5,6 @@ dist/
 .worktrees/
 *.log
 .DS_Store
+
+contracts/out/
+contracts/cache/

@@ -16,6 +16,7 @@ import {
   SearchIcon,
   ShieldCheckIcon,
   SunIcon,
+  WalletIcon,
 } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
@@ -96,6 +97,7 @@ function SidebarBody({ collapsed, onNavigate }: { collapsed: boolean; onNavigate
         { to: '/provenance', labelKey: 'nav.provenance', icon: <ShieldCheckIcon /> },
         { to: '/models', labelKey: 'nav.models', icon: <BoxesIcon /> },
         { to: '/consumers', labelKey: 'nav.consumers', icon: <PlugZapIcon /> },
+        { to: '/funds', labelKey: 'nav.funds', icon: <WalletIcon /> },
         { to: '/usage', labelKey: 'nav.usage', icon: <ReceiptTextIcon /> },
       ],
     },
