@@ -512,9 +512,9 @@ console.log('1. 开户（签名即可，无注册）');
 {
   const result = await call(alice, 'POST', '/api/v1/auth/login');
   check('login 200', result.status === 200, result.json);
-  check('演示授信 $1.00（1e9 纳美元）', result.json.balance_nanos === 1_000_000_000, result.json);
-  // 演示授信是一张「抵扣券」，不是充值：它抵消费，但不可提现。
-  check('授信记在抵扣券那一块', result.json.voucher_nanos === 1_000_000_000, result.json);
+  // 开户不发券：余额从 0 开始，抵扣券那一块也是 0（历史账户的券另算）。
+  check('开户余额为 0', result.json.balance_nanos === 0, result.json);
+  check('抵扣券为 0', result.json.voucher_nanos === 0, result.json);
   check(
     '开户时其余五块都是 0',
     result.json.recharge_nanos === 0 &&
@@ -561,7 +561,7 @@ aliceKey = (await createConsumer(alice, 'alice e2e bot')).json.key;
 
 console.log('2b. 开户幂等与签名时间窗');
 {
-  // ── 开户：主键是地址，授信用 voucher_nanos = 0 兜住，重复登录不重发券 ──
+  // ── 开户：主键是地址，重复登录不会变出一个新账户，也不会发券 ──
   const newcomer = identity();
   const loginPath = '/api/v1/auth/login';
   const firstLogin = await call(newcomer, 'POST', loginPath);
@@ -569,8 +569,8 @@ console.log('2b. 开户幂等与签名时间窗');
   check('登录首次 200 且 created=true', firstLogin.status === 200 && firstLogin.json.created === true, firstLogin.json);
   check('再次登录 200 且 created=false', secondLogin.status === 200 && secondLogin.json.created === false, secondLogin.json);
   check(
-    '再次登录不会再发一张券',
-    secondLogin.json.balance_nanos === 1_000_000_000 && secondLogin.json.voucher_nanos === 1_000_000_000,
+    '再次登录不会发券',
+    secondLogin.json.balance_nanos === 0 && secondLogin.json.voucher_nanos === 0,
     secondLogin.json,
   );
 
@@ -812,7 +812,7 @@ console.log('8. 账本按 Token 记：三项 token、费用构成、打给谁、
   // 到这一节为止只发生过自有上游调用：动过的只有 Gas 支出与自转自那对（支出 == 收入）。
   check(
     '只有 Gas 支出与自转自的 Token 在动',
-    me.voucher_nanos === 1_000_000_000 &&
+    me.voucher_nanos === 0 &&
       me.recharge_nanos === 0 &&
       me.earn_nanos > 0 &&
       me.earn_nanos === me.token_spend_nanos &&

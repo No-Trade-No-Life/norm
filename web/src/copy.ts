@@ -53,7 +53,6 @@ export const COPY = {
 
   'identity.address': { zh: '地址', en: 'Address' },
   'identity.balance': { zh: '余额', en: 'Balance' },
-  'identity.granted': { zh: '演示授信', en: 'Demo grant' },
   'identity.spend': { zh: '累计花费', en: 'Total spend' },
   'identity.gas_spend': { zh: 'Gas 支出', en: 'Gas spent' },
   'identity.token_spend': { zh: '累计消费', en: 'Cumulative consumption' },
@@ -820,7 +819,10 @@ export const COPY = {
   'ab.not_title': { zh: '这一版不做什么', en: 'What this version does not do' },
   'ab.not_1': { zh: '不做跨方言的工具调用：同格式直通时 tools 原样穿过，跨方言带 tools 直接 400。', en: 'No cross-dialect tool calls: tools pass through untouched on the diagonal, and a cross-dialect request with tools gets a 400.' },
   'ab.not_2': { zh: '不做多租户运营后台、限速策略与模型路由。', en: 'No multi-tenant admin console, rate limits or model routing.' },
-  'ab.not_3': { zh: '不做真实支付：演示版只给 $1 授信。', en: 'No real payments: the demo grants $1.' },
+  'ab.not_3': {
+    zh: '不做真实支付：没有充值入口，测试期按实际用量记账，余额可以为负。',
+    en: 'No real payments: no top-up entry — usage is metered as it happens, and the balance may go negative during the trial.',
+  },
   'ab.fee_title': { zh: '计费', en: 'Billing' },
   'ab.fee_body': {
     zh: 'Gas 费与 Token 费分开结算：Gas 费由 Norm 收取，从 300 纳美元起步按实际资源付费点动态累加（自有上游稳态直通非流式最低 2,420 纳美元，余额低于 10,000 纳美元提前拒单），成功失败都收；Token 费是用户间的价值转移——调用自己的上游只付 Gas 费（Token 账单直接付给上游厂商，Norm 不收 Token 费）；调用公共池（他人上游）时，Token 费直接转入该上游提供者的账户，失败时免收 Token 费。',
@@ -859,7 +861,6 @@ export const COPY = {
     en: 'You can also copy it as a JSON array — that is the shape of a Solana id.json, ready for solana-keygen or @solana/web3.js.',
   },
   'co.default_name': { zh: '未命名消费者', en: 'Consumer' },
-  'us.kind_grant': { zh: '授信', en: 'Grant' },
   'us.kind_charge': { zh: '扣费', en: 'Charge' },
   'at.policy_logs_none': { zh: '不留请求体、不留响应体、不留上游提供商密钥', en: 'No request bodies, no responses, no provider keys' },
   'at.policy_storage_billing_only': { zh: 'D1 只存记账所需的最小字段（模型名、token 数、状态、延迟、费用）', en: 'D1 keeps only the minimum billing fields (model, token counts, status, latency, fee)' },
@@ -881,7 +882,7 @@ export const COPY = {
     zh: '一份公开可复现的转发规则，而不是一台你租给我的机器。中转站站在明文链路上，所以这里只有一份收入：转发。你的 prompt 不是商品。',
     en: 'A publicly reproducible routing rule, not a machine you rent from me. A relay sits on the plaintext path, so there is exactly one revenue here: forwarding. Your prompts are not merchandise.',
   },
-  'ld.cta_note': { zh: '无需注册：第一次签名即开户，$1 演示授信。', en: 'No signup: the first signature opens the account, with a $1 demo grant.' },
+  'ld.cta_note': { zh: '无需注册：第一次签名即开户，余额从 0 开始。', en: 'No signup: the first signature opens the account at a zero balance.' },
   'ld.proof_label': { zh: '线上正在运行的字节', en: 'The bytes running live' },
   'ld.proof_pending': { zh: '读取中…', en: 'reading…' },
   'ld.proof_failed': { zh: '读不到发布证明', en: 'attestation unavailable' },

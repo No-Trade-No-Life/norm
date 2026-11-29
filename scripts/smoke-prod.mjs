@@ -43,7 +43,7 @@ console.log('1. 开户');
   const body = await response.json();
   check('login 200', response.status === 200, body);
   check('地址与本地公钥一致', body.address === address, body);
-  check('演示授信已到账', body.balance_nanos > 0, body);
+  check('开户余额为 0（不发券）', body.balance_nanos === 0, body);
 }
 
 console.log('2. 未签名与时间窗');

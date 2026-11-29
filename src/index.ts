@@ -33,8 +33,8 @@ app.route('/api/v1/pricing', pricingRoutes);
 /**
  * 登录只是「签名走通一次」：地址首次出现时由 authenticate 自动开户。
  *
- * 开户本身是行内幂等的：`principals` 的主键就是地址，授信那一条用
- * `WHERE voucher_nanos = 0` 兜住，不会开出第二个账户，也不会再发一张券。
+ * 开户本身是行内幂等的：`principals` 的主键就是地址（`INSERT OR IGNORE`），
+ * 不会开出第二个账户；开户不发券，余额从 0 开始。
  * `created` 只在真正建了新行时才是 true。
  */
 app.post('/api/v1/auth/login', async (c) => {
@@ -48,7 +48,7 @@ app.post('/api/v1/auth/login', async (c) => {
   return c.json({
     address: principal.address,
     balance_nanos: row ? availableNanos(row) : 0,
-    // 六块只增累计数一起回：开户给的是一张券，不是充值；Gas 与 Token 分开统计。
+    // 六块只增累计数一起回：开户不发券（余额从 0 开始），Gas 与 Token 分开统计。
     recharge_nanos: row?.recharge_nanos ?? 0,
     voucher_nanos: row?.voucher_nanos ?? 0,
     earn_nanos: row?.earn_nanos ?? 0,
