@@ -18,7 +18,7 @@ import {
   SunIcon,
 } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 
 import { useI18n } from '../i18n';
 import { useSidebar } from '../sidebar';
@@ -50,7 +50,7 @@ function NavEntry({ item, collapsed }: { item: NavItem; collapsed: boolean }) {
   const link = (
     <NavLink
       to={item.to}
-      end={item.to === '/'}
+      end={item.to === '/chat'}
       className={({ isActive }) =>
         cn(
           'flex h-8 items-center gap-2 rounded-lg px-2 text-sm whitespace-nowrap transition-colors',
@@ -125,14 +125,19 @@ function SidebarBody({ collapsed, onNavigate }: { collapsed: boolean; onNavigate
 
 function Brand({ collapsed }: { collapsed: boolean }) {
   const { t } = useI18n();
+  // 标记同时是「回首页」的入口：控制台里留在原处，想读介绍的人点它出去。
   return (
-    <div className={cn('flex h-12 items-center gap-2 border-b border-border px-3', collapsed && 'justify-center px-0')}>
+    <Link
+      to="/"
+      title={t('nav.landing')}
+      className={cn('flex h-12 items-center gap-2 border-b border-border px-3 transition-colors hover:bg-muted', collapsed && 'justify-center px-0')}
+    >
       <Logo className="size-7 shrink-0 text-foreground" />
       <div className={cn('min-w-0', collapsed && 'hidden')}>
         <p className="shell__brand-text truncate text-sm font-semibold leading-tight">{t('app.name')}</p>
         <p className="shell__brand-text truncate text-[10px] leading-tight text-muted-foreground">{t('app.tagline')}</p>
       </div>
-    </div>
+    </Link>
   );
 }
 

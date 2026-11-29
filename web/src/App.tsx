@@ -15,6 +15,7 @@ import { ModelsPage } from './pages/models';
 import { ProvidersPage } from './pages/providers';
 import { ChatPage } from './pages/chat';
 import { ImagesPage } from './pages/images';
+import { LandingPage } from './pages/landing';
 import { SpeechPage } from './pages/speech';
 import { TranscriptionsPage } from './pages/transcriptions';
 import { WebSearchPage } from './pages/web-search';
@@ -27,10 +28,29 @@ import { UsageLedgerPage } from './pages/usage-ledger';
 import { UsageRequestsPage } from './pages/usage-requests';
 
 /**
- * 身份就位后才允许发签名请求；登录失败时把错误留在页面顶部，
- * 不做「悄悄重试」——用户需要知道自己的地址没能开户。
+ * 首页是 LandingPage，其余全部是控制台。
+ *
+ * 这两条路径的要求正好相反：首页要给第一次来的人解释「Norm 是什么」，所以它不挂侧栏、
+ * 不等登录、不发签名请求（只读一份公开的发布证明）；控制台要求身份就位后才允许发签名请求。
+ * 把「等登录」留在控制台一侧，首页才不会先白屏一下再出现。
  */
 export function App() {
+  return (
+    <Routes>
+      <Route
+        path="/"
+        element={
+          <ErrorBoundary>
+            <LandingPage />
+          </ErrorBoundary>
+        }
+      />
+      <Route path="/*" element={<ConsoleApp />} />
+    </Routes>
+  );
+}
+
+function ConsoleApp() {
   const { t } = useI18n();
   const { identity } = useIdentity();
   const queryClient = useQueryClient();
@@ -80,7 +100,8 @@ export function App() {
             element={<ErrorBoundary>{route.element}</ErrorBoundary>}
           />
         ))}
-        <Route path="*" element={<Navigate replace to="/" />} />
+        {/* 认不出的地址落回控制台的默认页，而不是弹回「介绍页」——人在应用里，别把人送回门口。 */}
+        <Route path="*" element={<Navigate replace to="/chat" />} />
       </Routes>
     </AppShell>
   );
@@ -93,7 +114,7 @@ export function App() {
  * 增一条路由时不可能忘记挂边界。
  */
 const ROUTES: Array<{ path: string; element: ReactNode }> = [
-  { path: '/', element: <ChatPage /> },
+  { path: '/chat', element: <ChatPage /> },
   { path: '/images', element: <ImagesPage /> },
   { path: '/web-search', element: <WebSearchPage /> },
   { path: '/transcriptions', element: <TranscriptionsPage /> },
