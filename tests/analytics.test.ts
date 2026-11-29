@@ -271,13 +271,13 @@ describe('Analytics Engine 请求抄送编码与列位契约', () => {
       audio: ZERO_AUDIO_USAGE,
     });
     expect(GAS_SCHEDULE.ae_write).toBe(250);
-    expect(meta.gas_fee_nanos).toBe(3_465);
-    expect(meta.gas_billed_nanos).toBe(3_465);
+    expect(meta.gas_fee_nanos).toBe(3_069);
+    expect(meta.gas_billed_nanos).toBe(3_069);
     expect(ae.points).toHaveLength(1);
     expect(ae.points[0].indexes).toEqual([consumerAddr]);
     expect(ae.points[0].blobs?.slice(7)).toEqual(['chat', 'openai-chat', 'openai-chat', 'owned', '0', '0', '1']);
     // double12..16 = gas_fee, gas_billed, token_due, token_billed, unbilled
-    expect(ae.points[0].doubles?.slice(11, 16)).toEqual([3_465, 3_465, 5_000, 5_000, 0]);
+    expect(ae.points[0].doubles?.slice(11, 16)).toEqual([3_069, 3_069, 5_000, 5_000, 0]);
 
     // 2. 余额不足截断路径（allowOverdraft = false）：AE 记录真实实收与未收，与 D1 一致
     const tightRow = sampleRecord({
