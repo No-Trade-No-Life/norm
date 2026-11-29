@@ -33,7 +33,10 @@ publicRoutes.get('/stats', async (c) => {
        (SELECT COALESCE(SUM(gas_spend_nanos), 0) FROM principals) AS gas_spend_nanos,
        (SELECT COALESCE(SUM(token_spend_nanos), 0) FROM principals) AS token_spend_nanos,
        (SELECT COALESCE(SUM(earn_nanos), 0) FROM principals) AS earn_nanos,
-       (SELECT COALESCE(SUM(gas_spend_nanos + token_spend_nanos), 0) FROM principals) AS spend_nanos`,
+       (SELECT COALESCE(SUM(gas_spend_nanos + token_spend_nanos), 0) FROM principals) AS spend_nanos,
+       (SELECT COALESCE(SUM(recharge_nanos), 0) FROM principals) AS recharge_nanos,
+       (SELECT COALESCE(SUM(withdraw_nanos), 0) FROM principals) AS withdraw_nanos,
+       (SELECT COALESCE(SUM(MAX(recharge_nanos + earn_nanos - gas_spend_nanos - token_spend_nanos - withdraw_nanos, 0)), 0) FROM principals) AS positive_balances_nanos`,
   ).first<{
     principals: number;
     providers: number;
@@ -42,6 +45,9 @@ publicRoutes.get('/stats', async (c) => {
     token_spend_nanos: number;
     earn_nanos: number;
     spend_nanos: number;
+    recharge_nanos?: number;
+    withdraw_nanos?: number;
+    positive_balances_nanos?: number;
   }>();
 
   const response = c.json({ ...row, window_hours: null }, 200, {

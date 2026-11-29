@@ -1,4 +1,5 @@
 import { DEFAULT_MIN_BALANCE_NANOS, GAS_FLOOR_NANOS } from './gas';
+import { isValidBytes32, isValidEvmAddress, checksumAddress } from './evm';
 
 export type Env = {
   DB: D1Database;
@@ -8,6 +9,11 @@ export type Env = {
    * 设为可选以兼容单测与未启用 AE 的自部署环境。
    */
   AE?: AnalyticsEngineDataset;
+  /**
+   * 无权限 Base 代发中继 Durable Object 命名空间。
+   * 设为可选以兼容单测与尚未启用代发的环境。
+   */
+  BASE_RELAYER?: DurableObjectNamespace;
   /**
    * 转发面余额安全阈值（纳美元）：余额低于该值时在入口直接 402 拒绝，
    * 不做任何 D1 写入也不打上游。实际生效值不会低于单次最低执行 Gas（GAS_FLOOR_NANOS）。
@@ -28,12 +34,93 @@ export type Env = {
   POOL_ADMIN_ADDRESSES: string;
   /** 32 字节 base64url，只由 `wrangler secret put` 写入，不进仓库、不进 D1。 */
   NORM_MASTER_KEY: string;
+
+  // ── Base 原生 USDC 链上资金金库配置 ──────────────────────────────────────
+  /** EVM 链 ID，默认 Base 主网 8453。 */
+  BASE_CHAIN_ID?: string;
+  /** Base JSON-RPC URL，默认 https://mainnet.base.org。 */
+  BASE_RPC_URL?: string;
+  /** Base 原生 USDC 合约地址（6 位小数）。 */
+  BASE_USDC_ADDRESS?: string;
+  /** 已部署的零特权 NormVault 合约地址；留空表示链上通道尚未激活。 */
+  BASE_VAULT_ADDRESS?: string;
+  /** NormVault.SWEEPER_INIT_CODE_HASH（32 字节十六进制），用于纯离线 CREATE2 推导充值地址。 */
+  BASE_SWEEPER_INIT_CODE_HASH?: string;
+  /** NormVault.SIGNER 对应的公开 EVM 地址（用于前端展示与签发自检）。 */
+  BASE_WITHDRAW_SIGNER_ADDRESS?: string;
+  /** 区块浏览器基址（例如 https://basescan.org）。 */
+  BASE_EXPLORER_URL?: string;
+  /**
+   * 水表查询使用的区块标签：生产默认 `safe` 防极端重组；本地 Anvil 测试可设为 `latest`。
+   */
+  BASE_CONFIRMATION_TAG?: string;
+  /** 有权发起「提取站点实收 Gas 费」的 Norm 地址清单（逗号分隔）。 */
+  GAS_TREASURY_ADDRESSES?: string;
+  /** 提现支票签名私钥（32 字节 hex，对应 NormVault.SIGNER，只由 wrangler secret put 写入）。 */
+  WITHDRAW_SIGNER_KEY?: string;
+  /** 无权限代发中继的 Base ETH 钱包私钥（只付 Gas、无合约特权，只由 wrangler secret put 写入）。 */
+  RELAYER_ETH_KEY?: string;
+
   ATTEST_COMMIT: string;
   ATTEST_BUILT_AT: string;
   ATTEST_SOURCE_SHA256: string;
   ATTEST_ASSETS_SHA256: string;
   ATTEST_RUN_URL: string;
 };
+
+export type BaseVaultConfig = {
+  enabled: boolean;
+  chainId: bigint;
+  rpcUrl: string;
+  usdcAddress: string;
+  vaultAddress: string | null;
+  sweeperInitCodeHash: string | null;
+  signerAddress: string | null;
+  explorerUrl: string;
+  confirmationTag: 'safe' | 'latest';
+  withdrawSigningEnabled: boolean;
+  relayEnabled: boolean;
+};
+
+const DEFAULT_BASE_USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
+
+/** 解析 Base 链上资金金库配置；未部署合约时 `enabled` 为 false，确保线上平稳降级。 */
+export function baseVaultConfig(env: Env): BaseVaultConfig {
+  const chainRaw = (env.BASE_CHAIN_ID ?? '8453').trim();
+  const chainId = /^\d+$/.test(chainRaw) && BigInt(chainRaw) > 0n ? BigInt(chainRaw) : 8453n;
+  const rpcUrl = (env.BASE_RPC_URL ?? 'https://mainnet.base.org').trim() || 'https://mainnet.base.org';
+  const rawUsdc = (env.BASE_USDC_ADDRESS ?? DEFAULT_BASE_USDC).trim();
+  const usdcAddress = isValidEvmAddress(rawUsdc) ? checksumAddress(rawUsdc) : DEFAULT_BASE_USDC;
+  const rawVault = (env.BASE_VAULT_ADDRESS ?? '').trim();
+  const vaultAddress = isValidEvmAddress(rawVault) ? checksumAddress(rawVault) : null;
+  const rawHash = (env.BASE_SWEEPER_INIT_CODE_HASH ?? '').trim();
+  const sweeperInitCodeHash = isValidBytes32(rawHash) ? rawHash.toLowerCase() : null;
+  const rawSigner = (env.BASE_WITHDRAW_SIGNER_ADDRESS ?? '').trim();
+  const signerAddress = isValidEvmAddress(rawSigner) ? checksumAddress(rawSigner) : null;
+  const explorerUrl = ((env.BASE_EXPLORER_URL ?? 'https://basescan.org').trim() || 'https://basescan.org').replace(
+    /\/+$/,
+    '',
+  );
+  const confirmationTag = env.BASE_CONFIRMATION_TAG?.trim() === 'latest' ? 'latest' : 'safe';
+
+  const enabled = vaultAddress !== null && sweeperInitCodeHash !== null;
+  const withdrawSigningEnabled = enabled && Boolean(env.WITHDRAW_SIGNER_KEY?.trim());
+  const relayEnabled = withdrawSigningEnabled && Boolean(env.RELAYER_ETH_KEY?.trim()) && Boolean(env.BASE_RELAYER);
+
+  return {
+    enabled,
+    chainId,
+    rpcUrl,
+    usdcAddress,
+    vaultAddress,
+    sweeperInitCodeHash,
+    signerAddress,
+    explorerUrl,
+    confirmationTag,
+    withdrawSigningEnabled,
+    relayEnabled,
+  };
+}
 
 /** 转发面入口安全余额阈值：缺省 10,000 纳美元，且绝不低于最低完整执行 Gas。 */
 export function minBalanceNanos(env: Env): number {
@@ -52,11 +139,19 @@ export function affinityTtlSeconds(env: Env): number {
   return Number.isFinite(ttl) && ttl > 0 ? ttl : 604_800;
 }
 
-/** 这个地址能不能往公共池里放上游。 */
-export function canOwnPool(env: Env, address: string): boolean {
-  return (env.POOL_ADMIN_ADDRESSES ?? '')
+function parseAddressList(raw: string | undefined): string[] {
+  return (raw ?? '')
     .split(',')
     .map((entry) => entry.trim())
-    .filter((entry) => entry.length > 0)
-    .includes(address);
+    .filter((entry) => entry.length > 0);
+}
+
+/** 这个地址能不能往公共池里放上游。 */
+export function canOwnPool(env: Env, address: string): boolean {
+  return parseAddressList(env.POOL_ADMIN_ADDRESSES).includes(address);
+}
+
+/** 这个地址能不能发起「提取站点实收 Gas 费」。 */
+export function canWithdrawGas(env: Env, address: string): boolean {
+  return parseAddressList(env.GAS_TREASURY_ADDRESSES).includes(address);
 }

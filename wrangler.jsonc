@@ -28,6 +28,24 @@
     }
   ],
 
+  // 无权限 Base 代发中继：单实例 Durable Object 串行分配 Relayer Nonce、广播 EIP-712 提现支票、
+  // 金库现金不足时单笔原子 sweepAndWithdraw 归集并出金、通过 alarm 追踪链上回执确认。
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "BASE_RELAYER",
+        "class_name": "BaseRelayerDO"
+      }
+    ]
+  },
+
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["BaseRelayerDO"]
+    }
+  ],
+
   // 请求级分析抄送（Workers Analytics Engine，90 天滚动保留）：
   // 面向用户级与全站级聚合分析，避免给 D1 `requests` 表加二级索引或全表扫描；
   // 单次写入按列表价 250 纳美元计入动态 Gas（见 src/gas.ts）。
@@ -50,6 +68,18 @@
     // 地址是 Ed25519 公钥，不是秘密；但它决定「谁能让全站用自己的密钥」，所以是显式清单。
     // 这一条是站点主账户：池子里的上游都用它的密钥付钱、替全站兜底。
     "POOL_ADMIN_ADDRESSES": "75A9RSbK1rvZUQ1ZA8Wp247AwutTJhUdTJ9dt77YtkY5",
+    // 链上资金金库配置（Base 原生 USDC · 零特权 NormVault）：
+    // BASE_VAULT_ADDRESS 与 BASE_SWEEPER_INIT_CODE_HASH 留空时链上接口优雅降级为「未激活」，
+    // 主网部署 NormVault 合约并配置 WITHDRAW_SIGNER_KEY / RELAYER_ETH_KEY Secret 后即刻生效。
+    "BASE_CHAIN_ID": "8453",
+    "BASE_RPC_URL": "https://mainnet.base.org",
+    "BASE_USDC_ADDRESS": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "BASE_VAULT_ADDRESS": "",
+    "BASE_SWEEPER_INIT_CODE_HASH": "",
+    "BASE_WITHDRAW_SIGNER_ADDRESS": "",
+    "BASE_EXPLORER_URL": "https://basescan.org",
+    // 有权发起「提取站点实收 Gas 费」的地址（受守恒式严格限制，绝不挪用用户余额，且公开记账）。
+    "GAS_TREASURY_ADDRESSES": "75A9RSbK1rvZUQ1ZA8Wp247AwutTJhUdTJ9dt77YtkY5",
     // 可信发布证明：CI 在 deploy 时用 --var 覆盖，公开在 /api/v1/attestation。
     "ATTEST_COMMIT": "dev",
     "ATTEST_BUILT_AT": "dev",

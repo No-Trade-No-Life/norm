@@ -87,6 +87,12 @@ pnpm exec wrangler d1 execute norm --remote --config wrangler.jsonc \
 | `MIN_BALANCE_NANOS` | `10000` | 转发面入口安全余额阈值（纳美元）；低于此值直接 402 拒单，0 D1 写、0 上游请求。动态 Gas 单价表在 `src/gas.ts` 中 |
 | `SIGNATURE_WINDOW_SECONDS` | `60` | 签名时间窗（秒），超出窗口一律 `401 timestamp_out_of_window` |
 | `NORM_MASTER_KEY` | 无默认 | **Worker secret**，AES-256-GCM 封装上游提供商密钥用的 32 字节密钥 |
+| `BASE_VAULT_ADDRESS` | 空（未激活） | 已部署的零特权 `NormVault` 合约地址（见 `docs/vault.md`） |
+| `BASE_SWEEPER_INIT_CODE_HASH` | 空（未激活） | `NormVault.SWEEPER_INIT_CODE_HASH`，用于离线 `CREATE2` 推导充值地址 |
+| `BASE_WITHDRAW_SIGNER_ADDRESS` | 空 | `NormVault.SIGNER` 公开地址（前端展示与签发自检） |
+| `GAS_TREASURY_ADDRESSES` | 站点主地址 | 允许发起站点实收 Gas 提取的 Norm 地址清单（受守恒式限制，公开记账） |
+| `WITHDRAW_SIGNER_KEY` | 无默认 | **Worker secret**，对应 `NormVault.SIGNER` 的 32 字节 secp256k1 支票签发私钥 |
+| `RELAYER_ETH_KEY` | 无默认 | **Worker secret**，无权限 Base 代发中继钱包私钥（仅付 Gas，无合约特权） |
 
 `ATTEST_*` 由发布流程用 `--var` 覆盖，不要手改。
 

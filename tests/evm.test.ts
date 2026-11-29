@@ -1,0 +1,136 @@
+import { describe, expect, it } from 'vitest';
+import { ed25519 } from '@noble/curves/ed25519.js';
+import { base58 } from '../src/ids';
+import {
+  checksumAddress,
+  computeCreate2Address,
+  decodeBool,
+  decodeDepositState,
+  decodeUint256,
+  encodeBalanceOfCall,
+  encodeDepositStateCall,
+  encodeSweepAndWithdrawCall,
+  encodeSweepBatchCall,
+  encodeUsedCall,
+  encodeWithdrawCall,
+  evmAddressFromPrivateKey,
+  hexToBytes,
+  keccak256Hex,
+  normAddressToBytes32,
+  normalizeEvmAddress,
+  recoverWithdrawalSigner,
+  rlpEncode,
+  signEip1559Transaction,
+  signWithdrawalVoucher,
+} from '../src/evm';
+
+// Foundry Anvil 默认测试账户 #0（公开已知，仅用于单测）
+const ANVIL_KEY_0 = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
+const ANVIL_ADDR_0 = '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266';
+
+describe('EVM 基础编码与地址校验', () => {
+  it('EIP-55 校验和与归一化能拦截抄错大小写的地址', () => {
+    const lower = '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913';
+    const expected = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
+    expect(checksumAddress(lower)).toBe(expected);
+    expect(normalizeEvmAddress(lower)).toBe(expected);
+    expect(normalizeEvmAddress(expected)).toBe(expected);
+    expect(normalizeEvmAddress(lower.toUpperCase().replace('0X', '0x'))).toBe(expected);
+    // 篡改一位混合大小写校验和 → 必须拒绝
+    const badChecksum = expected.slice(0, 2) + expected[2]!.toUpperCase() + expected.slice(3).replace('C', 'c');
+    expect(normalizeEvmAddress(badChecksum)).toBeNull();
+    expect(normalizeEvmAddress('0x1234')).toBeNull();
+  });
+
+  it('从 secp256k1 私钥推导的地址与 Anvil #0 完全一致', () => {
+    expect(evmAddressFromPrivateKey(ANVIL_KEY_0)).toBe(ANVIL_ADDR_0);
+  });
+
+  it('Norm Ed25519 公钥（base58）与 bytes32 转换长度严格 32 字节', () => {
+    const priv = new Uint8Array(32).fill(7);
+    const pub = ed25519.getPublicKey(priv);
+    const normAddr = base58.encode(pub);
+    const hex = normAddressToBytes32(normAddr);
+    expect(hex).toMatch(/^0x[0-9a-f]{64}$/);
+    expect(hexToBytes(hex)).toEqual(pub);
+  });
+
+  it('CREATE2 推导满足确定性且符合标准 EIP-1014 公式', () => {
+    const vault = '0x0000000000000000000000000000000000000001';
+    const salt = '0x' + '11'.repeat(32);
+    const initCodeHash = '0x' + '22'.repeat(32);
+    const a1 = computeCreate2Address(vault, salt, initCodeHash);
+    const a2 = computeCreate2Address(vault, salt, initCodeHash);
+    expect(a1).toBe(a2);
+    expect(a1).toBe(checksumAddress(a1));
+    const other = computeCreate2Address(vault, '0x' + '12'.repeat(32), initCodeHash);
+    expect(other).not.toBe(a1);
+  });
+});
+
+describe('ABI 编码 / 解码与 EIP-712 支票', () => {
+  it('函数选择器与 ABI 布局符合 Solidity 规范', () => {
+    expect(encodeBalanceOfCall(ANVIL_ADDR_0).slice(0, 10)).toBe('0x70a08231');
+    expect(encodeDepositStateCall('0x' + 'aa'.repeat(32)).length).toBe(2 + 8 + 64);
+    expect(encodeUsedCall('0x' + 'bb'.repeat(32)).length).toBe(2 + 8 + 64);
+
+    const batchData = encodeSweepBatchCall(['0x' + '11'.repeat(32), '0x' + '22'.repeat(32)]);
+    // 4B selector + 32B offset + 32B length + 2*32B items = 132B = 264 hex chars
+    expect(batchData.length).toBe(2 + 264);
+
+    const fakeSig = '0x' + '33'.repeat(64) + '1b';
+    const withdrawData = encodeWithdrawCall('0x' + '44'.repeat(32), ANVIL_ADDR_0, 1_500_000n, fakeSig);
+    // 4 + 4*32 + 32(len) + 96(padded sig) = 260B = 520 hex chars
+    expect(withdrawData.length).toBe(2 + 520);
+
+    const sawData = encodeSweepAndWithdrawCall(
+      ['0x' + '11'.repeat(32)],
+      '0x' + '44'.repeat(32),
+      ANVIL_ADDR_0,
+      1_500_000n,
+      fakeSig,
+    );
+    // 4 + 5*32(head) + 32(arr len) + 32(1 elem) + 32(sig len) + 96(padded sig) = 356B = 712 hex chars
+    expect(sawData.length).toBe(2 + 712);
+
+    expect(decodeUint256('0x' + (123456n).toString(16).padStart(64, '0'))).toBe(123456n);
+    expect(decodeBool('0x' + '0'.repeat(63) + '1')).toBe(true);
+    expect(decodeBool('0x' + '0'.repeat(64))).toBe(false);
+    expect(
+      decodeDepositState(
+        '0x' + (5_000_000n).toString(16).padStart(64, '0') + (2_500_000n).toString(16).padStart(64, '0'),
+      ),
+    ).toEqual({ sweptTotal: 5_000_000n, unsweptBalance: 2_500_000n });
+  });
+
+  it('EIP-712 支票签名可正确恢复出 SIGNER 且篡改任意字段后恢复失败', () => {
+    const params = {
+      chainId: 8453n,
+      vaultAddress: '0x1111111111111111111111111111111111111111',
+      withdrawIdHex: keccak256Hex('norm:withdraw:test-1'),
+      recipient: '0x2222222222222222222222222222222222222222',
+      amountUsdcRaw: 12_345_000n,
+    };
+    const sig = signWithdrawalVoucher(ANVIL_KEY_0, params);
+    expect(hexToBytes(sig).length).toBe(65);
+    expect(recoverWithdrawalSigner(sig, params)).toBe(ANVIL_ADDR_0);
+    // 篡改金额后签名人不再匹配
+    expect(recoverWithdrawalSigner(sig, { ...params, amountUsdcRaw: 12_345_001n })).not.toBe(ANVIL_ADDR_0);
+  });
+
+  it('RLP 与 EIP-1559 交易签名产出 0x02 前缀原始交易与匹配哈希', () => {
+    expect(rlpEncode(new Uint8Array([0x7f]))).toEqual(new Uint8Array([0x7f]));
+    expect(rlpEncode(new Uint8Array([]))).toEqual(new Uint8Array([0x80]));
+    const { rawTx, txHash } = signEip1559Transaction(ANVIL_KEY_0, {
+      chainId: 8453n,
+      nonce: 0n,
+      maxPriorityFeePerGas: 1_000_000n,
+      maxFeePerGas: 2_000_000_000n,
+      gasLimit: 120_000n,
+      to: ANVIL_ADDR_0,
+      data: '0x',
+    });
+    expect(rawTx.startsWith('0x02')).toBe(true);
+    expect(txHash).toBe(keccak256Hex(hexToBytes(rawTx)));
+  });
+});

@@ -1,0 +1,715 @@
+/**
+ * Norm 链上资金金库业务层（Base 原生 USDC · CREATE2 无私钥充值 + 单调水表 + 无权限代发/自领提现）。
+ *
+ * 账本不变量：
+ *   1. 入金：水表 `cumulative = totalDeposited[pk] + USDC.balanceOf(depositAddress(pk))` 在同一区块快照内单调不减。
+ *      通过 `deposit_watermarks(address, rail)` 上的乐观锁 `WHERE synced_usdc_raw = ?` 保证每笔增量只入账一次。
+ *   2. 出金：永远不允许透支（无视测试期 `ALLOW_OVERDRAFT`）。
+ *      代发提现收固定代发费（$0.01）记入 `gas_spend_nanos`，净额记入 `withdraw_nanos` 并签发永久 EIP-712 支票；
+ *      用户随时可取回原始支票在链上自领逃生，Norm 无法冻结或撤回已签发支票。
+ *   3. 站点实收 Gas 提取守恒式：
+ *        withdrawable_gas = (Σrecharge - Σuser_withdraw) - Σmax(available, 0) - Σgas_withdrawals
+ *      单条 SQL 原子校验入库，自动剔除测试期透支负余额缺口，绝不挪用任何用户正余额。
+ */
+import { baseVaultConfig, canWithdrawGas, type BaseVaultConfig, type Env } from './env';
+import {
+  BaseRpcClient,
+  computeCreate2Address,
+  evmAddressFromPrivateKey,
+  keccak256Hex,
+  normAddressToBytes32,
+  normalizeEvmAddress,
+  signWithdrawalVoucher,
+} from './evm';
+import { fail } from './http';
+import { nowSeconds, randomToken, uuidv7 } from './ids';
+import { logError } from './log';
+import { availableNanos, findPrincipal, type PrincipalCounters } from './store';
+
+export const BASE_USDC_RAIL = 'base-usdc';
+
+/** 1 USDC 最小单位（1e-6 USD）= 1,000 纳美元（1e-9 USD），精确整数换算。 */
+export const USDC_RAW_TO_NANOS = 1_000;
+
+/** 代发直提（含交易所直提）固定代发费：$0.01 = 10,000,000 nUSD。 */
+export const RELAY_FEE_NANOS = 10_000_000;
+
+/** 代发提现最低总额：$0.10（扣 $0.01 代发费后净提至少 $0.09）。 */
+export const MIN_RELAY_WITHDRAW_NANOS = 100_000_000;
+
+/** 自领提现最低总额：$0.01（0 手续费）。 */
+export const MIN_SELF_WITHDRAW_NANOS = 10_000_000;
+
+/** 顺手异步攒批归集的触发阈值：$50（50,000,000 raw）。 */
+export const AUTO_SWEEP_THRESHOLD_RAW = 50_000_000n;
+
+const ZERO_EVM_ADDRESS = '0x0000000000000000000000000000000000000000';
+const MAX_SAFE_USDC_RAW = BigInt(Math.floor(Number.MAX_SAFE_INTEGER / USDC_RAW_TO_NANOS));
+
+export type WithdrawalMode = 'relay' | 'self';
+export type WithdrawalStatus = 'pending' | 'submitted' | 'confirmed' | 'self_claim' | 'failed';
+
+export type WithdrawalRow = {
+  id: string;
+  withdraw_id_hex: string;
+  address: string;
+  rail: string;
+  mode: WithdrawalMode;
+  recipient: string;
+  gross_nanos: number;
+  relay_fee_nanos: number;
+  net_usdc_raw: number;
+  voucher_sig: string;
+  status: WithdrawalStatus;
+  tx_hash: string | null;
+  last_error: string | null;
+  created_at: number;
+  updated_at: number;
+};
+
+export type GasWithdrawalRow = {
+  id: string;
+  withdraw_id_hex: string;
+  requested_by: string;
+  rail: string;
+  mode: WithdrawalMode;
+  recipient: string;
+  amount_nanos: number;
+  net_usdc_raw: number;
+  voucher_sig: string;
+  status: WithdrawalStatus;
+  tx_hash: string | null;
+  last_error: string | null;
+  created_at: number;
+  updated_at: number;
+};
+
+export type ReserveSnapshot = {
+  total_recharge_nanos: number;
+  total_user_withdraw_nanos: number;
+  total_gas_spend_nanos: number;
+  positive_balances_nanos: number;
+  overdraft_deficit_nanos: number;
+  total_gas_withdrawn_nanos: number;
+  withdrawable_gas_nanos: number;
+  expected_onchain_usdc_nanos: number;
+  total_unswept_usdc_raw: number;
+};
+
+export type DepositSyncResult = {
+  rail: string;
+  deposit_address: string;
+  swept_usdc_raw: number;
+  unswept_usdc_raw: number;
+  cumulative_usdc_raw: number;
+  synced_usdc_raw: number;
+  credited_nanos: number;
+  balance_nanos: number;
+  should_trigger_sweep: boolean;
+};
+
+function requireVaultEnabled(env: Env): BaseVaultConfig & { vaultAddress: string; sweeperInitCodeHash: string } {
+  const cfg = baseVaultConfig(env);
+  if (!cfg.enabled || !cfg.vaultAddress || !cfg.sweeperInitCodeHash) {
+    fail(503, 'vault_not_configured', 'Base USDC 链上资金通道尚未激活（合约地址未配置）');
+  }
+  return { ...cfg, vaultAddress: cfg.vaultAddress, sweeperInitCodeHash: cfg.sweeperInitCodeHash };
+}
+
+function requireWithdrawSigner(env: Env): {
+  cfg: BaseVaultConfig & { vaultAddress: string; sweeperInitCodeHash: string };
+  signerKey: string;
+  signerAddress: string;
+} {
+  const cfg = requireVaultEnabled(env);
+  const signerKey = env.WITHDRAW_SIGNER_KEY?.trim() ?? '';
+  if (!signerKey) {
+    fail(503, 'withdraw_signer_not_configured', '提现签名密钥尚未配置，暂无法签发链上支票');
+  }
+  const derivedAddress = evmAddressFromPrivateKey(signerKey);
+  if (cfg.signerAddress && derivedAddress !== cfg.signerAddress) {
+    fail(500, 'withdraw_signer_mismatch', '提现签名密钥与公开配置的合约 SIGNER 地址不一致，已拒绝签发');
+  }
+  return { cfg, signerKey, signerAddress: derivedAddress };
+}
+
+/** 根据用户 Norm 公钥（base58）离线确定性推导 Base 专属充值地址。 */
+export function deriveUserBaseDepositAddress(env: Env, normAddress: string): string | null {
+  const cfg = baseVaultConfig(env);
+  if (!cfg.enabled || !cfg.vaultAddress || !cfg.sweeperInitCodeHash) return null;
+  const pubkeyBytes32 = normAddressToBytes32(normAddress);
+  return computeCreate2Address(cfg.vaultAddress, pubkeyBytes32, cfg.sweeperInitCodeHash);
+}
+
+/** 校验 EVM 收款地址，拒绝非法格式、错误 EIP-55 校验和与全零黑洞地址。 */
+export function parseRecipientAddress(raw: unknown): string {
+  if (typeof raw !== 'string') {
+    fail(400, 'invalid_recipient', '收款地址必须是 0x 开头的 42 位 EVM 地址');
+  }
+  const normalized = normalizeEvmAddress(raw);
+  if (!normalized) {
+    fail(400, 'invalid_recipient', '收款地址格式无效或 EIP-55 校验和不匹配，请仔细核对后再提交');
+  }
+  if (normalized === ZERO_EVM_ADDRESS) {
+    fail(400, 'invalid_recipient', '不能向全零地址提现');
+  }
+  return normalized;
+}
+
+/** 校验提现金额（整数纳美元且为 1,000 的整数倍，精确对应 6 位小数 USDC）。 */
+export function parseUsdcNanosAmount(raw: unknown, minNanos: number): number {
+  const value = typeof raw === 'number' ? raw : Number(raw);
+  if (!Number.isSafeInteger(value) || value <= 0) {
+    fail(400, 'invalid_amount', '金额必须是正整数纳美元');
+  }
+  if (value % USDC_RAW_TO_NANOS !== 0) {
+    fail(400, 'invalid_amount_precision', 'USDC 最小精度为 1e-6（1,000 nUSD），金额必须是 1,000 nUSD 的整数倍');
+  }
+  if (value < minNanos) {
+    fail(400, 'amount_too_small', `金额低于最低限额（最低 $${(minNanos / 1e9).toFixed(2)}）`);
+  }
+  return value;
+}
+
+/**
+ * 同步用户的 Base USDC 充值水表：单次 eth_call 读出 (已归集累计, 当前未归集余额)，
+ * 将增量部分通过 D1 乐观锁原子入账到 `principals.recharge_nanos` 与 `ledger`。
+ */
+export async function syncBaseDeposit(
+  env: Env,
+  address: string,
+  options: { rpc?: BaseRpcClient } = {},
+): Promise<DepositSyncResult> {
+  const cfg = requireVaultEnabled(env);
+  const pubkeyBytes32 = normAddressToBytes32(address);
+  const depositAddress = computeCreate2Address(cfg.vaultAddress, pubkeyBytes32, cfg.sweeperInitCodeHash);
+  const rpc = options.rpc ?? new BaseRpcClient(cfg.rpcUrl);
+
+  const { sweptTotal, unsweptBalance } = await rpc.getDepositState(
+    cfg.vaultAddress,
+    pubkeyBytes32,
+    cfg.confirmationTag,
+  );
+  const cumulativeRaw = sweptTotal + unsweptBalance;
+  if (cumulativeRaw > MAX_SAFE_USDC_RAW) {
+    fail(500, 'deposit_overflow', '链上累计充值金额超出安全整数范围');
+  }
+
+  const cumulativeNum = Number(cumulativeRaw);
+  const unsweptNum = Number(unsweptBalance);
+  const sweptNum = Number(sweptTotal);
+  const now = nowSeconds();
+  const countersSql = 'recharge_nanos, earn_nanos, gas_spend_nanos, token_spend_nanos, withdraw_nanos';
+
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    let wm = await env.DB.prepare(
+      'SELECT synced_usdc_raw, unswept_usdc_raw FROM deposit_watermarks WHERE address = ? AND rail = ?',
+    )
+      .bind(address, BASE_USDC_RAIL)
+      .first<{ synced_usdc_raw: number; unswept_usdc_raw: number }>();
+
+    if (!wm) {
+      await env.DB.prepare(
+        `INSERT OR IGNORE INTO deposit_watermarks (address, rail, synced_usdc_raw, unswept_usdc_raw, updated_at)
+         VALUES (?, ?, 0, 0, ?)`,
+      )
+        .bind(address, BASE_USDC_RAIL, now)
+        .run();
+      wm = (await env.DB.prepare(
+        'SELECT synced_usdc_raw, unswept_usdc_raw FROM deposit_watermarks WHERE address = ? AND rail = ?',
+      )
+        .bind(address, BASE_USDC_RAIL)
+        .first<{ synced_usdc_raw: number; unswept_usdc_raw: number }>()) ?? {
+        synced_usdc_raw: 0,
+        unswept_usdc_raw: 0,
+      };
+    }
+
+    if (cumulativeNum <= wm.synced_usdc_raw) {
+      // 无新充值：仅当未归集余额变化（例如刚被归集）时才写库，避免轮询造成 D1 写放大。
+      if (wm.unswept_usdc_raw !== unsweptNum) {
+        await env.DB.prepare(
+          'UPDATE deposit_watermarks SET unswept_usdc_raw = ?, updated_at = ? WHERE address = ? AND rail = ?',
+        )
+          .bind(unsweptNum, now, address, BASE_USDC_RAIL)
+          .run();
+      }
+      const principal = await findPrincipal(env, address);
+      return {
+        rail: BASE_USDC_RAIL,
+        deposit_address: depositAddress,
+        swept_usdc_raw: sweptNum,
+        unswept_usdc_raw: unsweptNum,
+        cumulative_usdc_raw: cumulativeNum,
+        synced_usdc_raw: wm.synced_usdc_raw,
+        credited_nanos: 0,
+        balance_nanos: availableNanos(principal),
+        should_trigger_sweep: cfg.relayEnabled && unsweptBalance >= AUTO_SWEEP_THRESHOLD_RAW,
+      };
+    }
+
+    const deltaRaw = cumulativeNum - wm.synced_usdc_raw;
+    const deltaNanos = deltaRaw * USDC_RAW_TO_NANOS;
+
+    // 乐观锁抢占这段增量：只有 synced_usdc_raw 仍等于旧水表的那个请求能成功推进。
+    const claim = await env.DB.prepare(
+      `UPDATE deposit_watermarks
+          SET synced_usdc_raw = ?, unswept_usdc_raw = ?, updated_at = ?
+        WHERE address = ? AND rail = ? AND synced_usdc_raw = ?`,
+    )
+      .bind(cumulativeNum, unsweptNum, now, address, BASE_USDC_RAIL, wm.synced_usdc_raw)
+      .run();
+
+    if ((claim.meta?.changes ?? 0) === 0) {
+      continue;
+    }
+
+    const updated = await env.DB.prepare(
+      `UPDATE principals
+          SET recharge_nanos = recharge_nanos + ?
+        WHERE address = ?
+        RETURNING ${countersSql}`,
+    )
+      .bind(deltaNanos, address)
+      .first<PrincipalCounters>();
+    if (!updated) {
+      throw new Error(`入账失败：账户不存在 ${address}`);
+    }
+    const nextAvail = availableNanos(updated);
+    await env.DB.prepare(
+      `INSERT INTO ledger (id, address, kind, amount_nanos, available_after_nanos, created_at)
+       VALUES (?, ?, 'recharge', ?, ?, ?)`,
+    )
+      .bind(randomToken(), address, deltaNanos, nextAvail, now)
+      .run();
+
+    return {
+      rail: BASE_USDC_RAIL,
+      deposit_address: depositAddress,
+      swept_usdc_raw: sweptNum,
+      unswept_usdc_raw: unsweptNum,
+      cumulative_usdc_raw: cumulativeNum,
+      synced_usdc_raw: cumulativeNum,
+      credited_nanos: deltaNanos,
+      balance_nanos: nextAvail,
+      should_trigger_sweep: cfg.relayEnabled && unsweptBalance >= AUTO_SWEEP_THRESHOLD_RAW,
+    };
+  }
+
+  fail(409, 'sync_conflict', '充值水表并发更新冲突，请稍后重试');
+}
+
+/** 构造用户/站点的永久 EIP-712 提现支票载荷（前端与链上自领均可直接核验与提交）。 */
+export function buildVoucherPayload(
+  cfg: BaseVaultConfig,
+  row: { withdraw_id_hex: string; recipient: string; net_usdc_raw: number; voucher_sig: string },
+) {
+  return {
+    chain_id: Number(cfg.chainId),
+    vault_address: cfg.vaultAddress,
+    usdc_address: cfg.usdcAddress,
+    withdraw_id: row.withdraw_id_hex,
+    recipient: row.recipient,
+    amount_usdc_raw: String(row.net_usdc_raw),
+    signature: row.voucher_sig,
+  };
+}
+
+/** 通知无权限代发中继 DO 提交或检查一笔提现。 */
+export async function dispatchRelayerSubmit(
+  env: Env,
+  table: 'withdrawals' | 'gas_withdrawals',
+  id: string,
+): Promise<{ status: WithdrawalStatus; tx_hash: string | null; last_error: string | null } | null> {
+  if (!env.BASE_RELAYER) return null;
+  const cfg = baseVaultConfig(env);
+  try {
+    const stub = env.BASE_RELAYER.get(env.BASE_RELAYER.idFromName(`base-${cfg.chainId.toString()}`));
+    const res = await stub.fetch('https://relayer.internal/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ table, id }),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as { status: WithdrawalStatus; tx_hash: string | null; last_error: string | null };
+  } catch (error) {
+    logError('relayer_dispatch_failed', error, { table, id });
+    return null;
+  }
+}
+
+/** 通知无权限代发中继 DO 顺手攒批归集未归集地址（fire-and-forget）。 */
+export async function dispatchRelayerSweep(env: Env): Promise<void> {
+  if (!env.BASE_RELAYER) return;
+  const cfg = baseVaultConfig(env);
+  try {
+    const stub = env.BASE_RELAYER.get(env.BASE_RELAYER.idFromName(`base-${cfg.chainId.toString()}`));
+    await stub.fetch('https://relayer.internal/sweep', { method: 'POST' });
+  } catch (error) {
+    logError('relayer_sweep_dispatch_failed', error);
+  }
+}
+
+/**
+ * 发起用户提现：
+ *   - 永远不允许透支（即使测试期 `ALLOW_OVERDRAFT = true`，提现仍严格校验 `available >= amount_nanos`）；
+ *   - `relay` 模式扣 `$0.01` 代发费计入 `gas_spend_nanos`，净额计入 `withdraw_nanos` 并自动代发（支持直提交易所）；
+ *   - `self` 模式 0 手续费，直接返回永久 EIP-712 支票由用户钱包自领。
+ */
+export async function createUserWithdrawal(
+  env: Env,
+  address: string,
+  input: { recipient: unknown; amount_nanos: unknown; mode?: unknown },
+): Promise<{ withdrawal: WithdrawalRow; balance_nanos: number }> {
+  const { cfg, signerKey } = requireWithdrawSigner(env);
+  const mode: WithdrawalMode = input.mode === 'self' ? 'self' : input.mode === undefined || input.mode === 'relay' ? 'relay' : fail(400, 'invalid_mode', '提现模式只能是 relay（代发直提）或 self（钱包自领）');
+
+  if (mode === 'relay' && !cfg.relayEnabled) {
+    fail(503, 'relayer_not_configured', '当前未启用代发中继，请选择「钱包自领（self）」模式零手续费提现');
+  }
+
+  const recipient = parseRecipientAddress(input.recipient);
+  const minNanos = mode === 'relay' ? MIN_RELAY_WITHDRAW_NANOS : MIN_SELF_WITHDRAW_NANOS;
+  const grossNanos = parseUsdcNanosAmount(input.amount_nanos, minNanos);
+  const relayFeeNanos = mode === 'relay' ? RELAY_FEE_NANOS : 0;
+  const netNanos = grossNanos - relayFeeNanos;
+  if (netNanos <= 0 || netNanos % USDC_RAW_TO_NANOS !== 0) {
+    fail(400, 'amount_too_small', '扣除代发费后净提现金额必须大于 0');
+  }
+  const netUsdcRaw = netNanos / USDC_RAW_TO_NANOS;
+  const countersSql = 'recharge_nanos, earn_nanos, gas_spend_nanos, token_spend_nanos, withdraw_nanos';
+
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const current = await env.DB.prepare(`SELECT ${countersSql} FROM principals WHERE address = ?`)
+      .bind(address)
+      .first<PrincipalCounters>();
+    if (!current) fail(404, 'principal_not_found', '账户不存在');
+
+    const avail = availableNanos(current);
+    if (avail < grossNanos) {
+      fail(
+        402,
+        'insufficient_balance',
+        `可用余额不足：本次提现需要 $${(grossNanos / 1e9).toFixed(4)}，当前可用 $${(Math.max(avail, 0) / 1e9).toFixed(4)}`,
+      );
+    }
+
+    // 乐观锁扣账：盯住全部减项累计数，彻底杜绝并发双提。
+    const updated = await env.DB.prepare(
+      `UPDATE principals
+          SET withdraw_nanos = withdraw_nanos + ?,
+              gas_spend_nanos = gas_spend_nanos + ?
+        WHERE address = ?
+          AND gas_spend_nanos = ?
+          AND token_spend_nanos = ?
+          AND withdraw_nanos = ?
+        RETURNING ${countersSql}`,
+    )
+      .bind(
+        netNanos,
+        relayFeeNanos,
+        address,
+        current.gas_spend_nanos,
+        current.token_spend_nanos,
+        current.withdraw_nanos,
+      )
+      .first<PrincipalCounters>();
+
+    if (!updated) continue;
+
+    const now = nowSeconds();
+    const id = uuidv7();
+    const withdrawIdHex = keccak256Hex(`norm:withdraw:${id}`);
+    const voucherSig = signWithdrawalVoucher(signerKey, {
+      chainId: cfg.chainId,
+      vaultAddress: cfg.vaultAddress,
+      withdrawIdHex,
+      recipient,
+      amountUsdcRaw: BigInt(netUsdcRaw),
+    });
+    const initialStatus: WithdrawalStatus = mode === 'relay' ? 'pending' : 'self_claim';
+    const nextBalance = availableNanos(updated);
+
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO withdrawals
+           (id, withdraw_id_hex, address, rail, mode, recipient, gross_nanos, relay_fee_nanos, net_usdc_raw,
+            voucher_sig, status, tx_hash, last_error, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)`,
+      ).bind(
+        id,
+        withdrawIdHex,
+        address,
+        BASE_USDC_RAIL,
+        mode,
+        recipient,
+        grossNanos,
+        relayFeeNanos,
+        netUsdcRaw,
+        voucherSig,
+        initialStatus,
+        now,
+        now,
+      ),
+      env.DB.prepare(
+        `INSERT INTO ledger (id, address, kind, amount_nanos, available_after_nanos, created_at)
+         VALUES (?, ?, 'withdraw', ?, ?, ?)`,
+      ).bind(randomToken(), address, netNanos, nextBalance, now),
+    ]);
+
+    const row: WithdrawalRow = {
+      id,
+      withdraw_id_hex: withdrawIdHex,
+      address,
+      rail: BASE_USDC_RAIL,
+      mode,
+      recipient,
+      gross_nanos: grossNanos,
+      relay_fee_nanos: relayFeeNanos,
+      net_usdc_raw: netUsdcRaw,
+      voucher_sig: voucherSig,
+      status: initialStatus,
+      tx_hash: null,
+      last_error: null,
+      created_at: now,
+      updated_at: now,
+    };
+
+    if (mode === 'relay') {
+      const relayed = await dispatchRelayerSubmit(env, 'withdrawals', id);
+      if (relayed) {
+        row.status = relayed.status;
+        row.tx_hash = relayed.tx_hash;
+        row.last_error = relayed.last_error;
+      }
+    }
+
+    return { withdrawal: row, balance_nanos: nextBalance };
+  }
+
+  fail(409, 'withdraw_conflict', '账户余额并发变动，请重试提现');
+}
+
+/** 刷新单笔用户提现状态（自领支票查链上 used；代发提现唤醒中继查回执或重试）。 */
+export async function refreshUserWithdrawal(
+  env: Env,
+  address: string,
+  id: string,
+  options: { rpc?: BaseRpcClient } = {},
+): Promise<WithdrawalRow> {
+  const row = await env.DB.prepare('SELECT * FROM withdrawals WHERE id = ? AND address = ?')
+    .bind(id, address)
+    .first<WithdrawalRow>();
+  if (!row) fail(404, 'withdrawal_not_found', '未找到这笔提现记录');
+  if (row.status === 'confirmed') return row;
+
+  const cfg = requireVaultEnabled(env);
+  if (row.mode === 'self') {
+    const rpc = options.rpc ?? new BaseRpcClient(cfg.rpcUrl);
+    const used = await rpc.isWithdrawalUsed(cfg.vaultAddress, row.withdraw_id_hex);
+    if (used) {
+      const now = nowSeconds();
+      await env.DB.prepare("UPDATE withdrawals SET status = 'confirmed', updated_at = ? WHERE id = ?")
+        .bind(now, row.id)
+        .run();
+      return { ...row, status: 'confirmed', updated_at: now };
+    }
+    return row;
+  }
+
+  await dispatchRelayerSubmit(env, 'withdrawals', row.id);
+  const refreshed = await env.DB.prepare('SELECT * FROM withdrawals WHERE id = ? AND address = ?')
+    .bind(id, address)
+    .first<WithdrawalRow>();
+  return refreshed ?? row;
+}
+
+/** 列出当前用户的提现记录（按最新倒序）。 */
+export async function listUserWithdrawals(env: Env, address: string, limit = 50): Promise<WithdrawalRow[]> {
+  const safeLimit = Math.min(Math.max(Math.floor(limit), 1), 200);
+  const { results } = await env.DB.prepare(
+    'SELECT * FROM withdrawals WHERE address = ? ORDER BY id DESC LIMIT ?',
+  )
+    .bind(address, safeLimit)
+    .all<WithdrawalRow>();
+  return results;
+}
+
+/**
+ * 全站公开验资聚合数（直接从 D1 聚合计算，透明可核对）：
+ *   withdrawable_gas = max(0, (Σrecharge - Σuser_withdraw) - Σmax(available, 0) - Σgas_withdrawals)
+ */
+export async function getReserveSnapshot(env: Env): Promise<ReserveSnapshot> {
+  const [pRow, gRow, wRow] = await Promise.all([
+    env.DB.prepare(
+      `SELECT
+         COALESCE(SUM(recharge_nanos), 0) AS total_recharge_nanos,
+         COALESCE(SUM(withdraw_nanos), 0) AS total_user_withdraw_nanos,
+         COALESCE(SUM(gas_spend_nanos), 0) AS total_gas_spend_nanos,
+         COALESCE(SUM(MAX(recharge_nanos + earn_nanos - gas_spend_nanos - token_spend_nanos - withdraw_nanos, 0)), 0) AS positive_balances_nanos,
+         COALESCE(SUM(CASE
+           WHEN (recharge_nanos + earn_nanos - gas_spend_nanos - token_spend_nanos - withdraw_nanos) < 0
+           THEN -(recharge_nanos + earn_nanos - gas_spend_nanos - token_spend_nanos - withdraw_nanos)
+           ELSE 0
+         END), 0) AS overdraft_deficit_nanos
+       FROM principals`,
+    ).first<{
+      total_recharge_nanos: number;
+      total_user_withdraw_nanos: number;
+      total_gas_spend_nanos: number;
+      positive_balances_nanos: number;
+      overdraft_deficit_nanos: number;
+    }>(),
+    env.DB.prepare('SELECT COALESCE(SUM(amount_nanos), 0) AS total_gas_withdrawn_nanos FROM gas_withdrawals').first<{
+      total_gas_withdrawn_nanos: number;
+    }>(),
+    env.DB.prepare(
+      'SELECT COALESCE(SUM(unswept_usdc_raw), 0) AS total_unswept_usdc_raw FROM deposit_watermarks WHERE rail = ?',
+    )
+      .bind(BASE_USDC_RAIL)
+      .first<{ total_unswept_usdc_raw: number }>(),
+  ]);
+
+  const totalRecharge = pRow?.total_recharge_nanos ?? 0;
+  const totalUserWithdraw = pRow?.total_user_withdraw_nanos ?? 0;
+  const totalGasSpend = pRow?.total_gas_spend_nanos ?? 0;
+  const positiveBalances = pRow?.positive_balances_nanos ?? 0;
+  const overdraftDeficit = pRow?.overdraft_deficit_nanos ?? 0;
+  const totalGasWithdrawn = gRow?.total_gas_withdrawn_nanos ?? 0;
+  const totalUnsweptRaw = wRow?.total_unswept_usdc_raw ?? 0;
+
+  const netUserFlow = totalRecharge - totalUserWithdraw;
+  const withdrawableGas = Math.max(0, netUserFlow - positiveBalances - totalGasWithdrawn);
+  const expectedOnchainNanos = Math.max(0, netUserFlow - totalGasWithdrawn);
+
+  return {
+    total_recharge_nanos: totalRecharge,
+    total_user_withdraw_nanos: totalUserWithdraw,
+    total_gas_spend_nanos: totalGasSpend,
+    positive_balances_nanos: positiveBalances,
+    overdraft_deficit_nanos: overdraftDeficit,
+    total_gas_withdrawn_nanos: totalGasWithdrawn,
+    withdrawable_gas_nanos: withdrawableGas,
+    expected_onchain_usdc_nanos: expectedOnchainNanos,
+    total_unswept_usdc_raw: totalUnsweptRaw,
+  };
+}
+
+/**
+ * 提取站点实收 Gas 费：
+ *   - 仅限 `GAS_TREASURY_ADDRESSES` 清单内地址发起；
+ *   - 单条 SQL 原子校验守恒式上限，绝不可能挪用任何用户正余额；
+ *   - 与用户提现共用同一 `NormVault.withdraw` 支票机制，所有记录公开可审计。
+ */
+export async function createGasWithdrawal(
+  env: Env,
+  requestedBy: string,
+  input: { recipient: unknown; amount_nanos: unknown; mode?: unknown },
+): Promise<GasWithdrawalRow> {
+  if (!canWithdrawGas(env, requestedBy)) {
+    fail(403, 'forbidden', '当前身份不在站点 Gas 提取地址清单中');
+  }
+  const { cfg, signerKey } = requireWithdrawSigner(env);
+  const mode: WithdrawalMode = input.mode === 'self' ? 'self' : input.mode === undefined || input.mode === 'relay' ? 'relay' : fail(400, 'invalid_mode', '提现模式只能是 relay 或 self');
+  if (mode === 'relay' && !cfg.relayEnabled) {
+    fail(503, 'relayer_not_configured', '当前未启用代发中继，请使用 self 模式');
+  }
+
+  const recipient = parseRecipientAddress(input.recipient);
+  const amountNanos = parseUsdcNanosAmount(input.amount_nanos, MIN_SELF_WITHDRAW_NANOS);
+  const netUsdcRaw = amountNanos / USDC_RAW_TO_NANOS;
+
+  const now = nowSeconds();
+  const id = uuidv7();
+  const withdrawIdHex = keccak256Hex(`norm:gas-withdraw:${id}`);
+  const voucherSig = signWithdrawalVoucher(signerKey, {
+    chainId: cfg.chainId,
+    vaultAddress: cfg.vaultAddress,
+    withdrawIdHex,
+    recipient,
+    amountUsdcRaw: BigInt(netUsdcRaw),
+  });
+  const initialStatus: WithdrawalStatus = mode === 'relay' ? 'pending' : 'self_claim';
+
+  // 单条 SQL 原子校验守恒式并写入：并发请求不可能突破可提实收 Gas 上限。
+  const inserted = await env.DB.prepare(
+    `INSERT INTO gas_withdrawals
+       (id, withdraw_id_hex, requested_by, rail, mode, recipient, amount_nanos, net_usdc_raw,
+        voucher_sig, status, tx_hash, last_error, created_at, updated_at)
+     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?
+     WHERE (
+       (SELECT COALESCE(SUM(recharge_nanos - withdraw_nanos), 0)
+             - COALESCE(SUM(MAX(recharge_nanos + earn_nanos - gas_spend_nanos - token_spend_nanos - withdraw_nanos, 0)), 0)
+          FROM principals)
+       - (SELECT COALESCE(SUM(amount_nanos), 0) FROM gas_withdrawals)
+     ) >= ?`,
+  )
+    .bind(
+      id,
+      withdrawIdHex,
+      requestedBy,
+      BASE_USDC_RAIL,
+      mode,
+      recipient,
+      amountNanos,
+      netUsdcRaw,
+      voucherSig,
+      initialStatus,
+      now,
+      now,
+      amountNanos,
+    )
+    .run();
+
+  if ((inserted.meta?.changes ?? 0) === 0) {
+    const snap = await getReserveSnapshot(env);
+    fail(
+      400,
+      'exceeds_withdrawable_gas',
+      `超过可提站点实收 Gas 上限：当前可提 $${(snap.withdrawable_gas_nanos / 1e9).toFixed(4)}`,
+    );
+  }
+
+  const row: GasWithdrawalRow = {
+    id,
+    withdraw_id_hex: withdrawIdHex,
+    requested_by: requestedBy,
+    rail: BASE_USDC_RAIL,
+    mode,
+    recipient,
+    amount_nanos: amountNanos,
+    net_usdc_raw: netUsdcRaw,
+    voucher_sig: voucherSig,
+    status: initialStatus,
+    tx_hash: null,
+    last_error: null,
+    created_at: now,
+    updated_at: now,
+  };
+
+  if (mode === 'relay') {
+    const relayed = await dispatchRelayerSubmit(env, 'gas_withdrawals', id);
+    if (relayed) {
+      row.status = relayed.status;
+      row.tx_hash = relayed.tx_hash;
+      row.last_error = relayed.last_error;
+    }
+  }
+
+  return row;
+}
+
+/** 公开审计列表：最近提取的站点实收 Gas 记录（不暴露支票签名，仅展示金额、收款地址、状态与交易哈希）。 */
+export async function listPublicGasWithdrawals(env: Env, limit = 20): Promise<Array<Omit<GasWithdrawalRow, 'voucher_sig'>>> {
+  const safeLimit = Math.min(Math.max(Math.floor(limit), 1), 100);
+  const { results } = await env.DB.prepare(
+    `SELECT id, withdraw_id_hex, requested_by, rail, mode, recipient, amount_nanos, net_usdc_raw,
+            status, tx_hash, last_error, created_at, updated_at
+       FROM gas_withdrawals
+      ORDER BY id DESC
+      LIMIT ?`,
+  )
+    .bind(safeLimit)
+    .all<Omit<GasWithdrawalRow, 'voucher_sig'>>();
+  return results;
+}
