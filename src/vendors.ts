@@ -1,0 +1,69 @@
+/**
+ * 厂商：从模型名的命名习惯读出来的一列，不是上游声明的事实。
+ *
+ * 没有任何一家的模型清单带「厂商」字段——`owned_by` 有，但它写的是转卖者（聚合上游会
+ * 写成自己），不是模型出自谁。所以这一列只有一个来源：**名字**。`gpt-` 归 OpenAI，
+ * `claude-` 归 Anthropic。它的用途也很窄：让几百行模型能按厂商分组扫一眼，不必逐行
+ * 读名字。读不出来就是 `unknown`，界面上写「未知」并排在最末——不按协议、不按上游、
+ * 不按价格猜。
+ *
+ * 匹配的是「去掉命名空间之后的模型名」：聚合型上游写成 `openai/gpt-4o-mini`、
+ * `openai:gpt-4o-mini`，那一段前缀是转发者的名字。前缀表里同一个厂商的前缀彼此不
+ * 重叠，唯一的次序要求是「更长的先」——`gpt-4.1-mini` 与 `gpt-4.1` 都归 OpenAI，
+ * 而 `o1` 这种短前缀不会误伤别的厂商（见 `tests/vendors.test.ts`）。
+ */
+export const VENDOR_UNKNOWN = 'unknown';
+
+/** 厂商 → 归它的模型名前缀（小写）。 */
+const VENDOR_PREFIXES: ReadonlyArray<readonly [string, readonly string[]]> = [
+  [
+    'openai',
+    [
+      'gpt-',
+      'chatgpt-',
+      'dall-e',
+      'whisper',
+      'tts-',
+      'sora',
+      'text-embedding',
+      'omni-moderation',
+      'o1',
+      'o3',
+      'o4',
+    ],
+  ],
+  ['anthropic', ['claude-']],
+  ['google', ['gemini-', 'gemma-', 'learnlm-', 'imagen-', 'veo-', 'text-bison']],
+  ['deepseek', ['deepseek-']],
+  ['alibaba', ['qwen', 'qwq']],
+  ['zhipu', ['glm-', 'chatglm', 'cogview', 'cogvideo']],
+  ['moonshot', ['kimi-', 'moonshot-']],
+  ['bytedance', ['doubao-', 'seedream', 'seedance', 'seed-']],
+  ['baidu', ['ernie-']],
+  ['tencent', ['hunyuan-']],
+  ['minimax', ['minimax-', 'abab']],
+  ['meta', ['llama-', 'llama2', 'llama3', 'meta-llama']],
+  ['mistral', ['mistral-', 'mixtral-', 'codestral', 'devstral', 'pixtral']],
+  ['xai', ['grok-']],
+  ['perplexity', ['sonar']],
+];
+
+/**
+ * 命名空间之后的那一段，小写：`openai/gpt-4o-mini` → `gpt-4o-mini`。
+ *
+ * 取最后一个 `/` 或 `:`，因为名字里可能有多层（`accounts/x/models/y`）。
+ */
+function modelKey(id: string): string {
+  const name = id.trim().toLowerCase();
+  const cut = Math.max(name.lastIndexOf('/'), name.lastIndexOf(':'));
+  return cut === -1 ? name : name.slice(cut + 1);
+}
+
+/** 模型名归哪家厂商；名字里读不出来就是 `unknown`，不猜。 */
+export function vendorOf(id: string): string {
+  const key = modelKey(id);
+  for (const [vendor, prefixes] of VENDOR_PREFIXES) {
+    if (prefixes.some((prefix) => key.startsWith(prefix))) return vendor;
+  }
+  return VENDOR_UNKNOWN;
+}

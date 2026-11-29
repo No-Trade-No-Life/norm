@@ -23,6 +23,7 @@ import { protocolFor, tariffFor, type Protocol } from './protocols';
 import { providerCredential } from './credentials';
 import { sendUpstream } from './tunnel';
 import { recordProviderModels } from './store';
+import { vendorOf } from './vendors';
 
 export type ModelProbe =
   | { ok: true; items: ModelInfo[]; latency_ms: number }
@@ -210,6 +211,11 @@ export type CatalogEntry = { provider_id: string; protocol: Protocol; items: Mod
  * 型号没被收录时它是 null —— 不猜。
  */
 export type CatalogModelRow = Omit<ModelInfo, 'modalities'> & {
+  /**
+   * 厂商，从模型名的命名习惯读出来（见 `vendors.ts`）；读不出来就是 `unknown`。
+   * 它是**一列用来分组的读法**，不是上游声明的事实——对方清单里根本没有这一项。
+   */
+  vendor: string;
   providers: string[];
   official: (Rates & { match: string; off_peak?: Rates }) | null;
   /**
@@ -285,6 +291,7 @@ export function mergeCatalog(entries: CatalogEntry[]): CatalogModelRow[] {
       if (!existing) {
         byId.set(item.id, {
           id: item.id,
+          vendor: vendorOf(item.id),
           providers: [entry.provider_id],
           official: anchorOf(entry.protocol, item.id),
           input: new Set(item.modalities?.input ?? []),
