@@ -89,6 +89,18 @@ withdrawable_gas = (Σrecharge - Σuser_withdraw) - Σmax(available, 0) - Σgas_
 
 ## 6. 主网部署与激活清单
 
+**已部署实例（Base 主网 · Chain ID 8453）**
+
+| 项 | 值 |
+| :--- | :--- |
+| `NormVault` | `0xfa43B9c0202252Ab397F5AcFD7a67Ac807878fD8` |
+| 部署交易 | `0xed5bc76f4d0e262f56a21cfba030f91cea9b6c1fd63d4c6f67a29e4f1898ccb7` |
+| `USDC()` | `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` |
+| `SIGNER()` | `0x4D0844c9f52523c6b8C0867fEB17C5f55C11A22C` |
+| `SWEEPER_INIT_CODE_HASH()` | `0xbdea7cd588d706c5cfcf366e457503599c51accdc45c8e223c20ec2387e6aa77` |
+
+部署者 / 代发中继地址：`0x7Df7931B2B96794A7a754E78dF9F22bA2BeB34a4`（合约中无任何权限，可随时热换）。
+
 1. **生成两把独立 EVM 密钥**（切勿混用）：
    - `WITHDRAW_SIGNER_KEY`：支票签发私钥（对应构造时写死为 `immutable` 的 `SIGNER` 地址，平时不需要 ETH；显式信任例外，务必妥善离线备份）。
    - `RELAYER_ETH_KEY`：无权限代发中继私钥（只需充入少量 Base ETH 付 Gas，如 0.003–0.01 ETH，无合约权限，可随时热换）。

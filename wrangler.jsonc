@@ -69,14 +69,15 @@
     // 这一条是站点主账户：池子里的上游都用它的密钥付钱、替全站兜底。
     "POOL_ADMIN_ADDRESSES": "75A9RSbK1rvZUQ1ZA8Wp247AwutTJhUdTJ9dt77YtkY5",
     // 链上资金金库配置（Base 原生 USDC · 不可升级 NormVault；WITHDRAW_SIGNER_KEY 为显式信任例外，见 docs/vault.md）：
-    // BASE_VAULT_ADDRESS 与 BASE_SWEEPER_INIT_CODE_HASH 留空时链上接口优雅降级为「未激活」，
-    // 主网部署 NormVault 合约并配置 WITHDRAW_SIGNER_KEY / RELAYER_ETH_KEY Secret 后即刻生效。
+    // BASE_VAULT_ADDRESS 与 BASE_SWEEPER_INIT_CODE_HASH 留空时链上接口优雅降级为「未激活」，两项都非空才启用。
+    // 当前值指向 2026-11-29 在 Base 主网部署的 NormVault（部署记录见 docs/vault.md 第 6 节）；
+    // SIGNER 地址必须与 Secret `WITHDRAW_SIGNER_KEY` 推导出的地址一致，否则签票会被拒绝。
     "BASE_CHAIN_ID": "8453",
     "BASE_RPC_URL": "https://mainnet.base.org",
     "BASE_USDC_ADDRESS": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-    "BASE_VAULT_ADDRESS": "",
-    "BASE_SWEEPER_INIT_CODE_HASH": "",
-    "BASE_WITHDRAW_SIGNER_ADDRESS": "",
+    "BASE_VAULT_ADDRESS": "0xfa43B9c0202252Ab397F5AcFD7a67Ac807878fD8",
+    "BASE_SWEEPER_INIT_CODE_HASH": "0xbdea7cd588d706c5cfcf366e457503599c51accdc45c8e223c20ec2387e6aa77",
+    "BASE_WITHDRAW_SIGNER_ADDRESS": "0x4D0844c9f52523c6b8C0867fEB17C5f55C11A22C",
     "BASE_EXPLORER_URL": "https://basescan.org",
     // 有权发起「提取站点实收 Gas 费」的地址（受守恒式严格限制，绝不挪用用户余额，且公开记账）。
     "GAS_TREASURY_ADDRESSES": "75A9RSbK1rvZUQ1ZA8Wp247AwutTJhUdTJ9dt77YtkY5",
