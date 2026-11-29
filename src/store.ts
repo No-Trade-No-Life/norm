@@ -3,7 +3,7 @@ import { audioCodecFor, type AudioAsk } from './audio';
 import { imageCodecFor, type ImageAsk } from './images';
 import { type Modalities, type ModelInfo, protocolFor, type Protocol } from './protocols';
 import type { SearchDialect } from './search';
-import { isTrusted } from './base-urls';
+import { hostOf } from './base-urls';
 import { affinityTtlSeconds } from './env';
 import { fail } from './http';
 import { nowSeconds, randomToken } from './ids';
@@ -15,7 +15,15 @@ import {
   type GasMeter,
 } from './gas';
 import { logError } from './log';
-import { affinityFresh, affinityHash, narrowToOwned, narrowToServingModel, pickByRendezvous, type AffinityKey } from './routing';
+import {
+  affinityFresh,
+  affinityHash,
+  narrowToOwned,
+  narrowToServingModel,
+  narrowToTrusted,
+  pickByRendezvous,
+  type AffinityKey,
+} from './routing';
 
 /**
  * 账户的六块只增累计数，方向不同、归属不同：
@@ -133,6 +141,75 @@ export async function findPrincipal(env: Env, address: string): Promise<Principa
  * 「拿什么去打」不回——key_hint 是持有者的信息，摆到所有人面前等于把站点的上游账户
  * 挂出来示众；sealed_key 更是能解出密钥的密文，一个字都不该离开持有者的账户。
  */
+export type TrustedHostRow = {
+  host: string;
+  created_at: number;
+};
+
+/** 用户的信任主机白名单（仅作用于他人 / 公共池上游；自有上游默认信任）。 */
+export async function listTrustedHosts(env: Env, address: string): Promise<TrustedHostRow[]> {
+  const { results } = await env.DB.prepare(
+    'SELECT host, created_at FROM user_trusted_hosts WHERE address = ? ORDER BY created_at DESC, host ASC',
+  )
+    .bind(address)
+    .all<TrustedHostRow>();
+  return results;
+}
+
+export async function trustedHostSet(env: Env, address: string, gas?: GasMeter): Promise<Set<string>> {
+  const { results, meta } = await env.DB.prepare(
+    'SELECT host FROM user_trusted_hosts WHERE address = ?',
+  )
+    .bind(address)
+    .all<{ host: string }>();
+  gas?.report(meta);
+  return new Set(results.map((row) => row.host));
+}
+
+export async function isHostTrustedByUser(
+  env: Env,
+  address: string,
+  host: string,
+  gas?: GasMeter,
+): Promise<boolean> {
+  if (!host) return false;
+  const { results, meta } = await env.DB.prepare(
+    'SELECT 1 AS found FROM user_trusted_hosts WHERE address = ? AND host = ? LIMIT 1',
+  )
+    .bind(address, host)
+    .all<{ found: number }>();
+  gas?.report(meta);
+  return results.length > 0;
+}
+
+export async function addTrustedHost(
+  env: Env,
+  address: string,
+  host: string,
+  at: number,
+): Promise<TrustedHostRow> {
+  await env.DB.prepare(
+    'INSERT OR IGNORE INTO user_trusted_hosts (address, host, created_at) VALUES (?, ?, ?)',
+  )
+    .bind(address, host, at)
+    .run();
+  const row = await env.DB.prepare(
+    'SELECT host, created_at FROM user_trusted_hosts WHERE address = ? AND host = ?',
+  )
+    .bind(address, host)
+    .first<TrustedHostRow>();
+  return row ?? { host, created_at: at };
+}
+
+export async function removeTrustedHost(env: Env, address: string, host: string): Promise<boolean> {
+  const result = await env.DB.prepare(
+    'DELETE FROM user_trusted_hosts WHERE address = ? AND host = ?',
+  )
+    .bind(address, host)
+    .run();
+  return (result.meta.changes ?? 0) > 0;
+}
+
 export async function listProviders(env: Env, address: string): Promise<ProviderView[]> {
   const { results } = await env.DB.prepare(
     `SELECT p.*,
@@ -143,12 +220,15 @@ export async function listProviders(env: Env, address: string): Promise<Provider
   )
     .bind(address)
     .all<ProviderRow & { models_count: number }>();
-  // trusted 由同一份清单算出，不落库：清单改了，所有上游提供商的说法立刻跟着变。
+  const trustedHosts = results.some((row) => row.address !== address)
+    ? await trustedHostSet(env, address)
+    : null;
+  // 自有上游默认受信任；公共池里的他人上游仅在主机名命中当前用户白名单时才视为受信任。
   return results.map((row) => {
     const mine = row.address === address;
     return {
       ...row,
-      trusted: isTrusted(row.base_url, env),
+      trusted: mine || (trustedHosts?.has(hostOf(row.base_url)) ?? false),
       mine,
       ...(mine ? {} : { key_hint: '', sealed_key: '', sealed_proxy: '', proxy_hint: '' }),
     };
@@ -539,8 +619,11 @@ async function pinnedProvider(
     const dialect = protocolFor(provider.protocol).image;
     if (dialect === undefined || !imageCodecFor(dialect).serves(image)) return null;
   }
-  // 自有优先：钉住的是池子那条时，只有自己名下一条启用中的上游都没有，才直接走它。
+  // 公共池硬白名单 + 自有优先：钉住的是他人上游时，主机名必须仍在当前用户的信任白名单内，
+  // 且自己名下没有启用中的自有上游，才直接沿用亲和快路径。
   if (provider.address !== address) {
+    const trusted = await isHostTrustedByUser(env, address, hostOf(provider.base_url), request.gas);
+    if (!trusted) return null;
     const own = await env.DB.prepare(
       'SELECT 1 AS found FROM providers WHERE address = ? AND revoked_at IS NULL AND enabled = 1 LIMIT 1',
     )
@@ -588,11 +671,19 @@ export async function resolveProvider(
     .all<ProviderRow>();
   // 全表扫读到多少行就收多少（1 纳/行）：provider 变多时 Gas 会自己跟上，不用回来改常数。
   request.gas?.report(meta);
-  if (results.length === 0) return failNoCandidate(env, address);
+  if (results.length === 0) return failNoCandidate(env, address, false);
+
+  // 硬白名单：自有上游默认受信任；公共池里的他人上游必须主机名命中当前用户白名单才参与选址。
+  // 全是自有上游时跳过白名单查询（0 额外 D1 读）。
+  const hasPool = results.some((row) => row.address !== address);
+  const trustedResults = hasPool
+    ? [...narrowToTrusted(results, address, await trustedHostSet(env, address, request.gas))]
+    : results;
+  if (trustedResults.length === 0) return failNoCandidate(env, address, true);
 
   // 试过的不再选：换候选时这一步保证「换」真的发生了，而不是原地重试。
   const excluded = new Set(request.exclude ?? []);
-  let pool = results.filter((row) => !excluded.has(row.id));
+  let pool = trustedResults.filter((row) => !excluded.has(row.id));
   if (pool.length === 0) fail(404, 'provider_exhausted', '试过的上游都跑了、也没有别的上游可以换');
 
   // 音频调用还有一条硬约束，比「自有优先」更硬：这条上游的音频方言得做得了这一次
@@ -717,24 +808,35 @@ export async function rememberAffinity(
  * 一条候选都没有：分「自己的都关了」与「压根没有」两种处境说清楚，并且都提到池子——
  * 池子也空着时，这两句话是调用方唯一能拿到的线索。
  */
-export async function failNoCandidate(env: Env, address: string): Promise<never> {
+export async function failNoCandidate(env: Env, address: string, hasUntrustedPool = false): Promise<never> {
   const own = await env.DB.prepare(
     'SELECT COUNT(*) AS n FROM providers WHERE address = ? AND revoked_at IS NULL',
   )
     .bind(address)
     .first<{ n: number }>();
   if ((own?.n ?? 0) > 0) {
-    fail(409, 'provider_disabled', '自己的上游提供商都已禁用，公共池里也没有可用的：到「上游提供商」页启用一条');
+    fail(
+      409,
+      'provider_disabled',
+      hasUntrustedPool
+        ? '自己的上游提供商都已禁用，且公共池主机不在你的信任白名单内：到「上游提供商」页启用一条，或在「来源看板」将公共池主机加入白名单'
+        : '自己的上游提供商都已禁用，公共池里也没有可用的：到「上游提供商」页启用一条',
+    );
   }
-  fail(400, 'provider_missing', '还没有上游提供商，公共池里也没有可用的：先去「上游提供商」页添加一条');
+  fail(
+    400,
+    'provider_missing',
+    hasUntrustedPool
+      ? '还没有受信任的上游提供商：先去「上游提供商」页添加自己的上游，或在「来源看板」将公共池主机加入你的信任白名单'
+      : '还没有上游提供商，公共池里也没有可用的：先去「上游提供商」页添加一条',
+  );
 }
 
 /**
  * 列清单要问的那几条上游：启用中、本账户能用的那些。
  *
- * 与转发面的 `narrowToOwned` 同一条规矩——名下有启用中的上游就只问它们，一条都没有
- * 才问公共池——区别只在这里**不挑一条**。清单要回答「能调什么」，而抽一条上游就是
- * 抽一份残缺的答案：同一个账户连着问会拿到 15 条、50 条、甚至那条上游的 400。
+ * 与转发面的 `narrowToTrusted` + `narrowToOwned` 同一条规矩——名下有启用中的上游就只问它们，
+ * 一条都没有时才问命中当前用户信任白名单的公共池上游——区别只在这里**不挑一条**。
  *
  * 纯读：不改 `last_used_at`、不动亲和、不计费。
  */
@@ -747,7 +849,10 @@ export async function catalogProviders(env: Env, address: string): Promise<Provi
     .bind(address)
     .all<ProviderRow>();
   const own = results.filter((row) => row.address === address);
-  return own.length > 0 ? own : results;
+  if (own.length > 0) return own;
+  if (results.length === 0) return [];
+  const trustedHosts = await trustedHostSet(env, address);
+  return [...narrowToTrusted(results, address, trustedHosts)];
 }
 
 /** 结算第一段的结果：钱扣了没有、这一段实际写了几行、账怎么记。 */

@@ -902,7 +902,7 @@ console.log('9. 上游提供商按 base_url 聚合；「可信」只是一份清
   // 「公开」只有一个语义：进公共池。alice 名下的这些都没进，所以池子计数是 0。
   check('没人进公共池时 pool 计数为 0', group?.pool === 0, group);
   check('统计了协议集合', group?.protocols?.length === 4, group?.protocols);
-  check('本地假上游提供商不在信任清单里', group?.trusted === false, group?.trusted);
+  check('公开聚合视图不夹带全局 trusted 布尔', group?.trusted === undefined, group?.trusted);
 
   const attestation = (await (await fetch(`${BASE}/api/v1/attestation`)).json());
   check('attestation 有 policy', typeof attestation.policy?.keys === 'string', attestation.policy);
@@ -1196,16 +1196,22 @@ console.log('10e. 公共池：站点放进来的兜底上游，只在自有上�
     const put = await call(alice, 'POST', `/api/v1/providers/${providers['openai-chat']}/scope`, JSON.stringify({ scope: 'pool' }));
     check('站点地址能把上游放进池子', put.status === 200 && put.json.scope === 'pool', put.json);
 
-    // 一个没有自有上游的账户：池子是它唯一的产能。
+    // 一个没有自有上游的账户：未信任公共池主机前会被硬白名单拦截，加入信任白名单后才落到公共池。
     const poolUser = identity();
     await call(poolUser, 'POST', '/api/v1/auth/login');
     const poolKey = (await createConsumer(poolUser, 'pool bot')).json.key;
+
+    const blockedPool = await relay(poolKey, 'POST', '/v1/chat/completions', payload);
+    check('未信任公共池主机时不会自动兜底 → 400 provider_missing', blockedPool.status === 400 && blockedPool.json?.error === 'provider_missing', blockedPool.json);
+
+    const trustedAdd = await call(poolUser, 'POST', '/api/v1/trusted-hosts', JSON.stringify({ host: BASE_URL }));
+    check('把公共池主机加入个人信任白名单 → 201', trustedAdd.status === 201 && trustedAdd.json?.host === new URL(BASE_URL).host.toLowerCase(), trustedAdd.json);
 
     // 记录调用前 alice（上游提供方）的余额与收入，验证 Token 费确实转给了 alice 而不是被 Norm 截留。
     const aliceBefore = (await call(alice, 'GET', '/api/v1/account/me')).json;
 
     const viaPool = await relay(poolKey, 'POST', '/v1/chat/completions', payload);
-    check('自己没有上游时落到公共池', viaPool.status === 200 && viaPool.json?.norm?.pool === true, viaPool.json);
+    check('信任白名单命中后，没有自有上游时落到公共池', viaPool.status === 200 && viaPool.json?.norm?.pool === true, viaPool.json);
     check(
       '池子这一单同时收 Gas（含跨用户转账写库 +1,000）与 Token 费',
       viaPool.json?.norm?.gas_fee_nanos === 4420 &&

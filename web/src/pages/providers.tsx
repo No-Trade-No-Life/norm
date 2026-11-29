@@ -19,10 +19,12 @@ import { Switch } from '../components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 import { useI18n } from '../i18n';
 import {
+  useAddTrustedHost,
   useCreateProvider,
   useExchangeOAuth,
   useProtocols,
   useProviders,
+  useRemoveTrustedHost,
   useRevokeProvider,
   useSetEnabled,
   useSetScope,
@@ -31,7 +33,7 @@ import {
 } from '../queries';
 import type { Provider } from '../types';
 import { providerName, safeHost } from '../lib/format';
-import { protocolLabel } from '../lib/labels';
+import { protocolLabel, trustLabel } from '../lib/labels';
 
 export function ProvidersPage() {
   const { t, lang } = useI18n();
@@ -39,6 +41,8 @@ export function ProvidersPage() {
   const setEnabled = useSetEnabled();
   const setScope = useSetScope();
   const revoke = useRevokeProvider();
+  const addTrustedHost = useAddTrustedHost();
+  const removeTrustedHost = useRemoveTrustedHost();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<Provider | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
@@ -96,6 +100,13 @@ export function ProvidersPage() {
                   onRevoke={() => {
                     revoke.mutate(item.id, { onSettled: () => setConfirmId(null) });
                   }}
+                  trustBusy={addTrustedHost.isPending || removeTrustedHost.isPending}
+                  onToggleTrust={() => {
+                    const host = safeHost(item.base_url);
+                    if (!host) return;
+                    if (item.trusted) removeTrustedHost.mutate(host);
+                    else addTrustedHost.mutate(host);
+                  }}
                   lang={lang}
                 />
               ))}
@@ -107,6 +118,8 @@ export function ProvidersPage() {
       {setEnabled.isError ? <ErrorNote title={t('common.error')} message={(setEnabled.error as Error).message} /> : null}
       {setScope.isError ? <ErrorNote title={t('common.error')} message={(setScope.error as Error).message} /> : null}
       {revoke.isError ? <ErrorNote title={t('common.error')} message={(revoke.error as Error).message} /> : null}
+      {addTrustedHost.isError ? <ErrorNote title={t('common.error')} message={(addTrustedHost.error as Error).message} /> : null}
+      {removeTrustedHost.isError ? <ErrorNote title={t('common.error')} message={(removeTrustedHost.error as Error).message} /> : null}
 
       <NewProviderDialog
         open={dialogOpen}
@@ -127,34 +140,43 @@ function ProviderRow({
   lang,
   confirming,
   canOwnPool,
+  trustBusy,
   onConfirm,
   onEdit,
   onToggleEnabled,
   onTogglePool,
   onRevoke,
+  onToggleTrust,
 }: {
   item: Provider;
   lang: 'zh' | 'en';
   confirming: boolean;
   canOwnPool: boolean;
+  trustBusy: boolean;
   onConfirm: (value: boolean) => void;
   onEdit: () => void;
   onToggleEnabled: (value: boolean) => void;
   onTogglePool: (value: boolean) => void;
   onRevoke: () => void;
+  onToggleTrust: () => void;
 }) {
   const { t } = useI18n();
 
   return (
-    <TableRow>
+    <TableRow className={item.mine || item.trusted ? undefined : 'bg-muted/30'}>
       <TableCell className="font-medium">
         <span className="flex flex-wrap items-center gap-1.5">
           {providerName(item.label, safeHost(item.base_url))}
-          {/* 池子里那条不是这个账户的资源：标出来，并且不给任何开关。 */}
+          {/* 池子里那条不是这个账户的资源：标出公共池身份与当前用户的白名单状态。 */}
           {item.mine ? null : (
-            <Badge variant="outline" className="font-normal">
-              {t('pr.scope_readonly')}
-            </Badge>
+            <>
+              <Badge variant="outline" className="font-normal">
+                {t('pr.scope_readonly')}
+              </Badge>
+              <Badge variant={item.trusted ? 'secondary' : 'outline'} className="font-normal">
+                {trustLabel(item.trusted, lang)}
+              </Badge>
+            </>
           )}
         </span>
       </TableCell>
@@ -215,7 +237,15 @@ function ProviderRow({
             </Button>
           </div>
         ) : (
-          <span className="text-xs text-muted-foreground">—</span>
+          <Button
+            variant={item.trusted ? 'ghost' : 'outline'}
+            size="sm"
+            className="whitespace-nowrap"
+            disabled={trustBusy}
+            onClick={onToggleTrust}
+          >
+            {item.trusted ? t('pr.untrust_host') : t('pr.trust_host')}
+          </Button>
         )}
       </TableCell>
     </TableRow>

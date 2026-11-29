@@ -39,7 +39,7 @@ flowchart LR
 | **用户 BYOK** | 上游密钥仅在创建/更换时经请求体传一次，服务端以 Worker secret（`NORM_MASTER_KEY`）做 AES-256-GCM 封装入 D1（AAD 绑 `address\|providerId`），转发时现解现用，不落明文、不写日志 |
 | **身份与消费分开** | 身份 = Ed25519 公钥（管资源，64 字节拓展形式 `seed‖publicKey`，与 Solana 密钥同形，私钥永不离开浏览器，无注册无密码无 cookie）；消费 = `sk-norm-…` Token（只记名字、不绑上游），一条 api key 就够 |
 | **ZDR + 可信发布** | 不留请求体、响应体与明文密钥，只存记账所需的最小字段；构建产物 SHA-256 公开在 `/api/v1/attestation`，任何人可 `pnpm build && pnpm attest` 复算 |
-| **上游来源公开可核验** | 后端只存事实：`base_url` 钉死在库里、转发时不可被请求头改写；按 `TRUSTED_BASE_URLS` 精确主机名清单标注 `trusted`，聚合视图公开在 `GET /api/v1/base-urls` |
+| **上游去向公开与个人信任白名单** | 后端只存事实：`base_url` 钉死在库里、转发时不可被请求头改写；自有上游默认受信任，公共池里的他人上游仅在主机名命中当前用户的白名单（`/api/v1/trusted-hosts`）时才参与选址与模型目录，聚合视图公开在 `GET /api/v1/base-urls` |
 
 ## 用起来
 
@@ -181,7 +181,7 @@ curl https://norm.ntnl.io/v1/web-search \
 Norm 选择把**防什么、不防什么**摆在台面上：
 
 - **防什么**：拖库（D1 只有 AES-256-GCM 密文与 Token SHA-256）、会话劫持（无密码无 Cookie）、管理面重放（60 秒时间窗 + 请求自带幂等键）、暗中篡改转发目的地（`base_url` 钉死在库中，忽略任何覆盖头）、静默修改线上逻辑（构建哈希公开）。
-- **不防什么**：中转转发在运行期必然看到明文密钥与明文内容，因此拿走 `NORM_MASTER_KEY` 且拿走 D1 即可解封密钥；Cloudflare Workers 托管运行时本身也不在自证范围内；`trusted` 是精确主机名清单而非官方身份的密码学证明。
+- **不防什么**：中转转发在运行期必然看到明文密钥与明文内容，因此拿走 `NORM_MASTER_KEY` 且拿走 D1 即可解封密钥；Cloudflare Workers 托管运行时本身也不在自证范围内；信任白名单按精确主机名过滤公共池，不是上游官方身份的密码学证明。
 
 **自己复算线上运行的代码字节：**
 

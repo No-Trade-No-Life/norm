@@ -32,7 +32,7 @@ message = "norm-v1\n" + METHOD + "\n" + PATH + "\n" + timestamp + "\n" + sha256h
 |---|---|---|
 | GET | `/api/v1/health` | `{ok, service, version, now}` |
 | GET | `/api/v1/stats` | `{principals, providers, requests, gas_spend_nanos, token_spend_nanos, earn_nanos, spend_nanos, window_hours}`（`providers` 只计启用的） |
-| GET | `/api/v1/base-urls` | 按 base_url 聚合的上游提供商（含 `trusted` 布尔） |
+| GET | `/api/v1/base-urls` | 按 base_url 聚合的全站上游客观视图（不含个人信任判断） |
 | GET | `/api/v1/attestation` | 构建证明 |
 
 `/api/v1/attestation` 的 `policy` 只给机器可读的编号，措辞由客户端自己决定（英文界面不该显示中文句子）：
@@ -165,8 +165,16 @@ Gas 费（付给 Norm）与 Token 费（上游那边的 Token 价值）分开处
 基址仍由协议决定——固定基址的协议不接受另一个地址（`400 base_url_fixed`）；
 从固定基址换到通用方言时要带上新的 `base_url`，否则 `400 base_url_invalid`。
 
-响应里的每条上游提供商还带一个 `trusted` 布尔：`base_url` 的主机名是否在 Worker 的
-`TRUSTED_BASE_URLS` 清单里。后端只回这个事实，「官方 / 清单外」的措辞是前端的事。
+响应里的每条上游提供商还带一个 `trusted` 布尔：自有上游恒为 `true`；公共池里的他人上游仅在
+`base_url` 的主机名精确命中本账户的信任白名单（`/api/v1/trusted-hosts`）时才为 `true`。
+
+## 信任主机白名单（签名）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/v1/trusted-hosts` | 当前账户的信任主机白名单 `{items:[{host, created_at}]}` |
+| POST | `/api/v1/trusted-hosts` | `{host}`（支持裸主机名或完整 URL），归一化后幂等加入白名单 |
+| DELETE | `/api/v1/trusted-hosts/:host` | 将主机名移出当前账户的信任白名单 |
 
 `GET /api/v1/providers` 的响应另外带一个 `can_own_pool` 布尔：本账户在不在
 `POOL_ADMIN_ADDRESSES` 里，也就是那个「公开」开关拨不拨得动。

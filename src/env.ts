@@ -9,7 +9,6 @@ export type Env = {
    */
   MIN_BALANCE_NANOS?: string;
   SIGNATURE_WINDOW_SECONDS: string;
-  TRUSTED_BASE_URLS: string;
   /**
    * 亲和的有效期：一个 thread-id / session-id 在这段时间里留在同一条上游上。
    * 到期不是「换一台」，而是重新按候选集挑一次——候选没变通常还是同一条。

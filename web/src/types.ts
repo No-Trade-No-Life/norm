@@ -65,16 +65,21 @@ export type Me = {
 /** 一次调用里关于上游提供商的唯一事实：它落在哪台主机上。 */
 export type CallFacts = { host: string };
 
-/** 按 base_url 聚合的上游提供商。后端不做价值判断，trusted 只是清单命中与否。 */
+/** 按 base_url 聚合的全站上游客观视图。信任判断由每个用户自己的白名单决定。 */
 export type BaseUrlGroup = {
   base_url: string;
   host: string;
-  trusted: boolean;
   providers: number;
   /** 其中有几条进了公共池。公开只有一个语义：进池子。 */
   pool: number;
   protocols: string[];
   last_seen_at: number;
+};
+
+/** 用户级信任主机白名单条目：仅作用于公共池里的他人上游，自有上游默认信任。 */
+export type TrustedHost = {
+  host: string;
+  created_at: number;
 };
 
 /** 一条上游属于谁：私有只给主人用，公共池是全站兜底。 */
@@ -100,7 +105,7 @@ export type Provider = {
   mine: boolean;
   /** 1 = 启用，0 = 禁用。禁用后不参与选址。 */
   enabled: number;
-  /** 主机名是否在信任清单里；由后端用同一份清单算出，前端只负责措辞。 */
+  /** true = 自有上游（默认受信任），或主机名命中本账户的信任白名单。 */
   trusted: boolean;
   created_at: number;
   revoked_at: number | null;

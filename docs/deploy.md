@@ -86,7 +86,6 @@ pnpm exec wrangler d1 execute norm --remote --config wrangler.jsonc \
 |---|---|---|
 | `MIN_BALANCE_NANOS` | `10000` | 转发面入口安全余额阈值（纳美元）；低于此值直接 402 拒单，0 D1 写、0 上游请求。动态 Gas 单价表在 `src/gas.ts` 中 |
 | `SIGNATURE_WINDOW_SECONDS` | `60` | 签名时间窗（秒），超出窗口一律 `401 timestamp_out_of_window` |
-| `TRUSTED_BASE_URLS` | 见文件 | 信任清单：精确主机名，逗号分隔 |
 | `NORM_MASTER_KEY` | 无默认 | **Worker secret**，AES-256-GCM 封装上游提供商密钥用的 32 字节密钥 |
 
 `ATTEST_*` 由发布流程用 `--var` 覆盖，不要手改。

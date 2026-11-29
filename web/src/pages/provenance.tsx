@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { PlusIcon, ShieldCheckIcon, XIcon } from 'lucide-react';
+import { useMemo, useState, type FormEvent } from 'react';
 
 import { Empty, ErrorNote, PageHeader, Section, SkeletonRows } from '../components/page';
 import { Badge } from '../components/ui/badge';
@@ -8,43 +9,129 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { useI18n } from '../i18n';
 import { when } from '../lib/format';
 import { protocolLabel, trustLabel } from '../lib/labels';
-import { useBaseUrls } from '../queries';
+import { useAddTrustedHost, useBaseUrls, useRemoveTrustedHost, useTrustedHosts } from '../queries';
 import type { BaseUrlGroup } from '../types';
 
 type Filter = 'all' | 'trusted' | 'untrusted';
 
 /**
- * 上游提供商看板：按 base_url 聚合。
- *
- * 这里不判「官方还是掺水」——只在端上一句事实：这个地址在不在信任清单里，
- * 以及它被多少条上游提供商用着、其中几条在公共池里。判断留给读者。
+ * 来源与信任白名单页：
+ *   1. 管理当前账户的「信任主机白名单」（仅影响公共池中的他人上游；自有上游默认受信任）；
+ *   2. 展示全站按 base_url 聚合的客观视图，并支持一键将任意主机加入或移出白名单。
  */
 export function ProvenancePage() {
   const { t, lang } = useI18n();
   const baseUrls = useBaseUrls();
+  const trustedHosts = useTrustedHosts(true);
+  const addHost = useAddTrustedHost();
+  const removeHost = useRemoveTrustedHost();
+  const [hostInput, setHostInput] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
+
+  const whitelist = trustedHosts.data ?? [];
+  const trustedSet = useMemo(() => new Set(whitelist.map((item) => item.host)), [whitelist]);
 
   const items = baseUrls.data ?? [];
   const filtered = useMemo(
     () =>
       items.filter((item) => {
-        if (filter === 'trusted' && !item.trusted) return false;
-        if (filter === 'untrusted' && item.trusted) return false;
+        const isTrusted = trustedSet.has(item.host);
+        if (filter === 'trusted' && !isTrusted) return false;
+        if (filter === 'untrusted' && isTrusted) return false;
         if (!query.trim()) return true;
         const needle = query.trim().toLowerCase();
         return item.base_url.toLowerCase().includes(needle) || item.host.includes(needle);
       }),
-    [items, query, filter],
+    [items, trustedSet, query, filter],
   );
 
-  const untrusted = items.filter((item) => !item.trusted).length;
+  const untrusted = items.filter((item) => !trustedSet.has(item.host)).length;
+  const mutating = addHost.isPending || removeHost.isPending;
+
+  const submitHost = (event: FormEvent) => {
+    event.preventDefault();
+    const trimmed = hostInput.trim();
+    if (!trimmed) return;
+    addHost.mutate(trimmed, {
+      onSuccess: () => setHostInput(''),
+    });
+  };
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader
-        title={t('pv.title')}
-        description={t('pv.desc')}
+      <PageHeader title={t('pv.title')} description={t('pv.desc')} />
+
+      <Section
+        title={t('pv.whitelist_title')}
+        description={t('pv.whitelist_desc')}
+        bodyClassName="p-3"
+        actions={
+          <Badge variant="outline" className="tabular-nums">
+            {t('pv.whitelist_count', { count: whitelist.length })}
+          </Badge>
+        }
+      >
+        <form onSubmit={submitHost} className="flex flex-col gap-2 sm:flex-row">
+          <Input
+            value={hostInput}
+            onChange={(event) => setHostInput(event.target.value)}
+            placeholder={t('pv.whitelist_placeholder')}
+            spellCheck={false}
+            className="font-mono text-xs sm:max-w-md"
+          />
+          <Button type="submit" size="sm" disabled={addHost.isPending || !hostInput.trim()}>
+            <PlusIcon />
+            {addHost.isPending ? t('pv.whitelist_adding') : t('pv.whitelist_add')}
+          </Button>
+        </form>
+
+        {trustedHosts.isError ? (
+          <div className="mt-3">
+            <ErrorNote title={t('common.error')} message={(trustedHosts.error as Error).message} />
+          </div>
+        ) : null}
+        {addHost.isError ? (
+          <div className="mt-3">
+            <ErrorNote title={t('common.error')} message={(addHost.error as Error).message} />
+          </div>
+        ) : null}
+        {removeHost.isError ? (
+          <div className="mt-3">
+            <ErrorNote title={t('common.error')} message={(removeHost.error as Error).message} />
+          </div>
+        ) : null}
+
+        {whitelist.length === 0 ? (
+          <p className="mt-3 text-xs leading-relaxed text-muted-foreground">{t('pv.whitelist_empty')}</p>
+        ) : (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {whitelist.map((item) => (
+              <span
+                key={item.host}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-muted/50 px-2.5 py-1 font-mono text-xs"
+              >
+                <ShieldCheckIcon className="size-3.5 text-foreground/70" />
+                <span>{item.host}</span>
+                <button
+                  type="button"
+                  onClick={() => removeHost.mutate(item.host)}
+                  disabled={mutating}
+                  aria-label={`${t('pv.action_untrust')} ${item.host}`}
+                  className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
+                >
+                  <XIcon className="size-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+      </Section>
+
+      {baseUrls.isError ? <ErrorNote title={t('pv.load_failed')} message={(baseUrls.error as Error).message} /> : null}
+
+      <Section
+        bodyClassName="p-0"
         actions={
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <Input
@@ -72,13 +159,9 @@ export function ProvenancePage() {
             ) : null}
           </div>
         }
-      />
-
-      {baseUrls.isError ? <ErrorNote title={t('pv.load_failed')} message={(baseUrls.error as Error).message} /> : null}
-
-      <Section bodyClassName="p-0">
+      >
         {baseUrls.isPending ? (
-          <SkeletonRows rows={5} cols={5} />
+          <SkeletonRows rows={5} cols={6} />
         ) : filtered.length === 0 ? (
           <Empty className="border-0">{t('pv.empty')}</Empty>
         ) : (
@@ -91,12 +174,26 @@ export function ProvenancePage() {
                 <TableHead className="hidden w-20 sm:table-cell">{t('pv.col_pool')}</TableHead>
                 <TableHead className="hidden min-w-40 md:table-cell">{t('pv.col_protocols')}</TableHead>
                 <TableHead className="hidden w-36 lg:table-cell">{t('pv.col_last_seen')}</TableHead>
+                <TableHead className="text-right">{t('pv.col_actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filtered.map((item) => (
-                <BaseUrlRow key={item.base_url} item={item} lang={lang} />
-              ))}
+              {filtered.map((item) => {
+                const isTrusted = trustedSet.has(item.host);
+                return (
+                  <BaseUrlRow
+                    key={item.base_url}
+                    item={item}
+                    trusted={isTrusted}
+                    disabled={mutating || !item.host}
+                    onToggleTrust={() => {
+                      if (isTrusted) removeHost.mutate(item.host);
+                      else addHost.mutate(item.host);
+                    }}
+                    lang={lang}
+                  />
+                );
+              })}
             </TableBody>
           </Table>
         )}
@@ -105,12 +202,24 @@ export function ProvenancePage() {
   );
 }
 
-function BaseUrlRow({ item, lang }: { item: BaseUrlGroup; lang: 'zh' | 'en' }) {
+function BaseUrlRow({
+  item,
+  trusted,
+  disabled,
+  onToggleTrust,
+  lang,
+}: {
+  item: BaseUrlGroup;
+  trusted: boolean;
+  disabled: boolean;
+  onToggleTrust: () => void;
+  lang: 'zh' | 'en';
+}) {
   const { t } = useI18n();
   return (
-    <TableRow className={item.trusted ? undefined : 'bg-muted/40'}>
+    <TableRow className={trusted ? undefined : 'bg-muted/40'}>
       <TableCell>
-        <Badge variant={item.trusted ? 'secondary' : 'outline'}>{trustLabel(item.trusted, lang)}</Badge>
+        <Badge variant={trusted ? 'secondary' : 'outline'}>{trustLabel(trusted, lang)}</Badge>
       </TableCell>
       <TableCell>
         <span className="block max-w-72 truncate font-mono text-xs" title={item.base_url}>
@@ -135,6 +244,11 @@ function BaseUrlRow({ item, lang }: { item: BaseUrlGroup; lang: 'zh' | 'en' }) {
       </TableCell>
       <TableCell className="hidden text-xs text-muted-foreground tabular-nums lg:table-cell">
         {when(item.last_seen_at)}
+      </TableCell>
+      <TableCell className="text-right">
+        <Button size="xs" variant={trusted ? 'ghost' : 'outline'} disabled={disabled} onClick={onToggleTrust}>
+          {trusted ? t('pv.action_untrust') : t('pv.action_trust')}
+        </Button>
       </TableCell>
     </TableRow>
   );

@@ -55,9 +55,8 @@ publicRoutes.get('/stats', async (c) => {
 /**
  * 上游提供商看板：按 base_url 聚合。
  *
- * 这里没有「官方 / 第三方」这类判断——后端只回事实与一个 `trusted` 布尔
- * （主机名是否在 `TRUSTED_BASE_URLS` 清单里）。「官方 key」是前端按这个布尔
- * 渲染出来的标签，属于 UI 概念，换个清单说法就变，数据层不动。
+ * 后端不预设官方信任清单——这里只回客观聚合事实（地址、主机名、数量、协议集合）；
+ * 谁值得信任由每个用户在自己的信任白名单（`/api/v1/trusted-hosts`）里决定。
  */
 publicRoutes.get('/base-urls', async (c) =>
   c.json({ items: await groupByBaseUrl(c.env) }, 200, {

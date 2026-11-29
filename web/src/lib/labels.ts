@@ -91,8 +91,7 @@ export function policyLabel(kind: keyof Attestation['policy'], code: string, lan
 }
 
 /**
- * 「官方 key」不是后端概念，而是一份 base_url 清单的判断结果。
- * 清单在 Worker 的 TRUSTED_BASE_URLS 里，后端只回 trusted 布尔，这里只负责文案。
+ * 信任状态标签：自有上游默认受信任，公共池上游取决于是否命中当前用户配置的信任主机白名单。
  */
 export function trustLabel(trusted: boolean, lang: Lang): string {
   return translate(lang, trusted ? 'trust.trusted' : 'trust.untrusted');
