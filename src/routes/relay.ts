@@ -194,9 +194,8 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
     availableNanos: principal.balanceNanos,
     minBalanceNanos: minBalanceNanos(c.env),
   });
-  // 与体量成正比的 CPU 在入口一次计入（3 纳/KB）；按次计的 CPU 定额等到真正发往上游时才随
-  // attemptCpu 一起计（GAS_FORWARD_BASE_NANOS）——不做推理的请求不付推理的 CPU。
-  gas.chargeCpuForBytes(inboundBytes);
+  // 入口不计 CPU：按次的定额等真正发往上游时随 attemptCpu 计（GAS_FORWARD_BASE_NANOS），
+  // 按体积的那一半等结算前知道输出长度了再按**出站** token 计——入站体积不解释 Worker 的 CPU。
   // 闸门 A（入口安全阈值）：低于安全阈值直接 402 拒绝，0 次 D1 写、0 次上游请求。
   if (!gas.canStart()) {
     fail(

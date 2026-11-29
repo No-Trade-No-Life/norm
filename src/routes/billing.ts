@@ -108,6 +108,8 @@ export function normMeta(accounting: Accounting, receipt: Receipt, billed: Settl
  *     那一行转账写库的成本按实际发生与否**实测**计入 Gas（没扣到 Token 费就不发生，也就不收）。
  */
 export async function settleBill(accounting: Accounting, receipt: Receipt): Promise<NormMeta> {
+  // 出站 CPU 在这里补：上游说完了、输出长度才知道，而计量器要到 settleAndRecord 里才冻结。
+  accounting.gas.chargeCpuForOutputTokens(receipt.usage.output);
   const settled = await settleAndRecord(accounting, requestRecord(accounting, receipt));
   return normMeta(accounting, receipt, settled);
 }
