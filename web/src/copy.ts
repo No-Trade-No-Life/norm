@@ -286,6 +286,33 @@ export const COPY = {
   'sp.need_model': { zh: '请填写模型名', en: 'Enter a model name' },
   'sp.need_voice': { zh: '请填写音色', en: 'Enter a voice' },
   'sp.failed': { zh: '合成失败', en: 'Speech failed' },
+  'sp.record': { zh: '录音', en: 'Record' },
+  'sp.record_hint': {
+    zh: '直接说话：录下来的这段会转成文字填进上面，再按「合成」念出来。',
+    en: 'Just speak: the clip is transcribed into the box above, then hit Synthesize.',
+  },
+  'sp.record_stop': { zh: '停止', en: 'Stop' },
+  'sp.recording': { zh: '录音中', en: 'Recording' },
+  'sp.record_transcribing': { zh: '转写中…', en: 'Transcribing…' },
+  'sp.record_filled': {
+    zh: '已从录音填入文字（{duration} 音频 · 转写 {cost}）',
+    en: 'Filled from your recording ({duration} of audio · {cost} to transcribe)',
+  },
+  'sp.record_empty': { zh: '这段录音里没有听出文字', en: 'No words came out of that recording' },
+  'sp.record_failed': { zh: '录音失败', en: 'Recording failed' },
+  'sp.record_denied': {
+    zh: '浏览器没有给麦克风权限：允许之后再来一次。',
+    en: 'The browser did not grant microphone access — allow it, then try again.',
+  },
+  'sp.record_no_device': { zh: '没找到可用的麦克风。', en: 'No microphone found.' },
+  'sp.record_busy': {
+    zh: '麦克风被别的程序占着：先关掉它再录。',
+    en: 'The microphone is held by another app — close it and record again.',
+  },
+  'sp.record_unsupported': {
+    zh: '这个浏览器（或非 HTTPS 页面）不支持直接录音。',
+    en: 'This browser (or a non-HTTPS page) cannot record audio.',
+  },
 
   'pr.title': { zh: '上游提供商', en: 'Providers' },
   'pr.desc': {
