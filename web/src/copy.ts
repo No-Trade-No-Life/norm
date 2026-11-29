@@ -523,8 +523,6 @@ export const COPY = {
   'us.net_note': { zh: '你对其他用户的净值', en: 'your net position with other users' },
   'us.recharge': { zh: '累计充值', en: 'Topped up' },
   'us.withdraw': { zh: '累计提现', en: 'Withdrawn' },
-  'us.voucher': { zh: '累计抵扣券', en: 'Credits' },
-  'us.voucher_note': { zh: '不可提现', en: 'not withdrawable' },
   'us.tokens_in': { zh: '输入 Token', en: 'Input tokens' },
   'us.tokens_cached': { zh: '缓存命中', en: 'Cache hits' },
   'us.audio_ms': { zh: '音频 {value} 秒', en: 'audio {value}s' },
@@ -563,8 +561,8 @@ export const COPY = {
     en: 'One row per call: Gas to Norm and Token to the provider are listed separately; the total is their sum.',
   },
   'us.ledger_desc': {
-    zh: '账户级的进项：抵扣券、充值、提现。消费不在这张表里，它记在每一条请求上。',
-    en: 'Account-level entries only: credits, top-ups, withdrawals. Spending lives on the request rows.',
+    zh: '账户级的资金流水：充值与提现。消费不在这张表里，它记在每一条请求上。',
+    en: 'Account-level entries only: top-ups and withdrawals. Spending lives on the request rows.',
   },
   'us.by_consumer_desc': {
     zh: '谁在花：按下游消费者密钥聚合，Gas 与 Token 分列。按时间窗聚合，默认近 30 天。',
@@ -638,7 +636,6 @@ export const COPY = {
   'us.by_provider_empty': { zh: '还没有调用。', en: 'No calls yet.' },
   'us.page': { zh: '第 {page} 页', en: 'Page {page}' },
   'us.page_of_hint': { zh: '每页 20 行', en: '20 rows per page' },
-  'us.ledger_voucher': { zh: 'voucher（抵扣券）', en: 'voucher (credit)' },
   'us.ledger_recharge': { zh: 'recharge（充值）', en: 'recharge' },
   'us.ledger_withdraw': { zh: 'withdraw（提现）', en: 'withdraw' },
   'us.direct': { zh: '签名直连', en: 'Signed call' },

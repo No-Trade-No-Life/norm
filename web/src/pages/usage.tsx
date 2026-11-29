@@ -9,7 +9,7 @@ import { UsageShell } from './usage-shell';
 /**
  * 账本 · 总览：只回答「我现在有多少钱、花到哪里去了」。
  *
- * 这一页只发一条请求（`/account/me`）。余额、六块只增累计数、Token 三项、Gas/Token 构成与延迟
+ * 这一页只发一条请求（`/account/me`）。余额、五块只增累计数、Token 三项、Gas/Token 构成与延迟
  * 都在这一条里一次取齐——它们是同一次扫描的结果，拆开只会多扫几遍。
  *
  * 明细、上游收入、账户流水与聚合各自是独立的一页：那些页背后的查询成本比这里高一个量级
@@ -23,7 +23,7 @@ export function UsagePage() {
   const billed = me.data?.billed;
   const earned = me.data?.earned;
 
-  // 余额是算出来的，六块累计数各自只增：充值 + 抵扣券 + 累计供给 − Gas 支出 − 累计消费 − 提现。
+  // 余额是算出来的，五块累计数各自只增：充值 + 累计供给 − Gas 支出 − 累计消费 − 提现。
   // 累计供给与累计消费是同一把尺子的两端，差就是「你对其他用户的净值」：自己用自己的上游两边
   // 同增，净值不变；Gas 不在这条算式里，它是付给 Norm 的成本。
   const cards = useMemo(
@@ -50,7 +50,6 @@ export function UsagePage() {
         note: t('us.net_note'),
       },
       { label: t('us.recharge'), value: usd(me.data?.recharge_nanos), emphasis: false, positive: false, note: null },
-      { label: t('us.voucher'), value: usd(me.data?.voucher_nanos), emphasis: false, positive: false, note: t('us.voucher_note') },
       { label: t('us.withdraw'), value: usd(me.data?.withdraw_nanos), emphasis: false, positive: false, note: null },
       {
         label: t('us.requests'),

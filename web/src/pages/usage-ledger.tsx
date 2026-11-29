@@ -4,7 +4,7 @@ import { useLedger } from '../queries';
 import { Pager, UsageShell, useCursorPages } from './usage-shell';
 import { LedgerTable } from './usage-tables';
 
-/** 账本 · 账户流水：券、充值、提现，只记账户级进项。 */
+/** 账本 · 账户流水：充值、提现，只记账户级资金变动。 */
 export function UsageLedgerPage() {
   const { t } = useI18n();
   const ledger = useCursorPages<number>((cursor) => useLedger(true, cursor));

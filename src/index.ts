@@ -35,23 +35,22 @@ app.route('/api/v1/pricing', pricingRoutes);
  * 登录只是「签名走通一次」：地址首次出现时由 authenticate 自动开户。
  *
  * 开户本身是行内幂等的：`principals` 的主键就是地址（`INSERT OR IGNORE`），
- * 不会开出第二个账户；开户不发券，余额从 0 开始。
+ * 不会开出第二个账户；新账户余额从 0 开始。
  * `created` 只在真正建了新行时才是 true。
  */
 app.post('/api/v1/auth/login', async (c) => {
   const principal = await authenticate(c.req.raw, c.env);
-  // 余额不落库：它就是六块只增累计数的一个算式，接口现算。
+  // 余额不落库：它就是五块只增累计数的一个算式，接口现算。
   const row = await c.env.DB.prepare(
-    'SELECT recharge_nanos, voucher_nanos, earn_nanos, gas_spend_nanos, token_spend_nanos, withdraw_nanos, created_at FROM principals WHERE address = ?',
+    'SELECT recharge_nanos, earn_nanos, gas_spend_nanos, token_spend_nanos, withdraw_nanos, created_at FROM principals WHERE address = ?',
   )
     .bind(principal.address)
     .first<PrincipalCounters & { created_at: number }>();
   return c.json({
     address: principal.address,
     balance_nanos: row ? availableNanos(row) : 0,
-    // 六块只增累计数一起回：开户不发券（余额从 0 开始），Gas 与 Token 分开统计。
+    // 五块只增累计数一起回：新账户余额从 0 开始，Gas 与 Token 分开统计。
     recharge_nanos: row?.recharge_nanos ?? 0,
-    voucher_nanos: row?.voucher_nanos ?? 0,
     earn_nanos: row?.earn_nanos ?? 0,
     gas_spend_nanos: row?.gas_spend_nanos ?? 0,
     token_spend_nanos: row?.token_spend_nanos ?? 0,

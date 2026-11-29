@@ -27,22 +27,20 @@ import {
 } from './routing';
 
 /**
- * 账户的六块只增累计数，方向不同、归属不同：
+ * 账户的五块只增累计数，方向不同、归属不同：
  *
  *   充值       用户真的打进来的钱（可以提现）
- *   抵扣券     站点给出的额度（**不可提现**；现已不再发放，字段留给历史账目）
  *   上游收入   他人调用自己上游时，转进来的 Token 价值（价值转移，非平台增发）
  *   Gas 支出   付给 Norm 的执行与落库费用（无论自有/公共池、成功/失败都收）
- *   Token 支出 转给他人上游的 Token 价值（调用自有上游时为 0）
+ *   Token 支出 调用上游产生的 Token 价值（调用自有上游时与上游收入同增，净额为 0）
  *   提现       已经拿走的
  *
- * 可用余额 = 充值 + 抵扣券 + 上游收入 − Gas 支出 − Token 支出 − 提现。
+ * 可用余额 = 充值 + 上游收入 − Gas 支出 − Token 支出 − 提现。
  * 总消费   = Gas 支出 + Token 支出。
  * 两者都不落库，就是为了让它们永远等于这两个算式。
  */
 export type PrincipalCounters = {
   recharge_nanos: number;
-  voucher_nanos: number;
   earn_nanos: number;
   gas_spend_nanos: number;
   token_spend_nanos: number;
@@ -67,7 +65,6 @@ export function totalSpendNanos(counters: {
 export function availableNanos(counters: PrincipalCounters): number {
   return (
     counters.recharge_nanos +
-    counters.voucher_nanos +
     counters.earn_nanos -
     counters.gas_spend_nanos -
     counters.token_spend_nanos -
@@ -114,8 +111,8 @@ export type ProviderRow = {
 /**
  * 地址第一次出现就开户。重复调用安全（主键是地址）。
  *
- * 开户**不发券**：测试期靠管理员打开欠费开关（`principals.overdraft = 1`，
- * 余额可以为负）来跑通链路，而不是给每个新地址发一笔额度——发出去的额度谁都能拿去烧上游。
+ * 新地址余额从 0 开始，没有管理员也没有抵扣券；测试期由部署常量 `ALLOW_OVERDRAFT`
+ * 统一允许欠费跑通链路，上线前改回 false。
  */
 export async function ensurePrincipal(env: Env, address: string, at: number): Promise<boolean> {
   const opened = await env.DB.prepare('INSERT OR IGNORE INTO principals (address, created_at) VALUES (?, ?)')
@@ -894,7 +891,7 @@ export type SettlementCharge = {
  *
  * 并发控制：
  *   - 消费方用 `(gas_spend_nanos, token_spend_nanos, withdraw_nanos)` 做乐观锁（这三块是
- *     唯三会让余额变小的累计数；收入/充值/抵扣券只增不减，不会导致扣成负数），冲突重试最多 3 次。
+ *     唯三会让余额变小的累计数；收入/充值只增不减，不会导致扣成负数），冲突重试最多 3 次。
  *   - 上游提供方的入账是纯加法 `SET earn_nanos = earn_nanos + ? RETURNING earn_nanos`，
  *     在 SQLite 里天然原子、可交换、无需乐观锁，且直接返回准确的 `earn_after_nanos`。
  */
@@ -909,7 +906,7 @@ export async function chargeSettlement(
   // Token 费按真价记：自有上游不是免费，只是「自己转给了自己」。记成 0 会让账本说不出
   // 这一次到底花了多少钱，所以自转自也照样记全额。
   const tokenDue = row.providerUser ? row.tokenNanos : 0;
-  const countersSql = 'recharge_nanos, voucher_nanos, earn_nanos, gas_spend_nanos, token_spend_nanos, withdraw_nanos';
+  const countersSql = 'recharge_nanos, earn_nanos, gas_spend_nanos, token_spend_nanos, withdraw_nanos';
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const current = await env.DB.prepare(`SELECT ${countersSql} FROM principals WHERE address = ?`)

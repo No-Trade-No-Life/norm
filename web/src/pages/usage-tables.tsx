@@ -310,9 +310,8 @@ export function ByProviderTable({ rows }: { rows: ProviderUsage[] }) {
   );
 }
 
-/** 账户级流水三种类型：券、充值、提现。 */
+/** 账户级流水两种类型：充值、提现。 */
 const KIND_LABEL: Record<LedgerRow['kind'], (t: (key: never) => string) => string> = {
-  voucher: (t) => t('us.ledger_voucher' as never),
   recharge: (t) => t('us.ledger_recharge' as never),
   withdraw: (t) => t('us.ledger_withdraw' as never),
 };
@@ -334,10 +333,10 @@ export function LedgerTable({ rows }: { rows: LedgerRow[] }) {
           <TableRow key={row.id}>
             <TableCell className="text-xs text-muted-foreground tabular-nums">{when(row.created_at)}</TableCell>
             <TableCell>
-              {/* 账本只剩进项三类：没有「扣费」那种需要压暗的行了。 */}
+              {/* 账本只剩充值、提现两类：没有「扣费」那种需要压暗的行了。 */}
               <Badge variant="outline" className="whitespace-nowrap">
                 <span className="sm:hidden">{row.kind}</span>
-                <span className="hidden sm:inline">{KIND_LABEL[row.kind](t)}</span>
+                <span className="hidden sm:inline">{KIND_LABEL[row.kind]?.(t) ?? row.kind}</span>
               </Badge>
             </TableCell>
             <TableCell className="text-right text-xs tabular-nums">{signedUsd(row.amount_nanos)}</TableCell>

@@ -93,10 +93,9 @@ accountRoutes.get('/me', async (c) => {
   return c.json({
     address: principal.address,
     label: principal.label,
-    // 余额是算出来的，六块累计数各自只增：充值 + 抵扣券 + 上游收入 − Gas 支出 − Token 支出 − 提现。
+    // 余额是算出来的，五块累计数各自只增：充值 + 上游收入 − Gas 支出 − Token 支出 − 提现。
     balance_nanos: availableNanos(principal),
     recharge_nanos: principal.recharge_nanos,
-    voucher_nanos: principal.voucher_nanos,
     // 累计供给 = 你的上游被调用（他人调用 + 你自己用自有上游）产生过的 Token 价值。
     earn_nanos: principal.earn_nanos,
     gas_spend_nanos: principal.gas_spend_nanos,

@@ -274,7 +274,7 @@ describe('D1 WITHOUT ROWID、零额外 Overhead 与集合 diff 验证', () => {
 
     const address = 'gas-auth-fixture';
     const key = newConsumerKey();
-    db.prepare('INSERT INTO principals (address, created_at, voucher_nanos, earn_nanos) VALUES (?, ?, ?, ?)').run(
+    db.prepare('INSERT INTO principals (address, created_at, recharge_nanos, earn_nanos) VALUES (?, ?, ?, ?)').run(
       address,
       1_700_000_000,
       25_000,
@@ -307,7 +307,7 @@ describe('D1 WITHOUT ROWID、零额外 Overhead 与集合 diff 验证', () => {
     const env = { DB: spy.DB, AFFINITY_TTL_SECONDS: '3600' } as unknown as Env;
 
     const address = 'gas-affinity-gate';
-    db.prepare('INSERT INTO principals (address, created_at, voucher_nanos) VALUES (?, ?, ?)').run(
+    db.prepare('INSERT INTO principals (address, created_at, recharge_nanos) VALUES (?, ?, ?)').run(
       address,
       1_700_000_000,
       3_000,
@@ -482,7 +482,7 @@ describe('D1 WITHOUT ROWID、零额外 Overhead 与集合 diff 验证', () => {
     const env = { DB: spy.DB, AFFINITY_TTL_SECONDS: '3600' } as unknown as Env;
 
     const address = 'pure-read-fixture';
-    db.prepare('INSERT INTO principals (address, created_at, voucher_nanos) VALUES (?, ?, ?)').run(
+    db.prepare('INSERT INTO principals (address, created_at, recharge_nanos) VALUES (?, ?, ?)').run(
       address,
       1_700_000_000,
       100_000,
@@ -518,7 +518,7 @@ describe('D1 WITHOUT ROWID、零额外 Overhead 与集合 diff 验证', () => {
     expect(indexNames.has('providers_serving_pool')).toBe(true);
 
     const address = 'affinity-fastpath-fixture';
-    db.prepare('INSERT INTO principals (address, created_at, voucher_nanos) VALUES (?, ?, ?)').run(
+    db.prepare('INSERT INTO principals (address, created_at, recharge_nanos) VALUES (?, ?, ?)').run(
       address,
       1_700_000_000,
       1_000_000,

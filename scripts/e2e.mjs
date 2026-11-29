@@ -512,11 +512,11 @@ console.log('1. 开户（签名即可，无注册）');
 {
   const result = await call(alice, 'POST', '/api/v1/auth/login');
   check('login 200', result.status === 200, result.json);
-  // 开户不发券：余额从 0 开始，抵扣券那一块也是 0（历史账户的券另算）。
+  // 新账户余额从 0 开始，不再有抵扣券字段。
   check('开户余额为 0', result.json.balance_nanos === 0, result.json);
-  check('抵扣券为 0', result.json.voucher_nanos === 0, result.json);
+  check('登录响应不含 voucher_nanos', !('voucher_nanos' in result.json), result.json);
   check(
-    '开户时其余五块都是 0',
+    '开户时五块累计数都是 0',
     result.json.recharge_nanos === 0 &&
       result.json.earn_nanos === 0 &&
       result.json.gas_spend_nanos === 0 &&
@@ -561,7 +561,7 @@ aliceKey = (await createConsumer(alice, 'alice e2e bot')).json.key;
 
 console.log('2b. 开户幂等与签名时间窗');
 {
-  // ── 开户：主键是地址，重复登录不会变出一个新账户，也不会发券 ──
+  // ── 开户：主键是地址，重复登录不会变出一个新账户 ──
   const newcomer = identity();
   const loginPath = '/api/v1/auth/login';
   const firstLogin = await call(newcomer, 'POST', loginPath);
@@ -569,8 +569,8 @@ console.log('2b. 开户幂等与签名时间窗');
   check('登录首次 200 且 created=true', firstLogin.status === 200 && firstLogin.json.created === true, firstLogin.json);
   check('再次登录 200 且 created=false', secondLogin.status === 200 && secondLogin.json.created === false, secondLogin.json);
   check(
-    '再次登录不会发券',
-    secondLogin.json.balance_nanos === 0 && secondLogin.json.voucher_nanos === 0,
+    '再次登录余额仍为 0 且不含 voucher_nanos',
+    secondLogin.json.balance_nanos === 0 && !('voucher_nanos' in secondLogin.json),
     secondLogin.json,
   );
 
@@ -777,10 +777,8 @@ console.log('8. 账本按 Token 记：三项 token、费用构成、打给谁、
   );
 
   const ledger = (await call(alice, 'GET', '/api/v1/account/ledger?limit=200')).json;
-  // 消费不在账本里：一次调用花掉多少是请求自己的事，账本只记账户级的钱。
-  check('账本里没有 charge', ledger.items.every((row) => row.kind !== 'charge'), ledger.items.map((row) => row.kind));
-  check('账本不再带 request_id', ledger.items.every((row) => !('request_id' in row)), ledger.items[0]);
-  check('流水带了翻页游标', typeof ledger.items[0]?.cursor === 'number', ledger.items[0]);
+  // 消费不在账本里：一次调用花掉多少是请求自己的事，账本只记账户级的充值与提现。
+  check('未充值提现时账户流水为空', Array.isArray(ledger.items) && ledger.items.length === 0, ledger);
   // 每条请求自己带着「这一笔之前 / 之后」的累计消费：delta 就是它扣掉的钱。
   check(
     '每条请求的累计消费 delta == 它扣的钱',
@@ -794,15 +792,15 @@ console.log('8. 账本按 Token 记：三项 token、费用构成、打给谁、
     spend: me.spend_nanos,
   });
 
-  // 余额不落库：它必须永远等于「充值 + 抵扣券 + 上游收入 − Gas 支出 − Token 支出 − 提现」这一句算式。
+  // 余额不落库：它必须永远等于「充值 + 上游收入 − Gas 支出 − Token 支出 − 提现」这一句算式。
+  check('/account/me 不含 voucher_nanos', !('voucher_nanos' in me), me);
   check(
-    '余额 == 充值 + 抵扣券 + 上游收入 − Gas 支出 − Token 支出 − 提现',
+    '余额 == 充值 + 上游收入 − Gas 支出 − Token 支出 − 提现',
     me.balance_nanos ===
-      me.recharge_nanos + me.voucher_nanos + me.earn_nanos - me.gas_spend_nanos - me.token_spend_nanos - me.withdraw_nanos,
+      me.recharge_nanos + me.earn_nanos - me.gas_spend_nanos - me.token_spend_nanos - me.withdraw_nanos,
     {
       balance: me.balance_nanos,
       recharge: me.recharge_nanos,
-      voucher: me.voucher_nanos,
       earn: me.earn_nanos,
       gas_spend: me.gas_spend_nanos,
       token_spend: me.token_spend_nanos,
@@ -812,20 +810,18 @@ console.log('8. 账本按 Token 记：三项 token、费用构成、打给谁、
   // 到这一节为止只发生过自有上游调用：动过的只有 Gas 支出与自转自那对（支出 == 收入）。
   check(
     '只有 Gas 支出与自转自的 Token 在动',
-    me.voucher_nanos === 0 &&
-      me.recharge_nanos === 0 &&
+    me.recharge_nanos === 0 &&
       me.earn_nanos > 0 &&
       me.earn_nanos === me.token_spend_nanos &&
       me.withdraw_nanos === 0,
     {
-      voucher: me.voucher_nanos,
       recharge: me.recharge_nanos,
       earn: me.earn_nanos,
       token_spend: me.token_spend_nanos,
       withdraw: me.withdraw_nanos,
     },
   );
-  // 两本账各记一半：账本记进项（券 + 充值 − 提现），请求记消费，合起来才是可用余额。
+  // 两本账各记一半：账本记账户级资金（充值 − 提现），请求记消费，合起来才是可用余额。
   // 自有上游的 Token 费是自转自：它同时进了「支出」与「供给」两本账，净额为 0，
   // 所以余额 = 账本 + 累计供给 − 累计消费。
   const sum = ledger.items.reduce((total, row) => total + row.amount_nanos, 0);
@@ -838,14 +834,6 @@ console.log('8. 账本按 Token 记：三项 token、费用构成、打给谁、
   check('净值 == 累计供给 − 累计消费', me.net_supply_nanos === me.earn_nanos - me.token_spend_nanos, me);
   const charged = rows.reduce((total, row) => total + row.fee_nanos, 0);
   check('累计消费 == 请求扣费之和', me.spend_nanos === charged, { spend: me.spend_nanos, charged });
-  // 这个账户只开过一次户：账本里就那一张券。
-  check('账本只有开户那一张券', ledger.items.length === 1, {
-    ledger: ledger.items.length,
-    kinds: ledger.items.map((row) => row.kind),
-  });
-  const opening = ledger.items.at(-1);
-  check('最早一条是开户那张券', opening?.kind === 'voucher' && opening?.amount_nanos === me.voucher_nanos, opening);
-  check('开户那一刻的可用余额 == 券面额', opening?.available_after_nanos === opening?.amount_nanos, opening);
 
   const usage = (await call(alice, 'GET', '/api/v1/account/usage?limit=50')).json;
   const ok = usage.items.filter((row) => row.status === 'ok');
