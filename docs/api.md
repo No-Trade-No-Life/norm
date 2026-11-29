@@ -61,7 +61,7 @@ message = "norm-v1\n" + METHOD + "\n" + PATH + "\n" + timestamp + "\n" + sha256h
 | POST | `/api/v1/funds/sync` | 单次 `eth_call` 抄水表（`NormVault.depositState`），将新到账 Base USDC 增量原子入账至 `principals.recharge_nanos` 与 `ledger` |
 | POST | `/api/v1/funds/withdraw` | 发起提现（`{ recipient, amount_nanos, mode: "relay" \| "self" }`）。`relay` 收固定 `$0.01` 代发费由 `BaseRelayerDO` 自动广播上链（支持直提交易所）；`self` 0 手续费签发永久支票供钱包自领。提现永不允许透支 |
 | POST | `/api/v1/funds/withdrawals/{id}/refresh` | 刷新单笔提现状态：`self` 模式查链上 `used(withdrawId)`；`relay` 模式唤醒中继查回执或重试 |
-| POST | `/api/v1/funds/gas-withdraw` | 仅 `GAS_TREASURY_ADDRESSES` 清单内地址可调用；受守恒式单句 SQL 原子限制上限，走同一条零特权支票路径并公开记入 `gas_withdrawals` |
+| POST | `/api/v1/funds/gas-withdraw` | 仅 `GAS_TREASURY_ADDRESSES` 清单内地址可调用；受守恒式单句 SQL 原子限制上限，走同一条 `NormVault.withdraw` 支票路径并公开记入 `gas_withdrawals`（合约不单独设管理员提款入口） |
 
 ## 身份
 

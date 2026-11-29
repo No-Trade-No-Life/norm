@@ -448,11 +448,20 @@ describe.skipIf(!hasFoundry)('Anvil 本地真链全闭环（CREATE2 + 水表 + s
         }
       }
 
+      async function waitReceipt<T = Record<string, unknown>>(txHash: string): Promise<T> {
+        for (let i = 0; i < 40; i += 1) {
+          const r = await rpc.call<T | null>('eth_getTransactionReceipt', [txHash]);
+          if (r) return r;
+          await new Promise((res) => setTimeout(res, 50));
+        }
+        throw new Error(`等待交易回执超时：${txHash}`);
+      }
+
       // 3. 部署 MockUSDC 与 NormVault（由 Anvil #0 部署，SIGNER = SIGNER_ADDR）
       const deployUsdcTx = await rpc.call<string>('eth_sendTransaction', [
         { from: SIGNER_ADDR, data: usdcArtifact.bytecode.object },
       ]);
-      const usdcReceipt = await rpc.call<{ contractAddress: string }>('eth_getTransactionReceipt', [deployUsdcTx]);
+      const usdcReceipt = await waitReceipt<{ contractAddress: string }>(deployUsdcTx);
       const usdcAddress = checksumAddress(usdcReceipt.contractAddress);
 
       const vaultCtorArgs =
@@ -461,7 +470,7 @@ describe.skipIf(!hasFoundry)('Anvil 本地真链全闭环（CREATE2 + 水表 + s
       const deployVaultTx = await rpc.call<string>('eth_sendTransaction', [
         { from: SIGNER_ADDR, data: vaultArtifact.bytecode.object + vaultCtorArgs },
       ]);
-      const vaultReceipt = await rpc.call<{ contractAddress: string }>('eth_getTransactionReceipt', [deployVaultTx]);
+      const vaultReceipt = await waitReceipt<{ contractAddress: string }>(deployVaultTx);
       const vaultAddress = checksumAddress(vaultReceipt.contractAddress);
 
       // 读取链上 SWEEPER_INIT_CODE_HASH()
@@ -513,7 +522,8 @@ describe.skipIf(!hasFoundry)('Anvil 本地真链全闭环（CREATE2 + 水表 + s
         mintSel +
         tsDepositAddr.slice(2).toLowerCase().padStart(64, '0') +
         (50_000_000n).toString(16).padStart(64, '0');
-      await rpc.call('eth_sendTransaction', [{ from: SIGNER_ADDR, to: usdcAddress, data: mintCalldata }]);
+      const mintTx = await rpc.call<string>('eth_sendTransaction', [{ from: SIGNER_ADDR, to: usdcAddress, data: mintCalldata }]);
+      await waitReceipt(mintTx);
       expect(await rpc.getErc20Balance(usdcAddress, vaultAddress)).toBe(0n);
 
       // 7. 抄水表同步入账

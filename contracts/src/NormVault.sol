@@ -34,10 +34,12 @@ contract NormSweeper {
 
 /**
  * @title NormVault
- * @notice 零特权、不可升级的 Norm 链上资金金库（Base 原生 USDC）。
+ * @notice 不可升级、无管理后门的 Norm 链上资金金库（Base 原生 USDC）。
  *
- * 设计立场：
- *   - 没有任何 owner / guardian / admin / pause / adminWithdraw。全部关键参数在构造时写死为 immutable。
+ * 设计立场与显式信任边界（详见 docs/vault.md）：
+ *   - 没有任何 owner / guardian / admin / pause / adminWithdraw 或链上出金限速，全部关键参数在构造时写死为 immutable。
+ *   - SIGNER（对应运行期 WITHDRAW_SIGNER_KEY）是唯一显式声明的信任例外：因链下计费、原生 Bearer 接入与彻底去托管构成不可能三角，
+ *     合约通过极简不可升级设计减少漏洞面，由公开验资与业务层压低金库资金存量来控制风险。
  *   - 入金：按用户的 32 字节 Ed25519 公钥作为 salt，经 CREATE2 确定性推导出无私钥专属充值地址；
  *     `depositState(normPubkey)` 在同一区块快照内返回 (已归集累计, 当前未归集余额)，两者之和单调不减，
  *     Worker 只需一次 eth_call 抄水表即可入账，零扫链、零填 TxHash、支持交易所一步直提。

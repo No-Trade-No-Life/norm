@@ -1,14 +1,43 @@
-# 链上出入金（Base 原生 USDC · 零特权金库）
+# 链上出入金（Base 原生 USDC · 不可升级金库）
 
-Norm 的链上资金层（`contracts/src/NormVault.sol` + `src/vault.ts` + `src/relayer-do.ts`）坚持与账本层相同的立场：**无管理员、无常驻扫链守护进程、无提现审批、全站验资公开可复算**。
+Norm 的链上资金层（`contracts/src/NormVault.sol` + `src/vault.ts` + `src/relayer-do.ts`）坚持与账本层一致的极简与透明立场：**合约无管理后门、无常驻扫链守护进程、无提现审批、全站验资公开可复算**，并把唯一无法消除的信任例外摆在台面上。
 
-## 1. 零特权不可升级合约（`NormVault` / `NormSweeper`）
+## 1. 信任边界与不可能三角（`WITHDRAW_SIGNER_KEY` 显式例外）
 
-- **没有任何管理方法**：合约不包含 `owner`、`guardian`、`pause`、`setSigner`、`adminWithdraw` 或任何升级代理入口。
-- **全部关键地址不可变**：`USDC`、`SIGNER`、`SWEEPER_INIT_CODE_HASH` 均在 `constructor` 中写死为 `immutable`。若未来需要轮换签名密钥或升级规则，只能部署新版本合约并公告迁移，旧合约永远按既定字节码运行。
+Norm 整体坚持「无特权用户 / 无管理员」立场，但在链上资金结算中，**`WITHDRAW_SIGNER_KEY`（对应合约内不可变的 `SIGNER` 地址）是一个显式声明的特殊例外**：
+
+- **合约层面的约束**：`NormVault` 不包含 `owner`、`guardian`、`pause`、`setSigner`、`adminWithdraw` 或任何代理升级入口，且不设链上出金限速；`USDC`、`SIGNER`、`SWEEPER_INIT_CODE_HASH` 均在构造时写死为 `immutable`。
+- **实际信任边界**：`NormVault.withdraw` 仅凭 `SIGNER` 的 EIP-712 支票放款。这意味着从资金控制力看，持有 `WITHDRAW_SIGNER_KEY` 的运行环境能够签发任意金额的提现支票——它与封装上游 API Key 的 `NORM_MASTER_KEY` 处于同一信任层级（依赖开源可复现构建 `/api/v1/attestation`、Cloudflare 运行环境安全与 `/api/v1/funds/reserve` 公开储备对账）。
+
+### 为什么接受这个例外：链上资金的不可能三角
+
+在 AI 中转站场景下，以下三点构成密码学与工程上的**不可能三角**：
+
+1. **极低成本与零摩擦接入**：单 Cloudflare Worker Serverless、消费侧兼容标准 `Authorization: Bearer`（不改客户端/SDK）、支持交易所直充与随时秒提；
+2. **每笔推理不上链**：避免为每笔微小的 AI Token 计费支付远超推理本身的链上 Gas 费与延迟；
+3. **密码学彻底去托管**：即便服务端完全不可信，合约也能独立判断某用户的精确可提余额并阻止服务端挪用。
+
+三者无法同时成立：
+
+- **若每笔消费上链**：会带来巨额额外 Gas 费，直接破坏 Norm 压低中转边际成本的核心价值。
+- **若消费不上链**：链上合约无法获知用户在链下 D1 扣减后的精确可提余额。在系统不可信的前提下，唯一出路是引入用户逐笔签名的支付通道（需要用户对每笔累计消费签字同意）；但此时**用户与系统双方同时不可信**，必须叠加挑战期（退出延迟）、后台 Watchtower 盯盘、本地签名代理（破坏纯 `Bearer` 兼容）以及复杂的跨用户公共池分账机制。
+- **复杂度本身就是安全风险**：为防范极小概率的系统级失陷，引入大幅膨胀的链上状态机、限速规则或通道协议，工程维护代价极高，且高复杂度反而容易引入新的合约与结算漏洞。
+
+### Norm 的控险策略：极简合约 + 压低金库存量
+
+与其在合约里堆砌复杂的防盗/限速状态机，Norm 选择把防线放在**限制潜在损失敞口**上：
+
+- **合约保持极简不可升级**：只做 `CREATE2` 归集与 EIP-712 支票兑付，最小化代码面与漏洞概率；
+- **全站储备匿名公开**：`/api/v1/funds/reserve` 实时公开全站充值、用户提现、用户正余额合计、欠费缺口、站点可提/已提 Gas 与链上金库余额，任何异常可被外部独立察觉；
+- **压低金库总额（路线图）**：鼓励按需小额充值，并在后续迭代中支持**用户自定义自动提现阈值**（定期检查余额，超过阈值即自动触发提现至用户指定地址），避免单个账户与金库中沉淀无法承受的资金损失。
+
+## 2. 不可升级合约结构（`NormVault` / `NormSweeper`）
+
+- **无管理后门**：合约不包含 `owner`、`guardian`、`pause`、`setSigner`、`adminWithdraw` 或任何升级代理入口。
+- **全部关键地址不可变**：`USDC`、`SIGNER`、`SWEEPER_INIT_CODE_HASH` 均在 `constructor` 中写死为 `immutable`。若未来需要轮换 `SIGNER` 或升级规则，只能部署新版本合约并公告迁移，旧合约永远按既定字节码运行。
 - **单向归集**：每个用户充值地址对应由 `NormVault` 通过 `CREATE2`（`salt = bytes32(normEd25519Pubkey)`）推导的 `NormSweeper` 地址。`NormSweeper` 唯一的方法 `sweep()` 只认 `VAULT` 调用，且资金只能流向 `VAULT`。
 
-## 2. 零扫链充值：无私钥专属地址 + 单调水表
+## 3. 零扫链充值：无私钥专属地址 + 单调水表
 
 1. **支持交易所直接提币**：每个用户的 Base 充值地址都是标准 `0x...` EVM 地址（确定性 `CREATE2`），无需连接钱包签名，也不需要用户粘贴 TxHash；直接从 Binance / Coinbase / OKX 等交易所选 Base 网络提 USDC 到该地址即可。
 2. **单调水表对账（`depositState`）**：
@@ -20,7 +49,7 @@ Norm 的链上资金层（`contracts/src/NormVault.sol` + `src/vault.ts` + `src/
    - Worker 收到 `POST /api/v1/funds/sync` 时只需一次 `eth_call`（生产默认 `safe` 区块标签防重组），把差额经 `deposit_watermarks(address, rail)` 乐观锁原子计入 `principals.recharge_nanos` 与 `ledger`，彻底免去 7×24 后台扫链进程。
 3. **多链抽象**：`deposit_watermarks` 以 `(address, rail)` 为复合主键（当前为 `base-usdc`）。未来接入 Solana 等其他链路时只需增加新的 `rail`，账户可用余额仍由 `principals.recharge_nanos` 统一汇总。
 
-## 3. 出金：无权限代发中继 + 永久支票自领逃生
+## 4. 出金：无权限代发中继 + 永久支票自领逃生
 
 提现永远不允许透支（即使测试期 `ALLOW_OVERDRAFT = true`，提现仍严格校验 `available_nanos >= amount_nanos`）。
 
@@ -39,7 +68,7 @@ Withdraw(bytes32 withdrawId, address recipient, uint256 amount)
 
 ### 原子归集出金（`sweepAndWithdraw`）
 
-`BaseRelayerDO` 持有的 `RELAYER_ETH_KEY` 在合约内**没有任何特权**（只付极少量 Base ETH Gas）。当 `NormVault` 现金余额不足以兑付当前提现时，中继自动从 D1 `deposit_watermarks` 选出未归集余额最大的充值地址，单笔原子调用：
+`BaseRelayerDO` 持有的 `RELAYER_ETH_KEY` 在合约内**没有任何权限**（只付极少量 Base ETH Gas，且可随时热换，不影响合约）。当 `NormVault` 现金余额不足以兑付当前提现时，中继自动从 D1 `deposit_watermarks` 选出未归集余额最大的充值地址，单笔原子调用：
 
 ```solidity
 NormVault.sweepAndWithdraw(normPubkeys, withdrawId, recipient, amount, signature)
@@ -47,9 +76,9 @@ NormVault.sweepAndWithdraw(normPubkeys, withdrawId, recipient, amount, signature
 
 同一笔交易内先将未归集资金扫入金库，再立即向用户打款，省去等待两块延迟与额外基础 Gas。
 
-## 4. 站点实收 Gas 提取守恒式与公开验资
+## 5. 站点实收 Gas 提取守恒式与公开验资
 
-Norm 赚取的 Gas 费与用户提现共用同一条 `NormVault.withdraw` 支票路径，合约没有任何管理员提取后门。站点可提上限由公开可复算的守恒式在 D1 单句 SQL 内原子强制执行：
+Norm 赚取的 Gas 费与用户提现共用同一条 `NormVault.withdraw` 支票路径，合约不单独设置管理员提款方法。站点可提上限由公开可复算的守恒式在 D1 单句 SQL 内原子强制执行：
 
 ```
 withdrawable_gas = (Σrecharge - Σuser_withdraw) - Σmax(available, 0) - Σgas_withdrawals
@@ -58,17 +87,17 @@ withdrawable_gas = (Σrecharge - Σuser_withdraw) - Σmax(available, 0) - Σgas_
 - **绝不挪用用户余额**：测试期历史透支产生的负余额账户（`available < 0`）会直接抬高 `Σmax(available, 0)` 相对净流入的占比，从而自动从站点可提 Gas 中扣除欠费缺口。
 - **完全透明**：`GET /api/v1/funds/reserve` 匿名公开全站账本聚合数、实时链上 `NormVault` USDC 余额、合约地址与所有站点 Gas 提取记录。
 
-## 5. 主网部署与激活清单
+## 6. 主网部署与激活清单
 
 1. **生成两把独立 EVM 密钥**（切勿混用）：
-   - `WITHDRAW_SIGNER_KEY`：支票签发私钥（对应构造时写死为 `immutable` 的 `SIGNER` 地址，平时不需要 ETH）。
-   - `RELAYER_ETH_KEY`：无权限代发中继私钥（只需充入少量 Base ETH 付 Gas，如 0.01 ETH）。
+   - `WITHDRAW_SIGNER_KEY`：支票签发私钥（对应构造时写死为 `immutable` 的 `SIGNER` 地址，平时不需要 ETH；显式信任例外，务必妥善离线备份）。
+   - `RELAYER_ETH_KEY`：无权限代发中继私钥（只需充入少量 Base ETH 付 Gas，如 0.003–0.01 ETH，无合约权限，可随时热换）。
 2. **编译并部署 `NormVault`**：
    ```bash
    forge test --root contracts -vvv
-   BASE_USDC=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913 \
-   WITHDRAW_SIGNER=0x<SIGNER地址> \
-   forge script contracts/script/DeployNormVault.s.sol:DeployNormVault \
+   USDC_ADDRESS=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913 \
+   WITHDRAW_SIGNER_ADDRESS=0x<SIGNER地址> \
+   forge script script/DeployNormVault.s.sol:DeployNormVault \
      --root contracts --rpc-url https://mainnet.base.org \
      --private-key "$DEPLOYER_KEY" --broadcast --verify
    ```

@@ -1131,8 +1131,8 @@ export const COPY = {
   // ── 资金（链上出入金与公开验资） ──────────────────────────────────────────
   'fn.title': { zh: '资金', en: 'Funds' },
   'fn.desc': {
-    zh: '通过 Base 原生 USDC 充值与提现。零特权不可升级金库，支持交易所直提充值、代发直提回交易所，以及永久支票零手续费自领。',
-    en: 'Deposit and withdraw native USDC on Base via a zero-privilege immutable vault — supporting direct exchange transfers, relayed payouts, and zero-fee perpetual self-claim vouchers.',
+    zh: '通过 Base 原生 USDC 充值与提现。不可升级无管理后门金库，支持交易所直提充值、代发直提回交易所，以及永久支票零手续费自领。',
+    en: 'Deposit and withdraw native USDC on Base via an immutable, admin-free vault — supporting direct exchange transfers, relayed payouts, and zero-fee perpetual self-claim vouchers.',
   },
   'fn.load_failed': { zh: '读取资金信息失败', en: 'Failed to load funds overview' },
   'fn.card_balance': { zh: '可用余额', en: 'Available balance' },
@@ -1147,8 +1147,8 @@ export const COPY = {
   'fn.status_pending_deploy': { zh: '待部署合约', en: 'Pending deployment' },
   'fn.not_configured_title': { zh: 'Base 主网金库尚未激活', en: 'Base mainnet vault not activated yet' },
   'fn.not_configured_body': {
-    zh: '零特权 NormVault 合约与结算接口已就绪，待部署至 Base 主网并写入合约地址后即可开放充值与提现。下方仍可查看公开账本验资数据。',
-    en: 'The zero-privilege NormVault contract and settlement APIs are ready. Deposits and withdrawals will activate once deployed to Base mainnet and configured. Public reserve accounting remains viewable below.',
+    zh: '不可升级 NormVault 合约与结算接口已就绪，待部署至 Base 主网并写入合约地址后即可开放充值与提现。下方仍可查看公开账本验资数据。',
+    en: 'The immutable NormVault contract and settlement APIs are ready. Deposits and withdrawals will activate once deployed to Base mainnet and configured. Public reserve accounting remains viewable below.',
   },
   'fn.deposit_title': { zh: 'Base USDC 充值', en: 'Deposit Base USDC' },
   'fn.deposit_desc': {
@@ -1224,8 +1224,8 @@ export const COPY = {
   'fn.voucher_copy_cast': { zh: '复制 cast 命令', en: 'Copy cast command' },
   'fn.reserve_title': { zh: '公开验资与站点 Gas 守恒', en: 'Public Reserve Audit & Gas Conservation' },
   'fn.reserve_desc': {
-    zh: '全站资金账本匿名公开：站点可提实收 Gas = (累计充值 − 用户提现) − 用户正余额合计 − 站点已提 Gas，自动扣除测试期透支，绝不挪用任何用户正余额。',
-    en: 'All reserve counters are public: Withdrawable Gas = (Deposits − User Withdrawals) − Positive User Balances − Withdrawn Gas. Testnet overdrafts are automatically excluded.',
+    zh: '全站资金账本匿名公开：站点可提实收 Gas = (累计充值 − 用户提现) − 用户正余额合计 − 站点已提 Gas，自动扣除测试期透支，绝不挪用任何用户正余额。注：提现支票签名公钥（SIGNER）为显式信任例外，与主密钥同级，建议按需小额充值以降低敞口。',
+    en: 'All reserve counters are public: Withdrawable Gas = (Deposits − User Withdrawals) − Positive User Balances − Withdrawn Gas. Testnet overdrafts are automatically excluded. Note: the withdrawal voucher SIGNER is an explicit trust exception (same tier as master key); keeping balances small limits exposure.',
   },
   'fn.res_total_recharge': { zh: '全站累计充值', en: 'Site total deposits' },
   'fn.res_total_withdraw': { zh: '用户累计提现', en: 'User withdrawals' },
@@ -1236,13 +1236,13 @@ export const COPY = {
   'fn.res_expected_onchain': { zh: '应有链上 USDC', en: 'Expected on-chain USDC' },
   'fn.res_vault_onchain': { zh: '金库实时 USDC', en: 'Live vault USDC' },
   'fn.res_unswept': { zh: '待归集估算', en: 'Tracked unswept' },
-  'fn.res_vault_contract': { zh: 'NormVault 合约（零特权）', en: 'NormVault contract (zero-privilege)' },
+  'fn.res_vault_contract': { zh: 'NormVault 合约（不可升级）', en: 'NormVault contract (immutable)' },
   'fn.res_usdc_contract': { zh: 'Base 原生 USDC', en: 'Base native USDC' },
   'fn.res_signer_addr': { zh: '支票签名公钥（immutable）', en: 'Voucher signer (immutable)' },
   'fn.gas_withdraw_btn': { zh: '提取站点实收 Gas', en: 'Withdraw site gas' },
   'fn.gas_withdraw_title': { zh: '提取站点实收 Gas 费', en: 'Withdraw Collected Site Gas' },
   'fn.gas_withdraw_desc': {
-    zh: '与用户提现共用同一条零特权支票路径，上限由守恒式在数据库单句原子校验，并公开记账。当前可提上限：{max}。',
+    zh: '与用户提现共用同一条支票路径，上限由守恒式在数据库单句原子校验，并公开记账。当前可提上限：{max}。',
     en: 'Uses the exact same permissionless voucher path, atomically capped by the conservation equation and publicly logged. Available cap: {max}.',
   },
   'fn.gas_history_title': { zh: '公开站点 Gas 提取记录', en: 'Public Site Gas Withdrawals' },
