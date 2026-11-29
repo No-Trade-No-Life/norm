@@ -93,6 +93,7 @@ function SidebarBody({ collapsed, onNavigate }: { collapsed: boolean; onNavigate
       labelKey: 'nav.group_main',
       items: [
         { to: '/providers', labelKey: 'nav.providers', icon: <KeyRoundIcon /> },
+        { to: '/provenance', labelKey: 'nav.provenance', icon: <ShieldCheckIcon /> },
         { to: '/models', labelKey: 'nav.models', icon: <BoxesIcon /> },
         { to: '/consumers', labelKey: 'nav.consumers', icon: <PlugZapIcon /> },
         { to: '/usage', labelKey: 'nav.usage', icon: <ReceiptTextIcon /> },
@@ -101,7 +102,6 @@ function SidebarBody({ collapsed, onNavigate }: { collapsed: boolean; onNavigate
     {
       labelKey: 'nav.group_trust',
       items: [
-        { to: '/provenance', labelKey: 'nav.provenance', icon: <ShieldCheckIcon /> },
         { to: '/attestation', labelKey: 'nav.attestation', icon: <FileCheck2Icon /> },
         { to: '/about', labelKey: 'nav.about', icon: <InfoIcon /> },
       ],

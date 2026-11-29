@@ -819,7 +819,7 @@ export async function failNoCandidate(env: Env, address: string, hasUntrustedPoo
       409,
       'provider_disabled',
       hasUntrustedPool
-        ? '自己的上游提供商都已禁用，且公共池主机不在你的信任白名单内：到「上游提供商」页启用一条，或在「来源看板」将公共池主机加入白名单'
+        ? '自己的上游提供商都已禁用，且公共池主机不在你的信任白名单内：到「上游提供商」页启用一条，或在「可信上游」页将公共池主机加入白名单'
         : '自己的上游提供商都已禁用，公共池里也没有可用的：到「上游提供商」页启用一条',
     );
   }
@@ -827,7 +827,7 @@ export async function failNoCandidate(env: Env, address: string, hasUntrustedPoo
     400,
     'provider_missing',
     hasUntrustedPool
-      ? '还没有受信任的上游提供商：先去「上游提供商」页添加自己的上游，或在「来源看板」将公共池主机加入你的信任白名单'
+      ? '还没有受信任的上游提供商：先去「上游提供商」页添加自己的上游，或在「可信上游」页将公共池主机加入你的信任白名单'
       : '还没有上游提供商，公共池里也没有可用的：先去「上游提供商」页添加一条',
   );
 }

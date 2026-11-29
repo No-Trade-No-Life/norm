@@ -20,7 +20,7 @@ export const COPY = {
   'nav.consumers': { zh: '下游消费者', en: 'Consumers' },
   'nav.usage': { zh: '用量与账本', en: 'Usage & Ledger' },
   'nav.group_trust': { zh: '可信', en: 'Trust' },
-  'nav.provenance': { zh: '来源看板', en: 'Provenance' },
+  'nav.provenance': { zh: '可信上游', en: 'Trusted upstreams' },
   'nav.attestation': { zh: '可信发布', en: 'Attestation' },
   'nav.about': { zh: '关于', en: 'About' },
 
@@ -752,7 +752,7 @@ export const COPY = {
   'vendor.perplexity': { zh: 'Perplexity', en: 'Perplexity' },
   'vendor.unknown': { zh: '未知', en: 'Unknown' },
 
-  'pv.title': { zh: '来源与信任白名单', en: 'Provenance & trust whitelist' },
+  'pv.title': { zh: '配置可信上游', en: 'Configure trusted upstreams' },
   'pv.desc': {
     zh: '信任白名单由你自己配置：自己添加的上游默认受信任；公共池里的他人上游仅在主机名命中你的白名单时才参与选址与模型目录，未信任的绝不兜底。',
     en: 'You control your own trust whitelist: your own providers are trusted by default, while public-pool providers are only used for routing and model catalogs when their host is on your whitelist.',
@@ -789,7 +789,7 @@ export const COPY = {
   'pv.watered': { zh: '掺水', en: 'watered' },
   'pv.ok': { zh: '对得上', en: 'matches' },
   'pv.note': { zh: '说明', en: 'Note' },
-  'pv.load_failed': { zh: '来源看板加载失败', en: 'Failed to load the provenance board' },
+  'pv.load_failed': { zh: '全站上游列表加载失败', en: 'Failed to load upstream hosts' },
 
   'at.title': { zh: '可信发布', en: 'Attestation' },
   'at.desc': {

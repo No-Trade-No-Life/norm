@@ -912,6 +912,7 @@ const FOOTER_LINKS: Array<{ titleKey: CopyKey; items: Array<{ labelKey: CopyKey;
       { labelKey: 'nav.chat', to: '/chat' },
       { labelKey: 'nav.images', to: '/images' },
       { labelKey: 'nav.web_search', to: '/web-search' },
+      { labelKey: 'nav.provenance', to: '/provenance' },
       { labelKey: 'nav.models', to: '/models' },
       { labelKey: 'nav.usage', to: '/usage' },
     ],
@@ -919,7 +920,6 @@ const FOOTER_LINKS: Array<{ titleKey: CopyKey; items: Array<{ labelKey: CopyKey;
   {
     titleKey: 'ld.footer_trust',
     items: [
-      { labelKey: 'nav.provenance', to: '/provenance' },
       { labelKey: 'nav.attestation', to: '/attestation' },
       { labelKey: 'nav.about', to: '/about' },
       { labelKey: 'ld.footer_source', href: REPO },
