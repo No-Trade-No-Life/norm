@@ -107,7 +107,7 @@ function sumOf(db: DatabaseSync, sql: string): number {
 function countersOf(db: DatabaseSync, address: string): PrincipalCounters {
   return db
     .prepare(
-      'SELECT recharge_nanos, voucher_nanos, earn_nanos, gas_spend_nanos, token_spend_nanos, withdraw_nanos FROM principals WHERE address = ?',
+      'SELECT recharge_nanos, earn_nanos, gas_spend_nanos, token_spend_nanos, withdraw_nanos FROM principals WHERE address = ?',
     )
     .get(address) as PrincipalCounters;
 }
@@ -188,7 +188,7 @@ describe('Gas 与 Token 分开结算及价值守恒不变量', () => {
       1_700_000_000,
       100_000,
     );
-    db.prepare('INSERT INTO principals (address, created_at, voucher_nanos) VALUES (?, ?, ?)').run(
+    db.prepare('INSERT INTO principals (address, created_at, recharge_nanos) VALUES (?, ?, ?)').run(
       BOB,
       1_700_000_000,
       50_000,
@@ -235,7 +235,7 @@ describe('Gas 与 Token 分开结算及价值守恒不变量', () => {
     ]);
 
     // 全站价值守恒：总投入 − 总剩余余额 = Norm 实收 Gas，Token 净流失为 0！
-    const totalIn = alice.recharge_nanos + alice.voucher_nanos + bob.recharge_nanos + bob.voucher_nanos;
+    const totalIn = alice.recharge_nanos + bob.recharge_nanos;
     const totalAvail = availableNanos(alice) + availableNanos(bob);
     const totalGas = alice.gas_spend_nanos + bob.gas_spend_nanos;
     expect(totalIn - totalAvail).toBe(totalGas);
@@ -337,13 +337,13 @@ describe('Gas 与 Token 分开结算及价值守恒不变量', () => {
     }
 
     // 构造 0022 时代的历史账户与历史跨用户请求（含一笔余额不足部分扣费）
-    db.prepare('INSERT INTO principals (address, created_at, voucher_nanos, spend_nanos) VALUES (?, ?, ?, ?)').run(
+    db.prepare('INSERT INTO principals (address, created_at, recharge_nanos, spend_nanos) VALUES (?, ?, ?, ?)').run(
       ALICE,
       1_700_000_000,
       1_000_000,
       17_420,
     );
-    db.prepare('INSERT INTO principals (address, created_at, voucher_nanos, spend_nanos) VALUES (?, ?, ?, ?)').run(
+    db.prepare('INSERT INTO principals (address, created_at, recharge_nanos, spend_nanos) VALUES (?, ?, ?, ?)').run(
       BOB,
       1_700_000_000,
       1_000_000,
@@ -444,5 +444,72 @@ describe('Gas 与 Token 分开结算及价值守恒不变量', () => {
       token_nanos: 12_580,
       fee_nanos: 17_420,
     });
+  });
+
+  it('迁移 0033 清除抵扣券列与历史 voucher 流水，并收紧 ledger.kind 约束', async () => {
+    const db = new DatabaseSync(':memory:');
+    db.exec('PRAGMA foreign_keys = ON');
+    const files = readdirSync(MIGRATIONS).filter((name) => name.endsWith('.sql')).sort();
+    const before0033 = files.filter((name) => name < '0033_');
+    const migration0033 = files.find((name) => name.startsWith('0033_'));
+    expect(migration0033).toBeDefined();
+
+    for (const file of before0033) {
+      db.exec(readFileSync(join(MIGRATIONS, file), 'utf8'));
+    }
+
+    db.prepare(
+      'INSERT INTO principals (address, created_at, recharge_nanos, voucher_nanos, earn_nanos, gas_spend_nanos) VALUES (?, ?, ?, ?, ?, ?)',
+    ).run(ALICE, 1_700_000_000, 200_000, 1_000_000_000, 30_000, 10_000);
+    db.prepare(
+      'INSERT INTO ledger (id, address, kind, amount_nanos, available_after_nanos, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    ).run('led_voucher', ALICE, 'voucher', 1_000_000_000, 1_000_000_000, 1_700_000_000);
+    db.prepare(
+      'INSERT INTO ledger (id, address, kind, amount_nanos, available_after_nanos, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    ).run('led_recharge', ALICE, 'recharge', 200_000, 200_000, 1_700_000_001);
+    db.prepare(
+      'INSERT INTO ledger (id, address, kind, amount_nanos, available_after_nanos, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    ).run('led_withdraw', ALICE, 'withdraw', -50_000, 150_000, 1_700_000_002);
+
+    db.exec(readFileSync(join(MIGRATIONS, migration0033!), 'utf8'));
+
+    // principals 不再有 voucher_nanos 列
+    const columns = (db.prepare('PRAGMA table_info(principals)').all() as Array<{ name: string }>).map((c) => c.name);
+    expect(columns).not.toContain('voucher_nanos');
+
+    // ledger 清掉历史 voucher，保留 recharge / withdraw，且禁止再写入 voucher
+    const ledgerRows = db.prepare('SELECT id, kind FROM ledger ORDER BY created_at ASC').all() as Array<{
+      id: string;
+      kind: string;
+    }>;
+    expect(ledgerRows).toEqual([
+      { id: 'led_recharge', kind: 'recharge' },
+      { id: 'led_withdraw', kind: 'withdraw' },
+    ]);
+    expect(() =>
+      db
+        .prepare(
+          'INSERT INTO ledger (id, address, kind, amount_nanos, available_after_nanos, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        )
+        .run('led_bad', ALICE, 'voucher', 100, 100, 1_700_000_003),
+    ).toThrow();
+
+    // 余额与 /account/me 只按五块累计数计算，且不再返回 voucher_nanos 字段
+    const alice = countersOf(db, ALICE);
+    expect(availableNanos(alice)).toBe(200_000 + 30_000 - 10_000);
+
+    const { Hono } = await import('hono');
+    const app = new Hono<{ Bindings: Env; Variables: { principal: { address: string; opened: boolean } } }>();
+    app.use('*', async (c, next) => {
+      c.set('principal', { address: ALICE, opened: false });
+      await next();
+    });
+    app.route('/account', accountRoutes);
+    const me = (await (await app.request('https://norm.test/account/me', {}, { DB: d1(db) } as unknown as Env)).json()) as Record<
+      string,
+      unknown
+    >;
+    expect('voucher_nanos' in me).toBe(false);
+    expect(me.balance_nanos).toBe(220_000);
   });
 });

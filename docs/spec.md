@@ -104,13 +104,13 @@ message = "norm-v1\n" + METHOD + "\n" + PATH + "\n" + timestamp + "\n" + sha256h
 
 - 价目表写在代码里而不是部署变量里：价格是「公开可复现的转发规则」的一部分，
   改价 = 改代码 = 一次可被审查的合并；没定价的模型走兜底价，不会变成免费。
-- 账户维护六块只增累计数：`recharge_nanos`（充值）、`voucher_nanos`（抵扣券，不可提现）、`earn_nanos`（作为上游提供方收到的 Token 收入）、`gas_spend_nanos`（付给 Norm 的 Gas 支出）、`token_spend_nanos`（转给他人上游的 Token 支出）、`withdraw_nanos`（提现）。
-  可用余额永远由算式得出：`recharge + voucher + earn − gas_spend − token_spend − withdraw`。
+- 账户维护五块只增累计数：`recharge_nanos`（充值）、`earn_nanos`（作为上游提供方收到的 Token 收入）、`gas_spend_nanos`（付给 Norm 的 Gas 支出）、`token_spend_nanos`（调用上游产生的 Token 支出）、`withdraw_nanos`（提现）。
+  可用余额永远由算式得出：`recharge + earn − gas_spend − token_spend − withdraw`。全站只有单一真实价值口径，不设管理员发券或不可提现抵扣券。
 - 消费与收入的账都在请求表里：每条请求带 `gas_billed_nanos` / `token_billed_nanos`、`spend_before_nanos` / `spend_after_nanos` 与（跨用户时的）`earn_before_nanos` / `earn_after_nanos`。
-- `ledger` 只记账户级的钱，纯追加：`voucher`（券）/ `recharge`（充值）/ `withdraw`（提现）。
+- `ledger` 只记账户级的钱，纯追加：`recharge`（充值）/ `withdraw`（提现）。
 - 余额单位是**纳美元**（integer，1e9 = $1），不用浮点：一次便宜的调用可能只值几十纳美元，
   微美元会把它们四舍五入成 0，而浮点存钱迟早在某一次求和里差一分钱。
-  新地址开户**不发券**：余额从 0 开始，测试期由管理员的欠费开关（`principals.overdraft`）兜住。
+  新地址余额从 0 开始，没有管理员也没有抵扣券；测试期由代码级部署常量 `ALLOW_OVERDRAFT` 统一允许欠费，上线前改回 `false`。
 - 失败收 Gas、不收 token：上游提供商报错或不可达时 `token_nanos = 0`，
   `fee_nanos = gas_billed_nanos`。Gas 买的是「这次被执行」本身——上游回 500 不代表 Worker 没被调用过。
   没打到上游的请求（体不是 JSON、余额不足）不记账也不扣，因为那没有「执行」可言。

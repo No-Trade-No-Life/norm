@@ -219,12 +219,12 @@ describe('Analytics Engine 请求抄送编码与列位契约', () => {
     migrate(db);
     const consumerAddr = '75A9RSbK1rvZUQ1ZA8Wp247AwutTJhUdTJ9dt77YtkY5';
     const providerAddr = '99PoolOwnerAddress11111111111111111111111111';
-    db.prepare('INSERT INTO principals (address, created_at, voucher_nanos) VALUES (?, ?, ?)').run(
+    db.prepare('INSERT INTO principals (address, created_at, recharge_nanos) VALUES (?, ?, ?)').run(
       consumerAddr,
       1_760_000_000,
       100_000,
     );
-    db.prepare('INSERT INTO principals (address, created_at, voucher_nanos) VALUES (?, ?, ?)').run(
+    db.prepare('INSERT INTO principals (address, created_at, recharge_nanos) VALUES (?, ?, ?)').run(
       providerAddr,
       1_760_000_000,
       0,

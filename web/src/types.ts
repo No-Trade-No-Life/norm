@@ -4,7 +4,6 @@ export type LoginResponse = {
   address: string;
   balance_nanos: number;
   recharge_nanos: number;
-  voucher_nanos: number;
   earn_nanos: number;
   gas_spend_nanos: number;
   token_spend_nanos: number;
@@ -38,10 +37,9 @@ export type EarnedTotals = TokenTotals & {
 export type Me = {
   address: string;
   label: string;
-  /** 算出来的可用余额 = 充值 + 抵扣券 + 累计供给 − Gas 支出 − 累计消费 − 提现。 */
+  /** 算出来的可用余额 = 充值 + 累计供给 − Gas 支出 − 累计消费 − 提现。 */
   balance_nanos: number;
   recharge_nanos: number;
-  voucher_nanos: number;
   /** 累计供给：你的上游被调用（他人调用 + 你自己用自有上游）产生过的 Token 价值。 */
   earn_nanos: number;
   gas_spend_nanos: number;
@@ -192,7 +190,7 @@ export type EarningRow = {
 };
 
 /**
- * 账本只记账户级的钱：券、充值、提现。
+ * 账本只记账户级的钱：充值、提现。
  *
  * 消费不在这里——每次调用花掉多少是请求自己的事，请求行带着
  * `spend_before_nanos` / `spend_after_nanos`，那一笔的 delta 就是 fee。
@@ -202,7 +200,7 @@ export type LedgerRow = {
   cursor: number;
   id: string;
   address: string;
-  kind: 'voucher' | 'recharge' | 'withdraw';
+  kind: 'recharge' | 'withdraw';
   amount_nanos: number;
   available_after_nanos: number;
   created_at: number;

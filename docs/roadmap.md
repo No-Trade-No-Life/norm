@@ -7,7 +7,7 @@
 
 - Ed25519（base58）身份：公钥即地址，逐请求签名，时间窗管新鲜度 + 请求自带幂等键管一次性（读不写任何去重状态），无会话无密码
 - BYOK：明文密钥仅在创建/更换时经请求体传一次，服务端用 Worker secret（`NORM_MASTER_KEY`）做 AES-256-GCM 封装入 D1，转发时现解现用
-- 逐请求隔离计费：`requests` 每笔自带累计消费前后，`ledger` 只记券/充值/提现，整数纳美元，失败收 Gas、token 按量
+- 逐请求隔离计费：`requests` 每笔自带累计消费前后，`ledger` 只记充值/提现，整数纳美元，失败收 Gas、token 按量
 - 上游提供商来源核验：`host` / `key_prefix` / `models_probe` 三路信号，公开可读
 - 转发按模型筛上游：`provider_models` 记下每条上游自己的清单，候选里跑不了这个型号的整批去掉
 - ZDR：不留请求体、响应体、上游提供商密钥；`/api/v1/attestation` 公开构建哈希

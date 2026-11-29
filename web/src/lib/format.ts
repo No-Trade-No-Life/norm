@@ -44,7 +44,7 @@ export function nusd(nanos: number | null | undefined): string {
   return `${Math.round(nanos).toLocaleString('en-US')} nUSD`;
 }
 
-/** 带符号：流水里 grant 是正、charge 是负。 */
+/** 带符号：入账为正、出账为负。 */
 export function signedUsd(nanos: number): string {
   const body = usd(Math.abs(nanos));
   return nanos < 0 ? `−${body}` : `+${body}`;

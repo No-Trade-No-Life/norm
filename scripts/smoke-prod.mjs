@@ -43,7 +43,7 @@ console.log('1. 开户');
   const body = await response.json();
   check('login 200', response.status === 200, body);
   check('地址与本地公钥一致', body.address === address, body);
-  check('开户余额为 0（不发券）', body.balance_nanos === 0, body);
+  check('开户余额为 0 且不含 voucher_nanos', body.balance_nanos === 0 && !('voucher_nanos' in body), body);
 }
 
 console.log('2. 未签名与时间窗');
