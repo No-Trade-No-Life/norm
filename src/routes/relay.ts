@@ -354,6 +354,16 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
       host,
       model,
       rate,
+      telemetry: {
+        kind: 'chat',
+        dialect: entry.dialect,
+        protocol: provider.protocol,
+        via: choice.via,
+        stream,
+        bridged: !sameShape,
+        sticky: choice.sticky,
+        attempts: attempt + 1,
+      },
     };
 
     let reply: Response;

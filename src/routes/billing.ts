@@ -7,6 +7,7 @@
  * 按秒、字符或 token——所以折算留在各自的路由里，记账的三个动作（写出请求行、结算余额、
  * 说出这次扣了多少）留在这里，一处只有一份。
  */
+import type { RequestTelemetry } from '../analytics';
 import type { NormMeta } from '../dialects';
 import type { Env } from '../env';
 import { D1_ROW_WRITES, D1_SETTLE_WRITES, GAS_SCHEDULE, type GasMeter } from '../gas';
@@ -48,6 +49,8 @@ export type Accounting = {
   rate: PriceAnchor | null;
   /** 首字延迟：流式里第一个文本增量到达的时刻；非流式没有这个事件，留空。 */
   firstTokenMs?: number | null;
+  /** 仅用于 AE 分析抄送的路由与执行维度。 */
+  telemetry?: RequestTelemetry;
 };
 
 /**
@@ -153,7 +156,8 @@ async function settleAndRecord(accounting: Accounting, row: RequestRecord): Prom
     (D1_SETTLE_WRITES.debit +
       D1_SETTLE_WRITES.request +
       (external && row.tokenNanos > 0 ? D1_ROW_WRITES.token_transfer : 0)) *
-    GAS_SCHEDULE.d1_row_write;
+      GAS_SCHEDULE.d1_row_write +
+    GAS_SCHEDULE.ae_write;
   const charge = await chargeSettlement(accounting.env, {
     ...row,
     gasFeeNanos: gas.projectedTotal(reserve),
@@ -162,6 +166,8 @@ async function settleAndRecord(accounting: Accounting, row: RequestRecord): Prom
   gas.chargeD1Writes(charge.rowsWritten);
   // 请求行自己那一行：结构 1 行，写完由 writeSettlement 拿 meta 核对。
   gas.chargeD1Writes(D1_SETTLE_WRITES.request);
+  // AE 分析抄送：1 点 250 纳，落库后由 writeSettlement 同步写入。
+  gas.charge(GAS_SCHEDULE.ae_write);
   const gasFeeNanos = gas.finalizeForSettlement();
   return writeSettlement(accounting.env, { ...row, gasFeeNanos }, charge);
 }
@@ -219,5 +225,6 @@ function requestRecord(accounting: Accounting, parts: Receipt): RequestRecord {
     feeNanos: 0,
     unbilledNanos: 0,
     at: nowSeconds(),
+    telemetry: accounting.telemetry,
   };
 }

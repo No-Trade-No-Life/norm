@@ -122,6 +122,16 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
     return c.json({ error: 'provider_credential_unavailable', message: (error as Error).message }, 502);
   }
 
+  const telemetry = {
+    kind: 'search' as const,
+    dialect,
+    protocol: provider.protocol,
+    via: choice.via,
+    stream: false,
+    bridged: false,
+    sticky: choice.sticky,
+    attempts: 1,
+  };
   const accounting: Accounting = {
     env: c.env,
     address,
@@ -140,6 +150,7 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
     model: '',
     // 搜索按次计价，不分时：档位是文本协议的事（DeepSeek 的高峰 / 低谷）。
     rate: null,
+    telemetry,
   };
 
   // 宿主模型逐个试：同一个订阅里可达的文本模型不同（有的回 `model_not_found`，有的能用），
@@ -152,6 +163,7 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
   let upstreamStatus = 200;
 
   for (let index = 0; index < hosts.length; index += 1) {
+    telemetry.attempts = index + 1;
     const host = hosts[index];
     let reply: Response;
     try {
