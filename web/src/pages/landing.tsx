@@ -511,11 +511,11 @@ function Persona({ tag, name, want, fear }: { tag: string; name: string; want: s
       <span className="mono text-[10px] tracking-[0.2em] text-muted-foreground uppercase">{tag}</span>
       <p className="text-lg font-semibold tracking-tight">{name}</p>
       <dl className="flex flex-col gap-2 text-[13px] leading-relaxed">
-        <div className="grid grid-cols-[2.75rem_minmax(0,1fr)] gap-2">
+        <div className="grid grid-cols-[4.25rem_minmax(0,1fr)] gap-2">
           <dt className="mono pt-0.5 text-[10px] tracking-[0.14em] text-muted-foreground uppercase">{t('ld.who_want')}</dt>
           <dd>{want}</dd>
         </div>
-        <div className="grid grid-cols-[2.75rem_minmax(0,1fr)] gap-2">
+        <div className="grid grid-cols-[4.25rem_minmax(0,1fr)] gap-2">
           <dt className="mono pt-0.5 text-[10px] tracking-[0.14em] text-muted-foreground uppercase">{t('ld.who_fear')}</dt>
           <dd className="text-muted-foreground">{fear}</dd>
         </div>
