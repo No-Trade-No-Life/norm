@@ -1,22 +1,11 @@
 import type { Env } from './env';
 
 /**
- * 信任 = 一份 base_url 清单。
+ * 上游主机名归一化与公开聚合视图。
  *
- * 这里不做任何判断，只做事实查找：主机名是否在 `TRUSTED_BASE_URLS` 里。
- * 「官方 key」不是后端的类型，而是前端按这份清单渲染出来的标签——
- * 换一份清单，同一个上游提供商就换个说法，数据层不需要动。
- *
- * 清单用「精确主机名」而不是后缀：`api.openai.com` 与 `api.openai.com.evil.tld`
- * 是两台完全不同的机器，后缀匹配会把后者也放进来。
+ * 后端不预设官方「信任清单」：谁值得信任由每个用户自己在 `user_trusted_hosts` 白名单里配置。
+ * 公开接口 `/api/v1/base-urls` 只返回客观聚合事实（地址、主机名、上游数、公共池数、协议集合）。
  */
-export function trustedHosts(env: Env): string[] {
-  return (env.TRUSTED_BASE_URLS ?? '')
-    .split(',')
-    .map((entry) => entry.trim().toLowerCase())
-    .filter((entry) => entry.length > 0);
-}
-
 export function hostOf(baseUrl: string): string {
   try {
     return new URL(baseUrl).host.toLowerCase();
@@ -25,15 +14,40 @@ export function hostOf(baseUrl: string): string {
   }
 }
 
-export function isTrusted(baseUrl: string, env: Env): boolean {
-  const host = hostOf(baseUrl);
-  return host.length > 0 && trustedHosts(env).includes(host);
+/**
+ * 归一化用户输入的主机名（支持裸主机名如 `api.openai.com`、`127.0.0.1:8787`，
+ * 也支持直接粘贴完整 `https://api.openai.com/v1` 提取主机名）。
+ * 精确匹配主机名，不做后缀或通配符匹配；非法输入返回空串。
+ */
+export function normalizeTrustedHost(input: string): string {
+  const trimmed = input.trim();
+  if (!trimmed || /\s/.test(trimmed)) return '';
+  if (trimmed.includes('://')) {
+    try {
+      const url = new URL(trimmed);
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+      return url.host.toLowerCase();
+    } catch {
+      return '';
+    }
+  }
+  if (trimmed.includes('/') || trimmed.includes('?') || trimmed.includes('#') || trimmed.includes('@')) {
+    return '';
+  }
+  try {
+    const url = new URL(`https://${trimmed}`);
+    if (url.pathname !== '/' || url.search !== '' || url.hash !== '' || url.username !== '' || url.password !== '') {
+      return '';
+    }
+    return url.host.toLowerCase();
+  } catch {
+    return '';
+  }
 }
 
 export type BaseUrlGroup = {
   base_url: string;
   host: string;
-  trusted: boolean;
   providers: number;
   /** 其中有几条进了公共池。公开只有一个语义：进池子。 */
   pool: number;
@@ -50,8 +64,8 @@ type GroupRow = {
 };
 
 /**
- * 按 base_url 聚合：同一个上游提供商被多少条上游提供商用着、其中有几条在公共池里、说过哪些协议。
- * 这是后端唯一关于「上游提供商」的视图——没有官方/第三方，只有地址与计数。
+ * 按 base_url 聚合：同一个上游地址被多少条启用中的上游使用、其中有几条在公共池里、说过哪些协议。
+ * 这是后端关于全站上游的唯一公开视图——只陈述客观事实，不替用户决定谁可信。
  */
 export async function groupByBaseUrl(env: Env): Promise<BaseUrlGroup[]> {
   const { results } = await env.DB.prepare(
@@ -69,7 +83,6 @@ export async function groupByBaseUrl(env: Env): Promise<BaseUrlGroup[]> {
   return results.map((row) => ({
     base_url: row.base_url,
     host: hostOf(row.base_url),
-    trusted: isTrusted(row.base_url, env),
     providers: row.providers,
     pool: row.pool ?? 0,
     protocols: (row.protocols ?? '').split(',').filter((p) => p.length > 0),

@@ -40,9 +40,6 @@
     // 地址是 Ed25519 公钥，不是秘密；但它决定「谁能让全站用自己的密钥」，所以是显式清单。
     // 这一条是站点主账户：池子里的上游都用它的密钥付钱、替全站兜底。
     "POOL_ADMIN_ADDRESSES": "75A9RSbK1rvZUQ1ZA8Wp247AwutTJhUdTJ9dt77YtkY5",
-    // 信任清单：只有落在这些主机上的上游提供商才会被前端标成「官方」。
-    // 精确主机名匹配，不做后缀匹配（api.openai.com.evil.tld 不该被放进来）。
-    "TRUSTED_BASE_URLS": "api.openai.com,api.deepseek.com,api.anthropic.com,generativelanguage.googleapis.com,api.x.ai,api.moonshot.cn,open.bigmodel.cn,dashscope.aliyuncs.com,opencode.ai,chatgpt.com,api.naive.ai",
     // 可信发布证明：CI 在 deploy 时用 --var 覆盖，公开在 /api/v1/attestation。
     "ATTEST_COMMIT": "dev",
     "ATTEST_BUILT_AT": "dev",

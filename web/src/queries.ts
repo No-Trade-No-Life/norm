@@ -19,6 +19,7 @@ import type {
   ModelCatalog,
   ModelList,
   RequestRow,
+  TrustedHost,
 } from './types';
 
 /** 登录：签名走通一次即开户。没有 body，签的是空字节串的 sha256。 */
@@ -251,6 +252,52 @@ export function useBaseUrls() {
     queryKey: ['base-urls'],
     queryFn: () => publicJson<{ items: BaseUrlGroup[] }>('/api/v1/base-urls'),
     select: (data) => data.items,
+  });
+}
+
+export function useTrustedHosts(enabled = true) {
+  const { identity } = useIdentity();
+  return useQuery({
+    queryKey: ['trusted-hosts', identity.address],
+    enabled,
+    retry: false,
+    queryFn: () => requestJson<{ items: TrustedHost[] }>({ path: '/api/v1/trusted-hosts' }),
+    select: (data) => data.items,
+  });
+}
+
+export function useAddTrustedHost() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (host: string) =>
+      requestJson<TrustedHost>({
+        path: '/api/v1/trusted-hosts',
+        method: 'POST',
+        body: JSON.stringify({ host }),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['trusted-hosts'] });
+      void queryClient.invalidateQueries({ queryKey: ['providers'] });
+      void queryClient.invalidateQueries({ queryKey: ['model-catalog'] });
+      void queryClient.invalidateQueries({ queryKey: ['models'] });
+    },
+  });
+}
+
+export function useRemoveTrustedHost() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (host: string) =>
+      requestJson<{ host: string; deleted: boolean }>({
+        path: `/api/v1/trusted-hosts/${encodeURIComponent(host)}`,
+        method: 'DELETE',
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['trusted-hosts'] });
+      void queryClient.invalidateQueries({ queryKey: ['providers'] });
+      void queryClient.invalidateQueries({ queryKey: ['model-catalog'] });
+      void queryClient.invalidateQueries({ queryKey: ['models'] });
+    },
   });
 }
 

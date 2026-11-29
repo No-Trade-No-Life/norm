@@ -15,6 +15,7 @@
  *
  * 这一层不知道 D1、不知道请求、不知道 HTTP 状态码：那些在 store.resolveProvider 里。
  */
+import { hostOf } from './base-urls';
 import { sha256Hex, utf8 } from './crypto';
 
 /** 亲和键：thread-id 优先，其次 session-id。两者都没有 = 这次请求不粘。 */
@@ -48,6 +49,19 @@ export function affinityFresh(expiresAt: number, now: number): boolean {
 export function narrowToOwned<T extends { address: string }>(candidates: readonly T[], me: string): readonly T[] {
   const owned = candidates.filter((candidate) => candidate.address === me);
   return owned.length > 0 ? owned : candidates;
+}
+
+/**
+ * 信任白名单过滤：
+ *   - 自己名下的上游默认受信任，直接保留；
+ *   - 公共池里的他人上游仅在主机名命中当前用户白名单时才保留，未命中绝不参与兜底。
+ */
+export function narrowToTrusted<T extends { address: string; base_url: string }>(
+  candidates: readonly T[],
+  me: string,
+  trustedHosts: ReadonlySet<string>,
+): readonly T[] {
+  return candidates.filter((candidate) => candidate.address === me || trustedHosts.has(hostOf(candidate.base_url)));
 }
 
 /**

@@ -56,10 +56,11 @@ export const modelCatalogRoutes = new Hono<{ Bindings: Env; Variables: { princip
 
 modelCatalogRoutes.get('/', async (c: CatalogContext) => {
   const address = c.get('principal').address;
-  // 已撤销的不在里面；禁用的在里面，由我们自己标出来。
+  // 已撤销的不在里面；只向「自己名下」与「命中用户信任白名单的公共池上游」拉取模型目录，
+  // 未信任的公共池上游既不探测，也不放进可调用目录。
   const providers = await listProviders(c.env, address);
 
-  const enabled = providers.filter((provider) => provider.enabled === 1);
+  const enabled = providers.filter((provider) => provider.enabled === 1 && provider.trusted);
   const asked = enabled.slice(0, MAX_PROBES);
   const overflow = enabled.slice(MAX_PROBES);
 
@@ -101,12 +102,12 @@ modelCatalogRoutes.get('/', async (c: CatalogContext) => {
 
   const items = mergeCatalog(merged);
 
-  // 没问的那几条也要有一行：禁用的、以及这次超出上限的。
+  // 没问的那几条也要有一行：自有已禁用的、以及受信任但超出本次探测上限的。
   const rest: CatalogProvider[] = [];
   for (const provider of overflow) {
     rest.push(noProbe(provider, `一次最多问 ${MAX_PROBES} 条上游提供商，这条这次没问`));
   }
-  for (const provider of providers.filter((entry) => entry.enabled === 0)) {
+  for (const provider of providers.filter((entry) => entry.enabled === 0 && entry.trusted)) {
     rest.push(noProbe(provider, null));
   }
 
