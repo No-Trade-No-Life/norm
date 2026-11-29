@@ -57,8 +57,21 @@ export type Me = {
   usage: TokenTotals;
   billed: MoneyTotals;
   earned: EarnedTotals;
-  /** 体感：平均首字（只统计有首字的调用）与平均总耗时。 */
-  latency: { avg_first_token_ms: number; avg_latency_ms: number; streamed_requests: number };
+  /**
+   * 体感：平均首字（只统计有首字的调用）与平均总耗时，外加两种口径的速度。
+   *
+   * `decode_tps` 扣掉首字（上游出字多快，只算流式），`e2e_tps` 含首字（等这些字到手花了多久，
+   * 算上全部真正产出了字的调用）。null 表示没有可算的样本，不是「0 token/s」。
+   */
+  latency: {
+    avg_first_token_ms: number;
+    avg_latency_ms: number;
+    streamed_requests: number;
+    decode_tps: number | null;
+    e2e_tps: number | null;
+    /** `decode_tps` 的样本数：样本太少时那个比值不值得信。 */
+    tps_requests: number;
+  };
   created_at: number;
 };
 
