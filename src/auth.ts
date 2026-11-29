@@ -17,8 +17,8 @@ export type Identity = {
   /**
    * 这次调用顺手开的户：第一次见到这个公钥。
    *
-   * 开户本身是行内幂等的（`principals` 的主键是地址，授信那一条用
-   * `WHERE voucher_nanos = 0` 兜住），不会开出第二个账户，也不会再发一张券。
+   * 开户本身是行内幂等的（`principals` 的主键是地址），不会开出第二个账户；
+   * 开户不发券，余额从 0 开始。
    * `/auth/login` 用这个布尔回答「这次是不是新开户」。
    */
   opened: boolean;

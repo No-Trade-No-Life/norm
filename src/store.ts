@@ -21,7 +21,7 @@ import { affinityFresh, affinityHash, narrowToOwned, narrowToServingModel, pickB
  * 账户的六块只增累计数，方向不同、归属不同：
  *
  *   充值       用户真的打进来的钱（可以提现）
- *   抵扣券     站点给的额度，比如演示授信（**不可提现**）
+ *   抵扣券     站点给出的额度（**不可提现**；现已不再发放，字段留给历史账目）
  *   上游收入   他人调用自己上游时，转进来的 Token 价值（价值转移，非平台增发）
  *   Gas 支出   付给 Norm 的执行与落库费用（无论自有/公共池、成功/失败都收）
  *   Token 支出 转给他人上游的 Token 价值（调用自有上游时为 0）
@@ -105,8 +105,8 @@ export type ProviderRow = {
 /**
  * 地址第一次出现就开户。重复调用安全（主键是地址）。
  *
- * 开户**不再发演示授信**：测试期靠管理员打开欠费开关（`principals.overdraft = 1`，
- * 余额可以为负）来跑通链路，而不是给每个新地址发一笔券——发出去的券谁都能拿去烧上游。
+ * 开户**不发券**：测试期靠管理员打开欠费开关（`principals.overdraft = 1`，
+ * 余额可以为负）来跑通链路，而不是给每个新地址发一笔额度——发出去的额度谁都能拿去烧上游。
  */
 export async function ensurePrincipal(env: Env, address: string, at: number): Promise<boolean> {
   const opened = await env.DB.prepare('INSERT OR IGNORE INTO principals (address, created_at) VALUES (?, ?)')
