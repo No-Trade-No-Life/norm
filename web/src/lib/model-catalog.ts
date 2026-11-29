@@ -1,0 +1,190 @@
+import type { CatalogModel, CatalogProvider } from '../types';
+
+/**
+ * 模型目录的纯逻辑：筛选、分组、分面、模态键。
+ *
+ * 与页面分开，是因为「一条模型算不算命中」「它在哪一组」这类判断一旦写进 JSX 就只能
+ * 靠眼睛验；放在这里可以单测（`tests/model-catalog-web.test.ts`）。页面只负责画。
+ */
+
+/** 筛选器的「全部」取值：任何轴上的 all 都是不过滤。 */
+export const ALL = 'all';
+
+/**
+ * 未声明模态的键。空串不是真值，读起来像「没有」，正好——
+ * 这一组是「上游没说」，不是「只能文本」。
+ */
+export const MODALITY_NONE = '';
+
+/** 模态的展示次序：钉死，免得同一组集合因为上游答话先后而排成两种字形。 */
+export const MODALITY_ORDER = ['text', 'image', 'audio', 'video', 'file'];
+
+/** 厂商读不出来时的取值（后端同名常量），排在最末。 */
+export const VENDOR_UNKNOWN = 'unknown';
+
+/** 一组模态的稳定键：已知模态按 `MODALITY_ORDER`，认不得的按字母跟在后面。 */
+export function modalityKey(tokens: readonly string[] | null | undefined): string {
+  if (!tokens || tokens.length === 0) return MODALITY_NONE;
+  const seen = new Set(tokens);
+  const known = MODALITY_ORDER.filter((token) => seen.has(token));
+  const rest = [...seen].filter((token) => !MODALITY_ORDER.includes(token)).sort();
+  return [...known, ...rest].join('+');
+}
+
+/** 输入 / 输出两侧的键：未声明时是 `MODALITY_NONE`。 */
+export function inputKey(model: CatalogModel): string {
+  return modalityKey(model.modalities?.input);
+}
+
+export function outputKey(model: CatalogModel): string {
+  return modalityKey(model.modalities?.output);
+}
+
+export type CatalogFilters = {
+  /** 模型名或上游标签的片段，大小写不敏感。 */
+  search: string;
+  /** 上游提供商 id；`ALL` = 任意。 */
+  provider: string;
+  /** 协议；`ALL` = 任意。 */
+  protocol: string;
+  /** 厂商；`ALL` = 任意。 */
+  vendor: string;
+  /** 整套输入模态的键（`text+image`）；`ALL` = 任意。 */
+  input: string;
+  /** 整套输出模态的键；`ALL` = 任意。 */
+  output: string;
+};
+
+export const EMPTY_CATALOG_FILTERS: CatalogFilters = {
+  search: '',
+  provider: ALL,
+  protocol: ALL,
+  vendor: ALL,
+  input: ALL,
+  output: ALL,
+};
+
+/** 有没有任何一条筛选生效——决定「清除筛选」要不要露面。 */
+export function filtered(filters: CatalogFilters): boolean {
+  return (
+    filters.search.trim() !== '' ||
+    filters.provider !== ALL ||
+    filters.protocol !== ALL ||
+    filters.vendor !== ALL ||
+    filters.input !== ALL ||
+    filters.output !== ALL
+  );
+}
+
+/**
+ * 命中全部筛选的行，保持后端给的顺序（按名字）。
+ *
+ * 模态按**整套**比：`text+image` 的行只在选了 `text+image` 时出现，不会因为「也能读文本」
+ * 混进 `text` 那一档。未声明的行（`MODALITY_NONE`）只有它的那一档能选中。
+ *
+ * `byId` 是上游 id → 上游那一行（标签与协议）：搜索要能同时搜上游名、协议筛选要能
+ * 问「这条模型有没有一条上游说这种方言」。撤销掉的 id 查不到就当它没有。
+ */
+export function filterCatalog(
+  models: readonly CatalogModel[],
+  filters: CatalogFilters,
+  byId: ReadonlyMap<string, CatalogProvider>,
+): CatalogModel[] {
+  const needle = filters.search.trim().toLowerCase();
+  const servingOf = (model: CatalogModel) =>
+    model.providers.map((id) => byId.get(id)).filter((provider): provider is CatalogProvider => provider !== undefined);
+  return models.filter((model) => {
+    const serving = servingOf(model);
+    if (filters.provider !== ALL && !model.providers.includes(filters.provider)) return false;
+    if (filters.protocol !== ALL && !serving.some((provider) => provider.protocol === filters.protocol)) return false;
+    if (filters.vendor !== ALL && model.vendor !== filters.vendor) return false;
+    if (filters.input !== ALL && inputKey(model) !== filters.input) return false;
+    if (filters.output !== ALL && outputKey(model) !== filters.output) return false;
+    if (!needle) return true;
+    return (
+      model.id.toLowerCase().includes(needle) ||
+      serving.some((provider) => (provider.label ?? '').toLowerCase().includes(needle))
+    );
+  });
+}
+
+/** 按哪一根轴分组。一根轴的值必须是这条模型自己的属性——否则同一行会出现在两组里。 */
+export type CatalogGroupBy = 'vendor' | 'input' | 'output';
+
+export type CatalogGroup = { key: string; models: CatalogModel[] };
+
+/** 分组，并按轴的次序排好组。 */
+export function groupCatalog(models: readonly CatalogModel[], groupBy: CatalogGroupBy): CatalogGroup[] {
+  const buckets = new Map<string, CatalogModel[]>();
+  for (const model of models) {
+    const key =
+      groupBy === 'vendor' ? model.vendor : groupBy === 'input' ? inputKey(model) : outputKey(model);
+    const bucket = buckets.get(key);
+    if (bucket) bucket.push(model);
+    else buckets.set(key, [model]);
+  }
+  return [...buckets.entries()]
+    .map(([key, entries]) => ({ key, models: entries }))
+    .sort((left, right) => compareGroupKeys(left.key, right.key, groupBy));
+}
+
+/** 厂商按字母（未知最末）；模态集合由窄到宽，未声明最末。 */
+function compareGroupKeys(left: string, right: string, groupBy: CatalogGroupBy) {
+  if (groupBy === 'vendor') {
+    if (left === VENDOR_UNKNOWN || right === VENDOR_UNKNOWN) {
+      return left === right ? 0 : left === VENDOR_UNKNOWN ? 1 : -1;
+    }
+    return left.localeCompare(right);
+  }
+  return compareModalityKeys(left, right);
+}
+
+function compareModalityKeys(left: string, right: string) {
+  if (left === MODALITY_NONE || right === MODALITY_NONE) {
+    return left === right ? 0 : left === MODALITY_NONE ? 1 : -1;
+  }
+  const a = left.split('+');
+  const b = right.split('+');
+  for (let index = 0; index < Math.min(a.length, b.length); index += 1) {
+    const difference = rank(MODALITY_ORDER, a[index]) - rank(MODALITY_ORDER, b[index]);
+    if (difference !== 0) return difference;
+  }
+  return a.length - b.length;
+}
+
+function rank(order: readonly string[], value: string) {
+  const index = order.indexOf(value);
+  return index === -1 ? order.length : index;
+}
+
+/**
+ * 这批数据里真的出现过的取值，按同一套次序排——筛选器只列点了必然有结果的项，
+ * 不给一排「点了是空表」的下拉。
+ */
+export function catalogFacets(models: readonly CatalogModel[]) {
+  const vendors = new Set<string>();
+  const inputs = new Set<string>();
+  const outputs = new Set<string>();
+  for (const model of models) {
+    vendors.add(model.vendor);
+    inputs.add(inputKey(model));
+    outputs.add(outputKey(model));
+  }
+  return {
+    vendors: [...vendors].sort((left, right) => compareGroupKeys(left, right, 'vendor')),
+    inputs: [...inputs].sort(compareModalityKeys),
+    outputs: [...outputs].sort(compareModalityKeys),
+  };
+}
+
+/** 这些行背后有几条不同的上游——计数行里的「N 条上游」。 */
+export function catalogProviderCount(models: readonly CatalogModel[]): number {
+  const ids = new Set<string>();
+  for (const model of models) for (const id of model.providers) ids.add(id);
+  return ids.size;
+}
+
+/** 这些行里有几家厂商。 */
+export function catalogVendorCount(models: readonly CatalogModel[]): number {
+  return new Set(models.map((model) => model.vendor)).size;
+}

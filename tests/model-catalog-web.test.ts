@@ -1,0 +1,160 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  ALL,
+  EMPTY_CATALOG_FILTERS,
+  MODALITY_NONE,
+  catalogFacets,
+  catalogProviderCount,
+  catalogVendorCount,
+  filterCatalog,
+  filtered,
+  groupCatalog,
+  modalityKey,
+} from '../web/src/lib/model-catalog';
+import type { CatalogModel, CatalogProvider } from '../web/src/types';
+
+/** 一条上游：筛选只看标签与协议，其余字段给个最小形状。 */
+function provider(id: string, label: string, protocol: CatalogProvider['protocol'] = 'openai-chat'): CatalogProvider {
+  return {
+    id,
+    label,
+    base_url: 'https://example.test/v1',
+    host: 'example.test',
+    protocol,
+    trusted: false,
+    scope: 'private',
+    mine: true,
+    enabled: 1,
+    probed: true,
+    ok: true,
+    count: 1,
+    latency_ms: 10,
+    error: null,
+  };
+}
+
+function model(id: string, providers: string[], input?: string[], output?: string[]): CatalogModel {
+  return {
+    id,
+    vendor: 'unknown',
+    providers,
+    official: null,
+    modalities:
+      input === undefined ? null : { input, output: output ?? ['text'], declared: providers.length },
+  };
+}
+
+const providers = new Map([
+  ['p-openai', provider('p-openai', 'OpenAI 直连')],
+  ['p-pool', provider('p-pool', '公共池', 'anthropic-messages')],
+]);
+
+const models: CatalogModel[] = [
+  { ...model('gpt-4o-mini', ['p-openai'], ['text'], ['text']), vendor: 'openai' },
+  { ...model('gpt-4o', ['p-openai', 'p-pool'], ['text', 'image'], ['text']), vendor: 'openai' },
+  { ...model('claude-3-5-sonnet', ['p-pool'], ['text'], ['text']), vendor: 'anthropic' },
+  { ...model('mystery', ['p-openai']), vendor: 'unknown' },
+];
+
+const filter = (overrides: Partial<typeof EMPTY_CATALOG_FILTERS>) =>
+  filterCatalog(models, { ...EMPTY_CATALOG_FILTERS, ...overrides }, providers);
+
+describe('modalityKey', () => {
+  it('按固定次序拼，认不得的跟在后面', () => {
+    expect(modalityKey(['image', 'text'])).toBe('text+image');
+    expect(modalityKey(['audio', 'text'])).toBe('text+audio');
+    expect(modalityKey(['text', 'file', 'image'])).toBe('text+image+file');
+    expect(modalityKey(['zebra', 'text'])).toBe('text+zebra');
+  });
+
+  it('没声明与空数组都是「未声明」，不是「文本」', () => {
+    expect(modalityKey(undefined)).toBe(MODALITY_NONE);
+    expect(modalityKey([])).toBe(MODALITY_NONE);
+  });
+});
+
+describe('filterCatalog', () => {
+  it('默认不过滤，保持后端顺序', () => {
+    expect(filter({}).map((row) => row.id)).toEqual(models.map((row) => row.id));
+  });
+
+  it('搜索同时命中模型名与上游标签，大小写不敏感', () => {
+    expect(filter({ search: 'CLAUDE' }).map((row) => row.id)).toEqual(['claude-3-5-sonnet']);
+    expect(filter({ search: '公共池' }).map((row) => row.id)).toEqual(['gpt-4o', 'claude-3-5-sonnet']);
+    expect(filter({ search: '  ' }).length).toBe(models.length);
+  });
+
+  it('按上游、协议、厂商筛', () => {
+    expect(filter({ provider: 'p-pool' }).map((row) => row.id)).toEqual(['gpt-4o', 'claude-3-5-sonnet']);
+    expect(filter({ protocol: 'anthropic-messages' }).map((row) => row.id)).toEqual([
+      'gpt-4o',
+      'claude-3-5-sonnet',
+    ]);
+    expect(filter({ vendor: 'openai' }).map((row) => row.id)).toEqual(['gpt-4o-mini', 'gpt-4o']);
+  });
+
+  // 整套比：`text+image` 的行不会因为「也能读文本」混进 `text` 那一档。
+  it('模态按整套比，未声明自成一档', () => {
+    expect(filter({ input: 'text' }).map((row) => row.id)).toEqual(['gpt-4o-mini', 'claude-3-5-sonnet']);
+    expect(filter({ input: 'text+image' }).map((row) => row.id)).toEqual(['gpt-4o']);
+    expect(filter({ input: MODALITY_NONE }).map((row) => row.id)).toEqual(['mystery']);
+    expect(filter({ output: 'text' }).map((row) => row.id)).toEqual([
+      'gpt-4o-mini',
+      'gpt-4o',
+      'claude-3-5-sonnet',
+    ]);
+    expect(filter({ output: MODALITY_NONE }).map((row) => row.id)).toEqual(['mystery']);
+  });
+
+  it('多轴同时生效', () => {
+    expect(filter({ vendor: 'openai', input: 'text+image' }).map((row) => row.id)).toEqual(['gpt-4o']);
+    expect(filter({ vendor: 'anthropic', protocol: 'openai-chat' })).toEqual([]);
+  });
+});
+
+describe('groupCatalog', () => {
+  it('按厂商分组，未知排最后', () => {
+    const groups = groupCatalog(models, 'vendor');
+    expect(groups.map((group) => group.key)).toEqual(['anthropic', 'openai', 'unknown']);
+    expect(groups.find((group) => group.key === 'openai')?.models.map((row) => row.id)).toEqual([
+      'gpt-4o-mini',
+      'gpt-4o',
+    ]);
+  });
+
+  it('按输入模态分组：窄的在前，未声明最末', () => {
+    const groups = groupCatalog(models, 'input');
+    expect(groups.map((group) => group.key)).toEqual(['text', 'text+image', MODALITY_NONE]);
+  });
+
+  it('按输出模态分组', () => {
+    const groups = groupCatalog(models, 'output');
+    expect(groups.map((group) => group.key)).toEqual(['text', MODALITY_NONE]);
+  });
+});
+
+describe('catalogFacets', () => {
+  it('只列数据里出现过的取值，并排好序', () => {
+    expect(catalogFacets(models)).toEqual({
+      vendors: ['anthropic', 'openai', 'unknown'],
+      inputs: ['text', 'text+image', MODALITY_NONE],
+      outputs: ['text', MODALITY_NONE],
+    });
+  });
+});
+
+describe('计数与筛选态', () => {
+  it('去重后数上游与厂商', () => {
+    expect(catalogProviderCount(models)).toBe(2);
+    expect(catalogProviderCount([])).toBe(0);
+    expect(catalogVendorCount(models)).toBe(3);
+  });
+
+  it('有没有筛选生效', () => {
+    expect(filtered(EMPTY_CATALOG_FILTERS)).toBe(false);
+    expect(filtered({ ...EMPTY_CATALOG_FILTERS, search: '  ' })).toBe(false);
+    expect(filtered({ ...EMPTY_CATALOG_FILTERS, vendor: ALL })).toBe(false);
+    expect(filtered({ ...EMPTY_CATALOG_FILTERS, input: MODALITY_NONE })).toBe(true);
+  });
+});

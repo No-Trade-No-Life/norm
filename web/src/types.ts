@@ -401,6 +401,11 @@ export type ProtocolSchema = {
 /** 管理面看到的模型：一行一个模型名，providers 是提供它的上游提供商 id。 */
 export type CatalogModel = {
   id: string;
+  /**
+   * 厂商，从模型名的命名习惯读出来（后端 `vendors.ts`）；读不出来就是 `unknown`。
+   * 它不是上游清单里的事实——那一列在谁家清单里都没有。
+   */
+  vendor: string;
   providers: string[];
   created?: number;
   owned_by?: string;

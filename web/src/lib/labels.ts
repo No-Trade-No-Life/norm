@@ -38,6 +38,45 @@ export function modalityLabel(modality: string, lang: Lang): string {
 }
 
 /**
+ * 一组模态读成一句话：`text+image` → `文本 + 图片`。空串是「上游没说」，
+ * 不是「只能文本」，所以单独一句「未声明」。
+ */
+export function modalitySetLabel(key: string, lang: Lang): string {
+  if (key === '') return translate(lang, 'md.modalities_missing');
+  return key
+    .split('+')
+    .map((modality) => modalityLabel(modality, lang))
+    .join(' + ');
+}
+
+/**
+ * 厂商是从模型名读出来的（后端 `vendors.ts`）。这份表只管措辞：认不得的 slug
+ * 原样显示——后端不认识的厂商，前端也不替它编一个中文名。
+ */
+const VENDOR_KEYS: Record<string, CopyKey> = {
+  openai: 'vendor.openai',
+  anthropic: 'vendor.anthropic',
+  google: 'vendor.google',
+  deepseek: 'vendor.deepseek',
+  alibaba: 'vendor.alibaba',
+  zhipu: 'vendor.zhipu',
+  moonshot: 'vendor.moonshot',
+  bytedance: 'vendor.bytedance',
+  baidu: 'vendor.baidu',
+  tencent: 'vendor.tencent',
+  minimax: 'vendor.minimax',
+  meta: 'vendor.meta',
+  mistral: 'vendor.mistral',
+  xai: 'vendor.xai',
+  perplexity: 'vendor.perplexity',
+  unknown: 'vendor.unknown',
+};
+
+export function vendorLabel(vendor: string, lang: Lang): string {
+  return labelOf(VENDOR_KEYS, vendor, lang);
+}
+
+/**
  * ZDR 策略：后端只报「是哪一条」（no-bodies / billing-fields-only / sealed-at-rest），
  * 句子留在字典里——否则英文界面会原样显示中文。
  */

@@ -39,25 +39,29 @@ const catalog: ModelCatalog = {
   models: [
     {
       id: 'gemini-2.5-flash-image',
+      vendor: 'google',
       providers: ['gemini'],
       official: null,
       modalities: { input: ['text', 'image'], output: ['text', 'image'], declared: 1 },
     },
     {
       id: 'gemini-2.5-pro',
+      vendor: 'google',
       providers: ['gemini'],
       official: null,
       modalities: { input: ['text'], output: ['text'], declared: 1 },
     },
     {
       id: 'gemini-off-image',
+      vendor: 'google',
       providers: ['off'],
       official: null,
       modalities: { input: ['text'], output: ['image'], declared: 1 },
     },
-    { id: 'deepseek-chat', providers: ['responses'], official: null, modalities: null },
+    { id: 'deepseek-chat', vendor: 'deepseek', providers: ['responses'], official: null, modalities: null },
     {
       id: 'qwen-audio-3.0-asr-flash',
+      vendor: 'alibaba',
       providers: ['responses'],
       official: null,
       modalities: { input: ['audio'], output: ['text'], declared: 1 },
