@@ -35,24 +35,23 @@ export const GAS_SCHEDULE = {
    */
   log_event: 10,
   /**
-   * 基础 CPU 定额（52 CPU-ms × $0.02 / 1M CPU-ms ≈ 1,041 纳）。
+   * 基础 CPU 定额（25 CPU-ms × $0.02 / 1M CPU-ms = 500 纳），每开始一次转发计一次。
    *
-   * 这条只跟着 Cloudflare 实测 CPU 走（`workersInvocationsAdaptive.sum.cpuTimeUs`，
-   * 口径见 `scripts/cpu-drift.mjs`）。11-28 按凌晨那波长上下文流量翻倍到 70 ms 之后，
-   * 白天六小时窗口（10:45Z–16:35Z，1,065 次调用 / 803 次推理）实测只到应收的 0.74：
-   * 同一台机器上「每次调用花多少 CPU」本身就在 55–180 ms 之间摆，跟入站 token 数并不
-   * 单调相关（缓存命中、流式帧数、桥接与否都在里面），所以定额只能按实测均值走，
-   * 不能按某一段流量的形状去推。回落到 52 ms 后：六小时窗口回到 1.0 附近，
-   * 24 小时窗口（3,349 次调用）的合计系数也从 0.63 回到 0.84。
-   * 与体量成正比的另一半在 `cpu_per_kb`，由 `chargeCpuForBytes()` 按入站体积累加。
+   * 定额只跟着 Cloudflare 实测 CPU 走（`workersInvocationsAdaptive.sum.cpuTimeUs`，
+   * 口径见 `scripts/cpu-drift.mjs`）。11-28 一天里这条定额在 700 / 1,400 / 1,041 之间
+   * 来回摆，根因是漏看了一件事：**Worker 的 CPU 由出站体积决定，跟入站体积没关系**。
+   * 24 小时逐小时回归（`scripts/cpu-drift.mjs` 的同一口径）：入站 token 的系数是负的、
+   * 单独解释力 R²=0.84；换成输出 token 后 R²=0.993，每 1,000 输出 token ≈ 85 ms CPU。
+   * 实测每输出 token 101–108 µs，六小时窗口与 24 小时窗口都在 1.0 附近，不再来回摆。
+   * 与出站体积成正比的另一半在 `cpu_per_kb`，由 `chargeCpuForOutputTokens()` 累加。
    */
-  cpu_base: 1_041,
+  cpu_base: 500,
   /**
-   * 与入站体积成正比的 CPU（纳 / KB）：按同一个实测系数回落到 3。
-   * 实测斜率随上游前缀缓存命中率在 3–15 纳/KB 之间摆，这里只做「大请求多收一点」的
-   * 线性修正，主项仍是 `cpu_base`；长上下文会话的解析与重建都落在这条上。
+   * 与**出站**体积成正比的 CPU（纳 / KB，按 output_tokens × 4 B 折算）：400 纳/KB
+   * ≈ 1.6 纳/输出 token ≈ 78 µs/1,000 token，落在实测 85 ms/1,000 token 的保守一侧。
+   * 入站体积不再计 CPU：它不解释 CPU（解析与转发都不随入站 token 走）。
    */
-  cpu_per_kb: 3,
+  cpu_per_kb: 400,
   /** 跨方言协议与工具调用桥接的额外 CPU（≈ +5 CPU-ms）。同方言直通不收。 */
   cpu_bridge: 100,
   /** 流式 SSE 逐帧拆包与用量嗅探的额外 CPU（≈ +3 CPU-ms）。非流式不收。 */
@@ -159,9 +158,13 @@ export const GAS_ENTRY_BASE_NANOS =
  * 一次**真正开始的转发**要计的基础 CPU（`cpu_base`，纳/次）。
  *
  * 与 `cpu_per_kb` 一起构成推理路径的 CPU 定额：只有走到了发往上游这一步才计，
- * 二次重试再计一次（同一次请求确实又跑了一遍执行路径）。
+ * 二次重试再计一次（同一次请求确实又跑了一遍执行路径）；按体积的那一半在结算前
+ * 按**出站** token 数累加（`chargeCpuForOutputTokens`）。
  */
 export const GAS_FORWARD_BASE_NANOS = GAS_SCHEDULE.cpu_base;
+
+/** 出站 token 折算成字节用的密度（JSON/SSE 文本的粗略值，与 drift 脚本同一口径）。 */
+export const GAS_OUTPUT_BYTES_PER_TOKEN = 4;
 
 /** 刷新消费者密钥最近使用时间的写入成本（1,000 纳，按 UTC 自然日节流）。 */
 export const GAS_CONSUMER_TOUCH_NANOS = D1_ROW_WRITES.consumer_touch * GAS_SCHEDULE.d1_row_write;
@@ -180,7 +183,7 @@ export const GAS_FLOOR_NANOS = applyGasMargin(GAS_ENTRY_BASE_NANOS + GAS_SETTLE_
 
 /**
  * 默认余额安全阈值（10,000 纳 = $0.00001）：
- * 余裕覆盖「跨方言 + 流式 + 当日首次 touch + 写亲和」（5,516 纳：315 + 1,041 + 100 + 60 + 1,000 + 1,000 + 2,000 结算）；
+ * 余裕覆盖「跨方言 + 流式 + 当日首次 touch + 写亲和」（4,975 纳：315 + 500 + 100 + 60 + 1,000 + 1,000 + 2,000 结算）；
  * 更贵的纠偏重试路径由发往上游前的预算熔断兜底，不会欠费。
  * 余额低于该阈值时在入口直接 402 拒绝，0 次 D1 写、0 次上游调用。
  */
@@ -246,10 +249,14 @@ export class GasMeter {
     this.rawNanos += amountNanos;
   }
 
-  /** 按入站体积累加 CPU（每 KB 2 纳）：体积越大，解析与重建越贵，不再由固定定额兜底。 */
-  chargeCpuForBytes(bytes: number): void {
-    if (!Number.isFinite(bytes) || bytes <= 0) return;
-    this.charge(Math.ceil(bytes / 1024) * GAS_SCHEDULE.cpu_per_kb);
+  /**
+   * 按**出站**体积累加 CPU（每 KB `cpu_per_kb` 纳）：Worker 真正花 CPU 的地方是把上游的
+   * 流逐帧读进来、再吐给客户端，长度由输出 token 决定。入站体积不在这里——它不解释 CPU。
+   * 只在结算前调用（输出长度要等上游说完才知道），冻结后调用会抛错。
+   */
+  chargeCpuForOutputTokens(tokens: number): void {
+    if (!Number.isFinite(tokens) || tokens <= 0) return;
+    this.charge(Math.ceil((tokens * GAS_OUTPUT_BYTES_PER_TOKEN) / 1024) * GAS_SCHEDULE.cpu_per_kb);
   }
 
   /** 按真实 D1 行读数累加（每行 1 纳）。`meta.rows_read` 拿到多少就收多少。 */

@@ -17,9 +17,9 @@
  * 拿空窗口报「漂了」只会叫醒一个无事可做的修复线程。
  *
  * 现行常数不在这里抄一份：直接读线上 `GET /api/v1/pricing` 的 `gas_fee.schedule`。
- * 应收按代码真正怎么收来算：入口按次收 `worker_invocation + log_event + d1_reads`、
- * 按体积收 `cpu_per_kb`；`cpu_base` 只对**真正发往上游的那一次转发**计（D1 里落一笔
- * inference 就是一次转发），被闸门挡下或 4xx 的请求不付它。
+ * 应收按代码真正怎么收来算：入口按次收 `worker_invocation + log_event + d1_reads`；
+ * `cpu_base` 只对**真正发往上游的那一次转发**计（D1 里落一笔 inference 就是一次转发）；
+ * `cpu_per_kb` 按**出站**体积算（`output_tokens × 4 B`）——入站体积不解释 Worker 的 CPU。
  * 抄一份的话，改价那天忘了改脚本就会拿两套价去比（#97 之后已经发生过一次），
  * 而真正决定收多少钱的只有线上那一份。
  */
@@ -194,14 +194,15 @@ const epoch = Math.floor(start.getTime() / 1000);
 const raw = execFileSync(
   'npx',
   ['wrangler', 'd1', 'execute', 'norm', '--remote', '--json', '--command',
-    `SELECT COUNT(*) AS n, COALESCE(SUM(input_tokens), 0) AS tok FROM requests WHERE created_at >= ${epoch}`],
+    `SELECT COUNT(*) AS n, COALESCE(SUM(input_tokens), 0) AS tok_in, COALESCE(SUM(output_tokens), 0) AS tok_out FROM requests WHERE created_at >= ${epoch}`],
   { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
 );
 const rows = JSON.parse(raw.slice(raw.indexOf('\n[\n') + 1))[0].results[0];
 
 const actualNanos = Math.round((cpuUs / 1000) * NANOS_PER_CPU_MS); // cpuUs(µs) → ms → 纳
-const kb = Math.ceil((rows.tok * BYTES_PER_TOKEN) / 1024);
-// 与代码同构：入口那 315 纳对每次调用都收；cpu_base 只对落了一笔 inference 的转发收。
+const kb = Math.ceil((rows.tok_out * BYTES_PER_TOKEN) / 1024);
+// 与代码同构：入口那 315 纳对每次调用都收；cpu_base 只对落了一笔 inference 的转发收；
+// 按体积的那一半按出站 token 算。
 const entryNanos = invocations * GAS_ENTRY_BASE_NANOS;
 const forwardNanos = rows.n * GAS_CPU_BASE_NANOS + kb * GAS_CPU_PER_KB_NANOS;
 const expectedNanos = entryNanos + forwardNanos;
@@ -214,7 +215,8 @@ const summary = {
   window_hours: hours,
   invocations,
   inferences: rows.n,
-  input_tokens: rows.tok,
+  input_tokens: rows.tok_in,
+  output_tokens: rows.tok_out,
   actual_cpu_ms: +(cpuUs / 1000).toFixed(1),
   actual_nanos: actualNanos,
   expected_nanos: expectedNanos,
@@ -230,7 +232,7 @@ if (asJson) console.log(JSON.stringify(summary));
 else {
   console.log(`${hours}h 窗口：${invocations} 次调用 / ${rows.n} 次推理，CF 实测 CPU ${(cpuUs / 1000).toFixed(1)} ms`);
   console.log(`线上定额（${PRICING_URL}）：入口 ${GAS_ENTRY_BASE_NANOS}/次，cpu_base ${GAS_CPU_BASE_NANOS}/次转发，cpu_per_kb ${GAS_CPU_PER_KB_NANOS}/KB`);
-  console.log(`其中入口收 ${entryNanos} 纳，推理侧收 ${forwardNanos} 纳`);
+  console.log(`其中入口收 ${entryNanos} 纳，推理侧收 ${forwardNanos} 纳（出站 ${rows.tok_out} tok ≈ ${kb} KB）`);
   console.log(`应收 ${expectedNanos} 纳 vs 实测 ${actualNanos} 纳 → 系数 ${ratio.toFixed(2)}`);
   console.log(`建议：cpu_base ${GAS_CPU_BASE_NANOS} → ${summary.suggested_cpu_base}，cpu_per_kb ${GAS_CPU_PER_KB_NANOS} → ${summary.suggested_cpu_per_kb}`);
 }
