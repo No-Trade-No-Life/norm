@@ -455,7 +455,11 @@ export class BaseRpcClient {
 
   constructor(url: string, fetcher: typeof fetch = fetch) {
     this.url = url;
-    this.fetcher = fetcher;
+    // workerd 的全局 fetch 只能在「裸调用」时工作：默认参数拿到的是未绑定的原生函数，
+    // 一旦存进字段再以 `this.fetcher(...)` 调用，this 就被绑成 BaseRpcClient 实例，
+    // 线上直接抛 `TypeError: Illegal invocation`（单测里因为都注入了自定义 fetcher 而漏掉）。
+    // 这里先包一层箭头函数，把 this 永久固定为 undefined。
+    this.fetcher = (input, init) => fetcher(input, init);
   }
 
   async call<T>(method: string, params: unknown[]): Promise<T> {

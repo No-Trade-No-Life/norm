@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ed25519 } from '@noble/curves/ed25519.js';
 import { base58 } from '../src/ids';
 import {
+  BaseRpcClient,
   checksumAddress,
   computeCreate2Address,
   decodeBool,
@@ -65,6 +66,21 @@ describe('EVM 基础编码与地址校验', () => {
     expect(a1).toBe(checksumAddress(a1));
     const other = computeCreate2Address(vault, '0x' + '12'.repeat(32), initCodeHash);
     expect(other).not.toBe(a1);
+  });
+});
+
+describe('BaseRpcClient 的 fetcher 绑定', () => {
+  // workerd 里把全局 fetch 存成实例字段再当方法调用，会抛 `TypeError: Illegal invocation`。
+  // 这里用一个「this 不为 undefined 就报错」的 fetcher 把那条路径钉死：
+  // 只要实现退化成 `this.fetcher(...)`，本用例立刻失败。
+  function strictFetch(this: unknown, _input: RequestInfo | URL, _init?: RequestInit): Promise<Response> {
+    if (this !== undefined) throw new TypeError('Illegal invocation: function called with incorrect `this` reference');
+    return Promise.resolve(Response.json({ jsonrpc: '2.0', id: 1, result: '0x10' }));
+  }
+
+  it('注入的 fetcher 以裸调用执行，不继承调用方的 this', async () => {
+    const client = new BaseRpcClient('https://rpc.invalid', strictFetch as unknown as typeof fetch);
+    expect(await client.call<string>('eth_blockNumber', [])).toBe('0x10');
   });
 });
 
