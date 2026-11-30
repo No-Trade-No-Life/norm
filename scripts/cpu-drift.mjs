@@ -208,8 +208,40 @@ const entryNanos = invocations * GAS_ENTRY_BASE_NANOS;
 const expectedNanos = rows.n * GAS_CPU_BASE_NANOS + kb * GAS_CPU_PER_KB_NANOS;
 const ratio = expectedNanos === 0 ? 0 : actualNanos / expectedNanos;
 const drift = Math.abs(ratio - 1);
-const scale = ratio || 1;
 
+// ── 长窗口同向校验：六小时窗口会被一批流量的「上游分帧」带偏 ──
+// 每输出 token 的实测 CPU 随上游分帧（一次 SSE 事件塞几个 token）在 55–135 µs 之间变，
+// 六小时窗口的噪声就有 ±40%：2026-11-29 一天里这台机器被叫醒六次，后三次都是噪声。
+// 真正的价位变化会同时在长窗口里出现，所以判定改成「短窗口与长窗口同向越界才算漂」。
+const LONG_HOURS = Number(process.env.CPU_DRIFT_LONG_HOURS ?? 24);
+const longStart = new Date(Date.now() - LONG_HOURS * 3600_000);
+const longGql = await call('/graphql', {
+  method: 'POST',
+  body: JSON.stringify({
+    query: `query($acc:String!,$s:Time!,$e:Time!){ viewer{ accounts(filter:{accountTag:$acc}){
+      workersInvocationsAdaptive(limit:10000, filter:{datetime_geq:$s,datetime_leq:$e,scriptName:"norm"}){
+        sum{ requests cpuTimeUs } } } } }`,
+    variables: { acc: accountId, s: iso(longStart), e: iso(new Date()) },
+  }),
+});
+const longBuckets = longGql.data?.viewer?.accounts[0]?.workersInvocationsAdaptive ?? [];
+const longInvocations = longBuckets.reduce((n, b) => n + b.sum.requests, 0);
+const longCpuUs = longBuckets.reduce((n, b) => n + b.sum.cpuTimeUs, 0);
+const longRaw = execFileSync(
+  'npx',
+  ['wrangler', 'd1', 'execute', 'norm', '--remote', '--json', '--command',
+    `SELECT COUNT(*) AS n, COALESCE(SUM(output_tokens), 0) AS tok_out FROM requests WHERE created_at >= ${Math.floor(longStart.getTime() / 1000)}`],
+  { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
+);
+const longRows = JSON.parse(longRaw.slice(longRaw.indexOf('\n[\n') + 1))[0].results[0];
+const longActual = Math.round((longCpuUs / 1000) * NANOS_PER_CPU_MS);
+const longExpected =
+  longRows.n * GAS_CPU_BASE_NANOS + Math.ceil((longRows.tok_out * BYTES_PER_TOKEN) / 1024) * GAS_CPU_PER_KB_NANOS;
+const longRatio = longExpected > 0 ? longActual / longExpected : 0;
+const longDrift = Math.abs(longRatio - 1);
+const sameDirection = Math.sign(ratio - 1) === Math.sign(longRatio - 1);
+
+const scale = longRatio || ratio || 1; // 建议值按长窗口给：短窗口的噪声不该进价位
 const summary = {
   window_hours: hours,
   invocations,
@@ -222,6 +254,8 @@ const summary = {
   entry_nanos: entryNanos,
   total_expected_nanos: entryNanos + expectedNanos,
   ratio: +ratio.toFixed(3),
+  long_ratio: +longRatio.toFixed(3),
+  long_window_hours: LONG_HOURS,
   suggested_cpu_base: Math.round(GAS_CPU_BASE_NANOS * scale),
   suggested_cpu_per_kb: Math.max(1, Math.round(GAS_CPU_PER_KB_NANOS * scale)),
   cpu_base: GAS_CPU_BASE_NANOS,
@@ -235,11 +269,15 @@ else {
   console.log(`线上定额（${PRICING_URL}）：入口 ${GAS_ENTRY_BASE_NANOS}/次，cpu_base ${GAS_CPU_BASE_NANOS}/次转发，cpu_per_kb ${GAS_CPU_PER_KB_NANOS}/KB`);
   console.log(`CPU 定额应收 ${expectedNanos} 纳（${rows.n} 次转发 × ${GAS_CPU_BASE_NANOS} + 出站 ${rows.tok_out} tok ≈ ${kb} KB × ${GAS_CPU_PER_KB_NANOS}）；入口 ${entryNanos} 纳另计`);
   console.log(`应收 ${expectedNanos} 纳 vs 实测 ${actualNanos} 纳 → 系数 ${ratio.toFixed(2)}`);
+  console.log(`近 ${LONG_HOURS}h：应收 ${longExpected} 纳 vs 实测 ${longActual} 纳 → 系数 ${longRatio.toFixed(2)}`);
   console.log(`建议：cpu_base ${GAS_CPU_BASE_NANOS} → ${summary.suggested_cpu_base}，cpu_per_kb ${GAS_CPU_PER_KB_NANOS} → ${summary.suggested_cpu_per_kb}`);
 }
 
-if (drift > threshold) {
-  console.error(`✗ CPU 定额漂了：实测/应收 = ${ratio.toFixed(2)}（阈值 ±${threshold}）。按上面的「建议」改 src/gas.ts 的 cpu_base / cpu_per_kb。`);
+if (drift > threshold && longDrift > threshold && sameDirection) {
+  console.error(`✗ CPU 定额漂了：近 ${hours}h 实测/应收 = ${ratio.toFixed(2)}、近 ${LONG_HOURS}h = ${longRatio.toFixed(2)}（阈值 ±${threshold}）。按上面的「建议」改 src/gas.ts 的 cpu_base / cpu_per_kb。`);
   process.exit(1);
+}
+if (drift > threshold) {
+  console.log(`· 近 ${hours}h 偏离到 ${ratio.toFixed(2)}，但近 ${LONG_HOURS}h 是 ${longRatio.toFixed(2)}（阈值 ±${threshold}）：窗口内分帧/流量结构变化，判定为噪声，不动价位。`);
 }
 console.log('✓ CPU 定额在阈值内');
