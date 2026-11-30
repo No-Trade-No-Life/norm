@@ -15,6 +15,8 @@ import type {
   Pricing,
   ProtocolSchema,
   Provider,
+  ProviderModelNames,
+  ProviderModelSync,
   ProviderUsage,
   ModelCatalog,
   ModelList,
@@ -494,6 +496,56 @@ export function useCreateGasWithdrawal() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['funds-reserve'] });
       void queryClient.invalidateQueries({ queryKey: ['funds'] });
+    },
+  });
+}
+
+/**
+ * 一条上游的模型名：上游清单快照 + 自定义名单。
+ *
+ * 走签名、只读，不探测：`probed_models` 是上一次真的问到的快照。要现在问一次就点
+ * 「从上游同步」——那是另一条接口，因为一次探测要打一次上游，不该跟着打开弹窗发生。
+ */
+export function useProviderModels(id: string | null) {
+  return useQuery({
+    queryKey: ['provider-models', id],
+    enabled: id !== null,
+    retry: false,
+    queryFn: () => requestJson<ProviderModelNames>({ path: `/api/v1/providers/${id}/models` }),
+  });
+}
+
+/** 整份替换自定义名单。改的是「承认哪些名字」，与凭证、基址无关，所以是单独一条接口。 */
+export function useSaveProviderModels() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, models }: { id: string; models: string[] }) =>
+      requestJson<{ id: string; custom_models: string[] }>({
+        path: `/api/v1/providers/${id}/models`,
+        method: 'POST',
+        body: JSON.stringify({ models }),
+      }),
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ['providers'] });
+      void queryClient.invalidateQueries({ queryKey: ['provider-models', variables.id] });
+      // 名单变了，两份清单都可能变（数据面并集、总表并集）：都作废，下次进入重新问。
+      void queryClient.invalidateQueries({ queryKey: ['model-catalog'] });
+      void queryClient.invalidateQueries({ queryKey: ['models'] });
+    },
+  });
+}
+
+/** 现在就去问一次上游清单（页面上的「从上游同步」）。抓不到时答复里带着上游原话。 */
+export function useSyncProviderModels() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      requestJson<ProviderModelSync>({ path: `/api/v1/providers/${id}/models/sync`, method: 'POST' }),
+    onSuccess: (_data, id) => {
+      void queryClient.invalidateQueries({ queryKey: ['provider-models', id] });
+      void queryClient.invalidateQueries({ queryKey: ['providers'] });
+      void queryClient.invalidateQueries({ queryKey: ['model-catalog'] });
+      void queryClient.invalidateQueries({ queryKey: ['models'] });
     },
   });
 }

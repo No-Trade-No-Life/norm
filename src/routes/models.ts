@@ -4,7 +4,8 @@ import type { Principal } from '../auth';
 import { hostOf } from '../base-urls';
 import { fail } from '../http';
 import { randomToken } from '../ids';
-import { mergeDeclaredModels, probeProviderModels, unionModels, type ModelProbe } from '../models';
+import { mergeCustomModels, mergeDeclaredModels, probeProviderModels, unionModels, type ModelProbe } from '../models';
+import { parseModelNames } from '../model-names';
 import { catalogProviders, failNoCandidate, listProviders, resolveProvider } from '../store';
 import { affinityKeyOf } from '../routing';
 import { type ModelInfo, type Protocol } from '../protocols';
@@ -62,18 +63,22 @@ modelRoutes.get('/', async (c: ModelsContext) => {
   const unreachable: string[] = [];
   const rejected: { status: number; content_type: string; body: string }[] = [];
   probes.forEach((probe, index) => {
+    const provider = reported[index];
+    // 自定义名单与探测成败无关：上游答不上清单，它仍然是这条上游承认的名字。
+    // 只在上游自己报了清单时才可能重名，重名由 `unionModels` 合掉。
+    const custom = parseModelNames(provider.custom_models);
     if (probe.ok) {
       items.push(...probe.items);
-      hosts.push(hostOf(reported[index].base_url));
-      return;
-    }
-    if (probe.kind === 'local') unreadable.push(probe.message);
+      hosts.push(hostOf(provider.base_url));
+    } else if (probe.kind === 'local') unreadable.push(probe.message);
     else if (probe.kind === 'unreachable') unreachable.push(probe.message);
     else rejected.push(probe);
+    items.push(...custom.map((id) => ({ id })));
   });
 
-  // 一条都没答上来才算这次列不出来：原话原样交回（与单条上游时同一套做法）。
-  // 答上来一条就照实答那一条——某条上游的 400 不该让整份清单消失。
+  // 一条都没有（清单没答上来、也没写自定义名单）才算这次列不出来：原话原样交回
+  // （与单条上游时同一套做法）。答上来一条就照实答那一条——某条上游的 400 不该让
+  // 整份清单消失；写了名单的那条同样算答上来，因为那些名字是人替它说的。
   if (items.length === 0) {
     const first = rejected[0];
     if (first !== undefined) {
@@ -162,7 +167,10 @@ async function resolve(c: ModelsContext, model?: string): Promise<Resolved> {
 
   return {
     ok: true,
-    items: mergeDeclaredModels(probe.items, await enabledProtocols(c.env, address)),
+    items: mergeCustomModels(
+      mergeDeclaredModels(probe.items, await enabledProtocols(c.env, address)),
+      parseModelNames(provider.custom_models),
+    ),
     norm: zeroReceipt({
       startedAt,
       hosts: [hostOf(provider.base_url)],

@@ -6,7 +6,8 @@ import { nowSeconds, uuidv4 } from '../ids';
 import { logError } from '../log';
 import { PROTOCOLS, isProtocol, protocolFor } from '../protocols';
 import { hostOf } from '../base-urls';
-import { syncProviderModels } from '../models';
+import { probeErrorText, syncProviderModels } from '../models';
+import { modelNamesText, normalizeModelNames, parseModelNames } from '../model-names';
 import { keyHintOf, sealProviderKey } from '../seal';
 import { parseProxyUrl, proxyHintOf } from '../proxy';
 import { findProvider, listProviders } from '../store';
@@ -205,6 +206,73 @@ providerRoutes.post('/:id/enabled', async (c) => {
     .run();
   if (updated.meta.changes === 0) fail(404, 'provider_not_found', '上游提供商不存在或已撤销');
   return c.json({ id, enabled: enabled ? 1 : 0 });
+});
+
+/**
+ * 这条上游承认哪些模型名：上游清单快照 + 自定义名单。
+ *
+ * 两份事实分开回：`probed_models` 是上一次真的问到的（`provider_models` 的投影，可能过期、
+ * 也可能从没抓到过），`custom_models` 是人写的。页面上人只改后者，前者用来点选。
+ */
+providerRoutes.get('/:id/models', async (c) => {
+  const address = c.get('principal').address;
+  const provider = await findProvider(c.env, address, c.req.param('id'));
+  if (!provider) fail(404, 'provider_not_found', '上游提供商不存在或已撤销');
+  const { results } = await c.env.DB.prepare('SELECT model FROM provider_models WHERE provider_id = ? ORDER BY model')
+    .bind(provider.id)
+    .all<{ model: string }>();
+  return c.json({
+    id: provider.id,
+    custom_models: parseModelNames(provider.custom_models),
+    probed_models: results.map((row) => row.model),
+    models_fetched_at: provider.models_fetched_at,
+  });
+});
+
+/**
+ * 整份替换这一条的自定义模型名单。
+ *
+ * 它与凭证表单是两件事：密钥、基址、协议决定「怎么打」，模型名决定「承认哪些名字」。
+ * 混在一个表单里只会互相拖累——换一份名单不该逼人重新填一次密钥，反过来也一样。
+ *
+ * 名单与上游清单取并集（见 `src/models.ts` 的 `mergeCustomModels`）；落库前由
+ * `normalizeModelNames` 收口：去空白、去重、限条数与字节数，坏输入在这里变成一句 400。
+ */
+providerRoutes.post('/:id/models', async (c) => {
+  const body = await c.req.json<{ models?: unknown }>();
+  const parsed = normalizeModelNames(body.models);
+  if (!parsed.ok) fail(400, 'models_invalid', parsed.message);
+  const address = c.get('principal').address;
+  const id = c.req.param('id');
+  const updated = await c.env.DB.prepare(
+    'UPDATE providers SET custom_models = ? WHERE id = ? AND address = ? AND revoked_at IS NULL',
+  )
+    .bind(modelNamesText(parsed.names), id, address)
+    .run();
+  if (updated.meta.changes === 0) fail(404, 'provider_not_found', '上游提供商不存在或已撤销');
+  return c.json({ id, custom_models: parsed.names });
+});
+
+/**
+ * 立刻重抓一次上游清单（页面上的「从上游同步」）。
+ *
+ * 与模型总表那次探测是同一段代码（`syncProviderModels`）：问一次、把答案写进
+ * `provider_models`。区别只在这里只问这一条，并把答复直接回给页面——抓不到时原话照抄，
+ * 人不该为了知道「为什么不回」再去翻模型页。
+ */
+providerRoutes.post('/:id/models/sync', async (c) => {
+  const address = c.get('principal').address;
+  const provider = await findProvider(c.env, address, c.req.param('id'));
+  if (!provider) fail(404, 'provider_not_found', '上游提供商不存在或已撤销');
+  const probe = await syncProviderModels({ env: c.env, address, provider });
+  // 写回的时刻由 `recordProviderModels` 落库，这里重读一次拿到那一份，而不是另算一个。
+  const fresh = probe.ok ? await findProvider(c.env, address, provider.id) : null;
+  return c.json({
+    ok: probe.ok,
+    probed_models: probe.ok ? [...new Set(probe.items.map((item) => item.id))].sort() : [],
+    models_fetched_at: fresh?.models_fetched_at ?? provider.models_fetched_at,
+    error: probeErrorText(probe),
+  });
 });
 
 /**

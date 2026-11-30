@@ -164,6 +164,28 @@ export function mergeDeclaredModels(items: ModelInfo[], protocols: readonly Prot
 }
 
 /**
+ * 把一条上游的自定义名单并进它的清单。
+ *
+ * 上游自己报的优先：同名时保留清单里的那一份（它带着 `created` / `owned_by` / 模态），
+ * 自定义只补清单里没有的名字。名字是上游自己的叫法，Norm 转发时原样透传——这里只决定
+ * 「承不承认它」，不做任何改写。
+ *
+ * 成败两侧都要并：清单端点答不上话的那条上游，自定义名单仍然是它承认的全部名字
+ * （`provider_models` 与 `providers.custom_models` 是两份事实，前者是上游说的，后者是人说的）。
+ */
+export function mergeCustomModels(items: readonly ModelInfo[], customModels: readonly string[]): ModelInfo[] {
+  if (customModels.length === 0) return [...items];
+  const seen = new Set(items.map((item) => item.id));
+  const merged = [...items];
+  for (const name of customModels) {
+    if (seen.has(name)) continue;
+    seen.add(name);
+    merged.push({ id: name });
+  }
+  return merged;
+}
+
+/**
  * 把几条上游的清单并成一条：同名只留一份，先给的不被覆盖，结果按名字排序。
  *
  * 数据面清单要回答的是「这个账户现在能调什么」，可每条上游只知道自己那一份。

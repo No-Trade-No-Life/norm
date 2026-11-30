@@ -195,6 +195,12 @@ export function ModelsPage() {
                     {t('md.pool')}
                   </Badge>
                 ) : null}
+                {/* 清单答不上话、但人写了名单：这些名字仍然参与选址，页面上要说出来源。 */}
+                {provider.declared > 0 ? (
+                  <Badge variant="outline" className="font-normal">
+                    {t('md.declared', { count: provider.declared })}
+                  </Badge>
+                ) : null}
                 <span
                   className={`min-w-0 flex-1 truncate ${provider.probed ? 'text-destructive' : 'text-muted-foreground'}`}
                   title={provider.error ?? undefined}

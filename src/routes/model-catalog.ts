@@ -3,7 +3,7 @@ import type { Env } from '../env';
 import type { Principal } from '../auth';
 import { hostOf } from '../base-urls';
 import { nowSeconds } from '../ids';
-import { declaredModelsFor, mergeCatalog, probeErrorText, syncProviderModels, type CatalogEntry, type CatalogModelRow } from '../models';
+import { declaredModelsFor, mergeCatalog, mergeCustomModels, probeErrorText, syncProviderModels, type CatalogEntry, type CatalogModelRow } from '../models';
 import type { ModelInfo, Protocol } from '../protocols';
 import { listProviders, type ProviderScope, type ProviderView } from '../store';
 
@@ -46,6 +46,8 @@ type CatalogProvider = {
   probed: boolean;
   ok: boolean | null;
   count: number;
+  /** 其中几个名字来自自定义名单（`providers.custom_models`）；0 = 没写名单。 */
+  declared: number;
   latency_ms: number | null;
   error: string | null;
 };
@@ -76,6 +78,15 @@ modelCatalogRoutes.get('/', async (c: CatalogContext) => {
 
   asked.forEach((provider, index) => {
     const probe = probes[index];
+    const custom = provider.custom_models;
+    // 探测失败的那条也要贡献它**协议声明过的**型号：`openai-oauth` 的清单端点答不上话，
+    // 但它的图像型号是代码钉死的（`images.ts` 的型号表）。少了这一步，一个有图像能力的
+    // 上游在总表里一行都没有，前端也就无从推荐它。探测结果本身照实写（`ok: false` + 原话），
+    // 路由那边仍然把「清单未知」当成可用，两者说的是两件事。
+    //
+    // 自定义名单在成败两侧都并进来：它不依赖上游答不答得上清单——恰恰是答不上的那几家
+    // 最需要它（中转站的 `/models` 常常 404，人写的名单就是这张表唯一的事实来源）。
+    const contributed = mergeCustomModels(probe.ok ? probe.items : declaredModelsFor(provider.protocol), custom);
     catalogs.push({
       id: provider.id,
       label: provider.label,
@@ -88,15 +99,11 @@ modelCatalogRoutes.get('/', async (c: CatalogContext) => {
       enabled: provider.enabled,
       probed: true,
       ok: probe.ok,
-      count: probe.ok ? probe.items.length : 0,
+      count: contributed.length,
+      declared: custom.length,
       latency_ms: probe.ok ? probe.latency_ms : null,
       error: probeErrorText(probe),
     });
-    // 探测失败的那条也要贡献它**协议声明过的**型号：`openai-oauth` 的清单端点答不上话，
-    // 但它的图像型号是代码钉死的（`images.ts` 的型号表）。少了这一步，一个有图像能力的
-    // 上游在总表里一行都没有，前端也就无从推荐它。探测结果本身照实写（`ok: false` + 原话），
-    // 路由那边仍然把「清单未知」当成可用，两者说的是两件事。
-    const contributed = probe.ok ? probe.items : declaredModelsFor(provider.protocol);
     if (contributed.length > 0) merged.push({ provider_id: provider.id, protocol: provider.protocol, items: contributed });
   });
 
@@ -133,6 +140,7 @@ function noProbe(provider: ProviderView, error: string | null): CatalogProvider 
     probed: false,
     ok: null,
     count: 0,
+    declared: provider.custom_models.length,
     latency_ms: null,
     error,
   };

@@ -6,6 +6,7 @@ import { type Modalities, type ModelInfo, protocolFor, type Protocol } from './p
 import type { SearchDialect } from './search';
 import { hostOf } from './base-urls';
 import { affinityTtlSeconds } from './env';
+import { parseModelNames } from './model-names';
 import { fail } from './http';
 import { nowSeconds, randomToken } from './ids';
 import {
@@ -72,13 +73,15 @@ export function availableNanos(counters: PrincipalCounters): number {
   );
 }
 
-export type ProviderView = ProviderRow & {
+export type ProviderView = Omit<ProviderRow, 'custom_models'> & {
   /** 主机名是否在信任清单里。只回事实，怎么措辞由前端决定。 */
   trusted: boolean;
   /** 清单里记着几个型号；`models_fetched_at` 为 0 时这个数没有意义（还没抓过）。 */
   models_count: number;
   /** true = 本账户名下的一条；false = 公共池里站点持有的那条，只能看不能改。 */
   mine: boolean;
+  /** 自定义模型名单（库里是 JSON 文本，这里已经是名字数组）。 */
+  custom_models: string[];
 };
 
 /** 一条上游属于谁：private 只给主人用，pool 是全站兜底。 */
@@ -96,6 +99,13 @@ export type ProviderRow = {
   sealed_proxy: string;
   /** 展示用提示：密码位置是 ***。空串 = 没配代理。 */
   proxy_hint: string;
+  /**
+   * 自定义模型名单：JSON 文本数组。与上游清单取并集（见 `src/model-names.ts` 与
+   * `modelCoverage`）：名单非空 = 这条上游「只跑这些」，名单外的型号不再来兜底。
+   */
+  custom_models: string;
+  /** 上一次抓到上游清单的时刻；0 = 从没抓到过（清单未知，不是「它什么都没有」）。 */
+  models_fetched_at: number;
   kdf: string;
   // INVARIANT: 这两列只由 providers 路由写入，写入前已校验枚举；
   // 因此读出来一定是合法取值，不需要在每个调用点再判一次。
@@ -226,6 +236,7 @@ export async function listProviders(env: Env, address: string): Promise<Provider
     const mine = row.address === address;
     return {
       ...row,
+      custom_models: parseModelNames(row.custom_models),
       trusted: mine || (trustedHosts?.has(hostOf(row.base_url)) ?? false),
       mine,
       ...(mine ? {} : { key_hint: '', sealed_key: '', sealed_proxy: '', proxy_hint: '' }),
@@ -393,6 +404,10 @@ function modalitiesText(modalities: Modalities | undefined): string | null {
  *
  * `models_fetched_at > 0` = 这条上游的清单抓过；`provider_models` 里有这一行 = 它有它。
  * 两个集合都要，因为「清单抓过但没有它」与「清单没抓过」是两种处境，不该压成一句。
+ *
+ * 自定义名单（`providers.custom_models`）也算清单的一部分：名单里有它就是它有它；名单
+ * 非空就说明这条上游的清单不再算「未知」——名单之外的型号不再来兜底试。并集的口径与
+ * 清单页、数据面 `/v1/models` 一致，都读同一个 `parseModelNames`。
  */
 export async function modelCoverage(
   env: Env,
@@ -407,16 +422,17 @@ export async function modelCoverage(
   for (let start = 0; start < providerIds.length; start += MODEL_QUERY_CHUNK) {
     const chunk = providerIds.slice(start, start + MODEL_QUERY_CHUNK);
     const { results, meta } = await env.DB.prepare(
-      `SELECT p.id AS id, p.models_fetched_at AS fetched_at, m.model AS model
+      `SELECT p.id AS id, p.models_fetched_at AS fetched_at, p.custom_models AS custom_models, m.model AS model
          FROM providers p
          LEFT JOIN provider_models m ON m.provider_id = p.id AND m.model = ?
         WHERE p.id IN (${chunk.map(() => '?').join(', ')})`,
     )
       .bind(model, ...chunk)
-      .all<{ id: string; fetched_at: number; model: string | null }>();
+      .all<{ id: string; fetched_at: number; custom_models: string; model: string | null }>();
     for (const row of results) {
-      if (row.fetched_at > 0) known.add(row.id);
-      if (row.model !== null) serving.add(row.id);
+      const custom = parseModelNames(row.custom_models);
+      if (row.fetched_at > 0 || custom.length > 0) known.add(row.id);
+      if (row.model !== null || custom.includes(model)) serving.add(row.id);
     }
     rowsRead += meta.rows_read ?? 0;
   }
@@ -538,7 +554,7 @@ function failModelNotServed(model: string): never {
   fail(
     404,
     'model_not_served',
-    `没有上游提供模型 ${model}：到「模型」页看各条上游都有什么，或者把有它的那条上游启用后再同步清单`,
+    `没有上游提供模型 ${model}：到「模型」页看各条上游都有什么；也可以到「上游提供商」页给有它的那条写一个自定义模型名，或把那条启用后再同步清单`,
   );
 }
 
@@ -604,8 +620,16 @@ async function pinnedProvider(
   const row = results[0];
   if (!row) return null;
   const { served_model: servedModel, ...provider } = row;
-  // 清单抓过（models_fetched_at > 0）就必须真有这一行；没抓过算未知，允许一试。
-  if (model.length > 0 && provider.models_fetched_at > 0 && servedModel === null) return null;
+  // 清单（上游快照 ∪ 自定义名单）有了就必须真有这个型号；都没有算未知，允许一试。
+  const custom = parseModelNames(provider.custom_models);
+  if (
+    model.length > 0 &&
+    servedModel === null &&
+    !custom.includes(model) &&
+    (provider.models_fetched_at > 0 || custom.length > 0)
+  ) {
+    return null;
+  }
   const audio = request.audio;
   if (audio !== undefined) {
     const dialect = protocolFor(provider.protocol).audio;

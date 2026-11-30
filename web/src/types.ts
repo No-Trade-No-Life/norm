@@ -118,8 +118,31 @@ export type Provider = {
   enabled: number;
   /** true = 自有上游（默认受信任），或主机名命中本账户的信任白名单。 */
   trusted: boolean;
+  /** 自定义模型名单：与上游清单取并集，名单非空后名单外的名字不再来兜底试这条上游。 */
+  custom_models: string[];
+  /** 上一次抓到上游清单的时刻；0 = 从没抓到过。 */
+  models_fetched_at: number;
   created_at: number;
   revoked_at: number | null;
+};
+
+/** 一条上游的模型名（`GET /api/v1/providers/:id/models`）：上游清单快照 + 自定义名单。 */
+export type ProviderModelNames = {
+  id: string;
+  custom_models: string[];
+  /** 上一次真的问到的型号（`provider_models` 的投影，可能过期、也可能从没抓到过）。 */
+  probed_models: string[];
+  /** 0 = 从没抓到过清单。 */
+  models_fetched_at: number;
+};
+
+/** 立刻重抓一次上游清单的答复（`POST /api/v1/providers/:id/models/sync`）。 */
+export type ProviderModelSync = {
+  ok: boolean;
+  probed_models: string[];
+  models_fetched_at: number;
+  /** 抓不到时上游的原话（或我们自己那句说明）；抓到了就是 null。 */
+  error: string | null;
 };
 
 /**
@@ -463,7 +486,10 @@ export type CatalogProvider = {
   enabled: number;
   probed: boolean;
   ok: boolean | null;
+  /** 这一行贡献了几个型号（上游清单 + 协议声明 + 自定义名单）。 */
   count: number;
+  /** 其中几个来自自定义名单；0 = 没写。 */
+  declared: number;
   latency_ms: number | null;
   error: string | null;
 };
