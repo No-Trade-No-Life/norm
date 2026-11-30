@@ -65,7 +65,7 @@ export function modalitySetLabel(key: string, lang: Lang): string {
  * 厂商是从模型名读出来的（后端 `vendors.ts`）。这份表只管措辞：认不得的 slug
  * 原样显示——后端不认识的厂商，前端也不替它编一个中文名。
  */
-const VENDOR_KEYS: Record<string, CopyKey> = {
+export const VENDOR_KEYS: Record<string, CopyKey> = {
   openai: 'vendor.openai',
   anthropic: 'vendor.anthropic',
   google: 'vendor.google',
