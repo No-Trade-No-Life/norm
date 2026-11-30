@@ -166,6 +166,23 @@ export function ModelsPage() {
         }
       />
 
+      {catalog.data?.catalog ? (
+        <p className="text-[11px] text-muted-foreground">
+          {t('md.catalog_summary', {
+            version: String(catalog.data.catalog.version),
+            date: catalog.data.catalog.updated_at,
+          })}{' '}
+          <a
+            className="underline underline-offset-2 hover:text-foreground"
+            href="/api/v1/model-catalog"
+            target="_blank"
+            rel="noreferrer"
+          >
+            {t('md.catalog_json')} · {catalog.data.catalog.sha256.slice(0, 12)}
+          </a>
+        </p>
+      ) : null}
+
       {catalog.isError ? <ErrorNote title={t('md.load_failed')} message={(catalog.error as Error).message} /> : null}
 
       <Section bodyClassName="p-0">
@@ -380,7 +397,9 @@ function ModelRow({
           <span
             className="flex flex-wrap items-center gap-1"
             title={[
-              t('md.modalities_declared', { declared: modalities.declared, total: model.providers.length }),
+              modalities.source === 'catalog'
+                ? t('md.catalog_hint', { match: modalities.match ?? '' })
+                : t('md.modalities_declared', { declared: modalities.declared, total: model.providers.length }),
               t('md.modalities_source'),
               alert ? t('md.modalities_output_warning') : null,
             ]
@@ -388,6 +407,11 @@ function ModelRow({
               .join('\n')}
           >
             <ModalityChips tokens={modalities.input} lang={lang} />
+            {modalities.source === 'catalog' ? (
+              <Badge variant="dashed" title={t('md.catalog_hint', { match: modalities.match ?? '' })}>
+                {t('md.catalog_badge')}
+              </Badge>
+            ) : null}
             <span className="text-[11px] text-muted-foreground">→</span>
             <ModalityChips tokens={modalities.output} lang={lang} alert={alert} />
           </span>

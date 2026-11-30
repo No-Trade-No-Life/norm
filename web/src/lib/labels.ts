@@ -31,6 +31,7 @@ const MODALITY_KEYS: Record<string, CopyKey> = {
   audio: 'mod.audio',
   video: 'mod.video',
   file: 'mod.file',
+  embedding: 'mod.embedding',
 };
 
 export function modalityLabel(modality: string, lang: Lang): string {

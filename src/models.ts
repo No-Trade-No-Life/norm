@@ -14,6 +14,7 @@ import { imageCodecFor } from './images';
 import { dialectCodecFor, type Modalities, type ModelInfo } from './codecs';
 import type { Env } from './env';
 import { decodeOauthModels } from './oauth';
+import { catalogFor } from './catalog';
 import { ratesFor, type Rates } from './pricing';
 import { protocolFor, tariffFor, type Protocol } from './protocols';
 import { providerCredential } from './credentials';
@@ -248,11 +249,16 @@ export type CatalogModelRow = Omit<ModelInfo, 'modalities'> & {
 export type CatalogModalities = {
   input: string[];
   output: string[];
+  /** 有几条上游在清单里自己声明了模态；0 = 这一份是模型资料补的。 */
   declared: number;
+  /** `upstream` = 这次上游答话里说的；`catalog` = Norm 模型资料里受监督的那条。 */
+  source: 'upstream' | 'catalog';
+  /** source = catalog 时命中的前缀，回答「凭什么是它」。 */
+  match?: string;
 };
 
 /** 展示次序：常见的几种按固定顺序排，认不得的按字母跟在后面。 */
-const MODALITY_ORDER = ['text', 'image', 'audio', 'video', 'file'];
+const MODALITY_ORDER = ['text', 'image', 'audio', 'video', 'file', 'embedding'];
 
 /**
  * 一组模态排成稳定的次序。
@@ -336,14 +342,38 @@ export function mergeCatalog(entries: CatalogEntry[]): CatalogModelRow[] {
   }
 
   return [...byId.values()]
-    .map(({ input, output, declaring, ...row }) => ({
-      ...row,
-      providers: [...new Set(row.providers)],
-      modalities:
-        declaring.size === 0
-          ? null
-          : { input: orderModalities(input), output: orderModalities(output), declared: declaring.size },
-    }))
+    .map(({ input, output, declaring, ...row }) => {
+      const providers = [...new Set(row.providers)];
+      // 上游自己说过就以上游为准（它是这次的真实答话）；谁都没说时才由模型资料补，
+      // 并标明来源与命中的前缀。资料也没收录就留 null，不按模型名猜。
+      if (declaring.size > 0) {
+        return {
+          ...row,
+          providers,
+          modalities: {
+            input: orderModalities(input),
+            output: orderModalities(output),
+            declared: declaring.size,
+            source: 'upstream' as const,
+          },
+        };
+      }
+      const entry = catalogFor(row.id);
+      return {
+        ...row,
+        providers,
+        modalities:
+          entry === null
+            ? null
+            : {
+                input: [...entry.input],
+                output: [...entry.output],
+                declared: 0,
+                source: 'catalog' as const,
+                match: entry.match,
+              },
+      };
+    })
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 

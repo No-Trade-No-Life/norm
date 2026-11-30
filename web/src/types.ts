@@ -491,7 +491,15 @@ export type CatalogModel = {
    * 上游**自己声明**的输入 / 输出模态；谁都没声明就是 null——不是「只能文本」。
    * `declared` 是这一行有几条上游真的说了，少于 `providers.length` 时说明数组是并集。
    */
-  modalities: { input: string[]; output: string[]; declared: number } | null;
+  modalities: {
+    input: string[];
+    output: string[];
+    declared: number;
+    /** upstream = 上游清单自己声明的；catalog = Norm 模型资料补的。 */
+    source?: 'upstream' | 'catalog';
+    /** source = catalog 时命中的前缀。 */
+    match?: string;
+  } | null;
 };
 
 /** 一条上游在模型总表里的一行：清单里几个型号、上次拉取是什么时候。 */
@@ -517,6 +525,13 @@ export type CatalogProvider = {
 /** 账户的模型总表：所有启用中的上游提供商各自回了什么，并成一张表。 */
 export type ModelCatalog = {
   fetched_at: number;
+  /** 模型资料（`catalog/models.json`）的版本与摘要。 */
+  catalog?: {
+    version: number;
+    updated_at: string;
+    sha256: string;
+    count: number;
+  };
   providers: CatalogProvider[];
   models: CatalogModel[];
 };
