@@ -6,11 +6,11 @@ import { nowSeconds, uuidv4 } from '../ids';
 import { logError } from '../log';
 import { PROTOCOLS, isProtocol, protocolFor } from '../protocols';
 import { hostOf } from '../base-urls';
-import { probeErrorText, syncProviderModels } from '../models';
-import { modelNamesText, normalizeModelNames, parseModelNames } from '../model-names';
+import { parseModalitiesText, probeErrorText, syncProviderModels } from '../models';
+import { normalizeModelName } from '../model-names';
 import { keyHintOf, sealProviderKey } from '../seal';
 import { parseProxyUrl, proxyHintOf } from '../proxy';
-import { findProvider, listProviders } from '../store';
+import { dropProviderModel, findProvider, insertProviderModel, listProviderModels, listProviders } from '../store';
 import {
   openaiAccountHint,
   openaiAuthorize,
@@ -163,14 +163,9 @@ providerRoutes.post('/', async (c) => {
     )
     .run();
 
-  // 清单在后台抓：新建一条上游不该为了「顺便问一句它有哪些模型」多等一个上游的响应，
-  // 但选址要按模型筛，这张表就得有。抓不到也没关系——没有清单的上游仍然可被选中。
-  background(
-    c,
-    syncProviderModels({ env: c.env, address, provider: { id, base_url: baseUrl, protocol, sealed_key: sealedKey, sealed_proxy: sealedProxy } }).then(
-      () => undefined,
-    ),
-  );
+  // 清单不在这里抓：`provider_models` 只在人按下「拉取」时更新（见 `POST /:id/models/sync`），
+  // 新建一条上游不该偷偷打一次它、更不该因为打不通就写下一份空快照。没有清单的上游
+  // 仍然按「未知」参与兜底。
 
   return c.json({ id, scope }, 201);
 });
@@ -209,56 +204,63 @@ providerRoutes.post('/:id/enabled', async (c) => {
 });
 
 /**
- * 这条上游承认哪些模型名：上游清单快照 + 自定义名单。
+ * 这条上游承认的模型名：`provider_models` 里的行，按名字排序。
  *
- * 两份事实分开回：`probed_models` 是上一次真的问到的（`provider_models` 的投影，可能过期、
- * 也可能从没抓到过），`custom_models` 是人写的。页面上人只改后者，前者用来点选。
+ * 没有第二份名单：上游说的、人加的，都在这张表里。`models_fetched_at` 只说明上一次
+ * 「拉取」是什么时候，不参与「这行算不算数」——算不算数只看行在不在。
  */
 providerRoutes.get('/:id/models', async (c) => {
   const address = c.get('principal').address;
   const provider = await findProvider(c.env, address, c.req.param('id'));
   if (!provider) fail(404, 'provider_not_found', '上游提供商不存在或已撤销');
-  const { results } = await c.env.DB.prepare('SELECT model FROM provider_models WHERE provider_id = ? ORDER BY model')
-    .bind(provider.id)
-    .all<{ model: string }>();
+  const rows = await listProviderModels(c.env, provider.id);
   return c.json({
     id: provider.id,
-    custom_models: parseModelNames(provider.custom_models),
-    probed_models: results.map((row) => row.model),
+    models: rows.map((row) => ({
+      model: row.model,
+      modalities: parseModalitiesText(row.modalities) ?? null,
+      fetched_at: row.fetched_at,
+    })),
     models_fetched_at: provider.models_fetched_at,
   });
 });
 
 /**
- * 整份替换这一条的自定义模型名单。
+ * 手动加一行：清单就是 `provider_models`，加一行等于说「这条上游承认它」。
  *
- * 它与凭证表单是两件事：密钥、基址、协议决定「怎么打」，模型名决定「承认哪些名字」。
- * 混在一个表单里只会互相拖累——换一份名单不该逼人重新填一次密钥，反过来也一样。
- *
- * 名单与上游清单取并集（见 `src/models.ts` 的 `mergeCustomModels`）；落库前由
- * `normalizeModelNames` 收口：去空白、去重、限条数与字节数，坏输入在这里变成一句 400。
+ * 与凭证表单是两件事：密钥、基址、协议决定「怎么打」，模型名决定「承认哪些名字」。
+ * 混在一个表单里只会互相拖累——加一个名字不该逼人重新填一次密钥，反过来也一样。
  */
 providerRoutes.post('/:id/models', async (c) => {
-  const body = await c.req.json<{ models?: unknown }>();
-  const parsed = normalizeModelNames(body.models);
-  if (!parsed.ok) fail(400, 'models_invalid', parsed.message);
+  const body = await c.req.json<{ model?: unknown }>();
+  const parsed = normalizeModelName(body.model);
+  if (!parsed.ok) fail(400, 'model_invalid', parsed.message);
   const address = c.get('principal').address;
-  const id = c.req.param('id');
-  const updated = await c.env.DB.prepare(
-    'UPDATE providers SET custom_models = ? WHERE id = ? AND address = ? AND revoked_at IS NULL',
-  )
-    .bind(modelNamesText(parsed.names), id, address)
-    .run();
-  if (updated.meta.changes === 0) fail(404, 'provider_not_found', '上游提供商不存在或已撤销');
-  return c.json({ id, custom_models: parsed.names });
+  const provider = await findProvider(c.env, address, c.req.param('id'));
+  if (!provider) fail(404, 'provider_not_found', '上游提供商不存在或已撤销');
+  const inserted = await insertProviderModel(c.env, provider.id, parsed.name, nowSeconds());
+  if (!inserted) fail(409, 'model_exists', `这条上游已经有 ${parsed.name} 了`);
+  return c.json({ id: provider.id, model: parsed.name }, 201);
+});
+
+/** 手动删一行。名字里可能带斜杠（`meta-llama/Llama-3`），所以这里不能用单段参数。 */
+providerRoutes.delete('/:id/models/:model{.+}', async (c) => {
+  const address = c.get('principal').address;
+  const provider = await findProvider(c.env, address, c.req.param('id'));
+  if (!provider) fail(404, 'provider_not_found', '上游提供商不存在或已撤销');
+  const model = decodeURIComponent(c.req.param('model') ?? '').trim();
+  if (model === '') fail(400, 'model_invalid', 'model 不能为空');
+  const removed = await dropProviderModel(c.env, provider.id, model);
+  if (removed === 0) fail(404, 'model_not_found', `这条上游没有 ${model}`);
+  return c.json({ id: provider.id, model, removed: true });
 });
 
 /**
- * 立刻重抓一次上游清单（页面上的「从上游同步」）。
+ * 立刻重抓一次上游清单（页面上的「拉取」）。这是 `provider_models` 唯一的批量写入口：
+ * 问一次、把答案整份替换进表里——上游这次没列的名字会被删掉，包括人手加的那几行。
  *
- * 与模型总表那次探测是同一段代码（`syncProviderModels`）：问一次、把答案写进
- * `provider_models`。区别只在这里只问这一条，并把答复直接回给页面——抓不到时原话照抄，
- * 人不该为了知道「为什么不回」再去翻模型页。
+ * 抓不到时原话照抄，表里的旧行一行不动：人不该为了知道「为什么不回」再去翻别处，
+ * 也不该因为一次网络故障丢掉一份还能用的清单。
  */
 providerRoutes.post('/:id/models/sync', async (c) => {
   const address = c.get('principal').address;
@@ -267,9 +269,14 @@ providerRoutes.post('/:id/models/sync', async (c) => {
   const probe = await syncProviderModels({ env: c.env, address, provider });
   // 写回的时刻由 `recordProviderModels` 落库，这里重读一次拿到那一份，而不是另算一个。
   const fresh = probe.ok ? await findProvider(c.env, address, provider.id) : null;
+  const rows = probe.ok ? await listProviderModels(c.env, provider.id) : [];
   return c.json({
     ok: probe.ok,
-    probed_models: probe.ok ? [...new Set(probe.items.map((item) => item.id))].sort() : [],
+    models: rows.map((row) => ({
+      model: row.model,
+      modalities: parseModalitiesText(row.modalities) ?? null,
+      fetched_at: row.fetched_at,
+    })),
     models_fetched_at: fresh?.models_fetched_at ?? provider.models_fetched_at,
     error: probeErrorText(probe),
   });
@@ -345,13 +352,8 @@ providerRoutes.patch('/:id', async (c) => {
     .run();
   if (updated.meta.changes === 0) fail(404, 'provider_not_found', '上游提供商不存在或已撤销');
 
-  // 换了协议、地址或密钥，这一条能跑的型号可能全变了：重新抓一次清单。
-  background(
-    c,
-    syncProviderModels({ env: c.env, address, provider: { id: existing.id, base_url: baseUrl, protocol, sealed_key: sealedKey, sealed_proxy: sealedProxy } }).then(
-      () => undefined,
-    ),
-  );
+  // 换了协议、地址或密钥，旧清单可能已经不对了——但也不在这里悄悄重抓：问上游是「拉取」
+  // 那个显式动作。页面会显示上次拉取的时刻，人能自己判断要不要重拉。
 
   return c.json({ id: existing.id });
 });

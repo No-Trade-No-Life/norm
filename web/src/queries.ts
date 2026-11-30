@@ -15,7 +15,7 @@ import type {
   Pricing,
   ProtocolSchema,
   Provider,
-  ProviderModelNames,
+  ProviderModelList,
   ProviderModelSync,
   ProviderUsage,
   ModelCatalog,
@@ -501,52 +501,64 @@ export function useCreateGasWithdrawal() {
 }
 
 /**
- * 一条上游的模型名：上游清单快照 + 自定义名单。
+ * 一条上游的模型清单：`provider_models` 里有什么就回什么。
  *
- * 走签名、只读，不探测：`probed_models` 是上一次真的问到的快照。要现在问一次就点
- * 「从上游同步」——那是另一条接口，因为一次探测要打一次上游，不该跟着打开弹窗发生。
+ * 走签名、只读，不探测：上游只在人按下「拉取」时问一次，打开弹窗不该顺手打一次上游。
  */
 export function useProviderModels(id: string | null) {
   return useQuery({
     queryKey: ['provider-models', id],
     enabled: id !== null,
     retry: false,
-    queryFn: () => requestJson<ProviderModelNames>({ path: `/api/v1/providers/${id}/models` }),
+    queryFn: () => requestJson<ProviderModelList>({ path: `/api/v1/providers/${id}/models` }),
   });
 }
 
-/** 整份替换自定义名单。改的是「承认哪些名字」，与凭证、基址无关，所以是单独一条接口。 */
-export function useSaveProviderModels() {
+/** 清单变了，三份读法都可能变：上游行的计数、模型弹窗、模型总表与数据面清单。 */
+function invalidateModels(queryClient: ReturnType<typeof useQueryClient>, id?: string) {
+  if (id !== undefined) void queryClient.invalidateQueries({ queryKey: ['provider-models', id] });
+  void queryClient.invalidateQueries({ queryKey: ['providers'] });
+  void queryClient.invalidateQueries({ queryKey: ['model-catalog'] });
+  void queryClient.invalidateQueries({ queryKey: ['models'] });
+}
+
+/** 手动加一行：清单就是 `provider_models`，加一个名字等于说「这条上游承认它」。 */
+export function useAddProviderModel() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, models }: { id: string; models: string[] }) =>
-      requestJson<{ id: string; custom_models: string[] }>({
+    mutationFn: ({ id, model }: { id: string; model: string }) =>
+      requestJson<{ id: string; model: string }>({
         path: `/api/v1/providers/${id}/models`,
         method: 'POST',
-        body: JSON.stringify({ models }),
+        body: JSON.stringify({ model }),
       }),
-    onSuccess: (_data, variables) => {
-      void queryClient.invalidateQueries({ queryKey: ['providers'] });
-      void queryClient.invalidateQueries({ queryKey: ['provider-models', variables.id] });
-      // 名单变了，两份清单都可能变（数据面并集、总表并集）：都作废，下次进入重新问。
-      void queryClient.invalidateQueries({ queryKey: ['model-catalog'] });
-      void queryClient.invalidateQueries({ queryKey: ['models'] });
-    },
+    onSuccess: (_data, variables) => invalidateModels(queryClient, variables.id),
   });
 }
 
-/** 现在就去问一次上游清单（页面上的「从上游同步」）。抓不到时答复里带着上游原话。 */
-export function useSyncProviderModels() {
+/** 手动删一行。名字里可能有斜杠，所以整段编码后放在路径最后一段。 */
+export function useDeleteProviderModel() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) =>
-      requestJson<ProviderModelSync>({ path: `/api/v1/providers/${id}/models/sync`, method: 'POST' }),
-    onSuccess: (_data, id) => {
-      void queryClient.invalidateQueries({ queryKey: ['provider-models', id] });
-      void queryClient.invalidateQueries({ queryKey: ['providers'] });
-      void queryClient.invalidateQueries({ queryKey: ['model-catalog'] });
-      void queryClient.invalidateQueries({ queryKey: ['models'] });
-    },
+    mutationFn: ({ id, model }: { id: string; model: string }) =>
+      requestJson<{ id: string; model: string; removed: boolean }>({
+        path: `/api/v1/providers/${id}/models/${encodeURIComponent(model)}`,
+        method: 'DELETE',
+      }),
+    onSuccess: (_data, variables) => invalidateModels(queryClient, variables.id),
+  });
+}
+
+/**
+ * 现在就去问一次上游清单（「拉取」）。这是 `provider_models` 唯一的批量写入口：
+ * 上游这次没列的名字会被删掉，包括人手加的那几行。抓不到时答复里带着上游原话。
+ */
+export function useSyncProviderModels(id?: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (providerId: string) =>
+      requestJson<ProviderModelSync>({ path: `/api/v1/providers/${providerId}/models/sync`, method: 'POST' }),
+    onSuccess: (_data, providerId) => invalidateModels(queryClient, providerId ?? id),
   });
 }
 

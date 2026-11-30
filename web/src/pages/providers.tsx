@@ -175,9 +175,9 @@ function ProviderRow({
       <TableCell className="font-medium">
         <span className="flex flex-wrap items-center gap-1.5">
           {providerName(item.label, safeHost(item.base_url))}
-          {item.custom_models.length > 0 ? (
+          {item.models_count > 0 ? (
             <Badge variant="outline" className="font-normal">
-              {t('pr.custom_models', { count: item.custom_models.length })}
+              {t('pr.models_count', { count: item.models_count })}
             </Badge>
           ) : null}
           {/* 池子里那条不是这个账户的资源：标出公共池身份与当前用户的白名单状态。 */}

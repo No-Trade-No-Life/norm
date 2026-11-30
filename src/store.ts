@@ -6,7 +6,6 @@ import { type Modalities, type ModelInfo, protocolFor, type Protocol } from './p
 import type { SearchDialect } from './search';
 import { hostOf } from './base-urls';
 import { affinityTtlSeconds } from './env';
-import { parseModelNames } from './model-names';
 import { fail } from './http';
 import { nowSeconds, randomToken } from './ids';
 import {
@@ -73,15 +72,13 @@ export function availableNanos(counters: PrincipalCounters): number {
   );
 }
 
-export type ProviderView = Omit<ProviderRow, 'custom_models'> & {
+export type ProviderView = ProviderRow & {
   /** 主机名是否在信任清单里。只回事实，怎么措辞由前端决定。 */
   trusted: boolean;
-  /** 清单里记着几个型号；`models_fetched_at` 为 0 时这个数没有意义（还没抓过）。 */
+  /** 清单里记着几个型号。0 且 `models_fetched_at` 为 0 = 这条还没建立清单。 */
   models_count: number;
   /** true = 本账户名下的一条；false = 公共池里站点持有的那条，只能看不能改。 */
   mine: boolean;
-  /** 自定义模型名单（库里是 JSON 文本，这里已经是名字数组）。 */
-  custom_models: string[];
 };
 
 /** 一条上游属于谁：private 只给主人用，pool 是全站兜底。 */
@@ -99,11 +96,6 @@ export type ProviderRow = {
   sealed_proxy: string;
   /** 展示用提示：密码位置是 ***。空串 = 没配代理。 */
   proxy_hint: string;
-  /**
-   * 自定义模型名单：JSON 文本数组。与上游清单取并集（见 `src/model-names.ts` 与
-   * `modelCoverage`）：名单非空 = 这条上游「只跑这些」，名单外的型号不再来兜底。
-   */
-  custom_models: string;
   /** 上一次抓到上游清单的时刻；0 = 从没抓到过（清单未知，不是「它什么都没有」）。 */
   models_fetched_at: number;
   kdf: string;
@@ -236,7 +228,6 @@ export async function listProviders(env: Env, address: string): Promise<Provider
     const mine = row.address === address;
     return {
       ...row,
-      custom_models: parseModelNames(row.custom_models),
       trusted: mine || (trustedHosts?.has(hostOf(row.base_url)) ?? false),
       mine,
       ...(mine ? {} : { key_hint: '', sealed_key: '', sealed_proxy: '', proxy_hint: '' }),
@@ -402,12 +393,12 @@ function modalitiesText(modalities: Modalities | undefined): string | null {
 /**
  * 「这个型号谁能跑」：一次左连接同时回答两件事。
  *
- * `models_fetched_at > 0` = 这条上游的清单抓过；`provider_models` 里有这一行 = 它有它。
- * 两个集合都要，因为「清单抓过但没有它」与「清单没抓过」是两种处境，不该压成一句。
+ * `models_fetched_at > 0` 或表里有任何一行 = 这条上游的清单**建立过**（拉过一次，或者人
+ * 手动加过一行）；`provider_models` 里有这一行 = 它有它。
  *
- * 自定义名单（`providers.custom_models`）也算清单的一部分：名单里有它就是它有它；名单
- * 非空就说明这条上游的清单不再算「未知」——名单之外的型号不再来兜底试。并集的口径与
- * 清单页、数据面 `/v1/models` 一致，都读同一个 `parseModelNames`。
+ * 两个集合都要，因为「清单建立过但没有它」与「清单从没建立过」是两种处境，不该压成一句：
+ * 前者是跑不了，后者是还说不准（新加的上游不该因为一张空表被判死刑）。清单只有这一份，
+ * 没有第二份名单要并进来。
  */
 export async function modelCoverage(
   env: Env,
@@ -422,17 +413,18 @@ export async function modelCoverage(
   for (let start = 0; start < providerIds.length; start += MODEL_QUERY_CHUNK) {
     const chunk = providerIds.slice(start, start + MODEL_QUERY_CHUNK);
     const { results, meta } = await env.DB.prepare(
-      `SELECT p.id AS id, p.models_fetched_at AS fetched_at, p.custom_models AS custom_models, m.model AS model
+      `SELECT p.id AS id, p.models_fetched_at AS fetched_at,
+              EXISTS(SELECT 1 FROM provider_models x WHERE x.provider_id = p.id) AS has_models,
+              m.model AS model
          FROM providers p
          LEFT JOIN provider_models m ON m.provider_id = p.id AND m.model = ?
         WHERE p.id IN (${chunk.map(() => '?').join(', ')})`,
     )
       .bind(model, ...chunk)
-      .all<{ id: string; fetched_at: number; custom_models: string; model: string | null }>();
+      .all<{ id: string; fetched_at: number; has_models: number; model: string | null }>();
     for (const row of results) {
-      const custom = parseModelNames(row.custom_models);
-      if (row.fetched_at > 0 || custom.length > 0) known.add(row.id);
-      if (row.model !== null || custom.includes(model)) serving.add(row.id);
+      if (row.fetched_at > 0 || row.has_models === 1) known.add(row.id);
+      if (row.model !== null) serving.add(row.id);
     }
     rowsRead += meta.rows_read ?? 0;
   }
@@ -530,7 +522,66 @@ export async function recordProviderModels(
   return { added: toAdd.length, removed: toRemove.length, updated: toUpdate.length };
 }
 
-/** 上游自己说没有这个型号：把那一行划掉，下一次选址就不会再选到它。返回实际删掉的行数（0 或 1）。 */
+/** 一条上游的清单行：名字、模态（JSON 文本，NULL = 上游没说）、这一行最后确认的时刻。 */
+export type ProviderModelRow = { model: string; modalities: string | null; fetched_at: number };
+
+/** 读一条上游的清单，按名字排序。模型弹窗与「拉取」后的回读都走这里。 */
+export async function listProviderModels(env: Env, providerId: string): Promise<ProviderModelRow[]> {
+  const { results } = await env.DB.prepare(
+    'SELECT model, modalities, fetched_at FROM provider_models WHERE provider_id = ? ORDER BY model',
+  )
+    .bind(providerId)
+    .all<ProviderModelRow>();
+  return results;
+}
+
+/** 一次读多条上游的清单：数据面与总表都要按账户拼表，逐条查会多出 N 次 D1 往返。 */
+export async function listModelsOfProviders(
+  env: Env,
+  providerIds: readonly string[],
+): Promise<Map<string, ProviderModelRow[]>> {
+  const grouped = new Map<string, ProviderModelRow[]>();
+  for (let start = 0; start < providerIds.length; start += MODEL_QUERY_CHUNK) {
+    const chunk = providerIds.slice(start, start + MODEL_QUERY_CHUNK);
+    const { results } = await env.DB.prepare(
+      `SELECT provider_id, model, modalities, fetched_at
+         FROM provider_models
+        WHERE provider_id IN (${chunk.map(() => '?').join(', ')})
+        ORDER BY provider_id, model`,
+    )
+      .bind(...chunk)
+      .all<ProviderModelRow & { provider_id: string }>();
+    for (const { provider_id, ...row } of results) {
+      const list = grouped.get(provider_id);
+      if (list) list.push(row);
+      else grouped.set(provider_id, [row]);
+    }
+  }
+  return grouped;
+}
+
+/**
+ * 手动加一行：`provider_models` 就是清单本身，加一行等于说「这条上游承认它」。
+ *
+ * 已经有的名字不改写（不覆盖它已有的模态与确认时刻），也不重复插，返回 false。
+ */
+export async function insertProviderModel(
+  env: Env,
+  providerId: string,
+  model: string,
+  at: number,
+): Promise<boolean> {
+  const result = await env.DB.prepare(
+    `INSERT INTO provider_models (provider_id, model, fetched_at, modalities)
+     VALUES (?, ?, ?, NULL)
+     ON CONFLICT(provider_id, model) DO NOTHING`,
+  )
+    .bind(providerId, model, at)
+    .run();
+  return (result.meta.changes ?? 0) > 0;
+}
+
+/** 划掉一行：人在模型弹窗里删掉它。返回实际删掉的行数（0 或 1）。 */
 export async function dropProviderModel(env: Env, providerId: string, model: string): Promise<number> {
   if (model.length === 0) return 0;
   const result = await env.DB.prepare('DELETE FROM provider_models WHERE provider_id = ? AND model = ?')
@@ -554,7 +605,7 @@ function failModelNotServed(model: string): never {
   fail(
     404,
     'model_not_served',
-    `没有上游提供模型 ${model}：到「模型」页看各条上游都有什么；也可以到「上游提供商」页给有它的那条写一个自定义模型名，或把那条启用后再同步清单`,
+    `没有上游提供模型 ${model}：到「模型」页看各条上游都有什么；也可以到「上游提供商」页的「模型」弹窗里给有它的那条加一行，或在那条上按「拉取」`,
   );
 }
 
@@ -595,7 +646,7 @@ export type ResolveRequest = {
 };
 
 /**
- * 亲和命中时的快路径：按主键取「钉住的那一条」，不扫 providers 全表、也不联 provider_models。
+ * 亲和命中时的快路径：按主键取「钉住的那一条」，不扫 providers 全表；只按主键联一次清单行。
  *
  * 命中必须满足「这条现在还能接这一单」：还在、还启用、还归自己或还在池子里、
  * 音频/搜索/图像方言做得了、型号在它的清单里（清单没抓过算未知，允许一试）。
@@ -609,25 +660,20 @@ async function pinnedProvider(
 ): Promise<ProviderRow | null> {
   const model = (request.model ?? '').trim();
   const { results, meta } = await env.DB.prepare(
-    `SELECT p.*, m.model AS served_model
+    `SELECT p.*, m.model AS served_model,
+            EXISTS(SELECT 1 FROM provider_models x WHERE x.provider_id = p.id) AS has_models
        FROM providers p
        LEFT JOIN provider_models m ON m.provider_id = p.id AND m.model = ?
       WHERE p.id = ? AND p.revoked_at IS NULL AND p.enabled = 1 AND (p.address = ? OR p.scope = 'pool')`,
   )
     .bind(model, providerId, address)
-    .all<ProviderRow & { served_model: string | null; models_fetched_at: number }>();
+    .all<ProviderRow & { served_model: string | null; has_models: number }>();
   request.gas?.report(meta);
   const row = results[0];
   if (!row) return null;
-  const { served_model: servedModel, ...provider } = row;
-  // 清单（上游快照 ∪ 自定义名单）有了就必须真有这个型号；都没有算未知，允许一试。
-  const custom = parseModelNames(provider.custom_models);
-  if (
-    model.length > 0 &&
-    servedModel === null &&
-    !custom.includes(model) &&
-    (provider.models_fetched_at > 0 || custom.length > 0)
-  ) {
+  const { served_model: servedModel, has_models: hasModels, ...provider } = row;
+  // 清单建立过（拉过或手动加过）就必须真有这个型号；从没建立过算未知，允许一试。
+  if (model.length > 0 && servedModel === null && (provider.models_fetched_at > 0 || hasModels === 1)) {
     return null;
   }
   const audio = request.audio;

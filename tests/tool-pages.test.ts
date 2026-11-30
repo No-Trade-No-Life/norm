@@ -21,12 +21,8 @@ const provider = (over: Partial<ModelCatalog['providers'][number]> & { id: strin
   scope: 'private' as const,
   mine: true,
   enabled: 1,
-  probed: true,
-  ok: true,
   count: 0,
-  declared: 0,
-  latency_ms: 10,
-  error: null,
+  models_fetched_at: 0,
   ...over,
 });
 
