@@ -35,7 +35,7 @@ import { logError } from '../log';
 import { isModelNotServed } from '../models';
 import { quote, ZERO_AUDIO_USAGE } from '../pricing';
 import { providerCredential } from '../credentials';
-import { dropProviderModel, forgetAffinity, resolveProvider, type ProviderChoice } from '../store';
+import { forgetAffinity, resolveProvider, type ProviderChoice } from '../store';
 import { sendUpstream } from '../tunnel';
 import {
   failureHeaders,
@@ -425,23 +425,23 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
     };
     refused = { failure, accounting };
 
-    // 上游说「我没有这个型号」——错的是路由依据，不是请求：把清单里那一行划掉、忘掉这条
-    // 会话的粘性，换一条候选再试一次。只换一次，而且只在上游原话点名了这次的模型时。
-    // 少了这一步，一次按错清单的选择会让同一条会话在亲和表里错满整个 TTL（7 天）。
+    // 上游说「我没有这个型号」——错的是这次的落点，不是请求：忘掉这条会话的粘性，换一条
+    // 候选再试一次。只换一次，而且只在上游原话点名了这次的模型时。
+    //
+    // 这里**不改 `provider_models`**：清单是人在「拉取」或手加/手删时维护的事实，一次
+    // 调用的答复不该悄悄删掉一行——那会让人加的名字在一次坏请求后无声消失。少了这一步，
+    // 一次按错清单的选择会让同一条会话在亲和表里错满整个 TTL（7 天），所以亲和还是要忘。
     if (attempt + 1 < MAX_ATTEMPTS && isModelNotServed(failure.status, failure.text, model)) {
-      // 闸门 C（二次重试前熔断）：余额不够覆盖「清理写库 + 二次执行 + 结算」时放弃重试，
+      // 闸门 C（二次重试前熔断）：余额不够覆盖「清理粘性 + 二次执行 + 结算」时放弃重试，
       // 直接结算第 1 次失败并返回上游原话，替双方省掉清理 D1 写与第 2 次上游调用。
       const retryEstimate =
-        (D1_ROW_WRITES.provider_model_delete + (affinity ? D1_ROW_WRITES.affinity_delete : 0)) *
-          GAS_SCHEDULE.d1_row_write +
+        (affinity ? D1_ROW_WRITES.affinity_delete : 0) * GAS_SCHEDULE.d1_row_write +
         GAS_FORWARD_BASE_NANOS +
         GAS_SETTLE_NANOS;
       if (!gas.canAfford(retryEstimate)) {
         return upstreamFailure(c, accounting, failure);
       }
 
-      const dropped = await dropProviderModel(c.env, provider.id, model);
-      if (dropped > 0) gas.chargeD1Writes(dropped * D1_ROW_WRITES.provider_model_delete);
       if (affinity) {
         const forgotten = await forgetAffinity(c.env, address, affinityHash(address, affinity.value));
         if (forgotten > 0) gas.chargeD1Writes(forgotten * D1_ROW_WRITES.affinity_delete);

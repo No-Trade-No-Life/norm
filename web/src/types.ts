@@ -118,28 +118,36 @@ export type Provider = {
   enabled: number;
   /** true = 自有上游（默认受信任），或主机名命中本账户的信任白名单。 */
   trusted: boolean;
-  /** 自定义模型名单：与上游清单取并集，名单非空后名单外的名字不再来兜底试这条上游。 */
-  custom_models: string[];
-  /** 上一次抓到上游清单的时刻；0 = 从没抓到过。 */
+  /** 清单里有几个型号（`provider_models` 的行数），与 `models_fetched_at` 一起提示这条上游有没有清单。 */
+  models_count: number;
+  /** 上一次「拉取」的时刻；0 = 从没拉过（表里的行都是人手动加的）。 */
   models_fetched_at: number;
   created_at: number;
   revoked_at: number | null;
 };
 
-/** 一条上游的模型名（`GET /api/v1/providers/:id/models`）：上游清单快照 + 自定义名单。 */
-export type ProviderModelNames = {
+/** `provider_models` 里的一行：这条上游承认的一个名字。 */
+export type ProviderModel = {
+  model: string;
+  /** 上游自己声明的模态；null = 没说。 */
+  modalities: { input: string[]; output: string[] } | null;
+  /** 这一行最后一次被确认的时刻（拉取时是拉取时刻，手加时是加它的时刻）。 */
+  fetched_at: number;
+};
+
+/** 一条上游的清单（`GET /api/v1/providers/:id/models`）。没有第二份名单，这就是全部。 */
+export type ProviderModelList = {
   id: string;
-  custom_models: string[];
-  /** 上一次真的问到的型号（`provider_models` 的投影，可能过期、也可能从没抓到过）。 */
-  probed_models: string[];
-  /** 0 = 从没抓到过清单。 */
+  models: ProviderModel[];
+  /** 上一次「拉取」的时刻；0 = 从没拉过。 */
   models_fetched_at: number;
 };
 
-/** 立刻重抓一次上游清单的答复（`POST /api/v1/providers/:id/models/sync`）。 */
+/** 拉取一次上游清单的答复（`POST /api/v1/providers/:id/models/sync`）。 */
 export type ProviderModelSync = {
   ok: boolean;
-  probed_models: string[];
+  /** 成功时是拉取后的整份清单；失败时为空——表里的旧行一行没动。 */
+  models: ProviderModel[];
   models_fetched_at: number;
   /** 抓不到时上游的原话（或我们自己那句说明）；抓到了就是 null。 */
   error: string | null;
@@ -467,10 +475,7 @@ export type CatalogModel = {
   modalities: { input: string[]; output: string[]; declared: number } | null;
 };
 
-/**
- * 一次探测的结果，按上游提供商记。
- * probed 为 false 时 ok 是 null：没问，不等于失败。
- */
+/** 一条上游在模型总表里的一行：清单里几个型号、上次拉取是什么时候。 */
 export type CatalogProvider = {
   id: string;
   /** `null` = 没填标签；这一行还有 `host` 可以认人。 */
@@ -484,14 +489,10 @@ export type CatalogProvider = {
   /** true = 本账户名下；false = 池子里只读的那条。 */
   mine: boolean;
   enabled: number;
-  probed: boolean;
-  ok: boolean | null;
-  /** 这一行贡献了几个型号（上游清单 + 协议声明 + 自定义名单）。 */
+  /** 这一行贡献了几个型号（表里的行 + 协议自带的型号表）。 */
   count: number;
-  /** 其中几个来自自定义名单；0 = 没写。 */
-  declared: number;
-  latency_ms: number | null;
-  error: string | null;
+  /** 上一次「拉取」的时刻；0 = 从没拉过。 */
+  models_fetched_at: number;
 };
 
 /** 账户的模型总表：所有启用中的上游提供商各自回了什么，并成一张表。 */

@@ -1,19 +1,15 @@
 /**
- * 问一条上游提供商「你现在有哪些模型」。
+ * 问一条上游提供商「你现在有哪些模型」，并把答案落进 `provider_models`。
  *
- * 两个面问的是同一个问题，只是出口不同：
- *
- *   数据面 `GET /v1/models`        → 照 OpenAI 的清单形状回给客户端（一次一条上游）
- *   管理面 `GET /api/v1/models`    → 把账户里所有上游的答案并成一张表
- *
- * 所以「解封密钥 → 打清单端点 → 归一成 ModelInfo」只写在这一个地方，免得两边
- * 对「什么算一条模型」各有各的说法。
+ * 只有一个调用时机：人在上游页/模型页按下「拉取」。数据面 `GET /v1/models` 与管理面
+ * `GET /api/v1/models` 都只读这张表，不在这里问——清单是被人维护的事实，不是每次读
+ * 都去上游猜一遍。所以「解封密钥 → 打清单端点 → 归一成 ModelInfo」只写在这一个地方。
  *
  * 它不扣费：列清单不是一次生成，没有 token，也没有人去改写它。
  */
 import { audioCodecFor } from './audio';
 import { imageCodecFor } from './images';
-import { dialectCodecFor, type ModelInfo } from './codecs';
+import { dialectCodecFor, type Modalities, type ModelInfo } from './codecs';
 import type { Env } from './env';
 import { nowSeconds } from './ids';
 import { logWarn } from './log';
@@ -164,25 +160,24 @@ export function mergeDeclaredModels(items: ModelInfo[], protocols: readonly Prot
 }
 
 /**
- * 把一条上游的自定义名单并进它的清单。
- *
- * 上游自己报的优先：同名时保留清单里的那一份（它带着 `created` / `owned_by` / 模态），
- * 自定义只补清单里没有的名字。名字是上游自己的叫法，Norm 转发时原样透传——这里只决定
- * 「承不承认它」，不做任何改写。
- *
- * 成败两侧都要并：清单端点答不上话的那条上游，自定义名单仍然是它承认的全部名字
- * （`provider_models` 与 `providers.custom_models` 是两份事实，前者是上游说的，后者是人说的）。
+ * 库里 `modalities` 那一列 → 模态。坏值 / NULL 都是「没说」：读不出来不该把整页打成
+ * 500，也不该替上游编一个「只能文本」。空数组同样归成「没说」——那一列本来就不存空。
  */
-export function mergeCustomModels(items: readonly ModelInfo[], customModels: readonly string[]): ModelInfo[] {
-  if (customModels.length === 0) return [...items];
-  const seen = new Set(items.map((item) => item.id));
-  const merged = [...items];
-  for (const name of customModels) {
-    if (seen.has(name)) continue;
-    seen.add(name);
-    merged.push({ id: name });
+export function parseModalitiesText(raw: string | null | undefined): Modalities | undefined {
+  if (!raw) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return undefined;
   }
-  return merged;
+  if (parsed === null || typeof parsed !== 'object') return undefined;
+  const source = parsed as { input?: unknown; output?: unknown };
+  const tokens = (value: unknown): string[] =>
+    Array.isArray(value) ? value.filter((token): token is string => typeof token === 'string') : [];
+  const input = tokens(source.input);
+  const output = tokens(source.output);
+  return input.length === 0 && output.length === 0 ? undefined : { input, output };
 }
 
 /**

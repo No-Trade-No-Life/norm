@@ -137,9 +137,10 @@ e2e_tps    = Σoutput_tokens / Σlatency_ms                      // 含首字，
 | PATCH | `/api/v1/providers/:id` | 编辑已保存的配置，body 同下（全部可选，密钥留空即不改） |
 | POST | `/api/v1/providers/:id/scope` | `{scope: 'private' \| 'pool'}`，进 / 出公共池（只有站点地址能写 `pool`） |
 | POST | `/api/v1/providers/:id/enabled` | `{enabled: bool}`，禁用/启用 |
-| GET | `/api/v1/providers/:id/models` | 这条上游的模型名：`{id, custom_models, probed_models, models_fetched_at}` |
-| POST | `/api/v1/providers/:id/models` | `{models: string[]}`，整份替换自定义名单 |
-| POST | `/api/v1/providers/:id/models/sync` | 现在就问一次上游清单，答 `{ok, probed_models, models_fetched_at, error}` |
+| GET | `/api/v1/providers/:id/models` | 这条上游的清单：`{id, models:[{model, modalities, fetched_at}], models_fetched_at}` |
+| POST | `/api/v1/providers/:id/models` | `{model: string}`，手动加一行（已在清单里 → `409 model_exists`） |
+| DELETE | `/api/v1/providers/:id/models/{model}` | 手动删一行（不在清单里 → `404 model_not_found`） |
+| POST | `/api/v1/providers/:id/models/sync` | 现在就问一次上游并**整份替换**清单，答 `{ok, models, models_fetched_at, error}` |
 | DELETE | `/api/v1/providers/:id` | 撤销 |
 
 基址从哪来由**协议**决定（见 `GET /api/v1/protocols` 的 `base_url` / `fields`）：四条通用方言
@@ -200,30 +201,43 @@ e2e_tps    = Σoutput_tokens / Σlatency_ms                      // 含首字，
 响应里的每条上游提供商还带一个 `trusted` 布尔：自有上游恒为 `true`；公共池里的他人上游仅在
 `base_url` 的主机名精确命中本账户的信任白名单（`/api/v1/trusted-hosts`）时才为 `true`。
 
-### 自定义模型名
+### 模型清单：一张表，没有第二份名单
 
-模型清单本来只有一个来源：上游自己的 `GET /models`（落进 `provider_models` 的那份快照）。
-可它不总是可用——中转站常常 404，聚合型上游会列出几百个实际跑不了的型号，还有些名字只有
-这条上游认得。所以每条上游另有一份**自定义名单**，两条事实分开回：
+`provider_models` 就是「这条上游承认哪些模型」的全部事实：一行一个名字，主键
+`(provider_id, model)`。没有并集、没有自定义名单、没有「同名以谁为准」——上游说的和人加的
+都在这张表里，删一行就是不再承认它。
 
-| 字段 | 含义 |
-|---|---|
-| `custom_models` | 人写的名字。与上游清单**取并集**；同名时以清单里的那一份为准（`created` / `owned_by` / 模态不丢） |
-| `probed_models` | 上一次真的问到的名字。可能是旧快照，也可能从没抓到过（`models_fetched_at = 0`） |
+写入口只有三个：
 
-名单非空之后，这条上游就不再算「清单未知」：**名单之外的型号不会再来它这里兜底试**——
-人写名单就是在说「它只跑这些」。名单为空时规则不变：清单抓过就按清单筛，没抓过就允许一试。
-数据面 `GET /v1/models` 与模型总表 `GET /api/v1/models` 会把这份名单并进去（探测失败的那些
-上游照样贡献自己的名单），转发时的模型筛选用的是同一份并集。
+| 动作 | 入口 | 语义 |
+|---|---|---|
+| 拉取 | `POST /api/v1/providers/:id/models/sync` | 问一次上游，**整份替换**这条上游的行。这次没列出来的名字会被删掉，包括手加的那几条。抓不到时表里一行不动 |
+| 加一行 | `POST /api/v1/providers/:id/models` | `{"model": "gpt-4o-mini"}`；去首尾空白，单个名字 UTF-8 不超过 128 字节，不接受控制字符（否则 `400 model_invalid`） |
+| 删一行 | `DELETE /api/v1/providers/:id/models/{model}` | 名字里可能带斜杠，整段作为路径最后一段 |
 
-`POST /api/v1/providers/:id/models` 是**整份替换**：`{"models": ["gpt-4o-mini", "my-relay-name"]}`。
-服务端去首尾空白、去重；最多 64 个，每个名字 UTF-8 不超过 128 字节，不接受控制字符
-（否则 `400 models_invalid`）。它与凭证配置是两条独立的接口：换名单不用重新提交密钥，
-`PATCH /api/v1/providers/:id` 也不接受这一列——两件不相干的事不该挤进同一张表单。
+**没有自动探测**：新建、编辑上游、打开模型总表都不会去打上游的 `/models`。页面上的
+「拉取」是唯一的批量更新动作，`models_fetched_at` 记的就是那一次的时刻（0 = 从没拉过）；
+手加的行带自己的 `fetched_at`，但不改 `models_fetched_at`。
 
-`POST /api/v1/providers/:id/models/sync` 现在问一次上游：成功回
-`{ok: true, probed_models, models_fetched_at, error: null}`；失败回 `ok: false` 与上游原话
-（或我们自己那句说明），并且**不改**已有清单——一次答不上话不该覆盖上一次的真话。
+选址按这张表筛：清单建立过（`models_fetched_at > 0` 或表里有任何一行）就必须真有这个型号；
+一行都没有、也从没拉过 = 清单未知，仍然允许兜底一试（新加的上游不该因为一张空表被判死刑）。
+
+`GET /api/v1/providers/:id/models` 回这份清单本身：
+
+```jsonc
+{
+  "id": "prv_…",
+  "models": [
+    { "model": "gpt-4o-mini", "modalities": null, "fetched_at": 1730000000 },
+    { "model": "claude-sonnet-4", "modalities": { "input": ["text"], "output": ["text"] }, "fetched_at": 1730000000 }
+  ],
+  "models_fetched_at": 1730000000
+}
+```
+
+模态只抄上游清单里的原话（NULL = 没说，不是「只能文本」）；将来上游报价也挂在这张表的行上。
+它与凭证配置是两条独立的接口：改清单不用重新提交密钥，`PATCH /api/v1/providers/:id` 也不接受
+模型名——两件不相干的事不该挤进同一张表单。
 
 ## 信任主机白名单（签名）
 
@@ -531,11 +545,11 @@ false）、`allowed_domains` / `blocked_domains`（裸域名数组、互斥，�
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/v1/models` | 这个账户能调哪些模型：账户里启用中的每条上游各问一次，同名的合成一行；问不出来、只能由协议声明的型号（图像工具、音频原生）与每条上游手写的自定义名单也一并报出。`{object:"list", data:[{id, object:"model", created?, owned_by?}], norm:{hosts:[…]}}`。下游网关据它同步模型行，所以它不能是「某一条上游刚才说了什么」 |
-| GET | `/v1/models/{model}` | 单个模型；没有上游的清单里有它 → `404 model_not_served`；选中那条的清单里没有 → `404 model_not_found` |
+| GET | `/v1/models` | 这个账户能调哪些模型：账户里启用中的每条上游各读一次 `provider_models`，同名的合成一行；问不出来、只能由协议声明的型号（图像工具、音频原生）也一并报出。`{object:"list", data:[{id, object:"model", created?, owned_by?}], norm:{hosts:[…]}}`。**不联网**：清单只在人按下「拉取」时更新，下游网关据它同步模型行 |
+| GET | `/v1/models/{model}` | 单个模型；哪条上游的清单里都没有它 → `404 model_not_found` |
 
-选址规则与转发完全一样（自己的上游优先、公共池兜底、会话亲和）。
-上游的清单在这里被归一成 OpenAI 形状，所以一个客户端不必知道自己接的是哪家：
+它读的是表，不选区、不打上游——列清单本来就是一次纯读。
+上游的清单在「拉取」时被归一成 OpenAI 形状，所以一个客户端不必知道自己接的是哪家：
 
 | `upstream_protocol` | 问的上游路径 | 上游回什么 |
 |---|---|---|
@@ -581,7 +595,7 @@ false）、`allowed_domains` / `blocked_domains`（裸域名数组、互斥，�
 **这一路不扣费**：列清单不是一次生成，没有 token；它确实消耗一次 Worker 调用，那一笔由站点自己吃掉。
 它不写请求记录、不动账本，响应里的 `norm` 明确写着 `fee_nanos: 0`、`gas_fee_nanos: 0`、
 `balance_nanos: null`（没去读余额，所以不报一个可能过期的数）。
-上游失败时它的原话原样返回，与转发同一套做法。
+拉取失败时上游的原话原样返回（`POST …/models/sync` 的 `error`），表里的旧行一行不动。
 
 ```bash
 curl https://norm.ntnl.io/v1/models -H "Authorization: Bearer sk-norm-…"

@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 import { useI18n } from '../i18n';
 import type { CopyKey, Lang } from '../copy';
-import { latency, perMillion, when } from '../lib/format';
+import { perMillion, when } from '../lib/format';
 import { modalityLabel, modalitySetLabel, protocolLabel, trustLabel, vendorLabel } from '../lib/labels';
 import {
   ALL,
@@ -27,7 +27,7 @@ import {
   type CatalogFilters,
   type CatalogGroupBy,
 } from '../lib/model-catalog';
-import { useModelCatalog } from '../queries';
+import { useModelCatalog, useSyncProviderModels } from '../queries';
 import { PROTOCOLS, type CatalogModel, type CatalogProvider } from '../types';
 
 /** 分组轴的文案键。 */
@@ -36,9 +36,6 @@ const GROUP_BY_KEYS: Record<CatalogGroupBy, CopyKey> = {
   input: 'md.group_input',
   output: 'md.group_output',
 };
-
-/** 一次问多少条上游由服务端定；这里只把它写在「没问」的原因里。 */
-const MAX_PROBES = 24;
 
 /**
  * 窄屏藏掉哪一列。上游与落点都能从模型名下面那行字与详情里查回来，
@@ -107,9 +104,9 @@ function FilterSelect({
  * 模型目录：账户现在到底能调哪些模型，按厂商 / 模态分组。
  *
  * 一行 = 一个模型名。同一个名字被几条上游提供时合成一行，`providers` 列写清是谁——
- * 因为「能调」这件事在 Norm 里是 per 上游的：同一个 `gpt-4o-mini`，A 家有、B 家没有，
- * 或者 A 家的 key 已失效。所以这一页只报事实：谁回了什么、哪几条这次没回、问在哪一刻；
- * 想逐条核，点开一行看服务它的每条上游。
+ * 因为「能调」这件事在 Norm 里是 per 上游的：同一个 `gpt-4o-mini`，A 家有、B 家没有。
+ * 这一页只读表：清单只在人按下「拉取」时更新，读这一页不会去问上游。想逐条核，
+ * 点开一行看服务它的每条上游，也能在那里对某一条按「拉取」。
  */
 export function ModelsPage() {
   const { t, lang } = useI18n();
@@ -136,10 +133,6 @@ export function ModelsPage() {
   const set = (patch: Partial<CatalogFilters>) => setFilters((current) => ({ ...current, ...patch }));
   const anyFilter = filtered(filters);
 
-  // 只数真的给出了清单的上游：失败的那几条在下面的「探测情况」里另说。
-  const answered = providers.filter((provider) => provider.ok === true).length;
-  // 没给出清单的：上游拒了、打不通、密钥解不开，以及这次没问的（禁用 / 超出上限）。
-  const problems = providers.filter((provider) => provider.ok !== true);
   const noProvider = catalog.data !== undefined && providers.length === 0;
 
   const showVendor = groupBy !== 'vendor';
@@ -174,47 +167,6 @@ export function ModelsPage() {
       />
 
       {catalog.isError ? <ErrorNote title={t('md.load_failed')} message={(catalog.error as Error).message} /> : null}
-
-      {problems.length > 0 ? (
-        <Section title={t('md.probes_title')} description={t('md.probes_desc')} bodyClassName="p-0">
-          <ul className="divide-y divide-border">
-            {problems.map((provider) => (
-              <li key={provider.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5 text-xs">
-                <Badge variant={provider.probed ? 'destructive' : 'outline'} className="font-normal">
-                  {t(provider.probed ? 'md.probe_failed' : 'md.probe_unasked')}
-                </Badge>
-                <span className="max-w-40 truncate font-medium" title={provider.label ?? undefined}>
-                  {provider.label ?? '—'}
-                </span>
-                <span className="font-mono text-[11px] text-muted-foreground">{provider.host}</span>
-                <Badge variant="outline" className="font-normal">
-                  {protocolLabel(provider.protocol, lang)}
-                </Badge>
-                {provider.scope === 'pool' ? (
-                  <Badge variant="secondary" className="font-normal">
-                    {t('md.pool')}
-                  </Badge>
-                ) : null}
-                {/* 清单答不上话、但人写了名单：这些名字仍然参与选址，页面上要说出来源。 */}
-                {provider.declared > 0 ? (
-                  <Badge variant="outline" className="font-normal">
-                    {t('md.declared', { count: provider.declared })}
-                  </Badge>
-                ) : null}
-                <span
-                  className={`min-w-0 flex-1 truncate ${provider.probed ? 'text-destructive' : 'text-muted-foreground'}`}
-                  title={provider.error ?? undefined}
-                >
-                  {provider.error ??
-                    (provider.enabled === 0
-                      ? t('md.probe_disabled')
-                      : t('md.probe_skipped', { max: MAX_PROBES }))}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      ) : null}
 
       <Section bodyClassName="p-0">
         <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
@@ -528,31 +480,60 @@ function TrustCell({ serving, lang }: { serving: CatalogProvider[]; lang: Lang }
   );
 }
 
-/** 一条上游这次答了什么：给了几条、多快，或者没问 / 没问到。 */
-function ProbeState({ provider }: { provider: CatalogProvider }) {
+/**
+ * 一条上游的清单状态：几个型号、上次拉取是什么时候，以及「拉取」。
+ *
+ * 拉取会整份替换这条上游的清单（手加的名字也会被删），所以按钮是先确认、再动手：
+ * 一个按钮变两个，比弹一层确认框轻，也不会在已有的详情弹窗上再叠一层。
+ */
+function ModelState({ provider }: { provider: CatalogProvider }) {
   const { t } = useI18n();
-  if (provider.enabled === 0) {
-    return <Badge variant="outline">{t('md.up_disabled')}</Badge>;
-  }
-  if (!provider.probed) {
-    return <Badge variant="outline">{t('md.up_unasked')}</Badge>;
-  }
-  if (provider.ok !== true) {
-    return (
-      <span className="flex min-w-0 flex-col gap-0.5">
-        <Badge variant="destructive">{t('md.up_failed')}</Badge>
-        <span className="max-w-64 truncate text-[11px] text-destructive" title={provider.error ?? undefined}>
-          {provider.error ?? '—'}
-        </span>
-      </span>
-    );
-  }
+  const sync = useSyncProviderModels(provider.id);
+  const [confirm, setConfirm] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (provider.enabled === 0) return <Badge variant="outline">{t('md.up_disabled')}</Badge>;
+
+  const run = async (): Promise<void> => {
+    setConfirm(false);
+    setError(null);
+    try {
+      const result = await sync.mutateAsync(provider.id);
+      if (!result.ok) setError(result.error ?? t('md.pull_failed'));
+    } catch (caught) {
+      setError((caught as Error).message);
+    }
+  };
+
   return (
-    <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-      <Badge variant="secondary">{t('md.up_listed')}</Badge>
-      <span className="text-[11px] text-muted-foreground tabular-nums">
-        {t('md.up_listed_detail', { count: provider.count, latency: latency(provider.latency_ms) })}
+    <span className="flex min-w-0 flex-col gap-1">
+      <span className="flex flex-wrap items-center gap-1.5">
+        <span className="text-[11px] tabular-nums">{t('md.up_models_detail', { count: provider.count })}</span>
+        <span className="text-[11px] text-muted-foreground">
+          {provider.models_fetched_at > 0
+            ? t('md.up_pulled_at', { time: when(provider.models_fetched_at) })
+            : t('md.up_never_pulled')}
+        </span>
+        {confirm ? (
+          <>
+            <Button size="sm" variant="destructive" disabled={sync.isPending} onClick={() => void run()}>
+              {t('md.pull_action')}
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setConfirm(false)}>
+              {t('action.cancel')}
+            </Button>
+          </>
+        ) : (
+          <Button size="sm" variant="outline" disabled={sync.isPending} onClick={() => setConfirm(true)}>
+            <RotateCwIcon className={sync.isPending ? 'animate-spin' : undefined} />
+            {sync.isPending ? t('md.pulling') : t('md.pull')}
+          </Button>
+        )}
       </span>
+      {confirm ? (
+        <span className="max-w-64 text-[10px] leading-snug text-muted-foreground">{t('md.pull_confirm_short')}</span>
+      ) : null}
+      {error ? <span className="max-w-64 break-words text-[10px] text-destructive">{error}</span> : null}
     </span>
   );
 }
@@ -689,7 +670,7 @@ function ModelDetailDialog({
                         <TableHead>{t('md.up_protocol')}</TableHead>
                         <TableHead>{t('md.up_trust')}</TableHead>
                         <TableHead>{t('md.up_scope')}</TableHead>
-                        <TableHead>{t('md.up_probe')}</TableHead>
+                        <TableHead>{t('md.up_models')}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -720,7 +701,7 @@ function ModelDetailDialog({
                             </Badge>
                           </TableCell>
                           <TableCell>
-                            <ProbeState provider={provider} />
+                            <ModelState provider={provider} />
                           </TableCell>
                         </TableRow>
                       ))}

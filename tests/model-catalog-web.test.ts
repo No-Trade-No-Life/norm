@@ -26,12 +26,8 @@ function provider(id: string, label: string, protocol: CatalogProvider['protocol
     scope: 'private',
     mine: true,
     enabled: 1,
-    probed: true,
-    ok: true,
     count: 1,
-    declared: 0,
-    latency_ms: 10,
-    error: null,
+    models_fetched_at: 0,
   };
 }
 
