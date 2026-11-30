@@ -8,3 +8,5 @@ dist/
 
 contracts/out/
 contracts/cache/
+promo/dist/
+promo/output/

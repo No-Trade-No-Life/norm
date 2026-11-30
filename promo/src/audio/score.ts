@@ -1,0 +1,298 @@
+/**
+ * Deterministic procedural stereo soundtrack & foley synthesizer for the 65s 8-act Norm promo film.
+ * Pure TypeScript (zero DOM / Web Audio dependency) so the exact same 48kHz stereo score
+ * plays live in the browser AND renders offline to WAV for 1080p MP4 muxing.
+ */
+
+export interface StereoPCM {
+  readonly sampleRate: number;
+  readonly left: Float32Array<ArrayBuffer>;
+  readonly right: Float32Array<ArrayBuffer>;
+}
+
+const TAU = Math.PI * 2;
+
+function clamp01(x: number): number {
+  return x < 0 ? 0 : x > 1 ? 1 : x;
+}
+
+function smooth(a: number, b: number, x: number): number {
+  const t = clamp01((x - a) / (b - a));
+  return t * t * (3 - 2 * t);
+}
+
+function env(t: number, start: number, end: number, attack: number, release: number): number {
+  if (t <= start || t >= end) return 0;
+  return smooth(start, start + attack, t) * (1 - smooth(end - release, end, t));
+}
+
+function addBell(
+  left: Float32Array,
+  right: Float32Array,
+  sr: number,
+  startSec: number,
+  freq: number,
+  amp: number,
+  decaySec: number,
+  pan = 0,
+): void {
+  const startIdx = Math.max(0, Math.floor(startSec * sr));
+  const durIdx = Math.floor(decaySec * 4.5 * sr);
+  const endIdx = Math.min(left.length, startIdx + durIdx);
+  const gL = Math.cos(((pan + 1) * Math.PI) / 4);
+  const gR = Math.sin(((pan + 1) * Math.PI) / 4);
+
+  for (let i = startIdx; i < endIdx; i++) {
+    const dt = (i - startIdx) / sr;
+    const attack = Math.min(1, dt / 0.008);
+    const decay = Math.exp(-dt / decaySec);
+    const s =
+      (Math.sin(TAU * freq * dt) * 0.72 +
+        Math.sin(TAU * freq * 2.0 * dt) * 0.19 * Math.exp(-dt * 2.4) +
+        Math.sin(TAU * freq * 3.0 * dt) * 0.09 * Math.exp(-dt * 5.0)) *
+      attack *
+      decay *
+      amp;
+    left[i] += s * gL;
+    right[i] += s * gR;
+  }
+}
+
+function addTick(
+  left: Float32Array,
+  right: Float32Array,
+  sr: number,
+  startSec: number,
+  freq: number,
+  amp: number,
+  pan = 0,
+): void {
+  const startIdx = Math.max(0, Math.floor(startSec * sr));
+  const endIdx = Math.min(left.length, startIdx + Math.floor(0.055 * sr));
+  const gL = Math.cos(((pan + 1) * Math.PI) / 4);
+  const gR = Math.sin(((pan + 1) * Math.PI) / 4);
+
+  for (let i = startIdx; i < endIdx; i++) {
+    const dt = (i - startIdx) / sr;
+    const decay = Math.exp(-dt / 0.009);
+    const s = (Math.sin(TAU * freq * dt) * 0.65 + Math.sin(TAU * freq * 2.41 * dt) * 0.35) * decay * amp;
+    left[i] += s * gL;
+    right[i] += s * gR;
+  }
+}
+
+function addSubImpact(
+  left: Float32Array,
+  right: Float32Array,
+  sr: number,
+  startSec: number,
+  amp: number,
+): void {
+  const startIdx = Math.max(0, Math.floor(startSec * sr));
+  const endIdx = Math.min(left.length, startIdx + Math.floor(2.6 * sr));
+  let phase = 0;
+  let noiseState = 1337;
+  let lp = 0;
+
+  for (let i = startIdx; i < endIdx; i++) {
+    const dt = (i - startIdx) / sr;
+    const freq = 34 + 92 * Math.exp(-dt * 7.5);
+    phase += (TAU * freq) / sr;
+    const sub = Math.sin(phase) * Math.exp(-dt / 0.72) * Math.min(1, dt / 0.005);
+
+    noiseState = (noiseState * 1664525 + 1013904223) >>> 0;
+    const white = (noiseState / 0xffffffff) * 2 - 1;
+    lp = lp * 0.88 + white * 0.12;
+    const glass = (white - lp) * Math.exp(-dt / 0.16) * 0.42;
+
+    const s = (sub * 0.82 + glass) * amp;
+    left[i] += s;
+    right[i] += s;
+  }
+}
+
+function addWhoosh(
+  left: Float32Array,
+  right: Float32Array,
+  sr: number,
+  centerSec: number,
+  halfDur: number,
+  amp: number,
+): void {
+  const startSec = centerSec - halfDur;
+  const startIdx = Math.max(0, Math.floor(startSec * sr));
+  const endIdx = Math.min(left.length, Math.floor((centerSec + halfDur) * sr));
+  let noiseState = 424242;
+  let bp1 = 0;
+  let bp2 = 0;
+
+  for (let i = startIdx; i < endIdx; i++) {
+    const t = i / sr;
+    const u = (t - startSec) / (halfDur * 2);
+    const shape = Math.sin(u * Math.PI);
+    const bell = shape * shape;
+
+    noiseState = (noiseState * 1664525 + 1013904223) >>> 0;
+    const white = (noiseState / 0xffffffff) * 2 - 1;
+    const cutoff = 0.015 + bell * 0.14;
+    bp1 += cutoff * (white - bp1);
+    bp2 += cutoff * (bp1 - bp2);
+    const filtered = (bp1 - bp2) * 2.4;
+
+    const sub = Math.sin(TAU * (48 + bell * 26) * (t - startSec)) * 0.35;
+    const pan = (u - 0.5) * 0.55;
+    const gL = Math.cos(((pan + 1) * Math.PI) / 4);
+    const gR = Math.sin(((pan + 1) * Math.PI) / 4);
+    const s = (filtered + sub) * bell * amp;
+    left[i] += s * gL;
+    right[i] += s * gR;
+  }
+}
+
+export function synthesizeScore(durationSec: number, sampleRate = 48000): StereoPCM {
+  const totalSamples = Math.ceil(durationSec * sampleRate);
+  const left = new Float32Array(totalSamples);
+  const right = new Float32Array(totalSamples);
+
+  // ── 1. Continuous architectural harmonic bed across all 8 acts ─────────────
+  let pSub = 0;
+  let pRoot = 0;
+  let pFifth = 0;
+  let pUpper = 0;
+  let pDetune = 0;
+
+  for (let i = 0; i < totalSamples; i++) {
+    const t = i / sampleRate;
+
+    let rootHz = 73.42; // D2
+    let upperHz = 110.0; // A2
+    if (t < 5.05) {
+      rootHz = 73.42;
+      upperHz = 103.83; // brooding tritone tension
+    } else if (t < 16.0) {
+      rootHz = 73.42;
+      upperHz = 164.81; // Act II Reveal: D2 + E3
+    } else if (t < 24.5) {
+      rootHz = 65.41; // Act III Identity: C2 + D3
+      upperHz = 146.83;
+    } else if (t < 34.0) {
+      rootHz = 87.31; // Act IV Dialects: F2 + G3
+      upperHz = 196.0;
+    } else if (t < 43.0) {
+      rootHz = 82.41; // Act V Open Market: E2 + B2/F#3 crystalline exchange harmony
+      upperHz = 185.0;
+    } else if (t < 50.5) {
+      rootHz = 98.0; // Act VI ZDR Tunnel: G2 + D3
+      upperHz = 146.83;
+    } else {
+      rootHz = 73.42; // Act VII & VIII Attestation + Finale: home D2 + F#3
+      upperHz = 185.0;
+    }
+
+    pSub += (TAU * (rootHz * 0.5)) / sampleRate;
+    pRoot += (TAU * rootHz) / sampleRate;
+    pFifth += (TAU * (rootHz * 1.4983)) / sampleRate;
+    pUpper += (TAU * upperHz) / sampleRate;
+    pDetune += (TAU * (upperHz * 1.0028)) / sampleRate;
+
+    const master = env(t, 0.0, durationSec - 0.35, 1.4, 3.2);
+    const preDrop = 1 - 0.65 * env(t, 4.45, 5.15, 0.25, 0.15);
+    const pulse = 0.88 + 0.12 * Math.sin(TAU * 0.5 * t);
+
+    const tension = env(t, 0.0, 5.05, 0.8, 0.25);
+    const darkPulse = tension * (0.5 + 0.5 * Math.sin(TAU * 2.0 * t)) * 0.16;
+
+    const sub = Math.sin(pSub) * 0.24;
+    const warm = Math.sin(pRoot) * 0.18 + Math.sin(pFifth) * 0.11;
+    const airL = Math.sin(pUpper) * 0.085;
+    const airR = Math.sin(pDetune) * 0.085;
+
+    const gain = master * preDrop * pulse;
+    left[i] += (sub + warm + airL + Math.sin(pRoot * 2) * darkPulse) * gain;
+    right[i] += (sub + warm + airR + Math.sin(pRoot * 2) * darkPulse) * gain;
+  }
+
+  // ── 2. Act-synced Foley, Precision Ticks, & Harmonic Motifs ────────────────
+
+  // Act I (0–8s): Black Box warning ticks + 5.05s shatter impact
+  for (let k = 0; k < 8; k++) {
+    addTick(left, right, sampleRate, 0.6 + k * 0.52, 420 + (k % 2) * 90, 0.11, (k % 2 === 0 ? -1 : 1) * 0.35);
+  }
+  addSubImpact(left, right, sampleRate, 5.02, 0.72);
+  addBell(left, right, sampleRate, 5.08, 587.33, 0.24, 1.8, 0.0);
+  addBell(left, right, sampleRate, 5.18, 880.0, 0.16, 2.2, 0.25);
+
+  // Act II (8–16s): Norm Ring Reveal chord
+  addBell(left, right, sampleRate, 8.05, 293.66, 0.26, 2.4, -0.2);
+  addBell(left, right, sampleRate, 8.22, 440.0, 0.22, 2.4, 0.2);
+  addBell(left, right, sampleRate, 8.42, 659.25, 0.18, 2.6, 0.0);
+  addBell(left, right, sampleRate, 11.4, 587.33, 0.14, 1.9, -0.35);
+  addBell(left, right, sampleRate, 13.2, 739.99, 0.12, 2.1, 0.35);
+
+  // Act III (16–24.5s): Dual-Plane Identity Isolation
+  addWhoosh(left, right, sampleRate, 16.2, 0.9, 0.22);
+  const idTimes = [16.8, 17.6, 18.4, 19.2, 20.0, 20.8, 21.6, 22.4, 23.2];
+  idTimes.forEach((ts, idx) => {
+    addTick(left, right, sampleRate, ts, idx % 2 === 0 ? 1680 : 1120, 0.12, idx % 2 === 0 ? -0.55 : 0.55);
+    if (idx % 3 === 0) {
+      addBell(left, right, sampleRate, ts, idx % 2 === 0 ? 523.25 : 587.33, 0.14, 1.4, idx % 2 === 0 ? -0.45 : 0.45);
+    }
+  });
+
+  // Act IV (24.5–34s): 4 + 4 Dialect Canonical Bridge
+  const arpNotes = [293.66, 392.0, 440.0, 523.25, 587.33, 659.25, 783.99, 880.0];
+  for (let i = 0; i < 16; i++) {
+    const ts = 24.8 + i * 0.52;
+    const freq = arpNotes[i % arpNotes.length];
+    const pan = ((i % 4) - 1.5) * 0.38;
+    addBell(left, right, sampleRate, ts, freq, 0.14, 1.35, pan);
+    addTick(left, right, sampleRate, ts, 2200, 0.055, -pan);
+  }
+
+  // Act V (34–43s): The Open Market — stereo order-book matching clicks & settlement chimes
+  addWhoosh(left, right, sampleRate, 34.4, 0.85, 0.22);
+  const mktNotes = [329.63, 493.88, 659.25, 739.99, 987.77]; // E4, B4, E5, F#5, B5
+  for (let i = 0; i < 14; i++) {
+    const ts = 34.9 + i * 0.54;
+    const isSupply = i % 2 === 0;
+    // Left ear: supply listing click; Right ear: demand match + direct settlement bell
+    addTick(left, right, sampleRate, ts, isSupply ? 1560 : 2080, 0.11, isSupply ? -0.6 : 0.6);
+    if (i % 2 === 1) {
+      addBell(left, right, sampleRate, ts + 0.04, mktNotes[Math.floor(i / 2) % mktNotes.length], 0.15, 1.5, 0.0);
+    }
+  }
+
+  // Act VI (43–50.5s): Macro Fly-Through Zero Data Retention Tunnel
+  addWhoosh(left, right, sampleRate, 45.4, 2.3, 0.48);
+  addBell(left, right, sampleRate, 45.2, 1174.66, 0.16, 1.5, 0.0);
+  addBell(left, right, sampleRate, 45.45, 1760.0, 0.1, 1.4, 0.3);
+  for (let d = 0; d < 6; d++) {
+    addTick(left, right, sampleRate, 46.2 + d * 0.55, 1480, 0.09, (d % 2 === 0 ? -1 : 1) * 0.25);
+  }
+
+  // Act VII (50.5–58.5s): Nano-USD Conservation & SHA-256 Laser Verification
+  addBell(left, right, sampleRate, 50.7, 329.63, 0.2, 2.0, -0.35);
+  addBell(left, right, sampleRate, 51.1, 440.0, 0.2, 2.0, 0.35);
+  for (let m = 0; m < 8; m++) {
+    addTick(left, right, sampleRate, 51.6 + m * 0.28, 1900 + m * 120, 0.075, -0.4 + m * 0.11);
+  }
+  addWhoosh(left, right, sampleRate, 56.1, 1.5, 0.28);
+  addSubImpact(left, right, sampleRate, 56.45, 0.36);
+  addBell(left, right, sampleRate, 56.48, 587.33, 0.24, 2.8, -0.2);
+  addBell(left, right, sampleRate, 56.56, 739.99, 0.2, 2.8, 0.2);
+  addBell(left, right, sampleRate, 56.64, 880.0, 0.2, 3.0, 0.0);
+
+  // Act VIII (58.5–65s): Serene Aperture Finale resolve
+  addBell(left, right, sampleRate, 59.2, 293.66, 0.26, 4.2, -0.15);
+  addBell(left, right, sampleRate, 59.45, 440.0, 0.2, 4.2, 0.15);
+  addBell(left, right, sampleRate, 59.7, 659.25, 0.15, 4.5, 0.0);
+
+  // ── 3. Subtle studio soft-clipper & -1 dBFS mastering headroom ─────────────
+  const ceiling = 0.89;
+  for (let i = 0; i < totalSamples; i++) {
+    left[i] = Math.tanh(left[i] * 1.15) * ceiling;
+    right[i] = Math.tanh(right[i] * 1.15) * ceiling;
+  }
+
+  return { sampleRate, left, right };
+}
