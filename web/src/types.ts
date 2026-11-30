@@ -126,6 +126,19 @@ export type Provider = {
   revoked_at: number | null;
 };
 
+/** 模型资料 JSON 里命中的那条：官方价与模态的出处。 */
+export type ProviderModelOfficial = {
+  match: string;
+  billing: 'token' | 'duration' | 'other';
+  input: string[];
+  output: string[];
+  /** 美元 / 1M token。只有按 token 计费的条目才有。 */
+  price?: { input: string; cached: string; output: string };
+  source: string;
+  checked_at: string;
+  note?: string;
+};
+
 /** `provider_models` 里的一行：这条上游承认的一个名字。 */
 export type ProviderModel = {
   model: string;
@@ -133,6 +146,16 @@ export type ProviderModel = {
   modalities: { input: string[]; output: string[] } | null;
   /** 这一行最后一次被确认的时刻（拉取时是拉取时刻，手加时是加它的时刻）。 */
   fetched_at: number;
+  /** 这个型号是否公开上架给别的账户调用。 */
+  is_public: boolean;
+  /** 公开成交倍率（基点，10000 = 官方价）。 */
+  price_rate_bps: number;
+  /** 模型资料里命中的那条；null = 资料没收录这个型号。 */
+  official: ProviderModelOfficial | null;
+  /** 资料里同时有模态与按 token 的官方价 = 可以上架。 */
+  can_list: boolean;
+  /** 正式 Token 价（纳美元 / 1M token）；不能上架时是 null。 */
+  rates: { input: number; cached: number; output: number } | null;
 };
 
 /** 一条上游的清单（`GET /api/v1/providers/:id/models`）。没有第二份名单，这就是全部。 */
@@ -524,8 +547,12 @@ export type CatalogProvider = {
   /** true = 本账户名下；false = 池子里只读的那条。 */
   mine: boolean;
   enabled: number;
-  /** 这一行贡献了几个型号（表里的行 + 协议自带的型号表）。 */
+  /** 这一行贡献了几个型号（表里的行 + 协议自带的型号表）。对别家的上游只数公开上架的那几行。 */
   count: number;
+  /** 其中公开上架了几个型号。 */
+  public_models: number;
+  /** true = 别家名下的上游，因为公开上架了型号才出现在这张表里。 */
+  market: boolean;
   /** 上一次「拉取」的时刻；0 = 从没拉过。 */
   models_fetched_at: number;
 };

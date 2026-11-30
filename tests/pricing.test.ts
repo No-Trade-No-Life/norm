@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_RATES, quote, ratesFor } from '../src/pricing';
+import { DEFAULT_RATES, MAX_PRICE_RATE_BPS, listingAnchor, quote, rateBps, ratesFor } from '../src/pricing';
 
 /**
  * 通用价目表只有平档价：一个型号一个价。DeepSeek 的高峰 / 低谷属于那条协议自己的
@@ -53,5 +53,51 @@ describe('quote', () => {
 
   it('传 null 与不传一样：退回通用表', () => {
     expect(quote('deepseek-flash', { input: 0, cached: 0, output: 1_000_000 }, null).total_nanos).toBe(1_200_000_000);
+  });
+});
+
+/**
+ * 公开上架的正式 Token 费：`price_rate_bps × official_price / 10000`。
+ *
+ * 官方价只从模型资料 JSON 里取；资料没收录、或者那一条不是按 token 计费的，就没有
+ * 可核对的锚点，返回 null（调用方会拒绝上架，计费侧也回落到原价目，绝不记成免费）。
+ */
+describe('listingAnchor（公开上架倍率）', () => {
+  it('80% × 官方价：三项各自按基点折算，四舍五入到整数纳美元', () => {
+    const anchor = listingAnchor('claude-3-5-haiku-2026', 8_000);
+    expect(anchor).not.toBeNull();
+    expect(anchor!.match).toBe('claude-3-5-haiku@8000bps');
+    expect(anchor!.rates).toEqual({
+      input: 640_000_000,
+      cached: 64_000_000,
+      output: 3_200_000_000,
+    });
+  });
+
+  it('10000 bps = 官方价原价；1 bps = 百分之一', () => {
+    expect(listingAnchor('claude-3-5-haiku', MAX_PRICE_RATE_BPS)!.rates).toEqual({
+      input: 800_000_000,
+      cached: 80_000_000,
+      output: 4_000_000_000,
+    });
+    expect(listingAnchor('claude-3-5-haiku', 1)!.rates).toEqual({
+      input: 80_000,
+      cached: 8_000,
+      output: 400_000,
+    });
+  });
+
+  it('资料没收录、或不是按 token 计费：没有锚点，返回 null', () => {
+    expect(listingAnchor('no-such-model-anywhere', 10_000)).toBeNull();
+    // gpt-image 在资料里是 billing=other（按张），没有每百万 token 的价。
+    expect(listingAnchor('gpt-image-1', 10_000)).toBeNull();
+  });
+
+  it('rateBps 是按 10000 的整数倍率，不是百分比字符串', () => {
+    expect(rateBps({ input: 1_000, cached: 100, output: 2_000 }, 5_000)).toEqual({
+      input: 500,
+      cached: 50,
+      output: 1_000,
+    });
   });
 });

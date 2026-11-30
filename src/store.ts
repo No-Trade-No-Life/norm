@@ -77,6 +77,8 @@ export type ProviderView = ProviderRow & {
   trusted: boolean;
   /** 清单里记着几个型号。0 且 `models_fetched_at` 为 0 = 这条还没建立清单。 */
   models_count: number;
+  /** 其中公开上架了几个（`provider_models.is_public = 1`）。0 = 没有可被别家调用的型号。 */
+  public_models: number;
   /** true = 本账户名下的一条；false = 公共池里站点持有的那条，只能看不能改。 */
   mine: boolean;
 };
@@ -210,16 +212,32 @@ export async function removeTrustedHost(env: Env, address: string, host: string)
   return (result.meta.changes ?? 0) > 0;
 }
 
-export async function listProviders(env: Env, address: string): Promise<ProviderView[]> {
+export async function listProviders(
+  env: Env,
+  address: string,
+  options: {
+    /**
+     * 是否把「别家公开上架了型号」的上游也读进来。管理页不传：别人的上游不该出现在自己的
+     * 上游列表里；模型总表传 true：那是买家看货的地方，公开的型号必须能看见。
+     */
+    includePublic?: boolean;
+  } = {},
+): Promise<ProviderView[]> {
   const { results } = await env.DB.prepare(
     `SELECT p.*,
-            (SELECT COUNT(*) FROM provider_models m WHERE m.provider_id = p.id) AS models_count
+            (SELECT COUNT(*) FROM provider_models m WHERE m.provider_id = p.id) AS models_count,
+            (SELECT COUNT(*) FROM provider_models m
+              WHERE m.provider_id = p.id AND m.is_public = 1) AS public_models
        FROM providers p
-      WHERE p.revoked_at IS NULL AND (p.address = ? OR p.scope = 'pool')
+      WHERE p.revoked_at IS NULL
+        AND (p.address = ? OR p.scope = 'pool'
+             OR (? = 1 AND EXISTS (
+                   SELECT 1 FROM provider_models m
+                    WHERE m.provider_id = p.id AND m.is_public = 1)))
       ORDER BY p.created_at DESC, p.rowid DESC`,
   )
-    .bind(address)
-    .all<ProviderRow & { models_count: number }>();
+    .bind(address, options.includePublic === true ? 1 : 0)
+    .all<ProviderRow & { models_count: number; public_models: number }>();
   const trustedHosts = results.some((row) => row.address !== address)
     ? await trustedHostSet(env, address)
     : null;
@@ -316,6 +334,11 @@ export type RequestRecord = {
   imagePixels: number;
   gasFeeNanos: number;
   tokenNanos: number;
+  /**
+   * 这一次成交的公开倍率（基点，10000 = 官方价）。自有上游恒为 10000；公开上架的型号记
+   * 实际成交的那一档——卖家随时能改倍率，不记下来就没人能复核这笔钱是按哪一档算的。
+   */
+  priceRateBps: number;
   feeNanos: number;
   unbilledNanos: number;
   at: number;
@@ -341,16 +364,26 @@ export type RequestRecord = {
  */
 export type ProviderChoice = {
   provider: ProviderRow;
-  /** owned = 自己名下的一条；pool = 公共池兜底。 */
-  via: 'owned' | 'pool';
+  /** owned = 自己名下的一条；pool = 公共池兜底；public = 别家公开上架的型号。 */
+  via: 'owned' | 'pool' | 'public';
+  /**
+   * 这一单的公开成交倍率（基点，10000 = 官方价）；null = 不是公开上架的型号
+   * （自有上游、或公共池里没标公开的那一行）。计费只在非 null 时走官方价 × 倍率。
+   */
+  listingRateBps: number | null;
   /** 这次是按亲和表钉住的，还是重新挑的。 */
   sticky: boolean;
 };
 
-/** 这一次要问的两件事：谁的清单抓过、谁有这个名字。 */
+/** 这一次要问的三件事：谁的清单抓过、谁有这个名字、哪几行公开上架了。 */
 export type ModelCoverage = {
   known: Set<string>;
   serving: Set<string>;
+  /**
+   * 公开上架的行：provider_id → 成交倍率（基点）。只收 `is_public = 1` 的那几行。
+   * 别家私有的上游只有出现在这张表里才有资格接这一单；倍率同时是计费的依据。
+   */
+  publicRateBps: Map<string, number>;
   /** 这条查询实际读了多少行（D1 `meta.rows_read` 之和），供 Gas 按行计价。 */
   rowsRead: number;
 };
@@ -407,28 +440,37 @@ export async function modelCoverage(
 ): Promise<ModelCoverage> {
   const known = new Set<string>();
   const serving = new Set<string>();
+  const publicRateBps = new Map<string, number>();
   let rowsRead = 0;
-  if (providerIds.length === 0 || model.length === 0) return { known, serving, rowsRead };
+  if (providerIds.length === 0 || model.length === 0) return { known, serving, publicRateBps, rowsRead };
 
   for (let start = 0; start < providerIds.length; start += MODEL_QUERY_CHUNK) {
     const chunk = providerIds.slice(start, start + MODEL_QUERY_CHUNK);
     const { results, meta } = await env.DB.prepare(
       `SELECT p.id AS id, p.models_fetched_at AS fetched_at,
               EXISTS(SELECT 1 FROM provider_models x WHERE x.provider_id = p.id) AS has_models,
-              m.model AS model
+              m.model AS model, m.is_public AS is_public, m.price_rate_bps AS price_rate_bps
          FROM providers p
          LEFT JOIN provider_models m ON m.provider_id = p.id AND m.model = ?
         WHERE p.id IN (${chunk.map(() => '?').join(', ')})`,
     )
       .bind(model, ...chunk)
-      .all<{ id: string; fetched_at: number; has_models: number; model: string | null }>();
+      .all<{
+        id: string;
+        fetched_at: number;
+        has_models: number;
+        model: string | null;
+        is_public: number | null;
+        price_rate_bps: number | null;
+      }>();
     for (const row of results) {
       if (row.fetched_at > 0 || row.has_models === 1) known.add(row.id);
       if (row.model !== null) serving.add(row.id);
+      if (row.model !== null && row.is_public === 1) publicRateBps.set(row.id, row.price_rate_bps ?? 10_000);
     }
     rowsRead += meta.rows_read ?? 0;
   }
-  return { known, serving, rowsRead };
+  return { known, serving, publicRateBps, rowsRead };
 }
 
 /**
@@ -481,16 +523,61 @@ export async function applyProviderModels(
 }
 
 /** 一条上游的清单行：名字、模态（JSON 文本，NULL = 上游没说）、这一行最后确认的时刻。 */
-export type ProviderModelRow = { model: string; modalities: string | null; fetched_at: number };
+export type ProviderModelRow = {
+  model: string;
+  modalities: string | null;
+  fetched_at: number;
+  /** 1 = 这个型号公开上架，别的账户可以直接调用它。 */
+  is_public: number;
+  /** 公开成交倍率（基点，10000 = 官方零售价）。只有 `is_public = 1` 时参与计费。 */
+  price_rate_bps: number;
+};
+
+const PROVIDER_MODEL_COLUMNS = 'model, modalities, fetched_at, is_public, price_rate_bps';
 
 /** 读一条上游的清单，按名字排序。模型弹窗与「拉取」后的回读都走这里。 */
 export async function listProviderModels(env: Env, providerId: string): Promise<ProviderModelRow[]> {
   const { results } = await env.DB.prepare(
-    'SELECT model, modalities, fetched_at FROM provider_models WHERE provider_id = ? ORDER BY model',
+    `SELECT ${PROVIDER_MODEL_COLUMNS} FROM provider_models WHERE provider_id = ? ORDER BY model`,
   )
     .bind(providerId)
     .all<ProviderModelRow>();
   return results;
+}
+
+/** 单读一行：上架开关要先确认这一行真的在这条上游名下，再谈改不改得。 */
+export async function findProviderModel(
+  env: Env,
+  providerId: string,
+  model: string,
+): Promise<ProviderModelRow | null> {
+  return env.DB.prepare(
+    `SELECT ${PROVIDER_MODEL_COLUMNS} FROM provider_models WHERE provider_id = ? AND model = ?`,
+  )
+    .bind(providerId, model)
+    .first<ProviderModelRow>();
+}
+
+/**
+ * 改一行的公开状态与倍率。返回真的写了几行（0 = 不在表里）。
+ *
+ * 只动这两列：名字、模态、确认时刻都不动——上架是**报价**，不是重新确认这条上游有它。
+ * 校验（官方价与模态是否齐全、倍率范围）在路由里做完再进来，存储层只负责把两个值写下去。
+ */
+export async function setProviderModelListing(
+  env: Env,
+  providerId: string,
+  model: string,
+  listing: { isPublic: boolean; priceRateBps: number },
+): Promise<number> {
+  const result = await env.DB.prepare(
+    `UPDATE provider_models
+        SET is_public = ?, price_rate_bps = ?
+      WHERE provider_id = ? AND model = ?`,
+  )
+    .bind(listing.isPublic ? 1 : 0, listing.priceRateBps, providerId, model)
+    .run();
+  return result.meta?.changes ?? 0;
 }
 
 /** 一次读多条上游的清单：数据面与总表都要按账户拼表，逐条查会多出 N 次 D1 往返。 */
@@ -502,7 +589,7 @@ export async function listModelsOfProviders(
   for (let start = 0; start < providerIds.length; start += MODEL_QUERY_CHUNK) {
     const chunk = providerIds.slice(start, start + MODEL_QUERY_CHUNK);
     const { results } = await env.DB.prepare(
-      `SELECT provider_id, model, modalities, fetched_at
+      `SELECT provider_id, ${PROVIDER_MODEL_COLUMNS}
          FROM provider_models
         WHERE provider_id IN (${chunk.map(() => '?').join(', ')})
         ORDER BY provider_id, model`,
@@ -656,25 +743,45 @@ async function pinnedProvider(
   address: string,
   providerId: string,
   request: ResolveRequest,
-): Promise<ProviderRow | null> {
+): Promise<{ provider: ProviderRow; listingRateBps: number | null } | null> {
   const model = (request.model ?? '').trim();
   const { results, meta } = await env.DB.prepare(
     `SELECT p.*, m.model AS served_model,
+            m.is_public AS listed, m.price_rate_bps AS listing_rate_bps,
             EXISTS(SELECT 1 FROM provider_models x WHERE x.provider_id = p.id) AS has_models
        FROM providers p
        LEFT JOIN provider_models m ON m.provider_id = p.id AND m.model = ?
-      WHERE p.id = ? AND p.revoked_at IS NULL AND p.enabled = 1 AND (p.address = ? OR p.scope = 'pool')`,
+      WHERE p.id = ? AND p.revoked_at IS NULL AND p.enabled = 1
+        AND (p.address = ? OR p.scope = 'pool'
+             OR (? <> '' AND EXISTS (
+                   SELECT 1 FROM provider_models x
+                    WHERE x.provider_id = p.id AND x.model = ? AND x.is_public = 1)))`,
   )
-    .bind(model, providerId, address)
-    .all<ProviderRow & { served_model: string | null; has_models: number }>();
+    .bind(model, providerId, address, model, model)
+    .all<{
+      served_model: string | null;
+      has_models: number;
+      listed: number | null;
+      listing_rate_bps: number | null;
+    } & ProviderRow>();
   request.gas?.report(meta);
   const row = results[0];
   if (!row) return null;
-  const { served_model: servedModel, has_models: hasModels, ...provider } = row;
+  const {
+    served_model: servedModel,
+    has_models: hasModels,
+    listed,
+    listing_rate_bps: listedBps,
+    ...provider
+  } = row;
   // 清单建立过（拉过或手动加过）就必须真有这个型号；从没建立过算未知，允许一试。
   if (model.length > 0 && servedModel === null && (provider.models_fetched_at > 0 || hasModels === 1)) {
     return null;
   }
+  // 别家的私有上游：只有点名的这一行标了公开才能接；没有型号可问的请求（列清单）也不接。
+  // 公共池是站点自己的产能，行为不变——它本来就能被所有人用。
+  const external = provider.address !== address;
+  if (external && provider.scope !== 'pool' && (model === '' || listed !== 1)) return null;
   const audio = request.audio;
   if (audio !== undefined) {
     const dialect = protocolFor(provider.protocol).audio;
@@ -700,7 +807,10 @@ async function pinnedProvider(
       .first<{ found: number }>();
     if (own !== null) return null;
   }
-  return provider;
+  return {
+    provider,
+    listingRateBps: external && listed === 1 ? (listedBps ?? 10_000) : null,
+  };
 }
 
 export async function resolveProvider(
@@ -726,17 +836,34 @@ export async function resolveProvider(
     if (pinned && affinityFresh(pinned.expires_at, now) && !fastExcluded.has(pinned.provider_id)) {
       const chosen = await pinnedProvider(env, address, pinned.provider_id, request);
       if (chosen) {
-        return { provider: chosen, via: chosen.address === address ? 'owned' : 'pool', sticky: true };
+        return {
+          provider: chosen.provider,
+          via:
+            chosen.provider.address === address
+              ? 'owned'
+              : chosen.provider.scope === 'pool'
+                ? 'pool'
+                : 'public',
+          listingRateBps: chosen.listingRateBps,
+          sticky: true,
+        };
       }
     }
   }
 
+  // 有型号的请求才把「别家公开上架了它」的私有上游拉进候选：没有型号可问的请求
+  // （列清单、搜索）不该因为某家上架过一个型号就落到别人的上游上。
+  const model = (request.model ?? '').trim();
   const { results, meta } = await env.DB.prepare(
-    `SELECT * FROM providers
-      WHERE revoked_at IS NULL AND enabled = 1 AND (address = ? OR scope = 'pool')
-      ORDER BY created_at, id`,
+    `SELECT * FROM providers p
+      WHERE p.revoked_at IS NULL AND p.enabled = 1
+        AND (p.address = ? OR p.scope = 'pool'
+             OR (? <> '' AND EXISTS (
+                   SELECT 1 FROM provider_models m
+                    WHERE m.provider_id = p.id AND m.model = ? AND m.is_public = 1)))
+      ORDER BY p.created_at, p.id`,
   )
-    .bind(address)
+    .bind(address, model, model)
     .all<ProviderRow>();
   // 全表扫读到多少行就收多少（1 纳/行）：provider 变多时 Gas 会自己跟上，不用回来改常数。
   request.gas?.report(meta);
@@ -793,35 +920,44 @@ export async function resolveProvider(
   // 模型是硬约束，自有优先是偏好：先把「跑不了这个型号」的整批去掉，再在能跑的里面
   // 让自有的赢。反过来的顺序会让「自己有一条不支持这个型号的上游」把请求卡死在它身上，
   // 池子里那条能跑的反而用不上。
-  const model = (request.model ?? '').trim();
-  if (model) {
-    const coverage = await modelCoverage(env, pool.map((row) => row.id), model);
+  //
+  // 「别家的私有上游」还多一道门：只有这一行标了公开才算候选。公开是逐型号的事实，
+  // 不是整条上游的事实——同一条上游里没标的型号，别人一行都不该看到。
+  const coverage = model ? await modelCoverage(env, pool.map((row) => row.id), model) : null;
+  if (coverage !== null) {
     request.gas?.chargeD1Reads(coverage.rowsRead);
-    pool = [...narrowToServingModel(pool, coverage)];
+    const visible = pool.filter(
+      (row) => row.address === address || row.scope === 'pool' || coverage.publicRateBps.has(row.id),
+    );
+    pool = [...narrowToServingModel(visible, coverage)];
     if (pool.length === 0) failModelNotServed(model);
   }
 
-  // 自有优先：池子只在「自己名下没有能跑这个型号的上游」时才接这一单。
+  // 自有优先：别人上架得再便宜，也只在自己名下没有能跑这个型号的上游时才接这一单。
   const candidates = narrowToOwned(pool, address);
-  const via = (provider: ProviderRow): 'owned' | 'pool' => (provider.address === address ? 'owned' : 'pool');
+  const via = (provider: ProviderRow): 'owned' | 'pool' | 'public' =>
+    provider.address === address ? 'owned' : provider.scope === 'pool' ? 'pool' : 'public';
+  // 公开成交倍率只对「别人给的」有意义：自有上游按真实价值记账，不按自己的挂牌价。
+  const listingOf = (provider: ProviderRow): number | null =>
+    provider.address === address ? null : coverage?.publicRateBps.get(provider.id) ?? null;
 
   // 没有亲和键 = 这次请求不粘：直接按随机种子摊开，连亲和表都不读。
   if (hash === null) {
     const chosen = pickByRendezvous(candidates, randomToken(12));
-    return { provider: chosen, via: via(chosen), sticky: false };
+    return { provider: chosen, via: via(chosen), listingRateBps: listingOf(chosen), sticky: false };
   }
 
   if (pinned && affinityFresh(pinned.expires_at, now)) {
     const hit = candidates.find((candidate) => candidate.id === pinned.provider_id);
     // 钉住的那条还在候选里才算命中。不在（禁用了、撤销了、自己的上游恢复把池子挤掉）
     // 就重挑——粘性是「尽量不搬家」，不是「宁可失败也不搬家」。
-    if (hit) return { provider: hit, via: via(hit), sticky: true };
+    if (hit) return { provider: hit, via: via(hit), listingRateBps: listingOf(hit), sticky: true };
   }
 
   const chosen = pickByRendezvous(candidates, hash);
   // 纯读请求（如 GET /v1/models）绝不触发写库，避免「读导致写」放大 D1 写入与锁竞争。
   if (request.readOnly) {
-    return { provider: chosen, via: via(chosen), sticky: false };
+    return { provider: chosen, via: via(chosen), listingRateBps: listingOf(chosen), sticky: false };
   }
   const gas = request.gas;
   if (gas) {
@@ -835,13 +971,13 @@ export async function resolveProvider(
         );
       }
       // 二次重试时余额紧到不够写亲和，就跳过写亲和省下这 1 行写，继续走本次选出的上游。
-      return { provider: chosen, via: via(chosen), sticky: false };
+      return { provider: chosen, via: via(chosen), listingRateBps: listingOf(chosen), sticky: false };
     }
   }
   const affinityRows = await rememberAffinity(env, address, hash, chosen.id, now);
   // 按实测收：这条 UPSERT 真正写了几行，就收几行（正常 1 行）。
   gas?.chargeD1Writes(affinityRows);
-  return { provider: chosen, via: via(chosen), sticky: false };
+  return { provider: chosen, via: via(chosen), listingRateBps: listingOf(chosen), sticky: false };
 }
 
 /**
@@ -1127,8 +1263,9 @@ function requestInsert(env: Env, row: RequestRecord, trail: SettlementTrail) {
         input_tokens, cached_tokens, output_tokens, audio_ms, audio_characters,
         image_count, image_pixels,
         gas_fee_nanos, gas_billed_nanos, token_nanos, token_billed_nanos, fee_nanos, unbilled_nanos,
+        price_rate_bps,
         spend_before_nanos, spend_after_nanos, earn_before_nanos, earn_after_nanos, first_token_ms, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).bind(
     row.requestId,
     row.address,
@@ -1154,6 +1291,7 @@ function requestInsert(env: Env, row: RequestRecord, trail: SettlementTrail) {
     trail.tokenBilledNanos,
     row.feeNanos,
     row.unbilledNanos,
+    row.priceRateBps,
     trail.spendBeforeNanos,
     trail.spendAfterNanos,
     trail.earnBeforeNanos,

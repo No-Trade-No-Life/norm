@@ -47,6 +47,11 @@ export type Accounting = {
    * null = 用通用价目表（音频调用恒为 null：音频价目不分时）。
    */
   rate: PriceAnchor | null;
+  /**
+   * 公开上架的成交倍率（基点）；null = 不是公开上架的型号，按 `rate` / 通用价目表算。
+   * 非 null 时正式 Token 费 = 倍率 × 官方价 / 10000（见 `listingAnchor`）。
+   */
+  listingRateBps: number | null;
   /** 首字延迟：流式里第一个文本增量到达的时刻；非流式没有这个事件，留空。 */
   firstTokenMs?: number | null;
   /** 仅用于 AE 分析抄送的路由与执行维度。 */
@@ -221,6 +226,8 @@ function requestRecord(accounting: Accounting, parts: Receipt): RequestRecord {
     // 由 settleAndRecord 按这次结算真正写下的行数定价后填进来。
     gasFeeNanos: 0,
     tokenNanos: parts.tokenNanos,
+    // 公开上架才记挂牌倍率；自有上游与没上架的池子行恒为 10000（1.00×）。
+    priceRateBps: accounting.listingRateBps ?? 10_000,
     // 由 settle 覆盖成「真正扣掉的」：成功是 Gas + token，失败只有 Gas。
     feeNanos: 0,
     unbilledNanos: 0,

@@ -218,6 +218,7 @@ e2e_tps    = Σoutput_tokens / Σlatency_ms                      // 含首字，
 | 加一行 | `POST /api/v1/providers/:id/models` | `{"model": "gpt-4o-mini"}`；去首尾空白，单个名字 UTF-8 不超过 128 字节，不接受控制字符（否则 `400 model_invalid`） |
 | 删一行 | `DELETE /api/v1/providers/:id/models/{model}` | 名字里可能带斜杠，整段作为路径最后一段 |
 | 删一批 | `POST /api/v1/providers/:id/models/remove` | `{"models": ["gpt-4o-mini", "gpt-4o"]}`，一次划掉点名的那些；只删点名的行，别的行与 `models_fetched_at` 都不动 |
+| 上架 / 下架 | `PATCH /api/v1/providers/:id/models/{model}` | `{"is_public": true, "price_rate_bps": 8000}`；逐型号公开，见下节 |
 
 **没有自动探测**：新建、编辑上游、打开模型总表都不会去打上游的 `/models`。页面上的
 「拉取」是唯一的批量更新动作，而且它分两步：`probe` 只问不写，`apply` 只写人勾中的那几个。
@@ -230,18 +231,71 @@ e2e_tps    = Σoutput_tokens / Σlatency_ms                      // 含首字，
 选址按这张表筛：清单建立过（`models_fetched_at > 0` 或表里有任何一行）就必须真有这个型号；
 一行都没有、也从没拉过 = 清单未知，仍然允许兜底一试（新加的上游不该因为一张空表被判死刑）。
 
+### 逐型号公开上架：引用官方资料，按倍率成交
+
+公开的粒度是**一行**，不是整条上游：同一条上游里愿意让出来的型号标公开，其余的仍然只给
+自己用。一行能不能上架，只看模型资料 JSON（`catalog/models.json`）里有没有它：
+
+- `official` 引用的就是资料里命中的那条——**模态**与**按 token 的官方价**（美元 / 1M token）；
+- 两者缺一，`can_list` 就是 `false`，上架请求会被 `400 model_not_listable` 拒绝；
+- 官方价是成交锚点，没有它就算不出正式 Token 费。
+
+正式 Token 费只由两个数决定：
+
+```
+token_fee = price_rate_bps × official_price / 10000
+```
+
+`100 bps = 1%`，`10000 bps = 100% = 官方零售价`。倍率上限就是 10000：公开报价只允许
+**不高于**官方价，买家不必再维护一份价格上限，卖家也不可能把一条已经开始的会话抬到官方价
+以上。`price_rate_bps` 默认 10000（按官方价原价），范围 `1..10000` 的整数。
+
+公开之后，别的账户在模型总表里能看见这一行（`market: true` 的上游，只露公开的型号）；
+选址时只有它标了公开的型号会进候选，并且仍然要过买家自己的「可信上游」白名单。成交时
+`requests.price_rate_bps` 记下这一单实际用的倍率——倍率是可变的，不记下来就没人能复核
+这笔钱是按哪一档算的。
+
 `GET /api/v1/providers/:id/models` 回这份清单本身：
 
 ```jsonc
 {
   "id": "prv_…",
   "models": [
-    { "model": "gpt-4o-mini", "modalities": null, "fetched_at": 1730000000 },
-    { "model": "claude-sonnet-4", "modalities": { "input": ["text"], "output": ["text"] }, "fetched_at": 1730000000 }
+    {
+      "model": "claude-3-5-haiku",
+      "modalities": null,
+      "fetched_at": 1730000000,
+      "is_public": true,
+      "price_rate_bps": 8000,
+      "official": {
+        "match": "claude-3-5-haiku",
+        "billing": "token",
+        "input": ["text", "image"],
+        "output": ["text"],
+        "price": { "input": "0.80", "cached": "0.08", "output": "4.00" },
+        "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+        "checked_at": "2026-11-30"
+      },
+      "can_list": true,
+      "rates": { "input": 640000000, "cached": 64000000, "output": 3200000000 }
+    },
+    {
+      "model": "my-private-model",
+      "modalities": null,
+      "fetched_at": 1730000000,
+      "is_public": false,
+      "price_rate_bps": 10000,
+      "official": null,
+      "can_list": false,
+      "rates": null
+    }
   ],
   "models_fetched_at": 1730000000
 }
 ```
+
+`rates` 是当前倍率下的正式 Token 价（纳美元 / 1M token），等于
+`price_rate_bps × 官方价 / 10000`；不能上架时是 `null`。
 
 模态只抄上游清单里的原话（NULL = 没说，不是「只能文本」）；将来上游报价也挂在这张表的行上。
 它与凭证配置是两条独立的接口：改清单不用重新提交密钥，`PATCH /api/v1/providers/:id` 也不接受

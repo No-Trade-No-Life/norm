@@ -33,7 +33,7 @@ import { HttpError, fail } from '../http';
 import { nowSeconds, uuidv7 } from '../ids';
 import { logError } from '../log';
 import { isModelNotServed } from '../models';
-import { quote, ZERO_AUDIO_USAGE } from '../pricing';
+import { quote, ZERO_AUDIO_USAGE, listingAnchor } from '../pricing';
 import { providerCredential } from '../credentials';
 import { forgetAffinity, resolveProvider, type ProviderChoice } from '../store';
 import { sendUpstream } from '../tunnel';
@@ -354,6 +354,7 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
       host,
       model,
       rate,
+      listingRateBps: choice.listingRateBps,
       telemetry: {
         kind: 'chat',
         dialect: entry.dialect,
@@ -472,8 +473,14 @@ async function upstreamFailure(c: RelayContext, accounting: Accounting, failure:
  * 交给 `billing.ts`——音频那条路用的是同一份，两条路不该各算一次钱。
  */
 async function bill(accounting: Accounting, answer: AnswerCore, statusCode: number): Promise<NormMeta> {
+  // 公开上架的型号按「倍率 × 官方价 / 10000」算，其余按原来的分时价 / 通用价目表。
+  // 锚点取不到（资料缺价）时回落到原价目：不能因为一次资料缺失把一笔调用记成免费。
+  const anchor =
+    accounting.listingRateBps === null
+      ? accounting.rate
+      : (listingAnchor(accounting.model, accounting.listingRateBps) ?? accounting.rate);
   // 自有上游也照真价记账：那是「自己转给了自己」，不是免费。
-  const tokenNanos = quote(accounting.model, answer.usage, accounting.rate).total_nanos;
+  const tokenNanos = quote(accounting.model, answer.usage, anchor).total_nanos;
   return settleBill(accounting, {
     status: 'ok',
     statusCode,

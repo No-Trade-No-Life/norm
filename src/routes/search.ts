@@ -95,7 +95,7 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
   }
 
   // 闸门 B（发往上游前预算检查）：余额要够覆盖「记一笔消费者 + 跨用户转账 + 结算」这几次写库。
-  const pendingTransfer = choice.via === 'pool' ? GAS_TOKEN_TRANSFER_NANOS : 0;
+  const pendingTransfer = choice.via !== 'owned' ? GAS_TOKEN_TRANSFER_NANOS : 0;
   if (!gas.canAfford(pendingTouch + pendingTransfer + GAS_SETTLE_NANOS)) {
     fail(
       402,
@@ -138,7 +138,7 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
     providerId: provider.id,
     providerUser: provider.address,
     consumerUser: principal.consumerId ? address : null,
-    pool: choice.via === 'pool',
+    pool: choice.via !== 'owned',
     consumerId: principal.consumerId,
     baseUrl: provider.base_url,
     requestId,
@@ -150,6 +150,8 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
     model: '',
     // 搜索按次计价，不分时：档位是文本协议的事（DeepSeek 的高峰 / 低谷）。
     rate: null,
+    // 图像 / 搜索不按 token 计价：公开倍率只作用于按 token 的聊天型号。
+    listingRateBps: null,
     telemetry,
   };
 
