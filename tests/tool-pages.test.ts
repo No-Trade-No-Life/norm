@@ -12,30 +12,32 @@ import type { ModelCatalog } from '../web/src/types';
  * 这些函数是页面里唯一有分支的地方：挑错了模型会把一次调用打向一条做不了这件事的上游，
  * 读错了形状会把上游明明给了的图 / 出处说成没有。都在这里钉住，页面只负责画。
  */
-const provider = (over: Partial<ModelCatalog['providers'][number]> & { id: string }) => ({
+const siteProvider = (over: Partial<ModelCatalog['site']['providers'][number]> & { id: string }) => ({
   label: over.id,
   base_url: `https://${over.id}.example/v1`,
   host: `${over.id}.example`,
   protocol: 'openai-chat' as const,
-  trusted: false,
   scope: 'private' as const,
-  mine: true,
-  enabled: 1,
   count: 0,
   public_models: 0,
-  market: false,
   models_fetched_at: 0,
+  ...over,
+});
+
+const ownedProvider = (over: Partial<ModelCatalog['mine']['providers'][number]> & { id: string }) => ({
+  ...siteProvider(over),
+  enabled: 1,
   ...over,
 });
 
 const catalog: ModelCatalog = {
   fetched_at: 0,
-  providers: [
-    provider({ id: 'gemini', protocol: 'google-gemini' }),
-    provider({ id: 'responses', protocol: 'openai-responses' }),
-    provider({ id: 'off', protocol: 'google-gemini', enabled: 0 }),
-  ],
-  models: [
+  site: {
+    providers: [
+      siteProvider({ id: 'gemini', protocol: 'google-gemini' }),
+      siteProvider({ id: 'responses', protocol: 'openai-responses' }),
+    ],
+    models: [
     {
       id: 'gemini-2.5-flash-image',
       vendor: 'google',
@@ -54,15 +56,6 @@ const catalog: ModelCatalog = {
       facts: null,
       modalities: { input: ['text'], output: ['text'], declared: 1 },
     },
-    {
-      id: 'gemini-off-image',
-      vendor: 'google',
-      providers: ['off'],
-      official: null,
-      billing: null,
-      facts: null,
-      modalities: { input: ['text'], output: ['image'], declared: 1 },
-    },
     { id: 'deepseek-chat', vendor: 'deepseek', providers: ['responses'], official: null, billing: null, facts: null, modalities: null },
     {
       id: 'qwen-audio-3.0-asr-flash',
@@ -73,7 +66,24 @@ const catalog: ModelCatalog = {
       facts: null,
       modalities: { input: ['audio'], output: ['text'], declared: 1 },
     },
-  ],
+    ],
+  },
+  mine: {
+    // 禁用的那条只列一行：它不参与选址，也就不该被推荐。
+    providers: [ownedProvider({ id: 'off', protocol: 'google-gemini', enabled: 0 })],
+    models: [
+      {
+        id: 'gemini-off-image',
+        vendor: 'google',
+        providers: ['off'],
+        official: null,
+        billing: null,
+        facts: null,
+        modalities: { input: ['text'], output: ['image'], declared: 1 },
+      },
+    ],
+    trusted_hosts: [],
+  },
 };
 
 describe('candidateModels', () => {

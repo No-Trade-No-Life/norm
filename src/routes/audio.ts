@@ -87,6 +87,7 @@ async function proxyAudio(c: AudioContext, ask: AudioAsk, wire: AudioWire): Prom
   // 走哪条上游仍是 Norm 自己的决定：做得了这次音频调用是前提，自己的上游优先、公共池兜底。
   const choice = await resolveProvider(c.env, address, affinity, {
     model: ask.model,
+    origin: new URL(c.req.url).origin,
     audio: ask,
     gas,
     pendingRequiredNanos: pendingTouch + GAS_SETTLE_NANOS,

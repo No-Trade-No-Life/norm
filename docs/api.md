@@ -250,7 +250,7 @@ token_fee = price_rate_bps × official_price / 10000
 **不高于**官方价，买家不必再维护一份价格上限，卖家也不可能把一条已经开始的会话抬到官方价
 以上。`price_rate_bps` 默认 10000（按官方价原价），范围 `1..10000` 的整数。
 
-公开之后，别的账户在模型总表里能看见这一行（`market: true` 的上游，只露公开的型号）；
+公开之后，别的账户在模型目录的「全站」那片里能看见这一行（只露公开的那几个型号）；
 选址时只有它标了公开的型号会进候选，并且仍然要过买家自己的「可信上游」白名单。成交时
 `requests.price_rate_bps` 记下这一单实际用的倍率——倍率是可变的，不记下来就没人能复核
 这笔钱是按哪一档算的。
@@ -315,6 +315,55 @@ token_fee = price_rate_bps × official_price / 10000
 `enabled = 0` 只是暂时不用它：密钥、历史记账、看板计数都还在，拨回来立刻恢复。
 撤销（`DELETE`）才是永久退场。禁用同时影响三处：自动选址跳过它、`/v1/models` 拒绝它、
 `/api/v1/base-urls` 与 `/api/v1/stats` 不再计入它。
+
+## 模型目录（签名）
+
+`GET /api/v1/models` 把响应切成两片，**信任管的是调用，不是看见**：
+
+| 切片 | 内容 | 谁读都一样吗 |
+|---|---|---|
+| `site` | 站点现在能替任何人跑哪些型号：公共池的上游 + 别家公开上架的型号（只露公开行） | **一样**。查询里没有调用者地址，可以缓存、可以互相核对 |
+| `mine` | 自己名下的每条上游（含已禁用的，`enabled: 0` 只列不贡献型号）、它们的清单，以及自己的 `trusted_hosts` 白名单 | 不一样，随账户变化 |
+
+```jsonc
+{
+  "fetched_at": 1730000000,
+  "catalog": { "version": 3, "updated_at": "2026-11-20", "sha256": "…", "count": 57 },
+  "site": {
+    "providers": [{ "id": "prv_…", "host": "api.example.com", "protocol": "openai-chat",
+                    "scope": "pool", "count": 12, "public_models": 0, "models_fetched_at": 1730000000 }],
+    "models":  [{ "id": "gpt-4o-mini", "providers": ["prv_…"], "vendor": "openai", "modalities": {…}, "official": {…} }]
+  },
+  "mine": {
+    "providers": [{ "id": "prv_…", "host": "my.example.com", "protocol": "openai-chat",
+                    "scope": "private", "enabled": 1, "count": 3, "public_models": 1, "models_fetched_at": 1730000000 }],
+    "models":  [],
+    "trusted_hosts": ["api.example.com"]
+  }
+}
+```
+
+为什么这么切：以前整份响应按「受信任的上游」过滤，新账户还没配白名单时整页是空的——
+「先信任上游，才看得见有什么」。先看见、先挑，调不通时再补白名单，这一页才是目录，
+而不是准入名单。页面把两片合起来：列表主体是 `site`，自己的私有型号补在其后，
+「我的状态」按 `mine` 判：自有 → 已信任 → 需加白名单。
+
+这一路**不扣费、不联网、不写库**：清单只在人按下「拉取」并 `apply` 后才变。
+
+### 调用落在信任范围外：`model_untrusted`
+
+全站目录里有的型号，若提供它的主机都不在本账户的信任白名单里（且自己名下没有能跑它的
+上游），转发面回 `403 model_untrusted`，并指名要加的那几台主机与白名单页地址：
+
+```json
+{
+  "error": "model_untrusted",
+  "message": "在信任范围内没有可用的上游能跑 gpt-4o-mini：api.example.com 在提供它，但这些主机不在你的白名单里。先到「可信上游」页（https://norm.ntnl.io/#/provenance）把它们加入白名单"
+}
+```
+
+全站确实没人提供这个型号时仍是 `404 model_not_served`；一条候选都没有时按「自己的都禁用了」
+（`409 provider_disabled`）与「压根没有上游」（`400 provider_missing`）分开说。
 
 ## 下游消费者 Token（签名）
 

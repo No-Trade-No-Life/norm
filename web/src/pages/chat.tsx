@@ -17,7 +17,8 @@ import { useI18n } from '../i18n';
 import { useIdentity } from '../identity-context';
 import { readChatStream } from '../lib/chat-stream';
 import { errorText } from '../lib/error-text';
-import { useModels } from '../queries';
+import { catalogModels } from '../lib/model-catalog';
+import { useModelCatalog } from '../queries';
 
 /**
  * 一段对话里的一条消息。`reasoning` 单独放：推理模型的「思考」不该混进正文，
@@ -39,10 +40,10 @@ export function ChatPage() {
   const { identity } = useIdentity();
   const queryClient = useQueryClient();
 
-  // 模型清单由服务端代为去问（上游密钥在库里是密文），问的就是接下来会打到的那条：
-  // 哪一条由服务端按「自有优先、公共池兜底、会话粘住」决定，这里不指定。
-  const models = useModels(true);
-  const options = useMemo(() => (models.data?.data ?? []).map((item) => item.id), [models.data]);
+  // 先能选：清单来自模型目录的全站那片（加上自己独有的私有型号），不看白名单——
+  // 信任管的是调用，不是看见；真调不通时转发面会说清该把哪条主机加进白名单。
+  const catalog = useModelCatalog(true);
+  const options = useMemo(() => catalogModels(catalog.data).map((item) => item.id), [catalog.data]);
 
   const [model, setModel] = useState('');
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -276,9 +277,9 @@ export function ChatPage() {
                 options={options}
                 placeholder={t('pg.model_placeholder')}
                 status={
-                  models.isPending
+                  catalog.isPending
                     ? t('pg.models_loading')
-                    : models.isError
+                    : catalog.isError
                       ? t('pg.models_failed')
                       : options.length > 0
                         ? `${options.length} ${t('pg.models_count')} · ${t('pg.models_free')}`

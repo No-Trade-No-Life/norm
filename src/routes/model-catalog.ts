@@ -14,51 +14,56 @@ import {
 import type { ModelInfo, Protocol } from '../protocols';
 import {
   listModelsOfProviders,
-  listProviders,
+  listOwnedProviders,
+  listTrustedHosts,
+  siteProviders,
   type ProviderModelRow,
+  type ProviderRow,
   type ProviderScope,
-  type ProviderView,
 } from '../store';
 
 /**
- * 账户的模型总表：`GET /api/v1/models`（签名）。
+ * 模型目录：`GET /api/v1/models`（签名）。响应切成两片。
+ *
+ *   - `site`：**全站一致**。站点现在能替任何人跑哪些型号——池子里的上游，加上别家公开
+ *     上架了的型号。查询里没有调用者地址，谁读都是这一份，所以它可以被缓存、被对比、
+ *     被截图：两个人看到的不一样才是 bug。
+ *   - `mine`：**这个账户独有**。自己名下的每条上游、它们各自的清单、以及自己的信任主机
+ *     白名单。只有这一片随账户变化。
+ *
+ * 为什么这么切：以前整份响应按「受信任的上游」过滤，新账户还没配白名单时整页是空的——
+ * 于是「先信任，才看得见有什么」成了入场门槛。信任管的是**调用**，不是**看见**：
+ * 先让人把全站目录看全、挑好，真的调不通时再告诉他「这个型号在信任范围外，去加白名单」
+ * （见 `store.resolveProvider` 的 `model_untrusted`）。
  *
  * **纯读**：`provider_models` 里有什么就是什么。上游清单只在人按下「拉取」并勾选后
  * 才更新（`POST /api/v1/providers/:id/models/apply`），这条路径不去问上游、也不写库——
  * 「看一眼总表」不该顺手改变路由用的事实，更不该把一次页面刷新变成 N 次上游请求。
  *
- * 两条规矩：
- *   - 只列受信任的上游（自有的，或主机名命中白名单的公共池那条），与选址同一套白名单；
- *   - 禁用中的那条也回一行，标 `enabled: 0`，但它不贡献模型行——禁用意味着「不参与选址」，
- *     一个调不动的名字不该出现在「可用」里。
- *
  * 不扣费：读表不是一次生成（与数据面同一套理由）。
  */
-type CatalogProvider = {
+type SiteProvider = {
   id: string;
   /** `null` = 这条上游没有标签；页面用 `host` 顶上。 */
   label: string | null;
   base_url: string;
   host: string;
   protocol: Protocol;
-  trusted: boolean;
-  /** private / pool：池子里那条是站点给的兜底产能，不是这个账户的资源。 */
+  /** pool = 站点的兜底产能；private = 别家（公开上架了型号）的那一条。 */
   scope: ProviderScope;
-  /** true = 本账户名下的一条；false = 公共池里的只读那条。 */
-  mine: boolean;
-  /** 1 = 启用中。0 的那条不贡献任何模型行。 */
-  enabled: number;
-  /** 清单里几个型号（表里的行 + 协议自带的型号表）。对别家的上游只数公开上架的那几行。 */
+  /** 它在「全站」这一片里露出来的型号数（表里的行 + 池子协议自带的型号表）。 */
   count: number;
-  /** 其中公开上架了几个型号；0 = 没有可被别家调用的型号。 */
+  /** 其中标了公开上架的几个。 */
   public_models: number;
-  /**
-   * true = 别家名下的上游，因为公开上架了型号才出现在这张表里。
-   * 买家看到的只有它标了公开的那几行；其余型号仍然只属于卖家。
-   */
-  market: boolean;
-  /** 上一次「拉取」的时刻；0 = 从没拉过（表里的行都是人手动加的）。 */
+  /** 上一次「拉取」的时刻；0 = 从没拉过。 */
   models_fetched_at: number;
+};
+
+type OwnedProvider = Omit<SiteProvider, 'count'> & {
+  /** 1 = 启用中。0 的那条不贡献任何模型行——禁用意味着「不参与选址」。 */
+  enabled: number;
+  /** 它的清单里几个型号（表里的行 + 协议自带的型号表）。 */
+  count: number;
 };
 
 type CatalogContext = Context<{ Bindings: Env; Variables: { principal: Principal } }>;
@@ -67,28 +72,8 @@ export const modelCatalogRoutes = new Hono<{ Bindings: Env; Variables: { princip
 
 modelCatalogRoutes.get('/', async (c: CatalogContext) => {
   const address = c.get('principal').address;
-  // 已撤销的不在里面；未信任的他人上游既不出现在目录里，也不贡献任何模型行。
-  // `includePublic`：别家公开上架的型号要能在这里看货——那是「上架」这个词的唯一落点。
-  const providers = (await listProviders(c.env, address, { includePublic: true })).filter(
-    (provider) => provider.trusted,
-  );
-  const rows = await listModelsOfProviders(
-    c.env,
-    providers.map((provider) => provider.id),
-  );
-
-  const catalogs: CatalogProvider[] = [];
-  const merged: CatalogEntry[] = [];
-  for (const provider of providers) {
-    const items = itemsOf(provider, visibleRows(provider, rows.get(provider.id) ?? []));
-    catalogs.push(catalogRow(provider, items.length));
-    // 禁用的那条只列不并：它现在调不动，名字不该出现在「可用」里。
-    if (provider.enabled === 1 && items.length > 0) {
-      merged.push({ provider_id: provider.id, protocol: provider.protocol, items });
-    }
-  }
-
-  const models: CatalogModelRow[] = mergeCatalog(merged);
+  const site = await siteCatalog(c.env);
+  const mine = await ownedCatalog(c.env, address);
   return c.json({
     fetched_at: nowSeconds(),
     // 模态可能是资料补的、价格来自资料：版本与摘要一起回，页面才说得清「这行字是哪一版」。
@@ -98,49 +83,88 @@ modelCatalogRoutes.get('/', async (c: CatalogContext) => {
       sha256: CATALOG_SHA256,
       count: CATALOG.models.length,
     },
-    providers: catalogs,
-    models,
+    site,
+    mine,
   });
 });
 
 /**
- * 这条上游在这次读法里能露出的行：自己的与公共池的全露，别家的只露公开上架的那几行。
+ * 全站那片切片：站点能替任何人跑的型号。
  *
- * 公开是逐型号的承诺，不是整条上游的承诺。把没标的型号一并露出来，买家会以为能调它，
- * 真正调用时又被选址挡下——那是拿一张好看的清单骗人。
+ * 别家的上游只露它标了公开的那几行，也不替它补协议自带的型号表——那几行没有公开开关，
+ * 摆出来就是承诺一个调不动的型号。公开是**逐型号**的承诺，不是整条上游的承诺。
  */
-function visibleRows(
-  provider: ProviderView,
-  rows: readonly ProviderModelRow[],
-): readonly ProviderModelRow[] {
-  if (provider.mine || provider.scope === 'pool') return rows;
-  return rows.filter((row) => row.is_public === 1);
+async function siteCatalog(
+  env: Env,
+): Promise<{ providers: SiteProvider[]; models: CatalogModelRow[] }> {
+  const providers = await siteProviders(env);
+  const rows = await listModelsOfProviders(
+    env,
+    providers.map((provider) => provider.id),
+  );
+  const catalogs: SiteProvider[] = [];
+  const entries: CatalogEntry[] = [];
+  for (const provider of providers) {
+    const items = siteItemsOf(provider, rows.get(provider.id) ?? []);
+    catalogs.push(siteProviderRow(provider, items.length));
+    if (items.length > 0) entries.push({ provider_id: provider.id, protocol: provider.protocol, items });
+  }
+  return { providers: catalogs, models: mergeCatalog(entries) };
 }
 
-/** 一条上游这份清单的内容：表里的行（带模态）+ 协议自带的型号表（问不出来、只能声明）。 */
-function itemsOf(provider: ProviderView, rows: readonly ProviderModelRow[]): ModelInfo[] {
-  const items: ModelInfo[] = rows.map((row) => {
+/**
+ * 「我的」那片切片：自己名下的每条上游与它们合起来的那张表，外加自己的白名单。
+ *
+ * 禁用的那条照样列一行（`enabled: 0`），但它不贡献型号行——一个调不动的名字不该出现在
+ * 「可用」里。白名单一起回，是因为「全站里哪些能调」要由它来判：主机名命中就是能调。
+ */
+async function ownedCatalog(
+  env: Env,
+  address: string,
+): Promise<{ providers: OwnedProvider[]; models: CatalogModelRow[]; trusted_hosts: string[] }> {
+  const providers = await listOwnedProviders(env, address);
+  const rows = await listModelsOfProviders(
+    env,
+    providers.map((provider) => provider.id),
+  );
+  const catalogs: OwnedProvider[] = [];
+  const entries: CatalogEntry[] = [];
+  for (const provider of providers) {
+    // 自己的上游全部型号都露：私有型号也是自己的，没有「公开」这一说。
+    const items = [...itemsOf(rows.get(provider.id) ?? []), ...declaredModelsFor(provider.protocol)];
+    catalogs.push({ ...siteProviderRow(provider, items.length), enabled: provider.enabled });
+    if (provider.enabled === 1 && items.length > 0) {
+      entries.push({ provider_id: provider.id, protocol: provider.protocol, items });
+    }
+  }
+  const trustedHosts = await listTrustedHosts(env, address);
+  return { providers: catalogs, models: mergeCatalog(entries), trusted_hosts: trustedHosts.map((row) => row.host) };
+}
+
+/** 站点切片里一条上游贡献的型号：池子是站点自己的产能，全部露；别人上架的那条只露公开行。 */
+function siteItemsOf(provider: ProviderRow, rows: readonly ProviderModelRow[]): ModelInfo[] {
+  if (provider.scope === 'pool') return [...itemsOf(rows), ...declaredModelsFor(provider.protocol)];
+  return itemsOf(rows.filter((row) => row.is_public === 1));
+}
+
+/** 清单里的行 → 型号（上游说过模态就带上，没说就不编）。 */
+function itemsOf(rows: readonly ProviderModelRow[]): ModelInfo[] {
+  return rows.map((row) => {
     const modalities = parseModalitiesText(row.modalities);
     return modalities === undefined ? { id: row.model } : { id: row.model, modalities };
   });
-  items.push(...declaredModelsFor(provider.protocol));
-  return items;
 }
 
-function catalogRow(provider: ProviderView, count: number): CatalogProvider {
+function siteProviderRow(provider: ProviderRow & { public_models: number }, count: number): SiteProvider {
   return {
     id: provider.id,
     label: provider.label,
     base_url: provider.base_url,
     host: hostOf(provider.base_url),
     protocol: provider.protocol,
-    trusted: provider.trusted,
     scope: provider.scope,
-    mine: provider.mine,
-    enabled: provider.enabled,
     count,
     public_models: provider.public_models,
-    market: !provider.mine && provider.scope !== 'pool',
     models_fetched_at: provider.models_fetched_at,
   };
 }

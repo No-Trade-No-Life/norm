@@ -403,36 +403,6 @@ export type Pricing = {
   };
 };
 
-/** `/v1/models` 的一个条目：四种上游的清单在服务端被归一成这一个形状。 */
-export type ModelItem = {
-  id: string;
-  object: 'model';
-  created?: number;
-  owned_by?: string;
-};
-
-/**
- * 清单响应。列清单不是模型调用：不生成、不扣服务费、也没去读余额，
- * 所以账单一律是 0，`balance_nanos` 为 null（不报一个可能过期的数）。
- */
-export type ModelList = {
-  object: 'list';
-  data: ModelItem[];
-  norm?: {
-    request_id: string;
-    fee_nanos: number;
-    gas_fee_nanos: number;
-    token_nanos: number;
-    input_tokens: number;
-    cached_tokens: number;
-    output_tokens: number;
-    unbilled_nanos: number;
-    balance_nanos: number | null;
-    latency_ms: number;
-    host: string;
-  };
-};
-
 export type ChatChunk = {
   id?: string;
   model?: string;
@@ -533,31 +503,43 @@ export type CatalogModel = {
   } | null;
 };
 
-/** 一条上游在模型总表里的一行：清单里几个型号、上次拉取是什么时候。 */
-export type CatalogProvider = {
+/**
+ * 「全站」那片切片里的一条上游：池子里的，或别家公开上架了型号的。
+ *
+ * 它不随账户变化——两个账户读到的是同一批行，所以这里没有 `trusted` / `mine` 这类字段。
+ * 「我信不信它」「它是不是我的」由我的那片切片（白名单 + 自有上游）在页面上合出来。
+ */
+export type SiteProvider = {
   id: string;
   /** `null` = 没填标签；这一行还有 `host` 可以认人。 */
   label: string | null;
   base_url: string;
   host: string;
   protocol: Protocol;
-  trusted: boolean;
-  /** private / pool：池子那条是站点提供的兜底产能。 */
+  /** private / pool：池子那条是站点提供的兜底产能；private 的那条是别家上架的。 */
   scope: ProviderScope;
-  /** true = 本账户名下；false = 池子里只读的那条。 */
-  mine: boolean;
-  enabled: number;
-  /** 这一行贡献了几个型号（表里的行 + 协议自带的型号表）。对别家的上游只数公开上架的那几行。 */
+  /** 它在「全站」这一片里露出来的型号数（表里的行 + 池子协议自带的型号表）。 */
   count: number;
   /** 其中公开上架了几个型号。 */
   public_models: number;
-  /** true = 别家名下的上游，因为公开上架了型号才出现在这张表里。 */
-  market: boolean;
   /** 上一次「拉取」的时刻；0 = 从没拉过。 */
   models_fetched_at: number;
 };
 
-/** 账户的模型总表：所有启用中的上游提供商各自回了什么，并成一张表。 */
+/** 「我的」那片切片里的一条上游：自己名下的（含已禁用的）。 */
+export type OwnedProvider = Omit<SiteProvider, 'count'> & {
+  /** 1 = 启用中；0 = 禁用（照列一行，但不贡献任何模型行）。 */
+  enabled: number;
+  count: number;
+};
+
+/**
+ * 模型目录：两片。
+ *
+ * `site` 全站一致——站点现在能替任何人跑哪些型号，谁读都是这一份；
+ * `mine` 这个账户独有——自己名下的上游、它们的清单，以及自己的信任主机白名单。
+ * 信任管的是调用，不是看见：看着全站目录挑好，真调不通时再按错误话去加白名单。
+ */
 export type ModelCatalog = {
   fetched_at: number;
   /** 模型资料（`catalog/models.json`）的版本与摘要。 */
@@ -567,8 +549,16 @@ export type ModelCatalog = {
     sha256: string;
     count: number;
   };
-  providers: CatalogProvider[];
-  models: CatalogModel[];
+  site: {
+    providers: SiteProvider[];
+    models: CatalogModel[];
+  };
+  mine: {
+    providers: OwnedProvider[];
+    models: CatalogModel[];
+    /** 信任主机白名单：命中它的「全站」上游才参与选址。 */
+    trusted_hosts: string[];
+  };
 };
 
 /**
