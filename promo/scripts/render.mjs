@@ -32,10 +32,11 @@ const SNAPSHOT_TIMES = [
   { name: '03_reveal', t: 11.4 },
   { name: '04_identity', t: 19.6 },
   { name: '05_dialects', t: 28.8 },
-  { name: '06_zdr_tunnel', t: 36.8 },
-  { name: '07_economics', t: 43.4 },
-  { name: '08_attestation', t: 47.6 },
-  { name: '09_finale', t: 53.4 },
+  { name: '06_p2p_market', t: 38.4 },
+  { name: '07_zdr_tunnel', t: 45.8 },
+  { name: '08_economics', t: 52.4 },
+  { name: '09_attestation', t: 56.6 },
+  { name: '10_finale', t: 62.4 },
 ];
 
 const MIME = {

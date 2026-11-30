@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 export type Lang = 'zh' | 'en';
 
-export const DURATION = 56.0;
+export const DURATION = 65.0;
 
 export interface ActDef {
   readonly id: string;
@@ -17,9 +17,10 @@ export const ACTS: readonly ActDef[] = [
   { id: 'reveal', index: '02', start: 8.0, end: 16.0, label: { zh: '环 · 认识 Norm', en: 'Enter Norm' } },
   { id: 'identity', index: '03', start: 16.0, end: 24.5, label: { zh: '双轨 · 身份隔离', en: 'Identity Isolation' } },
   { id: 'dialects', index: '04', start: 24.5, end: 34.0, label: { zh: '互通 · 四方言桥', en: '4 + 4 Dialect Hub' } },
-  { id: 'zdr', index: '05', start: 34.0, end: 41.5, label: { zh: '零留存 · 密文', en: 'Zero Data Retention' } },
-  { id: 'attest', index: '06', start: 41.5, end: 49.5, label: { zh: '守恒 · 可信构建', en: 'Economics & Attestation' } },
-  { id: 'finale', index: '07', start: 49.5, end: 56.0, label: { zh: '终章 · 穿过环', en: 'The Aperture' } },
+  { id: 'market', index: '05', start: 34.0, end: 43.0, label: { zh: '市场 · 双边撮合', en: 'The Open Market' } },
+  { id: 'zdr', index: '06', start: 43.0, end: 50.5, label: { zh: '零留存 · 密文', en: 'Zero Data Retention' } },
+  { id: 'attest', index: '07', start: 50.5, end: 58.5, label: { zh: '守恒 · 可信构建', en: 'Economics & Attestation' } },
+  { id: 'finale', index: '08', start: 58.5, end: 65.0, label: { zh: '终章 · 穿过环', en: 'The Aperture' } },
 ];
 
 export function clamp01(v: number): number {
@@ -64,41 +65,45 @@ interface CameraKey {
 }
 
 const CAMERA_KEYS: readonly CameraKey[] = [
-  // Act 1: Tight ominous push-in on the Black Box monolith, then cleave through
+  // Act 1 (0–8s): Tight ominous push-in on the Black Box monolith, then cleave through
   { t: 0.0, pos: [2.9, 1.35, 7.1], look: [0.0, 0.12, 0.0], fov: 36 },
   { t: 4.9, pos: [1.55, 0.68, 5.4], look: [0.0, 0.08, 0.0], fov: 35 },
   { t: 6.8, pos: [0.3, 0.4, 8.2], look: [0.0, -0.1, 0.0], fov: 37 },
 
-  // Act 2: Heroic 3/4 reveal — Ring framed in upper-center so typography breathes cleanly below
+  // Act 2 (8–16s): Heroic 3/4 reveal — Ring framed in upper-center so typography breathes cleanly below
   { t: 8.5, pos: [-2.1, 0.95, 9.4], look: [0.0, -0.58, 0.0], fov: 37 },
   { t: 13.0, pos: [2.0, 0.85, 9.2], look: [0.0, -0.58, 0.0], fov: 36 },
   { t: 15.8, pos: [2.4, 1.55, 8.5], look: [0.0, -0.1, 0.0], fov: 36 },
 
-  // Act 3: Elevated architectural split-plane view (Left = Ed25519 + Token; Right = Headline)
+  // Act 3 (16–24.5s): Elevated architectural split-plane view (Left = Ed25519 + Token; Right = Headline)
   { t: 17.5, pos: [-2.4, 2.0, 8.8], look: [0.1, 0.05, 0.0], fov: 35 },
   { t: 22.8, pos: [-1.1, 1.5, 9.0], look: [0.25, 0.05, 0.0], fov: 35 },
 
-  // Act 4: Wide architectural elevation — ample horizontal margin for all 9 spatial portal tags
+  // Act 4 (24.5–34s): Wide architectural elevation — ample horizontal margin for all 9 spatial portal tags
   { t: 25.0, pos: [0.0, 0.65, 12.6], look: [0.0, 0.28, 0.0], fov: 35 },
-  { t: 29.5, pos: [1.1, 0.72, 12.2], look: [0.0, 0.26, 0.0], fov: 35 },
-  { t: 33.6, pos: [0.2, 0.25, 7.6], look: [0.0, 0.0, 0.0], fov: 38 },
+  { t: 31.8, pos: [1.1, 0.72, 12.2], look: [0.0, 0.26, 0.0], fov: 35 },
 
-  // Act 5: Dramatic macro fly-through straight into the hollow aperture of the Ring
-  { t: 35.5, pos: [0.0, 0.05, 3.6], look: [0.0, 0.0, -3.5], fov: 46 },
-  { t: 38.2, pos: [0.0, -0.05, -0.6], look: [0.0, -0.08, -7.0], fov: 50 },
-  { t: 40.8, pos: [0.35, 0.5, 9.6], look: [0.0, 0.15, 0.0], fov: 36 },
+  // Act 5 (34–43s): The Open Market — wide elevated exchange overview showing Supply Slabs -> Whitelist Ring -> Demand
+  { t: 34.8, pos: [-0.85, 1.35, 12.6], look: [0.0, 0.18, 0.0], fov: 35 },
+  { t: 38.8, pos: [0.45, 1.15, 12.2], look: [0.0, 0.18, 0.0], fov: 35 },
+  { t: 42.6, pos: [0.2, 0.25, 7.6], look: [0.0, 0.0, 0.0], fov: 38 },
 
-  // Act 6-A: Precision elevation for Value Conservation Pillars (headline sits cleanly above Ring)
-  { t: 42.2, pos: [-0.55, 0.72, 11.0], look: [0.0, 0.28, 0.0], fov: 35 },
-  { t: 45.2, pos: [0.25, 0.52, 10.0], look: [0.0, 0.15, 0.0], fov: 35 },
+  // Act 6 (43–50.5s): Zero Data Retention — dramatic macro fly-through straight into the hollow aperture
+  { t: 44.5, pos: [0.0, 0.05, 3.6], look: [0.0, 0.0, -3.5], fov: 46 },
+  { t: 47.2, pos: [0.0, -0.05, -0.6], look: [0.0, -0.08, -7.0], fov: 50 },
+  { t: 49.8, pos: [0.35, 0.5, 9.6], look: [0.0, 0.15, 0.0], fov: 36 },
 
-  // Act 6-B: Dramatic framing for SHA-256 Laser Sweep & Attestation Card
-  { t: 46.8, pos: [0.45, 0.42, 8.9], look: [0.0, -0.12, 0.0], fov: 35 },
-  { t: 49.2, pos: [0.1, 0.15, 9.4], look: [0.0, -0.35, 0.0], fov: 35 },
+  // Act 7-A (50.5–54.5s): Precision elevation for Value Conservation Pillars
+  { t: 51.2, pos: [-0.55, 0.72, 11.0], look: [0.0, 0.28, 0.0], fov: 35 },
+  { t: 54.2, pos: [0.25, 0.52, 10.0], look: [0.0, 0.15, 0.0], fov: 35 },
 
-  // Act 7: Regal centered dead-on hero lockup — Ring slightly above center, tagline cleanly beneath
-  { t: 51.0, pos: [0.0, 0.0, 10.4], look: [0.0, -0.42, 0.0], fov: 34 },
-  { t: 56.0, pos: [0.0, 0.0, 11.0], look: [0.0, -0.42, 0.0], fov: 33 },
+  // Act 7-B (54.5–58.5s): Dramatic framing for SHA-256 Laser Sweep & Attestation Card
+  { t: 55.8, pos: [0.45, 0.42, 8.9], look: [0.0, -0.12, 0.0], fov: 35 },
+  { t: 58.2, pos: [0.1, 0.15, 9.4], look: [0.0, -0.35, 0.0], fov: 35 },
+
+  // Act 8 (58.5–65s): Regal centered dead-on hero lockup — Ring slightly above center, tagline cleanly beneath
+  { t: 60.0, pos: [0.0, 0.0, 10.4], look: [0.0, -0.42, 0.0], fov: 34 },
+  { t: 65.0, pos: [0.0, 0.0, 11.0], look: [0.0, -0.42, 0.0], fov: 33 },
 ];
 
 export interface CameraState {
@@ -139,7 +144,7 @@ export function evaluateCamera(t: number): CameraState {
     return k1.look[axis] + (k2.look[axis] - k1.look[axis]) * u;
   };
 
-  const breathAmp = 0.04 * (1 - smootherstep(49.5, 52.5, clamped));
+  const breathAmp = 0.04 * (1 - smootherstep(58.5, 61.5, clamped));
   const bx = Math.sin(clamped * 0.41) * breathAmp;
   const by = Math.cos(clamped * 0.33) * breathAmp * 0.6;
 
