@@ -81,6 +81,9 @@ const VENDOR_KEYS: Record<string, CopyKey> = {
   mistral: 'vendor.mistral',
   xai: 'vendor.xai',
   perplexity: 'vendor.perplexity',
+  xiaomi: 'vendor.xiaomi',
+  stepfun: 'vendor.stepfun',
+  meituan: 'vendor.meituan',
   unknown: 'vendor.unknown',
 };
 

@@ -869,6 +869,9 @@ export const COPY = {
   'vendor.mistral': { zh: 'Mistral', en: 'Mistral' },
   'vendor.xai': { zh: 'xAI', en: 'xAI' },
   'vendor.perplexity': { zh: 'Perplexity', en: 'Perplexity' },
+  'vendor.xiaomi': { zh: '小米', en: 'Xiaomi' },
+  'vendor.stepfun': { zh: '阶跃星辰', en: 'StepFun' },
+  'vendor.meituan': { zh: '美团', en: 'Meituan' },
   'vendor.unknown': { zh: '未知', en: 'Unknown' },
 
   'pv.title': { zh: '配置可信上游', en: 'Configure trusted upstreams' },
