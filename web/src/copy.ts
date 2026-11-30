@@ -577,6 +577,7 @@ export const COPY = {
   'mod.audio': { zh: '音', en: 'aud' },
   'mod.video': { zh: '视', en: 'vid' },
   'mod.file': { zh: '文件', en: 'file' },
+  'mod.embedding': { zh: '向量', en: 'embedding' },
 
   'trust.trusted': { zh: '已信任', en: 'Trusted' },
   'trust.untrusted': { zh: '未信任', en: 'Untrusted' },
@@ -753,6 +754,16 @@ export const COPY = {
   'md.col_vendor': { zh: '厂商', en: 'Vendor' },
   'md.col_modalities': { zh: '模态（输入 → 输出）', en: 'Modalities (in → out)' },
   'md.col_official': { zh: '官方价 /1M', en: 'Official /1M' },
+  'md.catalog_summary': {
+    zh: '模型资料 v{version} · {date} 核对 · 价格与模态都来自受监督的 JSON',
+    en: 'Model facts v{version} · checked {date} · prices and modalities come from a supervised JSON',
+  },
+  'md.catalog_json': { zh: 'JSON', en: 'JSON' },
+  'md.catalog_badge': { zh: '资料', en: 'Facts' },
+  'md.catalog_hint': {
+    zh: '上游清单没带模态，这条由 Norm 模型资料补齐（命中前缀 {match}）。价格与模态都可对着来源复核。',
+    en: 'The upstream list carried no modalities; Norm model facts filled them in (prefix {match}). Both prices and modalities can be checked against the source.',
+  },
   'md.official_missing': { zh: '未收录', en: 'Not in list' },
   'md.official_hint': {
     zh: '官方按量付费价（每百万 token）：输入 {input} · 缓存 {cached} · 输出 {output}。锚点规则 {match}。',
@@ -773,8 +784,8 @@ export const COPY = {
     en: '{declared} of {total} providers declared modalities',
   },
   'md.modalities_source': {
-    zh: '模态来自上游自己清单里的声明（OpenRouter 式的 architecture 字段）。没说就是没说，不按模型名猜。',
-    en: 'Modalities come from what the upstream declares in its own list (an OpenRouter-style architecture field). Undeclared means undeclared — nothing is guessed from the model name.',
+    zh: '模态优先取上游自己清单里的声明（OpenRouter 式的 architecture 字段）；谁都没说时，由受监督的 Norm 模型资料补齐，并标出「资料」。两边都没有才留空，不按模型名猜。',
+    en: 'Modalities come first from the upstream list (an OpenRouter-style architecture field). When nobody declares them, the supervised Norm model facts fill them in and mark the row. If neither has them, the cell stays blank — nothing is guessed from the model name.',
   },
   'md.modalities_output_warning': {
     zh: '输出含非文本模态：这类模型走不了 /v1/chat/completions。',

@@ -18,6 +18,7 @@
  * 通用定价，而是某条上游协议自带的定价模式，写在 `src/deepseek.ts` 与 `protocols.ts` 的
  * `pricing` 里；表里的 DeepSeek 条目只取它的高峰价——上界，宁高估不漏收。
  */
+import { CATALOG_NANOS } from './catalog';
 import { DEEPSEEK_TARIFFS } from './deepseek';
 
 export type Rates = {
@@ -59,29 +60,19 @@ export type PriceAnchor = { match: string; rates: Rates };
 export const DEFAULT_RATES: Rates = { input: 500_000_000, cached: 50_000_000, output: 1_500_000_000 };
 
 /**
- * 定价表。数值取自各家公开发布的价目（2026-11），只做一件事：
- * 让账本里的钱与上游提供商自己的账单在同一个量级上，而不是凭空发明一个价格。
- * 价格会变，改这里就是改价；`GET /api/v1/pricing` 永远回这张表的当前值。
+ * 定价表。**价格本身住在 `catalog/models.json`**（与模态同一条目），这里只把它
+ * 换成账本单位并拼上 DeepSeek 的分时价。为什么价目也放在那份受监督的资源里：
+ * 账本与模型目录必须回答同一个数，否则「页面上写着 $2、账本按 $3 收」没有第二双
+ * 眼睛能发现。改价 = 改 JSON = 一次可审查的合并；`GET /api/v1/pricing` 永远回
+ * 这张表的当前值。
  */
 export const MODEL_RATES: PriceEntry[] = [
   // DeepSeek 分时计价（高峰 / 低谷）只在 `deepseek` 协议里生效，价目也在那张表里
   // （`src/deepseek.ts`）。这里只取它的高峰价：把 DeepSeek 挂在通用协议上的上游
   // 不该享受低谷折扣，宁可高估。
   ...DEEPSEEK_TARIFFS.map(({ match, peak }) => ({ match, ...peak })),
-  { match: 'gpt-4o-mini', input: 150_000_000, cached: 75_000_000, output: 600_000_000 },
-  { match: 'gpt-4o', input: 2_500_000_000, cached: 1_250_000_000, output: 10_000_000_000 },
-  { match: 'gpt-4.1-mini', input: 400_000_000, cached: 100_000_000, output: 1_600_000_000 },
-  { match: 'gpt-4.1', input: 2_000_000_000, cached: 500_000_000, output: 8_000_000_000 },
-  { match: 'o4-mini', input: 1_100_000_000, cached: 275_000_000, output: 4_400_000_000 },
-  { match: 'claude-3-5-haiku', input: 800_000_000, cached: 80_000_000, output: 4_000_000_000 },
-  { match: 'claude-3-5-sonnet', input: 3_000_000_000, cached: 300_000_000, output: 15_000_000_000 },
-  { match: 'claude-sonnet', input: 3_000_000_000, cached: 300_000_000, output: 15_000_000_000 },
-  { match: 'claude-opus', input: 15_000_000_000, cached: 1_500_000_000, output: 75_000_000_000 },
-  { match: 'claude', input: 3_000_000_000, cached: 300_000_000, output: 15_000_000_000 },
-  { match: 'gemini-2.0-flash', input: 100_000_000, cached: 25_000_000, output: 400_000_000 },
-  { match: 'gemini-2.5-flash', input: 300_000_000, cached: 75_000_000, output: 2_500_000_000 },
-  { match: 'gemini-2.5-pro', input: 1_250_000_000, cached: 125_000_000, output: 10_000_000_000 },
-  { match: 'gemini', input: 300_000_000, cached: 75_000_000, output: 2_500_000_000 },
+  // 其余型号来自 `catalog/models.json`：同一份资料既喂账本也喂模型目录。
+  ...CATALOG_NANOS,
 ];
 
 /** 一个请求的 token 事实：输入总量（含缓存命中）、其中命中缓存的、输出。 */

@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono';
 import type { Env } from '../env';
 import type { Principal } from '../auth';
 import { hostOf } from '../base-urls';
+import { CATALOG, CATALOG_SHA256 } from '../catalog';
 import { nowSeconds } from '../ids';
 import {
   declaredModelsFor,
@@ -74,6 +75,13 @@ modelCatalogRoutes.get('/', async (c: CatalogContext) => {
   const models: CatalogModelRow[] = mergeCatalog(merged);
   return c.json({
     fetched_at: nowSeconds(),
+    // 模态可能是资料补的、价格来自资料：版本与摘要一起回，页面才说得清「这行字是哪一版」。
+    catalog: {
+      version: CATALOG.version,
+      updated_at: CATALOG.updated_at,
+      sha256: CATALOG_SHA256,
+      count: CATALOG.models.length,
+    },
     providers: catalogs,
     models,
   });

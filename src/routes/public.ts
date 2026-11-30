@@ -1,10 +1,40 @@
 import { Hono } from 'hono';
+import { CATALOG, CATALOG_SHA256, priceNanos, type CatalogPrice } from '../catalog';
 import type { Env } from '../env';
 import { groupByBaseUrl } from '../base-urls';
 import { nowSeconds } from '../ids';
 import { PROTOCOL_SCHEMAS } from '../protocols';
 
 export const publicRoutes = new Hono<{ Bindings: Env }>();
+
+/**
+ * 公开的模型资料：`GET /api/v1/model-catalog`。
+ *
+ * 为什么公开：这份资料是用来给外部核对的——价格与模态都是公开事实，藏着它只会让人
+ * 拿页面上的数字去猜我们的口径。响应带 `version` 与 `sha256`（对规范化 JSON 求的
+ * 摘要），客户端缓存 5 分钟；内容没变时按 ETag 回 304，不重复传几万字节。
+ *
+ * `nanos` 是同一份价目的账本单位（纳美元 / 1M token），让对账的人不必自己乘。
+ */
+publicRoutes.get('/model-catalog', (c) => {
+  const etag = `"${CATALOG_SHA256}"`;
+  if (c.req.header('If-None-Match') === etag) return c.body(null, 304);
+  const models = CATALOG.models.map((entry) => ({
+    ...entry,
+    ...(entry.price === undefined ? {} : { nanos: priceNanos(entry.price as CatalogPrice) }),
+  }));
+  return c.json(
+    {
+      version: CATALOG.version,
+      updated_at: CATALOG.updated_at,
+      sha256: CATALOG_SHA256,
+      count: CATALOG.models.length,
+      models,
+    },
+    200,
+    { ETag: etag, 'Cache-Control': 'public, max-age=300' },
+  );
+});
 
 publicRoutes.get('/health', (c) =>
   c.json({ ok: true, service: 'norm', version: '0.1.0', now: nowSeconds() }),

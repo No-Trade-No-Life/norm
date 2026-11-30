@@ -145,7 +145,7 @@ describe('mergeCatalog', () => {
     ]);
 
     // 次序按固定表排（text 在 image / audio 前面），不按谁先答话。
-    expect(rows[0].modalities).toEqual({ input: ['text', 'image', 'audio'], output: ['text'], declared: 2 });
+    expect(rows[0].modalities).toEqual({ input: ['text', 'image', 'audio'], output: ['text'], declared: 2, source: 'upstream' });
     expect(rows[0].providers).toEqual(['p-a', 'p-b', 'p-c']);
   });
 
@@ -165,7 +165,7 @@ describe('mergeCatalog', () => {
         ],
       },
     ]);
-    expect(rows[0].modalities).toEqual({ input: ['text'], output: ['text'], declared: 1 });
+    expect(rows[0].modalities).toEqual({ input: ['text'], output: ['text'], declared: 1, source: 'upstream' });
   });
 
   it('空清单就是空表', () => {
