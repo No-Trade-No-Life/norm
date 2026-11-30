@@ -27,6 +27,7 @@ const VENDOR_PREFIXES: ReadonlyArray<readonly [string, readonly string[]]> = [
       'sora',
       'text-embedding',
       'omni-moderation',
+      'codex',
       'o1',
       'o3',
       'o4',
@@ -35,17 +36,21 @@ const VENDOR_PREFIXES: ReadonlyArray<readonly [string, readonly string[]]> = [
   ['anthropic', ['claude-']],
   ['google', ['gemini-', 'gemma-', 'learnlm-', 'imagen-', 'veo-', 'text-bison']],
   ['deepseek', ['deepseek-']],
-  ['alibaba', ['qwen', 'qwq']],
+  ['alibaba', ['qwen', 'qwq', 'cosyvoice']],
   ['zhipu', ['glm-', 'chatglm', 'cogview', 'cogvideo']],
   ['moonshot', ['kimi-', 'moonshot-']],
   ['bytedance', ['doubao-', 'seedream', 'seedance', 'seed-']],
   ['baidu', ['ernie-']],
-  ['tencent', ['hunyuan-']],
+  // 混元新一批型号省掉了 hunyuan 前缀，直接叫 hy3 / hy4；线上没有别的 hy* 型号。
+  ['tencent', ['hunyuan-', 'hy']],
   ['minimax', ['minimax-', 'abab']],
-  ['meta', ['llama-', 'llama2', 'llama3', 'meta-llama']],
+  ['meta', ['llama-', 'llama2', 'llama3', 'meta-llama', 'muse']],
   ['mistral', ['mistral-', 'mixtral-', 'codestral', 'devstral', 'pixtral']],
   ['xai', ['grok-']],
   ['perplexity', ['sonar']],
+  ['xiaomi', ['mimo']],
+  ['stepfun', ['step-']],
+  ['meituan', ['longcat']],
 ];
 
 /**

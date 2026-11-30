@@ -20,6 +20,17 @@ describe('vendorOf', () => {
     expect(vendorOf('grok-4')).toBe('xai');
   });
 
+  it('补进来的几家：混元 hy、小米 mimo、Meta muse、阶跃 step、美团 longcat、通义 cosyvoice、OpenAI codex', () => {
+    expect(vendorOf('hy4-preview')).toBe('tencent');
+    expect(vendorOf('hunyuan-t1')).toBe('tencent');
+    expect(vendorOf('mimo-v2.6-pro')).toBe('xiaomi');
+    expect(vendorOf('muse-spark-1.3-contributor')).toBe('meta');
+    expect(vendorOf('step-5-preview')).toBe('stepfun');
+    expect(vendorOf('longcat-2.5')).toBe('meituan');
+    expect(vendorOf('cosyvoice-v3')).toBe('alibaba');
+    expect(vendorOf('codex-auto-review')).toBe('openai');
+  });
+
   it('剥掉命名空间再读：openai/gpt-4o 与 openai:gpt-4o 是同一家', () => {
     expect(vendorOf('openai/gpt-4o-mini')).toBe('openai');
     expect(vendorOf('openai:gpt-4o-mini')).toBe('openai');
