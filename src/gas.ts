@@ -35,23 +35,24 @@ export const GAS_SCHEDULE = {
    */
   log_event: 10,
   /**
-   * 基础 CPU 定额（14 CPU-ms × $0.02 / 1M CPU-ms = 280 纳），每开始一次转发计一次。
+   * 基础 CPU 定额（28 CPU-ms × $0.02 / 1M CPU-ms = 565 纳），每开始一次转发计一次。
    *
    * 定额只跟着 Cloudflare 实测 CPU 走（`workersInvocationsAdaptive.sum.cpuTimeUs`，
    * 口径见 `scripts/cpu-drift.mjs`）。11-28 一天里这条定额在 700 / 1,400 / 1,041 / 500
    * 之间来回摆，最后定位到两件事：**Worker 的 CPU 由出站体积决定，跟入站体积没关系**
    * （入站 token 的回归系数是负的，换成输出 token 后 R²=0.993）；以及每输出 token 的
    * 单价本身会随上游分帧（一次 SSE 事件塞几个 token）在 33–100 µs 之间变。
-   * 11-29 16:00Z 之后稳定在 ≈55 µs/输出 token，六小时窗口按这个值标定。
+   * 这个单价会随上游分帧在 55–135 µs/输出 token 之间变（一次 SSE 事件塞几个 token
+   * 决定 Worker 的逐帧开销），定额只能按最近 24 小时窗口的实测均值标定：88 µs/token。
    * 与出站体积成正比的另一半在 `cpu_per_kb`，由 `chargeCpuForOutputTokens()` 累加。
    */
-  cpu_base: 280,
+  cpu_base: 565,
   /**
-   * 与**出站**体积成正比的 CPU（纳 / KB，按 output_tokens × 4 B 折算）：224 纳/KB
-   * ≈ 0.875 纳/输出 token ≈ 44 µs/1,000 token。
+   * 与**出站**体积成正比的 CPU（纳 / KB，按 output_tokens × 4 B 折算）：452 纳/KB
+   * ≈ 1.77 纳/输出 token ≈ 88 µs/1,000 token。
    * 入站体积不再计 CPU：它不解释 CPU（解析与转发都不随入站 token 走）。
    */
-  cpu_per_kb: 224,
+  cpu_per_kb: 452,
   /** 跨方言协议与工具调用桥接的额外 CPU（≈ +5 CPU-ms）。同方言直通不收。 */
   cpu_bridge: 100,
   /** 流式 SSE 逐帧拆包与用量嗅探的额外 CPU（≈ +3 CPU-ms）。非流式不收。 */
@@ -190,7 +191,7 @@ export const GAS_FLOOR_NANOS = applyGasMargin(GAS_ENTRY_BASE_NANOS + GAS_SETTLE_
 
 /**
  * 默认余额安全阈值（10,000 纳 = $0.00001）：
- * 余裕覆盖「跨方言 + 流式 + 当日首次 touch + 写亲和」（5,005 纳：315 + 280 + 100 + 60 + 1,000 + 1,000 + 2,250 结算）；
+ * 余裕覆盖「跨方言 + 流式 + 当日首次 touch + 写亲和」（5,290 纳：315 + 565 + 100 + 60 + 1,000 + 1,000 + 2,250 结算）；
  * 更贵的纠偏重试路径由发往上游前的预算熔断兜底，不会欠费。
  * 余额低于该阈值时在入口直接 402 拒绝，0 次 D1 写、0 次上游调用。
  */
