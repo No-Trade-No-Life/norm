@@ -15,7 +15,8 @@
  *      同一份价目，不维护第二张表。
  *
  * 价格只收**按 token 计费**的型号。按张、按秒、按分钟计费的（图像、视频、转写、合成）
- * 只收模态，价格留空——把它们硬塞进 token 单价会造出一个用户无法核对「官方价」。
+ * 只收模态与**计费方式**，价格留空——把它们硬塞进 token 单价会造出一个用户无法核对
+ * 「官方价」，而只说「未收录」又会让人误以为它免费。
  */
 import { sha256 } from '@noble/hashes/sha2.js';
 import rawCatalog from '../catalog/models.json';
@@ -24,12 +25,24 @@ import rawCatalog from '../catalog/models.json';
 export const MODALITY_TOKENS = ['text', 'image', 'audio', 'video', 'file', 'embedding'] as const;
 export type Modality = (typeof MODALITY_TOKENS)[number];
 
+/**
+ * 计费方式。`token` 按 token 数（聊天、嵌入、重排）；`duration` 按时长（转写按音频分钟、
+ * 视频生成按秒）；`other` 是其余的按张 / 按字符 / 按次（图像生成、语音合成）。
+ *
+ * 它是一条**独立事实**，不从模态反推：同样是「音频 → 文本」，转写按时长、实时语音可能
+ * 按分钟计费；同为「文本 → 音频」，合成大多按字符。拿不到价目时它至少回答了「怎么算钱」。
+ */
+export const BILLING_KINDS = ['token', 'duration', 'other'] as const;
+export type Billing = (typeof BILLING_KINDS)[number];
+
 /** 官方价：美元 / 1M token。用字符串写，避免二进制小数把 $0.075 变成 0.074999…。 */
 export type CatalogPrice = { input: string; cached: string; output: string };
 
 export type CatalogEntry = {
   /** 模型名前缀（小写）。最长匹配优先；条目按它排序。 */
   match: string;
+  /** 计费方式。`price` 只允许出现在 `token` 上；另外两种只收模态，不硬换算。 */
+  billing: Billing;
   input: Modality[];
   output: Modality[];
   price?: CatalogPrice;
@@ -128,8 +141,9 @@ export function parseCatalog(value: unknown): Catalog {
   const parsed = (models as unknown[]).map((item: unknown, index: number) => {
     const where = `catalog.models[${index}]`;
     const record = isRecord(item) ? item : fail(where, '每条必须是对象');
-    onlyKeys(where, record, ['match', 'input', 'output', 'source', 'checked_at', 'price', 'note'], [
+    onlyKeys(where, record, ['match', 'billing', 'input', 'output', 'source', 'checked_at', 'price', 'note'], [
       'match',
+      'billing',
       'input',
       'output',
       'source',
@@ -139,6 +153,11 @@ export function parseCatalog(value: unknown): Catalog {
     if (!MATCH.test(match)) fail(where, 'match 必须是小写模型名前缀');
     if (match <= previous) fail(where, '条目必须按 match 严格升序且不重复');
     previous = match;
+    const billingRaw = record.billing;
+    if (typeof billingRaw !== 'string' || !(BILLING_KINDS as readonly string[]).includes(billingRaw)) {
+      fail(`${where}.billing`, '计费方式必须是 token / duration / other');
+    }
+    const billing = billingRaw as Billing;
     const input = readTokens(`${where}.input`, record.input);
     const output = readTokens(`${where}.output`, record.output);
     const source = typeof record.source === 'string' ? record.source : fail(`${where}.source`, '来源必须是 https 链接');
@@ -151,13 +170,24 @@ export function parseCatalog(value: unknown): Catalog {
     const checked = readDate(`${where}.checked_at`, record.checked_at);
     if (checked > updatedAt) fail(`${where}.checked_at`, '核对日期不能晚于资料更新时间');
     const price = record.price === undefined ? undefined : readPrice(`${where}.price`, record.price, output);
+    // 价格是「每百万 token」的价：挂在按时长 / 按张计费的条目上，单位就对不上。
+    if (price !== undefined && billing !== 'token') fail(where, '价格只能挂在按 token 计费的条目上');
     const rawNote = record.note;
     let note: string | undefined;
     if (rawNote !== undefined) {
       if (typeof rawNote !== 'string' || rawNote.length > 240) fail(`${where}.note`, '备注最多 240 字');
       note = rawNote as string;
     }
-    return { match, input, output, ...(price === undefined ? {} : { price }), source, checked_at: checked, ...(note === undefined ? {} : { note }) };
+    return {
+      match,
+      billing,
+      input,
+      output,
+      ...(price === undefined ? {} : { price }),
+      source,
+      checked_at: checked,
+      ...(note === undefined ? {} : { note }),
+    };
   });
 
   return { version: version as number, updated_at: updatedAt, models: parsed };

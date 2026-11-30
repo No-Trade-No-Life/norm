@@ -726,8 +726,8 @@ export const COPY = {
 
   'md.title': { zh: '模型目录', en: 'Model catalog' },
   'md.desc': {
-    zh: '每条启用中的上游提供商这次真实返回的模型（外加每条上游手写的自定义名单），按名字合并去重；同名模型出现在几条上游里时，随便挑一条都能调。表里按厂商、输入或输出模态分组，点任意一行看服务它的每条上游。厂商是从模型名的命名习惯读出来的——各家清单里都没有这一列，读不出来就写「未知」；模态只抄上游清单里声明的那一句，没声明就自成一档；都不按名字猜。官方价是各家公开的按量付费价（每百万 token），只作锚点，不是这次调用要付的钱。',
-    en: 'What each enabled provider actually returned this time, plus the custom names each provider carries by hand, merged by model name; when a name appears under several providers, any of them will serve it. Group the table by vendor, input or output modality, and open any row for every provider behind it. The vendor is read off the model name — no upstream list carries that column, so an unreadable name says "unknown"; modalities copy only what a list declares, and undeclared is its own group; nothing is guessed from the name. The official price is each vendor’s published pay-as-you-go rate per 1M tokens — an anchor, not what this call costs.',
+    zh: '每条启用中的上游提供商这次真实返回的模型（外加每条上游手写的自定义名单），按名字合并去重；同名模型出现在几条上游里时，随便挑一条都能调。表里按厂商、输入或输出模态分组，点任意一行看服务它的每条上游、落点与清单状态。厂商是从模型名的命名习惯读出来的——各家清单里都没有这一列，读不出来就写「未知」；模态只抄上游清单里声明的那一句，没声明就由受监督的模型资料补上，都读不出来就自成一档，不按名字猜。官方价是各家公开的按量付费价（每百万 token），只作锚点，不是这次调用要付的钱；按时长、按张计费的型号只标计费方式，不硬折成 token 单价。',
+    en: 'What each enabled provider actually returned this time, plus the custom names each provider carries by hand, merged by model name; when a name appears under several providers, any of them will serve it. Group the table by vendor, input or output modality, and open any row for the providers behind it, where each one lands, and its list state. The vendor is read off the model name — no upstream list carries that column, so an unreadable name says "unknown"; modalities copy only what a list declares, undeclared ones come from the supervised model facts, and anything unreadable is its own group — nothing is guessed from the name. The official price is each vendor’s published pay-as-you-go rate per 1M tokens — an anchor, not what this call costs; models billed per second or per image only state their billing basis, never folded into a token rate.',
   },
   'md.search': { zh: '搜模型名或上游名', en: 'Search model or provider' },
   'md.group_by': { zh: '分组', en: 'Group by' },
@@ -746,14 +746,14 @@ export const COPY = {
   'md.filter_all_protocols': { zh: '全部协议', en: 'Any protocol' },
   'md.clear_filters': { zh: '清除筛选', en: 'Clear filters' },
   'md.counts': {
-    zh: '共 {models} 个模型 · {vendors} 家厂商 · {providers} 条上游 · 探测于 {time}',
-    en: '{models} models · {vendors} vendors · {providers} providers · probed at {time}',
+    zh: '共 {models} 个模型 · {vendors} 家厂商 · 探测于 {time}',
+    en: '{models} models · {vendors} vendors · probed at {time}',
   },
   'md.group_count': { zh: '{count} 个模型', en: '{count} models' },
   'md.col_model': { zh: '模型', en: 'Model' },
   'md.col_vendor': { zh: '厂商', en: 'Vendor' },
   'md.col_modalities': { zh: '模态（输入 → 输出）', en: 'Modalities (in → out)' },
-  'md.col_official': { zh: '官方价 /1M', en: 'Official /1M' },
+  'md.col_official': { zh: '官方价 /1M · 计费方式', en: 'Official /1M · billing' },
   'md.catalog_summary': {
     zh: '模型资料 v{version} · {date} 核对 · 价格与模态都来自受监督的 JSON',
     en: 'Model facts v{version} · checked {date} · prices and modalities come from a supervised JSON',
@@ -772,6 +772,13 @@ export const COPY = {
   'md.official_off_peak': {
     zh: '低谷价：输入 {input} · 缓存 {cached} · 输出 {output}。',
     en: 'Off-peak: input {input} · cached {cached} · output {output}.',
+  },
+  'md.billing_token': { zh: '按 Token', en: 'Per token' },
+  'md.billing_duration': { zh: '按时长', en: 'Per duration' },
+  'md.billing_other': { zh: '其他', en: 'Other' },
+  'md.billing_hint': {
+    zh: '计费方式来自受监督的模型资料：按 Token（每百万 token 的价目只挂在这一种上）、按时长（转写按音频分钟、视频生成按秒）、其他（按张 / 按字符 / 按次）。',
+    en: 'The billing basis comes from the supervised model facts: per token (only this kind carries a per-1M-token price), per duration (transcription per audio minute, video generation per second), or other (per image / character / call).',
   },
   'md.modalities_missing': { zh: '未声明', en: 'Not declared' },
   'md.modalities_missing_hint': {
@@ -792,17 +799,11 @@ export const COPY = {
     en: 'Non-text output: these models cannot be called through /v1/chat/completions.',
   },
   'md.col_providers': { zh: '上游', en: 'Upstreams' },
-  'md.col_trust': { zh: '落点', en: 'Destination' },
   'md.col_detail': { zh: '详情', en: 'Details' },
   'md.open_detail': { zh: '查看 {model} 的详情', en: 'Details for {model}' },
-  'md.trust_mixed': { zh: '混合', en: 'Mixed' },
-  'md.trust_mixed_hint': {
-    zh: '{trusted} 条在信任清单内，{off} 条在清单外。',
-    en: '{trusted} on the trust list, {off} off it.',
-  },
   'md.detail_desc': {
-    zh: '这一行的事实：厂商与模态是怎么来的、官方价按哪条规则锚定，以及服务它的每条上游这次各自答了什么。',
-    en: 'The facts behind this line: where vendor and modalities come from, which rule anchors the official price, and what each provider serving it answered this time.',
+    zh: '这一行的事实：厂商与模态是怎么来的、官方价按哪条规则锚定、计费方式与资料出处，以及服务它的每条上游这次各自答了什么、落点在哪。',
+    en: 'The facts behind this line: where vendor and modalities come from, which rule anchors the official price, the billing basis and its source, and what each provider serving it answered this time and where it lands.',
   },
   'md.detail_vendor': { zh: '厂商', en: 'Vendor' },
   'md.detail_modalities': { zh: '模态', en: 'Modalities' },
@@ -811,6 +812,18 @@ export const COPY = {
     zh: '价目表里没有收录这个模型名——不猜一个价。',
     en: 'This model name is not in the price table — no price is invented.',
   },
+  'md.detail_price_basis': {
+    zh: '不按 token 计价：{kind}。这类价目（按张 / 按秒 / 按字符）不折成 token 单价，免得造出一个对不上官网的「官方价」。',
+    en: 'Not billed per token: {kind}. Such rates (per image / second / character) are never folded into a token price, which would invent an “official” number that does not match the vendor.',
+  },
+  'md.detail_billing': { zh: '计费方式', en: 'Billing' },
+  'md.detail_facts': { zh: '模型资料', en: 'Model facts' },
+  'md.detail_facts_none': {
+    zh: '这份资料没有收录这个模型名——模态与计费方式都无从补起。',
+    en: 'The facts do not cover this model name — neither modalities nor billing can be filled in.',
+  },
+  'md.detail_facts_checked': { zh: '核对于 {date}', en: 'checked {date}' },
+  'md.billing_match': { zh: '资料条目 {match}', en: 'Facts entry {match}' },
   'md.detail_attested': { zh: '上游自述', en: 'Reported by upstreams' },
   'md.detail_owned_by': { zh: '归属 {owner}', en: 'Owner {owner}' },
   'md.detail_created': { zh: '创建于 {time}', en: 'Created {time}' },

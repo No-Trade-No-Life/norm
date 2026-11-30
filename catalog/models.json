@@ -1,9 +1,10 @@
 {
-  "version": 1,
+  "version": 2,
   "updated_at": "2026-11-30",
   "models": [
     {
       "match": "chat-latest",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -16,6 +17,7 @@
     },
     {
       "match": "claude",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -34,6 +36,7 @@
     },
     {
       "match": "claude-3-5-haiku",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -51,6 +54,7 @@
     },
     {
       "match": "claude-3-5-sonnet",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -68,6 +72,7 @@
     },
     {
       "match": "claude-fable-5",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -85,6 +90,7 @@
     },
     {
       "match": "claude-fable-5.1",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -102,6 +108,7 @@
     },
     {
       "match": "claude-haiku-4",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -119,6 +126,7 @@
     },
     {
       "match": "claude-haiku-5.5",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -137,6 +145,7 @@
     },
     {
       "match": "claude-opus-4",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -154,6 +163,7 @@
     },
     {
       "match": "claude-opus-5",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -171,6 +181,7 @@
     },
     {
       "match": "claude-opus-5.5",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -188,6 +199,7 @@
     },
     {
       "match": "claude-sonnet-4",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -205,6 +217,7 @@
     },
     {
       "match": "claude-sonnet-5",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -222,6 +235,7 @@
     },
     {
       "match": "claude-sonnet-5.5",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -239,6 +253,7 @@
     },
     {
       "match": "clef",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -250,6 +265,7 @@
     },
     {
       "match": "clef-omni",
+      "billing": "token",
       "input": [
         "text",
         "image",
@@ -264,6 +280,7 @@
     },
     {
       "match": "codex",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -275,6 +292,7 @@
     },
     {
       "match": "deepseek-flash",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -287,6 +305,7 @@
     },
     {
       "match": "deepseek-v3.2",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -303,6 +322,7 @@
     },
     {
       "match": "deepseek-v4-flash",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -314,6 +334,7 @@
     },
     {
       "match": "deepseek-v4-pro",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -331,6 +352,7 @@
     },
     {
       "match": "deepseek-v4.1-flash",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -349,6 +371,7 @@
     },
     {
       "match": "doubao-seed",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -361,6 +384,7 @@
     },
     {
       "match": "doubao-seed-asr",
+      "billing": "duration",
       "input": [
         "audio"
       ],
@@ -372,6 +396,7 @@
     },
     {
       "match": "doubao-seed-character",
+      "billing": "other",
       "input": [
         "text",
         "image"
@@ -384,6 +409,7 @@
     },
     {
       "match": "doubao-seedance",
+      "billing": "duration",
       "input": [
         "text",
         "image"
@@ -396,6 +422,7 @@
     },
     {
       "match": "ernie-5",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -407,6 +434,7 @@
     },
     {
       "match": "flux-3-video",
+      "billing": "duration",
       "input": [
         "text",
         "image"
@@ -419,6 +447,7 @@
     },
     {
       "match": "gemini",
+      "billing": "token",
       "input": [
         "text",
         "image",
@@ -439,6 +468,7 @@
     },
     {
       "match": "gemini-2.5-flash",
+      "billing": "token",
       "input": [
         "text",
         "image",
@@ -458,6 +488,7 @@
     },
     {
       "match": "gemini-2.5-flash-lite",
+      "billing": "token",
       "input": [
         "text",
         "image",
@@ -477,6 +508,7 @@
     },
     {
       "match": "gemini-2.5-pro",
+      "billing": "token",
       "input": [
         "text",
         "image",
@@ -496,6 +528,7 @@
     },
     {
       "match": "gemini-3.1-pro",
+      "billing": "token",
       "input": [
         "text",
         "image",
@@ -516,6 +549,7 @@
     },
     {
       "match": "gemini-3.6-flash",
+      "billing": "token",
       "input": [
         "text",
         "image",
@@ -536,6 +570,7 @@
     },
     {
       "match": "gemini-3.7-flash",
+      "billing": "token",
       "input": [
         "text",
         "image",
@@ -556,6 +591,7 @@
     },
     {
       "match": "gemini-3.8-flash",
+      "billing": "token",
       "input": [
         "text",
         "image",
@@ -576,6 +612,7 @@
     },
     {
       "match": "gemini-4-argon",
+      "billing": "token",
       "input": [
         "text",
         "image",
@@ -596,6 +633,7 @@
     },
     {
       "match": "gemini-4-carbon",
+      "billing": "token",
       "input": [
         "text",
         "image",
@@ -616,6 +654,7 @@
     },
     {
       "match": "gemini-4-hydrogen",
+      "billing": "token",
       "input": [
         "text",
         "image",
@@ -635,6 +674,7 @@
     },
     {
       "match": "gemini-4-neon",
+      "billing": "token",
       "input": [
         "text",
         "image",
@@ -654,6 +694,7 @@
     },
     {
       "match": "gemini-embedding",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -665,6 +706,7 @@
     },
     {
       "match": "gemma-4",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -678,6 +720,7 @@
     },
     {
       "match": "glm-4.5",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -689,6 +732,7 @@
     },
     {
       "match": "glm-4.6",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -700,6 +744,7 @@
     },
     {
       "match": "glm-4.6v",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -712,6 +757,7 @@
     },
     {
       "match": "glm-4.6v-flash-free",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -725,6 +771,7 @@
     },
     {
       "match": "glm-4.7",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -736,6 +783,7 @@
     },
     {
       "match": "glm-4.7-flash-free",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -748,6 +796,7 @@
     },
     {
       "match": "glm-5",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -759,6 +808,7 @@
     },
     {
       "match": "glm-5.1",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -770,6 +820,7 @@
     },
     {
       "match": "glm-5.2",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -787,6 +838,7 @@
     },
     {
       "match": "glm-5.3",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -803,6 +855,7 @@
     },
     {
       "match": "glm-5.3-flash",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -820,6 +873,7 @@
     },
     {
       "match": "glm-5.3-flashx",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -837,6 +891,7 @@
     },
     {
       "match": "glm-5.3-prime",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -848,6 +903,7 @@
     },
     {
       "match": "glm-5v",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -860,6 +916,7 @@
     },
     {
       "match": "gpt-4.1",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -877,6 +934,7 @@
     },
     {
       "match": "gpt-4.1-mini",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -894,6 +952,7 @@
     },
     {
       "match": "gpt-4.1-nano",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -911,6 +970,7 @@
     },
     {
       "match": "gpt-4o",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -928,6 +988,7 @@
     },
     {
       "match": "gpt-4o-mini",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -945,6 +1006,7 @@
     },
     {
       "match": "gpt-5",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -962,6 +1024,7 @@
     },
     {
       "match": "gpt-5-mini",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -979,6 +1042,7 @@
     },
     {
       "match": "gpt-5-nano",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -996,6 +1060,7 @@
     },
     {
       "match": "gpt-5-pro",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1014,6 +1079,7 @@
     },
     {
       "match": "gpt-5.4",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1031,6 +1097,7 @@
     },
     {
       "match": "gpt-5.4-mini",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1048,6 +1115,7 @@
     },
     {
       "match": "gpt-5.4-nano",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1065,6 +1133,7 @@
     },
     {
       "match": "gpt-5.4-pro",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1083,6 +1152,7 @@
     },
     {
       "match": "gpt-5.5",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1100,6 +1170,7 @@
     },
     {
       "match": "gpt-6",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1112,6 +1183,7 @@
     },
     {
       "match": "gpt-6-astra",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1130,6 +1202,7 @@
     },
     {
       "match": "gpt-6-luna",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1142,6 +1215,7 @@
     },
     {
       "match": "gpt-6-sol",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1154,6 +1228,7 @@
     },
     {
       "match": "gpt-6.1",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1166,6 +1241,7 @@
     },
     {
       "match": "gpt-6.2",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1178,6 +1254,7 @@
     },
     {
       "match": "gpt-image",
+      "billing": "other",
       "input": [
         "text",
         "image"
@@ -1190,6 +1267,7 @@
     },
     {
       "match": "gpt-transcribe",
+      "billing": "duration",
       "input": [
         "audio"
       ],
@@ -1201,6 +1279,7 @@
     },
     {
       "match": "grok-4.2",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1213,6 +1292,7 @@
     },
     {
       "match": "grok-4.3",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1230,6 +1310,7 @@
     },
     {
       "match": "grok-4.5",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1242,6 +1323,7 @@
     },
     {
       "match": "grok-4.6",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1260,6 +1342,7 @@
     },
     {
       "match": "grok-4.7",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1278,6 +1361,7 @@
     },
     {
       "match": "grok-imagine",
+      "billing": "other",
       "input": [
         "text",
         "image"
@@ -1290,6 +1374,7 @@
     },
     {
       "match": "grok-voice-stt",
+      "billing": "duration",
       "input": [
         "audio"
       ],
@@ -1301,6 +1386,7 @@
     },
     {
       "match": "grok-voice-tts",
+      "billing": "other",
       "input": [
         "text"
       ],
@@ -1312,6 +1398,7 @@
     },
     {
       "match": "hy3",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -1323,6 +1410,7 @@
     },
     {
       "match": "hy4",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1335,6 +1423,7 @@
     },
     {
       "match": "kimi-k2",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -1346,6 +1435,7 @@
     },
     {
       "match": "kimi-k3",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -1357,6 +1447,7 @@
     },
     {
       "match": "kling",
+      "billing": "duration",
       "input": [
         "text",
         "image"
@@ -1369,6 +1460,7 @@
     },
     {
       "match": "ling",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -1380,6 +1472,7 @@
     },
     {
       "match": "ling-3.0-flash-vl",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1392,6 +1485,7 @@
     },
     {
       "match": "llada",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -1403,6 +1497,7 @@
     },
     {
       "match": "llada-image",
+      "billing": "other",
       "input": [
         "text"
       ],
@@ -1414,6 +1509,7 @@
     },
     {
       "match": "llama-4",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1426,6 +1522,7 @@
     },
     {
       "match": "longcat",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -1437,6 +1534,7 @@
     },
     {
       "match": "mimo",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -1448,6 +1546,7 @@
     },
     {
       "match": "mimo-v2.5-asr",
+      "billing": "duration",
       "input": [
         "audio"
       ],
@@ -1459,6 +1558,7 @@
     },
     {
       "match": "minimax-h3",
+      "billing": "other",
       "input": [
         "text"
       ],
@@ -1470,6 +1570,7 @@
     },
     {
       "match": "minimax-h3-image",
+      "billing": "other",
       "input": [
         "text",
         "image"
@@ -1482,6 +1583,7 @@
     },
     {
       "match": "minimax-m2",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -1499,6 +1601,7 @@
     },
     {
       "match": "minimax-m3",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1517,6 +1620,7 @@
     },
     {
       "match": "mistral-large",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -1528,6 +1632,7 @@
     },
     {
       "match": "muse",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -1539,6 +1644,7 @@
     },
     {
       "match": "muse-image",
+      "billing": "other",
       "input": [
         "text"
       ],
@@ -1550,6 +1656,7 @@
     },
     {
       "match": "pixverse",
+      "billing": "duration",
       "input": [
         "text",
         "image"
@@ -1562,6 +1669,7 @@
     },
     {
       "match": "qwen-audio",
+      "billing": "other",
       "input": [
         "text"
       ],
@@ -1573,6 +1681,7 @@
     },
     {
       "match": "qwen3-asr",
+      "billing": "duration",
       "input": [
         "audio"
       ],
@@ -1584,6 +1693,7 @@
     },
     {
       "match": "qwen3-embedding",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -1595,6 +1705,7 @@
     },
     {
       "match": "qwen3-rerank",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -1606,6 +1717,7 @@
     },
     {
       "match": "qwen3-vl",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1618,6 +1730,7 @@
     },
     {
       "match": "qwen3.5-flash",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1630,6 +1743,7 @@
     },
     {
       "match": "qwen3.5-plus",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1642,6 +1756,7 @@
     },
     {
       "match": "qwen3.6-flash",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1654,6 +1769,7 @@
     },
     {
       "match": "qwen3.6-plus",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1666,6 +1782,7 @@
     },
     {
       "match": "qwen3.7-flash",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1678,6 +1795,7 @@
     },
     {
       "match": "qwen3.7-max",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1696,6 +1814,7 @@
     },
     {
       "match": "qwen3.7-plus",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1708,6 +1827,7 @@
     },
     {
       "match": "qwen3.8",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1720,6 +1840,7 @@
     },
     {
       "match": "qwen3.8-flash",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1738,6 +1859,7 @@
     },
     {
       "match": "qwen3.8-max",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1756,6 +1878,7 @@
     },
     {
       "match": "qwen3.8-omni-flash",
+      "billing": "token",
       "input": [
         "text",
         "image",
@@ -1771,6 +1894,7 @@
     },
     {
       "match": "qwen4-max",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1783,6 +1907,7 @@
     },
     {
       "match": "step-3.5",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1795,6 +1920,7 @@
     },
     {
       "match": "step-3.7",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1807,6 +1933,7 @@
     },
     {
       "match": "step-5",
+      "billing": "token",
       "input": [
         "text",
         "image"
@@ -1819,6 +1946,7 @@
     },
     {
       "match": "text-embedding-3-large",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -1835,6 +1963,7 @@
     },
     {
       "match": "text-embedding-3-small",
+      "billing": "token",
       "input": [
         "text"
       ],
@@ -1851,6 +1980,7 @@
     },
     {
       "match": "wan3.0-video",
+      "billing": "duration",
       "input": [
         "text",
         "image"

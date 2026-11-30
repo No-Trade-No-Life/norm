@@ -38,6 +38,17 @@ export function modalityLabel(modality: string, lang: Lang): string {
   return labelOf(MODALITY_KEYS, modality, lang);
 }
 
+/** 计费方式的短标签：按 token / 按时长 / 其他。认不得的原样显示。 */
+const BILLING_KEYS: Record<string, CopyKey> = {
+  token: 'md.billing_token',
+  duration: 'md.billing_duration',
+  other: 'md.billing_other',
+};
+
+export function billingLabel(kind: string, lang: Lang): string {
+  return labelOf(BILLING_KEYS, kind, lang);
+}
+
 /**
  * 一组模态读成一句话：`text+image` → `文本 + 图片`。空串是「上游没说」，
  * 不是「只能文本」，所以单独一句「未声明」。
