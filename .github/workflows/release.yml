@@ -56,13 +56,18 @@ jobs:
       - name: Build
         run: pnpm build
       # 可信发布的关键一步：上线前先算出要上线的字节，上线后同一串数字出现在 /api/v1/attestation。
+      # 直接跑 node 避免 pnpm 11 在 stdout 夹带 "Already up to date" 等日志破坏 JSON 解析；
+      # 先赋值再写入 GITHUB_OUTPUT，避免 echo "$(...)" 吞掉解析失败的退出码。
       - name: Compute attestation
         id: attest
         run: |
           set -euo pipefail
-          json="$(pnpm attest)"
-          echo "source_sha256=$(printf '%s' "$json" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).source_sha256))')" >> "$GITHUB_OUTPUT"
-          echo "assets_sha256=$(printf '%s' "$json" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).assets_sha256))')" >> "$GITHUB_OUTPUT"
+          json="$(node scripts/attest.mjs)"
+          source_sha256="$(printf '%s' "$json" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).source_sha256))')"
+          assets_sha256="$(printf '%s' "$json" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).assets_sha256))')"
+          test -n "$source_sha256" && test -n "$assets_sha256"
+          echo "source_sha256=$source_sha256" >> "$GITHUB_OUTPUT"
+          echo "assets_sha256=$assets_sha256" >> "$GITHUB_OUTPUT"
       - name: Deploy the Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

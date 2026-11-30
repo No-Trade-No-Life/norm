@@ -8,7 +8,7 @@ commit="$(git rev-parse HEAD)"
 built_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 pnpm build
-attestation="$(pnpm --silent attest)"
+attestation="$(node scripts/attest.mjs)"
 source_sha="$(printf '%s' "$attestation" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).source_sha256))')"
 assets_sha="$(printf '%s' "$attestation" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).assets_sha256))')"
 
