@@ -183,7 +183,7 @@ export async function syncBaseDeposit(
   const cfg = requireVaultEnabled(env);
   const pubkeyBytes32 = normAddressToBytes32(address);
   const depositAddress = computeCreate2Address(cfg.vaultAddress, pubkeyBytes32, cfg.sweeperInitCodeHash);
-  const rpc = options.rpc ?? new BaseRpcClient(cfg.rpcUrl);
+  const rpc = options.rpc ?? new BaseRpcClient(cfg.rpcUrls);
 
   const { sweptTotal, unsweptBalance } = await rpc.getDepositState(
     cfg.vaultAddress,
@@ -505,7 +505,7 @@ export async function refreshUserWithdrawal(
 
   const cfg = requireVaultEnabled(env);
   if (row.mode === 'self') {
-    const rpc = options.rpc ?? new BaseRpcClient(cfg.rpcUrl);
+    const rpc = options.rpc ?? new BaseRpcClient(cfg.rpcUrls);
     const used = await rpc.isWithdrawalUsed(cfg.vaultAddress, row.withdraw_id_hex);
     if (used) {
       const now = nowSeconds();

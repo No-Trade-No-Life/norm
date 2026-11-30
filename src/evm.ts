@@ -448,13 +448,40 @@ export class EvmRpcError extends Error {
   }
 }
 
+/** 公共 RPC 端点返回的「可以换一个端点再试」的 HTTP 状态（限流 / 上游抖动）。 */
+export class EvmRpcHttpError extends Error {
+  readonly status: number;
+
+  constructor(status: number) {
+    super(`RPC HTTP ${status}`);
+    this.name = 'EvmRpcHttpError';
+    this.status = status;
+  }
+}
+
+/**
+ * 这个失败值不值得换端点重试。
+ *
+ * - 429 / 5xx：公共端点限流或抖动，换端点通常立刻恢复，是线上真实发生过的那一种。
+ * - `TypeError`：fetch 自身失败（DNS、连接重置、超时）。
+ * - `EvmRpcError`（JSON-RPC error，例如 execution reverted）是确定性结果，重试只会把同一个错误再问一遍。
+ */
+function isRetryableRpcFailure(error: unknown): boolean {
+  if (error instanceof EvmRpcHttpError) return error.status === 429 || error.status >= 500;
+  return error instanceof TypeError;
+}
+
 export class BaseRpcClient {
-  private readonly url: string;
+  private readonly urls: string[];
   private readonly fetcher: typeof fetch;
   private nextId = 1;
+  /** 上次成功的端点下标：正常时固定走它，失败才轮到下一个。 */
+  private preferred = 0;
 
-  constructor(url: string, fetcher: typeof fetch = fetch) {
-    this.url = url;
+  constructor(url: string | string[], fetcher: typeof fetch = fetch) {
+    const list = (Array.isArray(url) ? url : [url]).map((item) => item.trim()).filter((item) => item.length > 0);
+    if (list.length === 0) throw new Error('BaseRpcClient 至少需要一个 RPC 端点');
+    this.urls = list;
     // workerd 的全局 fetch 只能在「裸调用」时工作：默认参数拿到的是未绑定的原生函数，
     // 一旦存进字段再以 `this.fetcher(...)` 调用，this 就被绑成 BaseRpcClient 实例，
     // 线上直接抛 `TypeError: Illegal invocation`（单测里因为都注入了自定义 fetcher 而漏掉）。
@@ -462,24 +489,42 @@ export class BaseRpcClient {
     this.fetcher = (input, init) => fetcher(input, init);
   }
 
+  /**
+   * 依次尝试各端点，第一个成功的端点会被记为优先端点。
+   *
+   * 公共 Base RPC（mainnet.base.org）会对共享出口 IP 限流，单端点直接把 429 当成业务错误抛给用户，
+   * 表现就是「充了钱不入账、页面报服务内部错误」。这里的策略是：单端点只试一次，失败就换下一个，
+   * 全部失败才抛最后一个错误——限流窗口不会被踩得更深，也不会把延迟拖长。
+   */
   async call<T>(method: string, params: unknown[]): Promise<T> {
-    const id = this.nextId++;
-    const response = await this.fetcher(this.url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
-    });
-    if (!response.ok) {
-      throw new Error(`RPC HTTP ${response.status}`);
+    let lastError: unknown = null;
+    for (let attempt = 0; attempt < this.urls.length; attempt += 1) {
+      const index = (this.preferred + attempt) % this.urls.length;
+      const url = this.urls[index]!;
+      const id = this.nextId++;
+      try {
+        const response = await this.fetcher(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
+        });
+        if (response.status === 429 || response.status >= 500) throw new EvmRpcHttpError(response.status);
+        if (!response.ok) throw new Error(`RPC HTTP ${response.status}`);
+        const payload = (await response.json()) as {
+          result?: T;
+          error?: { code?: number; message?: string };
+        };
+        if (payload.error) {
+          throw new EvmRpcError(payload.error.code ?? -1, payload.error.message ?? 'unknown rpc error');
+        }
+        this.preferred = index;
+        return payload.result as T;
+      } catch (error) {
+        lastError = error;
+        if (!isRetryableRpcFailure(error)) throw error;
+      }
     }
-    const payload = (await response.json()) as {
-      result?: T;
-      error?: { code?: number; message?: string };
-    };
-    if (payload.error) {
-      throw new EvmRpcError(payload.error.code ?? -1, payload.error.message ?? 'unknown rpc error');
-    }
-    return payload.result as T;
+    throw lastError instanceof Error ? lastError : new Error('所有 Base RPC 端点都不可用');
   }
 
   async ethCall(to: string, data: string, blockTag: 'safe' | 'latest' | 'finalized' = 'latest'): Promise<string> {

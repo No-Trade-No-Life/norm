@@ -84,6 +84,43 @@ describe('BaseRpcClient 的 fetcher 绑定', () => {
   });
 });
 
+describe('BaseRpcClient 的端点容错', () => {
+  it('遇到 429 换下一个端点，并记住成功的那个', async () => {
+    const calls: string[] = [];
+    const fetcher = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.includes('primary')) return new Response('rate limited', { status: 429 });
+      return Response.json({ jsonrpc: '2.0', id: 1, result: '0x2a' });
+    }) as unknown as typeof fetch;
+
+    const client = new BaseRpcClient(['https://primary.invalid', 'https://backup.invalid'], fetcher);
+    expect(await client.call<string>('eth_blockNumber', [])).toBe('0x2a');
+    expect(calls).toEqual(['https://primary.invalid', 'https://backup.invalid']);
+
+    // 第二次直接走已成功的端点，不再去撞被限流的那个
+    expect(await client.call<string>('eth_blockNumber', [])).toBe('0x2a');
+    expect(calls.at(-1)).toBe('https://backup.invalid');
+  });
+
+  it('全部端点都限流时上抛 429，而不是静默返回', async () => {
+    const fetcher = (async () => new Response('', { status: 429 })) as unknown as typeof fetch;
+    const client = new BaseRpcClient(['https://a.invalid', 'https://b.invalid'], fetcher);
+    await expect(client.call('eth_blockNumber', [])).rejects.toThrow('RPC HTTP 429');
+  });
+
+  it('JSON-RPC error 属于确定性失败，不换端点重试', async () => {
+    let hits = 0;
+    const fetcher = (async () => {
+      hits += 1;
+      return Response.json({ jsonrpc: '2.0', id: 1, error: { code: 3, message: 'execution reverted' } });
+    }) as unknown as typeof fetch;
+    const client = new BaseRpcClient(['https://a.invalid', 'https://b.invalid'], fetcher);
+    await expect(client.call('eth_call', [])).rejects.toThrow(/execution reverted/);
+    expect(hits).toBe(1);
+  });
+});
+
 describe('ABI 编码 / 解码与 EIP-712 支票', () => {
   it('函数选择器与 ABI 布局符合 Solidity 规范', () => {
     expect(encodeBalanceOfCall(ANVIL_ADDR_0).slice(0, 10)).toBe('0x70a08231');

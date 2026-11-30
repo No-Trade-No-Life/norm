@@ -71,7 +71,10 @@ export type Env = {
 export type BaseVaultConfig = {
   enabled: boolean;
   chainId: bigint;
+  /** 首个端点：给展示与日志用，真正发请求的是 `rpcUrls`（按顺序容错）。 */
   rpcUrl: string;
+  /** 按优先级排列的 RPC 端点：前一个限流或抖动就换下一个。 */
+  rpcUrls: string[];
   usdcAddress: string;
   vaultAddress: string | null;
   sweeperInitCodeHash: string | null;
@@ -84,11 +87,27 @@ export type BaseVaultConfig = {
 
 const DEFAULT_BASE_USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 
+/**
+ * 默认 RPC 端点（按优先级）。
+ *
+ * 公共端点会按共享出口 IP 限流：单个 `mainnet.base.org` 在真实流量下会返回 429，
+ * 而资金同步一旦 429 就是「充值不入账」。所以默认给三个互不相关的公共端点兜底。
+ */
+const DEFAULT_BASE_RPC_URLS = [
+  'https://mainnet.base.org',
+  'https://base-rpc.publicnode.com',
+  'https://base.drpc.org',
+];
+
 /** 解析 Base 链上资金金库配置；未部署合约时 `enabled` 为 false，确保线上平稳降级。 */
 export function baseVaultConfig(env: Env): BaseVaultConfig {
   const chainRaw = (env.BASE_CHAIN_ID ?? '8453').trim();
   const chainId = /^\d+$/.test(chainRaw) && BigInt(chainRaw) > 0n ? BigInt(chainRaw) : 8453n;
-  const rpcUrl = (env.BASE_RPC_URL ?? 'https://mainnet.base.org').trim() || 'https://mainnet.base.org';
+  const rawRpc = (env.BASE_RPC_URL ?? '').trim();
+  const rpcUrls = (rawRpc.length > 0 ? rawRpc.split(',') : DEFAULT_BASE_RPC_URLS)
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+  const rpcUrl = rpcUrls[0] ?? DEFAULT_BASE_RPC_URLS[0]!;
   const rawUsdc = (env.BASE_USDC_ADDRESS ?? DEFAULT_BASE_USDC).trim();
   const usdcAddress = isValidEvmAddress(rawUsdc) ? checksumAddress(rawUsdc) : DEFAULT_BASE_USDC;
   const rawVault = (env.BASE_VAULT_ADDRESS ?? '').trim();
@@ -111,6 +130,7 @@ export function baseVaultConfig(env: Env): BaseVaultConfig {
     enabled,
     chainId,
     rpcUrl,
+    rpcUrls,
     usdcAddress,
     vaultAddress,
     sweeperInitCodeHash,

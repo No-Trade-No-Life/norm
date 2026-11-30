@@ -138,7 +138,7 @@ function makeFakeDoState(): DurableObjectState {
   } as unknown as DurableObjectState;
 }
 
-function attachRelayer(env: Env, rpcFactory?: (url: string) => BaseRpcClient): BaseRelayerDO {
+function attachRelayer(env: Env, rpcFactory?: (url: string | string[]) => BaseRpcClient): BaseRelayerDO {
   const relayer = new BaseRelayerDO(makeFakeDoState(), env, rpcFactory);
   env.BASE_RELAYER = {
     idFromName(name: string) {
