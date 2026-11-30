@@ -21,7 +21,6 @@ import type {
   ProviderModelProbe,
   ProviderUsage,
   ModelCatalog,
-  ModelList,
   RequestRow,
   DepositSyncResponse,
   FundsOverview,
@@ -59,30 +58,6 @@ export function useProviders(enabled: boolean) {
     retry: false,
     queryFn: () =>
       requestJson<{ items: Provider[]; can_own_pool: boolean }>({ path: '/api/v1/providers' }),
-  });
-}
-
-/**
- * 接下来会打到的那条上游有哪些模型。
- *
- * 只有服务端能问：上游密钥在库里是密文，客户端不接触明文。所以这是一次转发面请求，
- * 带一条下游消费者 Token——**不指定上游**：哪一条由服务端按「自有优先、公共池兜底、
- * thread-id / session-id 粘住」自己挑，与真正发出去的那次转发是同一套判定。
- *
- * 它不扣费，所以取回来可以多放一会儿。
- */
-export function useModels(enabled: boolean) {
-  const { identity } = useIdentity();
-  return useQuery({
-    queryKey: ['models', identity.address],
-    enabled,
-    retry: false,
-    staleTime: 5 * 60_000,
-    queryFn: async () => {
-      const response = await consumerResponse({ address: identity.address, path: '/v1/models' });
-      if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
-      return (await response.json()) as ModelList;
-    },
   });
 }
 

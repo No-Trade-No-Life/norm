@@ -18,6 +18,8 @@ import {
   ALL,
   EMPTY_CATALOG_FILTERS,
   catalogFacets,
+  catalogModels,
+  catalogProviders,
   catalogVendorCount,
   filterCatalog,
   filtered,
@@ -26,9 +28,10 @@ import {
   outputKey,
   type CatalogFilters,
   type CatalogGroupBy,
+  type ProviderView,
 } from '../lib/model-catalog';
 import { useModelCatalog } from '../queries';
-import { PROTOCOLS, type CatalogModel, type CatalogProvider } from '../types';
+import { PROTOCOLS, type CatalogModel } from '../types';
 
 /** 分组轴的文案键。 */
 const GROUP_BY_KEYS: Record<CatalogGroupBy, CopyKey> = {
@@ -36,6 +39,42 @@ const GROUP_BY_KEYS: Record<CatalogGroupBy, CopyKey> = {
   input: 'md.group_input',
   output: 'md.group_output',
 };
+
+/**
+ * 这一行此刻调不调得动：自有最硬（自己的上游默认受信任），其次白名单命中，
+ * 两者都没有就是「去加白名单」——那时转发面会回 `model_untrusted`，把要加的主机
+ * 与白名单页地址一起说清楚。
+ */
+function reach(serving: readonly ProviderView[]): 'mine' | 'trusted' | 'untrusted' | 'none' {
+  if (serving.some((provider) => provider.mine)) return 'mine';
+  if (serving.some((provider) => provider.trusted)) return 'trusted';
+  return serving.length === 0 ? 'none' : 'untrusted';
+}
+
+/** 「我的状态」这一格：一句话说清这一行现在调得通，或者要去哪里补一步。 */
+function ReachCell({ serving }: { serving: ProviderView[] }) {
+  const { t } = useI18n();
+  const state = reach(serving);
+  if (state === 'none') {
+    return <span className="text-xs text-muted-foreground" title={t('md.detail_upstreams_empty')}>—</span>;
+  }
+  if (state === 'untrusted') {
+    return (
+      <Link
+        to="/provenance"
+        className="text-xs underline underline-offset-2 hover:text-foreground"
+        title={t('md.reach_untrusted_hint')}
+      >
+        {t('md.reach_untrusted')}
+      </Link>
+    );
+  }
+  return (
+    <Badge variant="secondary" className="font-normal">
+      {state === 'mine' ? t('md.reach_mine') : t('md.reach_trusted')}
+    </Badge>
+  );
+}
 
 /** 输出里有非文本模态：这类模型根本走不了 chat completions，值得单独标出来。 */
 const textOnly = (output: string[]): boolean => output.every((token) => token === 'text');
@@ -95,7 +134,12 @@ function FilterSelect({
 }
 
 /**
- * 模型目录：账户现在到底能调哪些模型，按厂商 / 模态分组。
+ * 模型目录：全站现在能跑哪些模型，以及其中哪些此刻就在我的信任范围里。
+ *
+ * 两片数据合成一页：
+ *   - 「全站」那片对谁都一样——池子里的上游加上别家公开上架的型号。新账户第一次进来
+ *     看到的就是这一份，不用先配白名单：信任管的是**调用**，不是**看见**。
+ *   - 「我的」那片是自己的上游与白名单，用来回答「这一行我现在调不调得动」。
  *
  * 一行 = 一个模型名。同一个名字被几条上游提供时合成一行，`providers` 列写清是谁——
  * 因为「能调」这件事在 Norm 里是 per 上游的：同一个 `gpt-4o-mini`，A 家有、B 家没有。
@@ -111,13 +155,19 @@ export function ModelsPage() {
   /** 只记模型名：详情随时从这次响应里查，免得手上留着一份会过期的副本。 */
   const [detailId, setDetailId] = useState<string | null>(null);
 
-  const providers = useMemo(() => catalog.data?.providers ?? [], [catalog.data]);
-  const models = useMemo(() => catalog.data?.models ?? [], [catalog.data]);
+  const providers = useMemo(() => catalogProviders(catalog.data), [catalog.data]);
+  const models = useMemo(() => catalogModels(catalog.data), [catalog.data]);
   const byId = useMemo(() => new Map(providers.map((provider) => [provider.id, provider])), [providers]);
 
   /** 一行模型 → 提供它的那几条上游（撤销后可能缺一条，缺了就当没有）。 */
-  const servingOf = (model: CatalogModel): CatalogProvider[] =>
-    model.providers.map((id) => byId.get(id)).filter((provider): provider is CatalogProvider => provider !== undefined);
+  const servingOf = (model: CatalogModel): ProviderView[] =>
+    model.providers.map((id) => byId.get(id)).filter((provider): provider is ProviderView => provider !== undefined);
+  /** 每一行的服务者先算一次：表格里要显示「我现在调不调得动」，逐行现算没必要。 */
+  const servingById = useMemo(() => {
+    const map = new Map<string, ProviderView[]>();
+    for (const model of models) map.set(model.id, servingOf(model));
+    return map;
+  }, [models, byId]);
 
   const facets = useMemo(() => catalogFacets(models), [models]);
   const visible = useMemo(() => filterCatalog(models, filters, byId), [models, filters, byId]);
@@ -127,11 +177,9 @@ export function ModelsPage() {
   const set = (patch: Partial<CatalogFilters>) => setFilters((current) => ({ ...current, ...patch }));
   const anyFilter = filtered(filters);
 
-  const noProvider = catalog.data !== undefined && providers.length === 0;
-
-  // 列表只回答四件事：叫什么、谁家的、吃什么吐什么、怎么算钱。
-  // 「谁在提供它、落在信任清单内外」是逐条上游的事实，只在详情里给。
-  const columns = 5;
+  // 列表只回答五件事：叫什么、谁家的、吃什么吐什么、怎么算钱、我现在调不调得动。
+  // 「具体是哪几条上游、各自落在信任清单内外」是逐条上游的事实，只在详情里给。
+  const columns = 6;
 
   return (
     <div className="flex flex-col gap-4">
@@ -253,15 +301,6 @@ export function ModelsPage() {
 
         {catalog.isPending ? (
           <SkeletonRows rows={10} cols={4} />
-        ) : noProvider ? (
-          <Empty className="border-0">
-            <span>
-              {t('md.empty_no_provider')}{' '}
-              <Link to="/providers" className="underline underline-offset-2 hover:text-foreground">
-                {t('nav.providers')}
-              </Link>
-            </span>
-          </Empty>
         ) : models.length === 0 ? (
           <Empty className="border-0">{t('md.empty_no_model')}</Empty>
         ) : visible.length === 0 ? (
@@ -281,6 +320,7 @@ export function ModelsPage() {
                 <TableHead>{t('md.col_vendor')}</TableHead>
                 <TableHead>{t('md.col_modalities')}</TableHead>
                 <TableHead>{t('md.col_official')}</TableHead>
+                <TableHead>{t('md.col_reach')}</TableHead>
                 <TableHead className="w-8">
                   <span className="sr-only">{t('md.col_detail')}</span>
                 </TableHead>
@@ -303,7 +343,13 @@ export function ModelsPage() {
                   </TableHead>
                 </TableRow>
                 {group.models.map((model) => (
-                  <ModelRow key={model.id} model={model} lang={lang} onOpen={() => setDetailId(model.id)} />
+                  <ModelRow
+                    key={model.id}
+                    model={model}
+                    serving={servingById.get(model.id) ?? []}
+                    lang={lang}
+                    onOpen={() => setDetailId(model.id)}
+                  />
                 ))}
               </TableBody>
             ))}
@@ -332,7 +378,17 @@ function GroupLabel({ groupKey, groupBy, lang }: { groupKey: string; groupBy: Ca
   );
 }
 
-function ModelRow({ model, lang, onOpen }: { model: CatalogModel; lang: Lang; onOpen: () => void }) {
+function ModelRow({
+  model,
+  serving,
+  lang,
+  onOpen,
+}: {
+  model: CatalogModel;
+  serving: ProviderView[];
+  lang: Lang;
+  onOpen: () => void;
+}) {
   const { t } = useI18n();
   const modalities = model.modalities;
   const alert = modalities !== null && !textOnly(modalities.output);
@@ -391,6 +447,9 @@ function ModelRow({ model, lang, onOpen }: { model: CatalogModel; lang: Lang; on
       </TableCell>
       <TableCell>
         <PriceCell model={model} lang={lang} />
+      </TableCell>
+      <TableCell>
+        <ReachCell serving={serving} />
       </TableCell>
       <TableCell className="text-right">
         <Button
@@ -475,12 +534,13 @@ function PriceCell({ model, lang }: { model: CatalogModel; lang: Lang }) {
  * （`/providers/:id/models`）。这里只负责把人送过去——在一个模型详情的弹窗里叠一层
  * 上游清单的弹窗，两层的焦点与高度预算都不好交代。
  */
-function ModelState({ provider }: { provider: CatalogProvider }) {
+function ModelState({ provider }: { provider: ProviderView }) {
   const { t } = useI18n();
 
   if (provider.enabled === 0) return <Badge variant="outline">{t('md.up_disabled')}</Badge>;
 
-  return (
+  // 「拉取」只对自有上游有意义：别家那条的清单页不属于我，点了只会拿到 404。
+  const state = (
     <span className="flex flex-wrap items-center gap-1.5">
       <span className="text-[11px] tabular-nums">{t('md.up_models_detail', { count: provider.count })}</span>
       <span className="text-[11px] text-muted-foreground">
@@ -488,6 +548,13 @@ function ModelState({ provider }: { provider: CatalogProvider }) {
           ? t('md.up_pulled_at', { time: when(provider.models_fetched_at) })
           : t('md.up_never_pulled')}
       </span>
+    </span>
+  );
+  if (!provider.mine) return state;
+
+  return (
+    <span className="flex flex-wrap items-center gap-1.5">
+      {state}
       <Button size="sm" variant="outline" render={<Link to={`/providers/${provider.id}/models`} />}>
         <RotateCwIcon />
         {t('md.pull')}
@@ -518,7 +585,7 @@ function ModelDetailDialog({
   onClose,
 }: {
   model: CatalogModel | null;
-  serving: CatalogProvider[];
+  serving: ProviderView[];
   lang: Lang;
   onClose: () => void;
 }) {
@@ -702,7 +769,11 @@ function ModelDetailDialog({
                           </TableCell>
                           <TableCell>
                             <Badge variant={provider.scope === 'pool' ? 'secondary' : 'outline'} className="font-normal">
-                              {provider.scope === 'pool' ? t('md.pool') : t('md.scope_mine')}
+                              {provider.scope === 'pool'
+                                ? t('md.pool')
+                                : provider.mine
+                                  ? t('md.scope_mine')
+                                  : t('md.scope_listed')}
                             </Badge>
                           </TableCell>
                           <TableCell>

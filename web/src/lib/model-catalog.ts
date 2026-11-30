@@ -1,11 +1,88 @@
-import type { CatalogModel, CatalogProvider } from '../types';
+import type { CatalogModel, ModelCatalog, Protocol, ProviderScope } from '../types';
 
 /**
- * 模型目录的纯逻辑：筛选、分组、分面、模态键。
+ * 模型目录的纯逻辑：两片合一、筛选、分组、分面、模态键。
  *
  * 与页面分开，是因为「一条模型算不算命中」「它在哪一组」这类判断一旦写进 JSX 就只能
  * 靠眼睛验；放在这里可以单测（`tests/model-catalog-web.test.ts`）。页面只负责画。
  */
+
+/**
+ * 页面上一条上游的合成视图：全站那片说它是什么，我的那片说它是不是我的、我信不信它。
+ *
+ * 「受信任」只有两个来源：自己名下的（默认受信任），或主机名命中白名单。它不是上游
+ * 自己的属性，所以只能在这两片数据合起来之后才说得出口。
+ */
+export type ProviderView = {
+  id: string;
+  label: string | null;
+  host: string;
+  protocol: Protocol;
+  scope: ProviderScope;
+  /** 1 = 参与选址。禁用的那条只列不贡献型号。 */
+  enabled: number;
+  /** 它在这一份目录里露出来的型号数。 */
+  count: number;
+  models_fetched_at: number;
+  mine: boolean;
+  trusted: boolean;
+};
+
+/**
+ * 两片合出来的上游清单：全站那片里的每一条都要出现，我的那片里独有（私有、没上架）
+ * 的几条接在后面。同一条上游（自己公开上架的那种）两片都有，按 id 去重。
+ */
+export function catalogProviders(catalog: ModelCatalog | undefined): ProviderView[] {
+  if (!catalog) return [];
+  const trusted = new Set(catalog.mine.trusted_hosts);
+  const own = new Map(catalog.mine.providers.map((provider) => [provider.id, provider]));
+  const views = new Map<string, ProviderView>();
+  for (const provider of catalog.site.providers) {
+    views.set(provider.id, {
+      id: provider.id,
+      label: provider.label,
+      host: provider.host,
+      protocol: provider.protocol,
+      scope: provider.scope,
+      // 全站那片只收启用中的上游：能被任何人调用的，都是此刻参与选址的。
+      enabled: 1,
+      count: provider.count,
+      models_fetched_at: provider.models_fetched_at,
+      mine: own.has(provider.id),
+      trusted: own.has(provider.id) || trusted.has(provider.host),
+    });
+  }
+  for (const provider of catalog.mine.providers) {
+    if (views.has(provider.id)) continue;
+    views.set(provider.id, {
+      id: provider.id,
+      label: provider.label,
+      host: provider.host,
+      protocol: provider.protocol,
+      scope: provider.scope,
+      enabled: provider.enabled,
+      count: provider.count,
+      models_fetched_at: provider.models_fetched_at,
+      mine: true,
+      trusted: true,
+    });
+  }
+  return [...views.values()];
+}
+
+/**
+ * 两片合出来的模型清单：全站那片是所有人看到的目录，我自己独有的型号接在后面。
+ *
+ * 同名时以全站那一行为准（它对谁都一样）；我的上游由 `providers` 那一列照常指出来。
+ * 结果按名字排序——两个切片各自有序，合起来也要有。
+ */
+export function catalogModels(catalog: ModelCatalog | undefined): CatalogModel[] {
+  if (!catalog) return [];
+  const rows = [...catalog.site.models];
+  const seen = new Set(rows.map((row) => row.id));
+  for (const model of catalog.mine.models) if (!seen.has(model.id)) rows.push(model);
+  return rows.sort((left, right) => left.id.localeCompare(right.id));
+}
 
 /** 筛选器的「全部」取值：任何轴上的 all 都是不过滤。 */
 export const ALL = 'all';
@@ -88,11 +165,11 @@ export function filtered(filters: CatalogFilters): boolean {
 export function filterCatalog(
   models: readonly CatalogModel[],
   filters: CatalogFilters,
-  byId: ReadonlyMap<string, CatalogProvider>,
+  byId: ReadonlyMap<string, ProviderView>,
 ): CatalogModel[] {
   const needle = filters.search.trim().toLowerCase();
   const servingOf = (model: CatalogModel) =>
-    model.providers.map((id) => byId.get(id)).filter((provider): provider is CatalogProvider => provider !== undefined);
+    model.providers.map((id) => byId.get(id)).filter((provider): provider is ProviderView => provider !== undefined);
   return models.filter((model) => {
     const serving = servingOf(model);
     if (filters.provider !== ALL && !model.providers.includes(filters.provider)) return false;

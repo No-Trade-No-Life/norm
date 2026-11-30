@@ -748,8 +748,8 @@ export const COPY = {
 
   'md.title': { zh: '模型目录', en: 'Model catalog' },
   'md.desc': {
-    zh: '每条启用中的上游提供商这次真实返回的模型（外加每条上游手写的自定义名单），按名字合并去重；同名模型出现在几条上游里时，随便挑一条都能调。表里按厂商、输入或输出模态分组，点任意一行看服务它的每条上游、落点与清单状态。厂商是从模型名的命名习惯读出来的——各家清单里都没有这一列，读不出来就写「未知」；模态只抄上游清单里声明的那一句，没声明就由受监督的模型资料补上，都读不出来就自成一档，不按名字猜。官方价是各家公开的按量付费价（每百万 token），只作锚点，不是这次调用要付的钱；按时长、按张计费的型号只标计费方式，不硬折成 token 单价。',
-    en: 'What each enabled provider actually returned this time, plus the custom names each provider carries by hand, merged by model name; when a name appears under several providers, any of them will serve it. Group the table by vendor, input or output modality, and open any row for the providers behind it, where each one lands, and its list state. The vendor is read off the model name — no upstream list carries that column, so an unreadable name says "unknown"; modalities copy only what a list declares, undeclared ones come from the supervised model facts, and anything unreadable is its own group — nothing is guessed from the name. The official price is each vendor’s published pay-as-you-go rate per 1M tokens — an anchor, not what this call costs; models billed per second or per image only state their billing basis, never folded into a token rate.',
+    zh: '全站现在能跑哪些模型——公共池的上游加上别人公开上架的型号，对每个账户都一样；我自己的上游（含没上架的私有型号）接在后面。「我的状态」说这一行此刻调不调得动：自有最硬，其次主机命中白名单，都不是就点「需加白名单」去补一步。先看见、先挑，真调不通时调用才会说清缺哪一条白名单，而不是先要求你信任上游才肯列出来。表里按厂商、输入或输出模态分组，点任意一行看服务它的每条上游、落点与清单状态。厂商是从模型名的命名习惯读出来的——各家清单里都没有这一列，读不出来就写「未知」；模态只抄上游清单里声明的那一句，没声明就由受监督的模型资料补上，都读不出来就自成一档，不按名字猜。官方价是各家公开的按量付费价（每百万 token），只作锚点，不是这次调用要付的钱；按时长、按张计费的型号只标计费方式，不硬折成 token 单价。',
+    en: 'What the whole site can serve right now — the public pool plus every publicly listed model — identical for every account, with my own upstreams (private models included) appended. “My access” says whether this row can be called now: my own upstreams first, then hosts on my whitelist, otherwise the link to add one. See and pick first; only an actual call says which whitelist entry is missing, instead of gating the list behind trusting an upstream. Group the table by vendor, input or output modality, and open any row for the providers behind it, where each one lands, and its list state. The vendor is read off the model name — no upstream list carries that column, so an unreadable name says "unknown"; modalities copy only what a list declares, undeclared ones come from the supervised model facts, and anything unreadable is its own group — nothing is guessed from the name. The official price is each vendor’s published pay-as-you-go rate per 1M tokens — an anchor, not what this call costs; models billed per second or per image only state their billing basis, never folded into a token rate.',
   },
   'md.search': { zh: '搜模型名或上游名', en: 'Search model or provider' },
   'md.group_by': { zh: '分组', en: 'Group by' },
@@ -776,6 +776,15 @@ export const COPY = {
   'md.col_vendor': { zh: '厂商', en: 'Vendor' },
   'md.col_modalities': { zh: '模态（输入 → 输出）', en: 'Modalities (in → out)' },
   'md.col_official': { zh: '官方价 /1M · 计费方式', en: 'Official /1M · billing' },
+  'md.col_reach': { zh: '我的状态', en: 'My access' },
+  'md.reach_mine': { zh: '自有', en: 'Yours' },
+  'md.reach_trusted': { zh: '已信任', en: 'Trusted' },
+  'md.reach_untrusted': { zh: '需加白名单', en: 'Add whitelist' },
+  'md.reach_untrusted_hint': {
+    zh: '提供它的主机还不在你的白名单里：先到「可信上游」页把它们加进去，这一行就能调了',
+    en: 'The hosts serving it are not on your whitelist yet: add them on the trusted upstreams page and this row becomes callable',
+  },
+  'md.scope_listed': { zh: '别家上架', en: 'Listed' },
   'md.catalog_summary': {
     zh: '模型资料 v{version} · {date} 核对 · 价格与模态都来自受监督的 JSON',
     en: 'Model facts v{version} · checked {date} · prices and modalities come from a supervised JSON',
@@ -866,13 +875,9 @@ export const COPY = {
   'md.pull': { zh: '拉取', en: 'Pull' },
   'md.scope_mine': { zh: '自有', en: 'Yours' },
   'md.pool': { zh: '公共池', en: 'Pool' },
-  'md.empty_no_provider': {
-    zh: '还没有上游提供商。先加一条，这里才有模型可列。',
-    en: 'No providers yet. Add one and its models show up here.',
-  },
   'md.empty_no_model': {
-    zh: '这次一条模型都没问到——上面写着每条上游的答复。',
-    en: 'No models came back this time — the probe results above say why.',
+    zh: '全站还没有任何型号：先到「上游提供商」页加一条、拉一次清单，或等别人公开上架。',
+    en: 'No models on the site yet: add a provider and pull its list, or wait for someone to list one.',
   },
   'md.empty_filtered': { zh: '没有符合筛选条件的模型。', en: 'No models match these filters.' },
   'md.load_failed': { zh: '模型目录加载失败', en: 'Failed to load the model catalog' },

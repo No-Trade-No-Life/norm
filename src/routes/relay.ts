@@ -220,6 +220,7 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
     try {
       choice = await resolveProvider(c.env, address, affinity, {
         model,
+        origin: new URL(c.req.url).origin,
         exclude: tried,
         gas,
         pendingRequiredNanos: pendingTouch + GAS_SETTLE_NANOS,

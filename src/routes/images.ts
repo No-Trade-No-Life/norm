@@ -81,6 +81,7 @@ imageRoutes.post('/images/generations', async (c: ImageContext) => {
   // 自己的上游优先、公共池兜底。
   const choice = await resolveProvider(c.env, address, affinity, {
     model: ask.model,
+    origin: new URL(c.req.url).origin,
     image: ask,
     gas,
     pendingRequiredNanos: pendingTouch + GAS_SETTLE_NANOS,

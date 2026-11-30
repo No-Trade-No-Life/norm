@@ -80,6 +80,7 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
 
   // 走哪条上游是 Norm 自己的决定：会搜索是前提，自己的上游优先、公共池兜底。
   const choice = await resolveProvider(c.env, address, affinityKeyOf(c.req.raw.headers), {
+    origin: new URL(c.req.url).origin,
     search: dialect,
     gas,
     pendingRequiredNanos: pendingTouch + GAS_SETTLE_NANOS,

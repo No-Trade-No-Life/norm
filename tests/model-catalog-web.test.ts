@@ -12,24 +12,22 @@ import {
   groupCatalog,
   modalityKey,
 } from '../web/src/lib/model-catalog';
-import type { CatalogModel, CatalogProvider } from '../web/src/types';
+import type { ProviderView } from '../web/src/lib/model-catalog';
+import type { CatalogModel } from '../web/src/types';
 
 /** 一条上游：筛选只看标签与协议，其余字段给个最小形状。 */
-function provider(id: string, label: string, protocol: CatalogProvider['protocol'] = 'openai-chat'): CatalogProvider {
+function provider(id: string, label: string, protocol: ProviderView['protocol'] = 'openai-chat'): ProviderView {
   return {
     id,
     label,
-    base_url: 'https://example.test/v1',
     host: 'example.test',
     protocol,
-    trusted: false,
     scope: 'private',
-    mine: true,
     enabled: 1,
     count: 1,
-    public_models: 0,
-    market: false,
     models_fetched_at: 0,
+    mine: true,
+    trusted: true,
   };
 }
 

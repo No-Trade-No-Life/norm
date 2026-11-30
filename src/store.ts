@@ -253,6 +253,51 @@ export async function listProviders(
   });
 }
 
+/**
+ * 本账户名下的上游（含已禁用的那些）。
+ *
+ * 模型目录「我的」那片切片只回答一个问题：我自己有什么。池子里那条属于站点，别家
+ * 公开上架的那条属于别人，两条都落在「全站」那片切片里，不在这里重复一遍。
+ */
+export async function listOwnedProviders(env: Env, address: string): Promise<ProviderView[]> {
+  const { results } = await env.DB.prepare(
+    `SELECT p.*,
+            (SELECT COUNT(*) FROM provider_models m WHERE m.provider_id = p.id) AS models_count,
+            (SELECT COUNT(*) FROM provider_models m
+              WHERE m.provider_id = p.id AND m.is_public = 1) AS public_models
+       FROM providers p
+      WHERE p.address = ? AND p.revoked_at IS NULL
+      ORDER BY p.created_at DESC, p.rowid DESC`,
+  )
+    .bind(address)
+    .all<ProviderRow & { models_count: number; public_models: number }>();
+  // 自有上游默认受信任：白名单管的是别人的主机，管不到自己名下。
+  return results.map((row) => ({ ...row, trusted: true, mine: true }));
+}
+
+/**
+ * 全站可服务的上游：池子里的那条，与别家公开上架了型号的那些。
+ *
+ * 查询里没有调用者地址——这正是模型目录「全站一致」那片切片的来源：谁读都是同一批行。
+ * 别家的私有型号不在里面：它们只属于主人，落在主人自己那片切片里。
+ */
+export async function siteProviders(
+  env: Env,
+): Promise<Array<ProviderRow & { public_models: number }>> {
+  const { results } = await env.DB.prepare(
+    `SELECT p.*,
+            (SELECT COUNT(*) FROM provider_models m
+              WHERE m.provider_id = p.id AND m.is_public = 1) AS public_models
+       FROM providers p
+      WHERE p.revoked_at IS NULL AND p.enabled = 1
+        AND (p.scope = 'pool'
+             OR EXISTS (SELECT 1 FROM provider_models m
+                         WHERE m.provider_id = p.id AND m.is_public = 1))
+      ORDER BY p.created_at, p.id`,
+  ).all<ProviderRow & { public_models: number }>();
+  return results;
+}
+
 export async function findProvider(env: Env, address: string, id: string): Promise<ProviderRow | null> {
   return env.DB.prepare('SELECT * FROM providers WHERE id = ? AND address = ? AND revoked_at IS NULL')
     .bind(id, address)
@@ -685,19 +730,69 @@ export async function forgetAffinity(env: Env, address: string, hash: string): P
   return result.meta?.rows_written ?? 0;
 }
 
-/** 一条同方言的上游都没有：带工具的请求在这里说清楚，而不是打出去再被拒。 */
-/** 一条能跑这个型号的上游都没有：说清楚，别把请求丢给明知道没有它的上游。 */
-function failModelNotServed(model: string): never {
+/** 白名单页（「可信上游」）在站点里的相对地址：错误话要把人送到能改配置的那一页。 */
+const WHITELIST_PAGE = '/#/provenance';
+
+/** 白名单页的完整地址。没有请求源（单测、内部调用）时退回相对地址，不编一个域名出来。 */
+function whitelistPageUrl(origin: string | undefined): string {
+  return origin === undefined ? WHITELIST_PAGE : `${origin}${WHITELIST_PAGE}`;
+}
+
+/**
+ * 这个型号在信任范围外有没有人跑：有就把那几条主机名交回去。
+ *
+ * 只在「受信任的候选跑不了它」这条错误路径上问一次：正常路径一行都不该多读。
+ * 只认清单里真有这个型号的那几条——清单未知的上游「可能」能跑，把它写进错误话里
+ * 就是拿一句没根据的话去指挥人改白名单。
+ */
+async function hostsServingOutsideTrust(
+  env: Env,
+  rows: readonly ProviderRow[],
+  model: string,
+  gas?: GasMeter,
+): Promise<string[]> {
+  if (rows.length === 0 || model.length === 0) return [];
+  const coverage = await modelCoverage(env, rows.map((row) => row.id), model);
+  gas?.chargeD1Reads(coverage.rowsRead);
+  const hosts = rows.filter((row) => coverage.serving.has(row.id)).map((row) => hostOf(row.base_url));
+  return [...new Set(hosts)];
+}
+
+/**
+ * 信任范围内没有能跑这个型号的上游，但站点上有人跑：这句话要同时说清「为什么」与
+ * 「去哪加白名单」——只说「没有上游」会让人以为这个型号不存在。
+ */
+function failModelUntrusted(model: string, hosts: readonly string[], origin: string | undefined): never {
+  fail(
+    403,
+    'model_untrusted',
+    `在信任范围内没有可用的上游能跑 ${model}：${hosts.join('、')} 在提供它，但这些主机不在你的白名单里。先到「可信上游」页（${whitelistPageUrl(origin)}）把它们加入白名单`,
+  );
+}
+
+/**
+ * 一条能跑这个型号的上游都没有：说清楚，别把请求丢给明知道没有它的上游。
+ *
+ * 信任范围外有人跑的时候这句话换一种说法（见 `failModelUntrusted`）：模型确实存在，
+ * 缺的是白名单，不是清单。
+ */
+function failModelNotServed(model: string, untrustedHosts: readonly string[], origin: string | undefined): never {
+  if (untrustedHosts.length > 0) failModelUntrusted(model, untrustedHosts, origin);
   fail(
     404,
     'model_not_served',
-    `没有上游提供模型 ${model}：到「模型」页看各条上游都有什么；也可以到「上游提供商」页的「模型」弹窗里给有它的那条加一行，或在那条上按「拉取」`,
+    `没有上游提供模型 ${model}：到「模型」页看全站都有哪些型号；也可以到「上游提供商」页给有它的那条加一行，或在那条上按「拉取」`,
   );
 }
 
 export type ResolveRequest = {
   /** 这次要跑的模型名。空 = 不问模型（只看账户与会话），给「列清单」这类调用留的。 */
   model?: string;
+  /**
+   * 这个 Worker 对外服务的源（`https://norm.ntnl.io`）。只用于「去哪加白名单」这句话里的
+   * 页面地址：调用方手上只有请求，比存储层自己猜一个域名可靠。
+   */
+  origin?: string;
   /** 这一次请求已经试过的上游：重试时排掉，保证「换」真的发生了。 */
   exclude?: readonly string[];
   /**
@@ -867,7 +962,7 @@ export async function resolveProvider(
     .all<ProviderRow>();
   // 全表扫读到多少行就收多少（1 纳/行）：provider 变多时 Gas 会自己跟上，不用回来改常数。
   request.gas?.report(meta);
-  if (results.length === 0) return failNoCandidate(env, address, false);
+  if (results.length === 0) return failNoCandidate(env, address, [], model, request.origin);
 
   // 硬白名单：自有上游默认受信任；公共池里的他人上游必须主机名命中当前用户白名单才参与选址。
   // 全是自有上游时跳过白名单查询（0 额外 D1 读）。
@@ -875,7 +970,19 @@ export async function resolveProvider(
   const trustedResults = hasPool
     ? [...narrowToTrusted(results, address, await trustedHostSet(env, address, request.gas))]
     : results;
-  if (trustedResults.length === 0) return failNoCandidate(env, address, true);
+  // 白名单外的那几条先留在手里：受信任的候选都跑不了这个型号时，它们决定这句话该说
+  // 「去加白名单」还是「真的没有这个型号」。
+  const trustedIds = new Set(trustedResults.map((row) => row.id));
+  const untrustedResults = results.filter((row) => !trustedIds.has(row.id));
+  if (trustedResults.length === 0) {
+    return failNoCandidate(
+      env,
+      address,
+      await hostsServingOutsideTrust(env, untrustedResults, model, request.gas),
+      model,
+      request.origin,
+    );
+  }
 
   // 试过的不再选：换候选时这一步保证「换」真的发生了，而不是原地重试。
   const excluded = new Set(request.exclude ?? []);
@@ -930,7 +1037,9 @@ export async function resolveProvider(
       (row) => row.address === address || row.scope === 'pool' || coverage.publicRateBps.has(row.id),
     );
     pool = [...narrowToServingModel(visible, coverage)];
-    if (pool.length === 0) failModelNotServed(model);
+    if (pool.length === 0) {
+      failModelNotServed(model, await hostsServingOutsideTrust(env, untrustedResults, model, request.gas), request.origin);
+    }
   }
 
   // 自有优先：别人上架得再便宜，也只在自己名下没有能跑这个型号的上游时才接这一单。
@@ -1010,10 +1119,21 @@ export async function rememberAffinity(
 }
 
 /**
- * 一条候选都没有：分「自己的都关了」与「压根没有」两种处境说清楚，并且都提到池子——
- * 池子也空着时，这两句话是调用方唯一能拿到的线索。
+ * 一条受信任的候选都没有：三种处境各说各的。
+ *
+ *   1. 这个型号在信任范围外有人跑 → 403：缺的是白名单，不是上游（新账户最常见的一种，
+ *      模型目录里已经能选它了，所以这句话必须告诉他去哪加）；
+ *   2. 自己名下的上游都在、只是都关着 → 409：去启用一条；
+ *   3. 压根没有上游 → 400：去加一条。
  */
-export async function failNoCandidate(env: Env, address: string, hasUntrustedPool = false): Promise<never> {
+export async function failNoCandidate(
+  env: Env,
+  address: string,
+  untrustedHosts: readonly string[],
+  model: string,
+  origin: string | undefined,
+): Promise<never> {
+  if (untrustedHosts.length > 0) failModelUntrusted(model, untrustedHosts, origin);
   const own = await env.DB.prepare(
     'SELECT COUNT(*) AS n FROM providers WHERE address = ? AND revoked_at IS NULL',
   )
@@ -1023,17 +1143,13 @@ export async function failNoCandidate(env: Env, address: string, hasUntrustedPoo
     fail(
       409,
       'provider_disabled',
-      hasUntrustedPool
-        ? '自己的上游提供商都已禁用，且公共池主机不在你的信任白名单内：到「上游提供商」页启用一条，或在「可信上游」页将公共池主机加入白名单'
-        : '自己的上游提供商都已禁用，公共池里也没有可用的：到「上游提供商」页启用一条',
+      `自己的上游提供商都已禁用：到「上游提供商」页启用一条。公共池里的上游要参与兜底，还得把它的主机加进「可信上游」白名单（${whitelistPageUrl(origin)}）`,
     );
   }
   fail(
     400,
     'provider_missing',
-    hasUntrustedPool
-      ? '还没有受信任的上游提供商：先去「上游提供商」页添加自己的上游，或在「可信上游」页将公共池主机加入你的信任白名单'
-      : '还没有上游提供商，公共池里也没有可用的：先去「上游提供商」页添加一条',
+    `还没有上游提供商：先去「上游提供商」页添加自己的上游；只想用公共池的话，到「可信上游」页（${whitelistPageUrl(origin)}）把它的主机加入白名单`,
   );
 }
 
