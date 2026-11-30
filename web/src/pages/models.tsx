@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { Empty, ErrorNote, PageHeader, Section, SkeletonRows } from '../components/page';
+import { VendorLogo } from '../components/vendor-logo';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../components/ui/dialog';
@@ -294,7 +295,7 @@ export function ModelsPage() {
                     className="h-auto border-t border-border bg-muted/40 py-1.5 text-xs font-medium text-foreground"
                   >
                     <span className="flex items-center gap-2">
-                      {groupLabel(group.key, groupBy, lang)}
+                      <GroupLabel groupKey={group.key} groupBy={groupBy} lang={lang} />
                       <span className="font-normal text-muted-foreground tabular-nums">
                         {t('md.group_count', { count: group.models.length })}
                       </span>
@@ -320,9 +321,15 @@ export function ModelsPage() {
   );
 }
 
-/** 组头那一句：厂商名，或一组模态（`文本 + 图片`），或「未声明」。 */
-function groupLabel(key: string, groupBy: CatalogGroupBy, lang: Lang) {
-  return groupBy === 'vendor' ? vendorLabel(key, lang) : modalitySetLabel(key, lang);
+/** 组头那一句：厂商名（带图标），或一组模态（`文本 + 图片`），或「未声明」。 */
+function GroupLabel({ groupKey, groupBy, lang }: { groupKey: string; groupBy: CatalogGroupBy; lang: Lang }) {
+  if (groupBy !== 'vendor') return <>{modalitySetLabel(groupKey, lang)}</>;
+  return (
+    <span className="flex items-center gap-1.5">
+      <VendorLogo vendor={groupKey} />
+      {vendorLabel(groupKey, lang)}
+    </span>
+  );
 }
 
 function ModelRow({ model, lang, onOpen }: { model: CatalogModel; lang: Lang; onOpen: () => void }) {
@@ -347,8 +354,11 @@ function ModelRow({ model, lang, onOpen }: { model: CatalogModel; lang: Lang; on
           {model.id}
         </span>
       </TableCell>
-      <TableCell className="max-w-28 truncate text-xs" title={vendorLabel(model.vendor, lang)}>
-        {vendorLabel(model.vendor, lang)}
+      <TableCell className="max-w-28 text-xs" title={vendorLabel(model.vendor, lang)}>
+        <span className="flex items-center gap-1.5">
+          <VendorLogo vendor={model.vendor} />
+          <span className="truncate">{vendorLabel(model.vendor, lang)}</span>
+        </span>
       </TableCell>
       <TableCell>
         {modalities === null ? (
@@ -528,7 +538,10 @@ function ModelDetailDialog({
         {model === null ? null : (
           <div className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center gap-1.5">
-              <Badge variant="secondary">{vendorLabel(model.vendor, lang)}</Badge>
+              <Badge variant="secondary">
+                <VendorLogo vendor={model.vendor} className="size-3" />
+                {vendorLabel(model.vendor, lang)}
+              </Badge>
               {modalities === null ? (
                 <Badge variant="dashed">{t('md.modalities_missing')}</Badge>
               ) : (
