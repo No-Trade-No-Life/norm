@@ -49,6 +49,20 @@ Norm 整体坚持「无特权用户 / 无管理员」立场，但在链上资金
    - Worker 收到 `POST /api/v1/funds/sync` 时只需一次 `eth_call`（生产默认 `safe` 区块标签防重组），把差额经 `deposit_watermarks(address, rail)` 乐观锁原子计入 `principals.recharge_nanos` 与 `ledger`，彻底免去 7×24 后台扫链进程。
 3. **多链抽象**：`deposit_watermarks` 以 `(address, rail)` 为复合主键（当前为 `base-usdc`）。未来接入 Solana 等其他链路时只需增加新的 `rail`，账户可用余额仍由 `principals.recharge_nanos` 统一汇总。
 
+### 提现到自己的充值地址（自指回流，允许）
+
+把 USDC 提到本账户自己的专属充值地址是允许的，不做拦截：它等价于「钱绕回同一个水池」。
+账面自洽——出金时 `withdraw_nanos` 减去净额、代发费计入 `gas_spend_nanos`；回流部分在下次同步时
+按水表 `cumulative = totalDeposited[pubkey] + USDC.balanceOf(depositAddress)` 的增量重新入账。
+实测：金库归集 $2.00 → 代发 $0.99 回本地址 → 水表从 `2 000 000` 推到 `2 990 000`，用户净支出 $0.01 代发费。
+
+两点读法：
+
+1. `total_recharge_nanos` 记的是「水表累计进账」，**不是外部真实入金**。一次 `$1.00 → $0.99` 的回流会让
+   recharge 涨 0.99、withdraw 记 1.00，而外部资金实际只动了 0.01（代发费）。核对资金时用
+   `positive_balances_nanos` 与实际链上余额对账，不要用 `total_recharge_nanos` 当入金量。
+2. 水表按区块快照读取：提现交易尚未确认时刷新页面会读到旧水表（表现为「没入账」），确认后再同步一次即可。
+
 ## 4. 出金：无权限代发中继 + 永久支票自领逃生
 
 提现永远不允许透支（即使测试期 `ALLOW_OVERDRAFT = true`，提现仍严格校验 `available_nanos >= amount_nanos`）。
