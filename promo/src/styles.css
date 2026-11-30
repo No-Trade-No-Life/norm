@@ -1,0 +1,569 @@
+:root {
+  --bg: #050506;
+  --fg: #f3f3f4;
+  --muted: #989ca3;
+  --line: rgba(255, 255, 255, 0.14);
+  --surface: rgba(10, 10, 12, 0.74);
+  --alert: #e5483b;
+  --sans: Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", sans-serif;
+  --mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.mono {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+#stage {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+#webgl {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+#vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(to bottom, rgba(5, 5, 6, 0.56) 0%, transparent 18%, transparent 74%, rgba(5, 5, 6, 0.78) 100%);
+}
+
+#hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* ── Top Cinema Instrumentation Chrome ──────────────────────────────────── */
+.hud-chrome {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+
+.hud-corner {
+  position: absolute;
+  top: clamp(20px, 3.2vh, 38px);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: clamp(10px, 0.78vw, 12px);
+  letter-spacing: 0.2em;
+  color: rgba(243, 243, 244, 0.72);
+  text-transform: uppercase;
+}
+
+.hud-tl {
+  left: clamp(24px, 3.6vw, 56px);
+}
+
+.hud-tr {
+  right: clamp(24px, 3.6vw, 56px);
+}
+
+.hud-logo {
+  width: 16px;
+  height: 16px;
+  color: #ffffff;
+}
+
+.hud-sep {
+  opacity: 0.35;
+}
+
+.hud-progress-track {
+  position: absolute;
+  left: clamp(24px, 3.6vw, 56px);
+  right: clamp(24px, 3.6vw, 56px);
+  bottom: clamp(16px, 2.4vh, 28px);
+  height: 1px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.hud-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: rgba(255, 255, 255, 0.78);
+}
+
+/* ── Editorial Act Typography Layers ────────────────────────────────────── */
+.act-layer {
+  position: absolute;
+  opacity: 0;
+  visibility: hidden;
+  will-change: opacity, transform;
+}
+
+.act-bottom-left {
+  left: clamp(28px, 4.5vw, 76px);
+  bottom: clamp(46px, 7.2vh, 88px);
+  max-width: min(760px, 58vw);
+}
+
+.act-bottom-center {
+  left: 50%;
+  bottom: clamp(42px, 6.4vh, 78px);
+  width: min(980px, 90vw);
+  margin-left: calc(min(980px, 90vw) * -0.5);
+  text-align: center;
+}
+
+.act-top-right {
+  right: clamp(28px, 4.5vw, 76px);
+  top: clamp(78px, 11vh, 128px);
+  max-width: min(560px, 44vw);
+  text-align: right;
+}
+
+.act-top-center {
+  left: 50%;
+  top: clamp(44px, 5.8vh, 68px);
+  width: min(880px, 88vw);
+  margin-left: calc(min(880px, 88vw) * -0.5);
+  text-align: center;
+}
+
+.act-bottom-badge {
+  left: 50%;
+  bottom: clamp(38px, 5.8vh, 66px);
+  width: 340px;
+  margin-left: -170px;
+  text-align: center;
+  padding: 8px 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  backdrop-filter: blur(12px);
+  font-size: clamp(10px, 0.78vw, 12px);
+  letter-spacing: 0.2em;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: clamp(10px, 0.78vw, 12px);
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 12px;
+}
+
+.eyebrow.is-alert {
+  color: var(--alert);
+}
+
+.alert-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--alert);
+  box-shadow: 0 0 12px var(--alert);
+}
+
+.headline {
+  margin: 0;
+  font-size: clamp(32px, 4.2vw, 68px);
+  font-weight: 600;
+  line-height: 1.04;
+  letter-spacing: -0.04em;
+  color: #ffffff;
+  text-shadow: 0 8px 40px rgba(0, 0, 0, 0.72);
+}
+
+.headline-hero {
+  font-size: clamp(36px, 4.7vw, 76px);
+}
+
+.headline-md {
+  font-size: clamp(28px, 3.3vw, 52px);
+  white-space: pre-line;
+  line-height: 1.14;
+}
+
+.subline {
+  margin: 14px auto 0;
+  max-width: 680px;
+  font-size: clamp(13px, 1.1vw, 18px);
+  line-height: 1.55;
+  color: rgba(235, 237, 240, 0.74);
+  font-weight: 400;
+}
+
+.subline-left {
+  margin-left: 0;
+  margin-right: 0;
+}
+
+/* ── Act I Struck Warning Chips ─────────────────────────────────────────── */
+.strike-row {
+  margin-top: 20px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.strike-chip {
+  padding: 6px 12px;
+  border: 1px solid rgba(229, 72, 59, 0.36);
+  background: rgba(229, 72, 59, 0.08);
+  color: rgba(246, 173, 166, 0.94);
+  border-radius: 6px;
+  font-size: clamp(10px, 0.8vw, 12px);
+  letter-spacing: 0.08em;
+  text-decoration: line-through;
+  text-decoration-color: rgba(229, 72, 59, 0.85);
+}
+
+/* ── Act II Stats Strip ─────────────────────────────────────────────────── */
+.stat-strip {
+  margin: 24px auto 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  max-width: 780px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(8, 8, 10, 0.72);
+  backdrop-filter: blur(14px);
+  overflow: hidden;
+}
+
+.stat-cell {
+  padding: 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-right: 1px solid var(--line);
+}
+
+.stat-cell:last-child {
+  border-right: none;
+}
+
+.stat-val {
+  font-size: clamp(20px, 2vw, 30px);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  color: #ffffff;
+}
+
+.stat-label {
+  font-size: clamp(9px, 0.68vw, 11px);
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+/* ── Act V ZDR Pills ────────────────────────────────────────────────────── */
+.pill-row {
+  margin-top: 20px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+.zdr-pill {
+  padding: 7px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  backdrop-filter: blur(12px);
+  font-size: clamp(10px, 0.78vw, 12px);
+  letter-spacing: 0.1em;
+  color: rgba(243, 243, 244, 0.88);
+}
+
+/* ── 3D-Projected Spatial Tags ──────────────────────────────────────────── */
+.spatial-node {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+  background: rgba(6, 6, 8, 0.76);
+  backdrop-filter: blur(8px);
+  font-size: clamp(10px, 0.74vw, 12px);
+  letter-spacing: 0.08em;
+  color: rgba(248, 248, 250, 0.9);
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.spatial-node.align-right {
+  transform: translate(calc(-100% - 16px), -50%);
+  flex-direction: row-reverse;
+}
+
+.spatial-node.align-left {
+  transform: translate(16px, -50%);
+}
+
+.spatial-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.9);
+}
+
+.spatial-card {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 12px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 10px;
+  background: rgba(8, 8, 10, 0.82);
+  backdrop-filter: blur(14px);
+  max-width: 340px;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.spatial-card-title {
+  font-size: clamp(10px, 0.78vw, 12px);
+  letter-spacing: 0.12em;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.spatial-card-sub {
+  margin-top: 4px;
+  font-size: clamp(11px, 0.84vw, 13px);
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.spatial-pillar-tag {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  padding: 10px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  background: rgba(8, 8, 10, 0.8);
+  backdrop-filter: blur(12px);
+  font-size: clamp(10px, 0.75vw, 12px);
+  line-height: 1.55;
+  letter-spacing: 0.08em;
+  white-space: pre-line;
+  text-align: center;
+  color: rgba(235, 238, 242, 0.88);
+  opacity: 0;
+  visibility: hidden;
+}
+
+.spatial-pillar-tag.is-bright {
+  border-color: rgba(255, 255, 255, 0.42);
+  color: #ffffff;
+}
+
+/* ── Act VI-B Attestation Card ──────────────────────────────────────────── */
+.attest-panel {
+  position: absolute;
+  right: clamp(28px, 4.5vw, 76px);
+  bottom: clamp(46px, 7.2vh, 88px);
+  width: min(440px, 38vw);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 12px;
+  background: rgba(7, 7, 9, 0.86);
+  backdrop-filter: blur(16px);
+  overflow: hidden;
+  font-size: clamp(10px, 0.78vw, 12px);
+  opacity: 0;
+  visibility: hidden;
+}
+
+.attest-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--line);
+  color: rgba(255, 255, 255, 0.84);
+}
+
+.attest-badge {
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+.attest-badge.is-verified {
+  border-color: #ffffff;
+  background: #ffffff;
+  color: #050506;
+  font-weight: 700;
+}
+
+.attest-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  color: var(--muted);
+}
+
+.attest-row:last-child {
+  border-bottom: none;
+}
+
+.attest-row span:last-child {
+  color: #ffffff;
+  letter-spacing: 0.06em;
+}
+
+/* ── Act VII Finale Hero Lockup ─────────────────────────────────────────── */
+.finale-ring-wordmark {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-size: clamp(54px, 6.2vw, 96px);
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  color: #ffffff;
+  text-shadow: 0 0 42px rgba(255, 255, 255, 0.16);
+  opacity: 0;
+  visibility: hidden;
+}
+
+.act-finale {
+  left: 50%;
+  bottom: clamp(44px, 6.8vh, 84px);
+  width: min(760px, 90vw);
+  margin-left: calc(min(760px, 90vw) * -0.5);
+  text-align: center;
+}
+
+.finale-tagline {
+  font-size: clamp(22px, 2.2vw, 34px);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+}
+
+.finale-meta {
+  margin-top: 14px;
+  font-size: clamp(11px, 0.82vw, 13px);
+  letter-spacing: 0.22em;
+  color: var(--muted);
+}
+
+/* ── Interactive Studio Controls (hidden in ?capture=1 mode) ────────────── */
+#controls {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(10, 10, 12, 0.82);
+  backdrop-filter: blur(18px);
+  z-index: 20;
+  transition: opacity 220ms ease;
+}
+
+body.is-capture #controls {
+  display: none;
+}
+
+body.controls-idle #controls {
+  opacity: 0.14;
+}
+
+body.controls-idle #controls:hover {
+  opacity: 1;
+}
+
+.ctrl-btn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f4f4f5;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.ctrl-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.34);
+}
+
+.ctrl-scrubber {
+  width: min(320px, 34vw);
+  accent-color: #ffffff;
+  cursor: pointer;
+}
+
+.ctrl-chapters {
+  display: flex;
+  gap: 4px;
+}
+
+.ctrl-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 10px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.ctrl-dot.is-active {
+  background: #ffffff;
+  color: #050506;
+  border-color: #ffffff;
+  font-weight: 700;
+}

@@ -1,0 +1,26 @@
+{
+  "name": "norm-promo",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Norm — Three.js architectural product launch film & deterministic 1080p MP4 renderer.",
+  "scripts": {
+    "dev": "vite --port 5179",
+    "build": "vite build",
+    "preview": "vite preview --port 4179",
+    "typecheck": "tsc --noEmit",
+    "render": "node scripts/render.mjs",
+    "render:en": "node scripts/render.mjs --lang en",
+    "snapshots": "node scripts/render.mjs --snapshots-only"
+  },
+  "dependencies": {
+    "three": "^0.175.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.175.0",
+    "ffmpeg-static": "^5.2.0",
+    "playwright-core": "^1.51.1",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0"
+  }
+}
