@@ -15,8 +15,8 @@ type ModelsContext = Context<{ Bindings: Env; Variables: { principal: Principal 
  *
  * 这是转发面的一部分（只认消费者密钥），但它**不联网**：清单只有一个来源
  * ——`provider_models`。上游的 `GET /models` 只在人按下「拉取」时问一次
- * （`POST /api/v1/providers/:id/models/sync`），答案整份落进那张表；人也可以在模型
- * 弹窗里逐条增删。所以这里既不进上游、也不解密钥，没有超时，也没有「某条上游答不上」
+ * （`POST /api/v1/providers/:id/models/probe`），勾中的那几个再落进那张表；人也可以
+ * 在模型弹窗里逐条增删。所以这里既不进上游、也不解密钥，没有超时，也没有「某条上游答不上」
  * 这回事：读到的就是这张表此刻的内容。列清单本来就不扣费，也不写 `requests`。
  *
  * 出口只有一种方言：OpenAI 的 `/models`。四种上游的清单形状互不相干，统一在这里

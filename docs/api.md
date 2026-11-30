@@ -140,7 +140,8 @@ e2e_tps    = Σoutput_tokens / Σlatency_ms                      // 含首字，
 | GET | `/api/v1/providers/:id/models` | 这条上游的清单：`{id, models:[{model, modalities, fetched_at}], models_fetched_at}` |
 | POST | `/api/v1/providers/:id/models` | `{model: string}`，手动加一行（已在清单里 → `409 model_exists`） |
 | DELETE | `/api/v1/providers/:id/models/{model}` | 手动删一行（不在清单里 → `404 model_not_found`） |
-| POST | `/api/v1/providers/:id/models/sync` | 现在就问一次上游并**整份替换**清单，答 `{ok, models, models_fetched_at, error}` |
+| POST | `/api/v1/providers/:id/models/probe` | 现在就问一次上游，**只答不写**：`{ok, models:[{model, modalities}], error}` |
+| POST | `/api/v1/providers/:id/models/apply` | `{models:[{model, modalities?}]}`，把勾中的那几个**补进**清单（已有的不动），答 `{id, added, models, models_fetched_at}` |
 | DELETE | `/api/v1/providers/:id` | 撤销 |
 
 基址从哪来由**协议**决定（见 `GET /api/v1/protocols` 的 `base_url` / `fields`）：四条通用方言
@@ -211,13 +212,17 @@ e2e_tps    = Σoutput_tokens / Σlatency_ms                      // 含首字，
 
 | 动作 | 入口 | 语义 |
 |---|---|---|
-| 拉取 | `POST /api/v1/providers/:id/models/sync` | 问一次上游，**整份替换**这条上游的行。这次没列出来的名字会被删掉，包括手加的那几条。抓不到时表里一行不动 |
+| 拉取 | `POST …/models/probe` → `POST …/models/apply` | 先只问一次上游（不写库），人在弹窗里勾选，勾中的那几个再补进表里。**只补缺失的行**：已有的名字连模态带时刻原样留着；这次没勾的名字不会被删。抓不到时表里一行不动 |
 | 加一行 | `POST /api/v1/providers/:id/models` | `{"model": "gpt-4o-mini"}`；去首尾空白，单个名字 UTF-8 不超过 128 字节，不接受控制字符（否则 `400 model_invalid`） |
 | 删一行 | `DELETE /api/v1/providers/:id/models/{model}` | 名字里可能带斜杠，整段作为路径最后一段 |
 
 **没有自动探测**：新建、编辑上游、打开模型总表都不会去打上游的 `/models`。页面上的
-「拉取」是唯一的批量更新动作，`models_fetched_at` 记的就是那一次的时刻（0 = 从没拉过）；
-手加的行带自己的 `fetched_at`，但不改 `models_fetched_at`。
+「拉取」是唯一的批量更新动作，而且它分两步：`probe` 只问不写，`apply` 只写人勾中的那几个。
+`models_fetched_at` 记的是最后一次 **apply 真的补进了新行**的时刻（0 = 从没拉过）；手加的
+行带自己的 `fetched_at`，但不改 `models_fetched_at`。
+
+`apply` 的规则是**只补缺失**：表里已经有的名字一行不动（模态、`fetched_at` 都保留），
+上游这次没勾的名字也不会被删。想改一行的模态，先删掉它再勾一次；想删就调 `DELETE`。
 
 选址按这张表筛：清单建立过（`models_fetched_at > 0` 或表里有任何一行）就必须真有这个型号；
 一行都没有、也从没拉过 = 清单未知，仍然允许兜底一试（新加的上游不该因为一张空表被判死刑）。
@@ -595,7 +600,7 @@ false）、`allowed_domains` / `blocked_domains`（裸域名数组、互斥，�
 **这一路不扣费**：列清单不是一次生成，没有 token；它确实消耗一次 Worker 调用，那一笔由站点自己吃掉。
 它不写请求记录、不动账本，响应里的 `norm` 明确写着 `fee_nanos: 0`、`gas_fee_nanos: 0`、
 `balance_nanos: null`（没去读余额，所以不报一个可能过期的数）。
-拉取失败时上游的原话原样返回（`POST …/models/sync` 的 `error`），表里的旧行一行不动。
+拉取失败时上游的原话原样返回（`POST …/models/probe` 的 `error`），表里的旧行一行不动。
 
 ```bash
 curl https://norm.ntnl.io/v1/models -H "Authorization: Bearer sk-norm-…"

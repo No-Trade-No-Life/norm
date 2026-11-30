@@ -4,6 +4,7 @@ import { publicJson, requestJson } from './api';
 import { consumerResponse } from './consumer-key';
 import { useIdentity } from './identity-context';
 import type {
+  ApplyModel,
   Attestation,
   BaseUrlGroup,
   Consumer,
@@ -15,8 +16,9 @@ import type {
   Pricing,
   ProtocolSchema,
   Provider,
+  ProviderModelApply,
   ProviderModelList,
-  ProviderModelSync,
+  ProviderModelProbe,
   ProviderUsage,
   ModelCatalog,
   ModelList,
@@ -550,15 +552,37 @@ export function useDeleteProviderModel() {
 }
 
 /**
- * 现在就去问一次上游清单（「拉取」）。这是 `provider_models` 唯一的批量写入口：
- * 上游这次没列的名字会被删掉，包括人手加的那几行。抓不到时答复里带着上游原话。
+ * 问一次上游清单（「拉取」的第一步）。**只答不写**：不 invalidate 任何东西，因为这一趟
+ * 一行库都没改。答案进的是弹窗里的勾选步骤，不是表。
+ *
+ * 不进缓存（`gcTime: 0`）：这是「此刻上游说了什么」，弹窗关掉就该忘掉；下次按下拉取
+ * 重新问，不拿上回那份过期答复铺一张看起来一样的表。
  */
-export function useSyncProviderModels(id?: string) {
+export function useProbeProviderModels(id: string) {
+  return useQuery({
+    queryKey: ['provider-model-probe', id],
+    retry: false,
+    gcTime: 0,
+    staleTime: 0,
+    queryFn: () =>
+      requestJson<ProviderModelProbe>({ path: `/api/v1/providers/${id}/models/probe`, method: 'POST' }),
+  });
+}
+
+/**
+ * 把勾中的型号补进清单（「拉取」的第二步）。只补缺失的行：已有的名字连模态带时刻
+ * 原样留着，上游这次没勾的名字一个不删。
+ */
+export function useApplyProviderModels() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (providerId: string) =>
-      requestJson<ProviderModelSync>({ path: `/api/v1/providers/${providerId}/models/sync`, method: 'POST' }),
-    onSuccess: (_data, providerId) => invalidateModels(queryClient, providerId ?? id),
+    mutationFn: ({ id, models }: { id: string; models: ApplyModel[] }) =>
+      requestJson<ProviderModelApply>({
+        path: `/api/v1/providers/${id}/models/apply`,
+        method: 'POST',
+        body: JSON.stringify({ models }),
+      }),
+    onSuccess: (_data, variables) => invalidateModels(queryClient, variables.id),
   });
 }
 

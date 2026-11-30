@@ -431,95 +431,53 @@ export async function modelCoverage(
   return { known, serving, rowsRead };
 }
 
-/** 把要删除的模型名按 D1 绑定变量上限切成批次（1 个 provider_id + 最多 40 个 model）。 */
-function modelDeleteChunks(names: readonly string[]): string[][] {
-  const chunks: string[][] = [];
-  for (let start = 0; start < names.length; start += MODEL_QUERY_CHUNK) {
-    chunks.push(names.slice(start, start + MODEL_QUERY_CHUNK));
-  }
-  return chunks;
-}
-
 /**
- * 按集合 diff 同步一条上游的模型清单。
+ * 把「人勾选过的那几个型号」补进清单：只插缺失的行，已有的一行不动。
  *
- * 与早先「整份 DELETE 再整份 INSERT」不同：provider_models 有 PK + 二级索引（每行 3 写），
- * 100 个模型的上游无脑全删全插一次就是 601 行写。改成先读现有集合做差集后，清单未变且
- * 已有抓取记录时 0 次 D1 写；有增删时也只动变化的那几行。
+ * 与早先的「整份替换」相反：拉取只是**问**，写哪几行由人在弹窗里勾。勾到的名字表里
+ * 已经有了就跳过——那一行可能带着上一次确认的模态与时刻，不该被一次新的拉取悄悄改写；
+ * 想改就先删掉它、再勾一次。
  *
- * 模态也算进这份 diff：名字没变、上游改了它自述的模态，是上游换了说法，不写就永远停在
- * 第一次的说法上。它只改一行（UPDATE），不碰主键也不碰索引。
- *
- * 空清单**不写**：一条 200 但不认识形状的回答，和「这家什么模型都没有」看起来一样，
- * 旧快照至少是上一次的真话，不该被一次答不上话覆盖。
+ * 一块 apply 只写两种行：新名字各一行、`models_fetched_at` 一行。什么都没勾（或者勾的
+ * 全是已有的）就一行不写：清单保持「没建立过」的那份语义，兜底照旧。
  */
-export async function recordProviderModels(
+export async function applyProviderModels(
   env: Env,
   providerId: string,
   models: readonly ModelInfo[],
   at: number,
-): Promise<{ added: number; removed: number; updated: number }> {
+): Promise<{ added: number }> {
   // 同名只留第一条：上游偶尔把同一个名字列两遍，后一条不该覆盖前一条的模态。
   const wanted = new Map<string, string | null>();
   for (const item of models) {
     if (item.id.length === 0 || wanted.has(item.id)) continue;
     wanted.set(item.id, modalitiesText(item.modalities));
   }
-  if (wanted.size === 0) return { added: 0, removed: 0, updated: 0 };
+  if (wanted.size === 0) return { added: 0 };
 
-  const [existingRows, fetchedRow] = await Promise.all([
-    env.DB.prepare('SELECT model, modalities FROM provider_models WHERE provider_id = ?')
-      .bind(providerId)
-      .all<{ model: string; modalities: string | null }>(),
-    env.DB.prepare('SELECT models_fetched_at FROM providers WHERE id = ?')
-      .bind(providerId)
-      .first<{ models_fetched_at: number }>(),
-  ]);
+  // 先读一遍已有的名字：`ON CONFLICT DO NOTHING` 虽然不会改行，但仍然是一条写语句
+  // （主键与二级索引都得先探一次）。勾的全是已有的（重复点一次「应用」就是这种）时，
+  // 这一读换来的是 0 次写——一次人为动作不该悄悄花掉一百行写。
+  const existing = await env.DB.prepare('SELECT model FROM provider_models WHERE provider_id = ?')
+    .bind(providerId)
+    .all<{ model: string }>();
+  const current = new Set(existing.results.map((row) => row.model));
+  const missing = [...wanted.entries()].filter(([name]) => !current.has(name));
+  if (missing.length === 0) return { added: 0 };
 
-  const current = new Map(existingRows.results.map((row) => [row.model, row.modalities]));
-  const toRemove = [...current.keys()].filter((name) => !wanted.has(name));
-  const toAdd = [...wanted.keys()].filter((name) => !current.has(name));
-  const toUpdate = [...wanted.entries()].filter(
-    ([name, modalities]) => current.has(name) && current.get(name) !== modalities,
+  const statements = modelInsertChunks(missing).map((chunk) =>
+    env.DB.prepare(
+      `INSERT INTO provider_models (provider_id, model, fetched_at, modalities)
+       VALUES ${chunk.map(() => '(?, ?, ?, ?)').join(', ')}
+       ON CONFLICT(provider_id, model) DO NOTHING`,
+    ).bind(...chunk.flatMap(([name, modalities]) => [providerId, name, at, modalities])),
   );
-  const alreadyFetched = (fetchedRow?.models_fetched_at ?? 0) > 0;
+  const results = await env.DB.batch(statements);
+  const added = results.reduce((sum, result) => sum + (result.meta?.changes ?? 0), 0);
+  if (added === 0) return { added: 0 };
 
-  if (toRemove.length === 0 && toAdd.length === 0 && toUpdate.length === 0 && alreadyFetched) {
-    return { added: 0, removed: 0, updated: 0 };
-  }
-
-  const statements: D1PreparedStatement[] = [];
-  for (const chunk of modelDeleteChunks(toRemove)) {
-    statements.push(
-      env.DB.prepare(
-        `DELETE FROM provider_models WHERE provider_id = ? AND model IN (${chunk.map(() => '?').join(', ')})`,
-      ).bind(providerId, ...chunk),
-    );
-  }
-  for (const chunk of modelInsertChunks(toAdd)) {
-    statements.push(
-      env.DB.prepare(
-        `INSERT INTO provider_models (provider_id, model, fetched_at, modalities)
-         VALUES ${chunk.map(() => '(?, ?, ?, ?)').join(', ')}
-         ON CONFLICT(provider_id, model) DO UPDATE SET fetched_at = excluded.fetched_at,
-           modalities = excluded.modalities`,
-      ).bind(...chunk.flatMap((name) => [providerId, name, at, wanted.get(name) ?? null])),
-    );
-  }
-  // 只是自述变了的那几行：一行一个 UPDATE，不删不插，主键与索引都不动。
-  for (const [name, modalities] of toUpdate) {
-    statements.push(
-      env.DB.prepare('UPDATE provider_models SET modalities = ?, fetched_at = ? WHERE provider_id = ? AND model = ?').bind(
-        modalities,
-        at,
-        providerId,
-        name,
-      ),
-    );
-  }
-  statements.push(env.DB.prepare('UPDATE providers SET models_fetched_at = ? WHERE id = ?').bind(at, providerId));
-  await env.DB.batch(statements);
-  return { added: toAdd.length, removed: toRemove.length, updated: toUpdate.length };
+  await env.DB.prepare('UPDATE providers SET models_fetched_at = ? WHERE id = ?').bind(at, providerId).run();
+  return { added };
 }
 
 /** 一条上游的清单行：名字、模态（JSON 文本，NULL = 上游没说）、这一行最后确认的时刻。 */

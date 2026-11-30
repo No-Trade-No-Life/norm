@@ -1,24 +1,23 @@
 /**
- * 问一条上游提供商「你现在有哪些模型」，并把答案落进 `provider_models`。
+ * 问一条上游提供商「你现在有哪些模型」。只问，不写库。
  *
  * 只有一个调用时机：人在上游页/模型页按下「拉取」。数据面 `GET /v1/models` 与管理面
- * `GET /api/v1/models` 都只读这张表，不在这里问——清单是被人维护的事实，不是每次读
- * 都去上游猜一遍。所以「解封密钥 → 打清单端点 → 归一成 ModelInfo」只写在这一个地方。
+ * `GET /api/v1/models` 都只读 `provider_models` 这张表，不在这里问——清单是被人维护的
+ * 事实，不是每次读都去上游猜一遍。所以「解封密钥 → 打清单端点 → 归一成 ModelInfo」
+ * 只写在这一个地方。
  *
+ * 答案回到调用方手上，由人在弹窗里勾选；写库是另一件事（`applyProviderModels`）。
  * 它不扣费：列清单不是一次生成，没有 token，也没有人去改写它。
  */
 import { audioCodecFor } from './audio';
 import { imageCodecFor } from './images';
 import { dialectCodecFor, type Modalities, type ModelInfo } from './codecs';
 import type { Env } from './env';
-import { nowSeconds } from './ids';
-import { logWarn } from './log';
 import { decodeOauthModels } from './oauth';
 import { ratesFor, type Rates } from './pricing';
 import { protocolFor, tariffFor, type Protocol } from './protocols';
 import { providerCredential } from './credentials';
 import { sendUpstream } from './tunnel';
-import { recordProviderModels } from './store';
 import { vendorOf } from './vendors';
 
 export type ModelProbe =
@@ -363,30 +362,48 @@ export function isModelNotServed(status: number, body: string, model: string): b
 }
 
 /**
- * 探一次清单，顺手把结果写进 `provider_models`：这是这张表唯一的来源。
+ * 请求体里的 `modalities` → 能落库的模态声明。
  *
- * 「问」与「记」放在一起，是因为两者必须是同一次观察——分开放，读的人迟早会以为
- * 表里的行还能更新。写不进去（比如 D1 临时不可用）不该影响调用方：它只是少了一次刷新，
- * 下一回再补。
+ * 只收一层 `{input: [...], output: [...]}`，词元是小写字母开头、32 字节以内的标识符
+ * （`text` / `image` / `audio` / `video` / `file`，以及上游以后可能加的新词）。不认识
+ * 的词元照存不误：把它压成「不认识就丢」，等于让一次协议升级悄悄改掉上游的自述。
+ *
+ * 两边都是空数组与整个字段缺席是同一件事——「这条上游这次没说」——都落成 `undefined`，
+ * 由 `provider_models.modalities` 的 NULL 表示。
  */
-export async function syncProviderModels({
-  env,
-  address,
-  provider,
-}: {
-  env: Env;
-  address: string;
-  provider: ProbeTarget;
-}): Promise<ModelProbe> {
-  const probe = await probeProviderModels({ env, address, provider });
-  if (probe.ok) {
-    try {
-      await recordProviderModels(env, provider.id, probe.items, nowSeconds());
-    } catch (error) {
-      // 写不进清单只说明「这次没刷新到」：路由那边会把这条上游当成清单未知继续用，
-      // 读总表这一页也照样能显示它这次探测到的真实清单。一次落库失败不该变成 500。
-      logWarn('provider_models_write_failed', error, { provider_id: provider.id });
-    }
+export function parseModalitiesInput(
+  input: unknown,
+): { ok: true; modalities?: Modalities } | { ok: false; message: string } {
+  if (input === undefined || input === null) return { ok: true };
+  if (typeof input !== 'object' || Array.isArray(input)) {
+    return { ok: false, message: 'modalities 必须是对象' };
   }
-  return probe;
+  const row = input as { input?: unknown; output?: unknown };
+  const read = (value: unknown, field: 'input' | 'output'): string[] | string => {
+    if (value === undefined || value === null) return [];
+    if (!Array.isArray(value)) return `modalities.${field} 必须是字符串数组`;
+    const tokens: string[] = [];
+    for (const token of value) {
+      if (typeof token !== 'string') return `modalities.${field} 必须是字符串数组`;
+      const text = token.trim().toLowerCase();
+      if (!MODALITY_TOKEN.test(text)) return `modalities.${field} 里有不认识的词元：${JSON.stringify(token)}`;
+      if (!tokens.includes(text)) tokens.push(text);
+    }
+    if (tokens.length > MAX_MODALITY_TOKENS) {
+      return `modalities.${field} 最多 ${MAX_MODALITY_TOKENS} 个词元`;
+    }
+    return tokens;
+  };
+  const inputTokens = read(row.input, 'input');
+  if (typeof inputTokens === 'string') return { ok: false, message: inputTokens };
+  const outputTokens = read(row.output, 'output');
+  if (typeof outputTokens === 'string') return { ok: false, message: outputTokens };
+  if (inputTokens.length === 0 && outputTokens.length === 0) return { ok: true };
+  return { ok: true, modalities: { input: inputTokens, output: outputTokens } };
 }
+
+/** 一个模态词元的形状：`text`、`image`、`audio`…都是这个形状，不限定词表。 */
+const MODALITY_TOKEN = /^[a-z][a-z0-9_-]{0,31}$/;
+
+/** 一侧最多记几个词元。四种模态 + 以后的补充，16 已经很宽。 */
+const MAX_MODALITY_TOKENS = 16;
