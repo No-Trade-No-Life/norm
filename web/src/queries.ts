@@ -516,6 +516,33 @@ export function useProviderModels(id: string | null) {
   });
 }
 
+/** 单个型号的公开上架 / 下架与倍率（`PATCH /api/v1/providers/:id/models/:model`）。 */
+export function useSetProviderModelListing() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      model,
+      isPublic,
+      priceRateBps,
+    }: {
+      id: string;
+      model: string;
+      isPublic?: boolean;
+      priceRateBps?: number;
+    }) =>
+      requestJson<{ id: string; model: string }>({
+        path: `/api/v1/providers/${id}/models/${encodeURIComponent(model)}`,
+        method: 'PATCH',
+        body: JSON.stringify({
+          ...(isPublic === undefined ? {} : { is_public: isPublic }),
+          ...(priceRateBps === undefined ? {} : { price_rate_bps: priceRateBps }),
+        }),
+      }),
+    onSuccess: (_data, variables) => invalidateModels(queryClient, variables.id),
+  });
+}
+
 /** 清单变了，三份读法都可能变：上游行的计数、模型弹窗、模型总表与数据面清单。 */
 function invalidateModels(queryClient: ReturnType<typeof useQueryClient>, id?: string) {
   if (id !== undefined) void queryClient.invalidateQueries({ queryKey: ['provider-models', id] });

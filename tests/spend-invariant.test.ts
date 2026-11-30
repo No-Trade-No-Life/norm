@@ -26,6 +26,23 @@ function migrate(db: DatabaseSync): void {
   }
 }
 
+/**
+ * 历史迁移用例只重放到被验证的那一步，而 `accountRoutes` 读的是**现在**的表：
+ * 这里只补它需要、那个年代还没有的表 / 列（不重放中间迁移，否则会重复加列）。
+ */
+function schemaForCurrentRoutes(db: DatabaseSync): void {
+  db.exec(
+    'CREATE TABLE IF NOT EXISTS user_trusted_hosts (address TEXT NOT NULL, host TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (address, host))',
+  );
+  const columns = (db.prepare('PRAGMA table_info(provider_models)').all() as Array<{ name: string }>).map(
+    (column) => column.name,
+  );
+  if (!columns.includes('is_public')) {
+    db.exec('ALTER TABLE provider_models ADD COLUMN is_public INTEGER NOT NULL DEFAULT 0');
+    db.exec('ALTER TABLE provider_models ADD COLUMN price_rate_bps INTEGER NOT NULL DEFAULT 10000');
+  }
+}
+
 /** 只覆盖结算两段用到的那几个 D1 方法，跑的是真 SQLite；`meta` 用 SQLite 自己的计数。 */
 function d1(db: DatabaseSync): Env['DB'] {
   const written = () => {
@@ -93,6 +110,7 @@ function record(
     imageCount: 0,
     imagePixels: 0,
     gasFeeNanos: options.gasFeeNanos,
+    priceRateBps: 10_000,
     tokenNanos,
     feeNanos: 0,
     unbilledNanos: 0,
@@ -392,6 +410,7 @@ describe('Gas 与 Token 分开结算及价值守恒不变量', () => {
     expect(availableNanos(bob)).toBe(1_012_580);
 
     // 通过 Hono accountRoutes 验证 /me、/earnings 与 /usage/by-provider 返回结构
+    schemaForCurrentRoutes(db);
     const { Hono } = await import('hono');
     const makeApp = (address: string) => {
       const app = new Hono<{ Bindings: Env; Variables: { principal: { address: string; opened: boolean } } }>();
@@ -498,6 +517,7 @@ describe('Gas 与 Token 分开结算及价值守恒不变量', () => {
     const alice = countersOf(db, ALICE);
     expect(availableNanos(alice)).toBe(200_000 + 30_000 - 10_000);
 
+    schemaForCurrentRoutes(db);
     const { Hono } = await import('hono');
     const app = new Hono<{ Bindings: Env; Variables: { principal: { address: string; opened: boolean } } }>();
     app.use('*', async (c, next) => {

@@ -99,7 +99,7 @@ async function proxyAudio(c: AudioContext, ask: AudioAsk, wire: AudioWire): Prom
   const codec = audioCodecFor(profile.audio);
 
   // 闸门 B（发往上游前预算检查）：余额要够覆盖「记一笔消费者 + 跨用户转账 + 结算」这几次写库。
-  const pendingTransfer = choice.via === 'pool' ? GAS_TOKEN_TRANSFER_NANOS : 0;
+  const pendingTransfer = choice.via !== 'owned' ? GAS_TOKEN_TRANSFER_NANOS : 0;
   // 这次请求确定要发往上游了：基础 CPU 定额从这一刻起算（不做工作的请求不付它）。
   if (!gas.canAfford(GAS_FORWARD_BASE_NANOS + pendingTouch + pendingTransfer + GAS_SETTLE_NANOS)) {
     fail(
@@ -137,7 +137,7 @@ async function proxyAudio(c: AudioContext, ask: AudioAsk, wire: AudioWire): Prom
     providerId: provider.id,
     providerUser: provider.address,
     consumerUser: principal.consumerId ? address : null,
-    pool: choice.via === 'pool',
+    pool: choice.via !== 'owned',
     consumerId: principal.consumerId,
     baseUrl: provider.base_url,
     requestId,
@@ -147,6 +147,8 @@ async function proxyAudio(c: AudioContext, ask: AudioAsk, wire: AudioWire): Prom
     model: ask.model,
     // 音频价目不分时：档位是文本协议的事（DeepSeek 的高峰 / 低谷）。
     rate: null,
+    // 音频 / 图像 / 搜索不按 token 计价：公开倍率只作用于按 token 的聊天型号。
+    listingRateBps: null,
     telemetry: {
       kind: 'audio',
       dialect: `audio-${ask.kind}`,

@@ -22,6 +22,8 @@ const provider = (over: Partial<ModelCatalog['providers'][number]> & { id: strin
   mine: true,
   enabled: 1,
   count: 0,
+  public_models: 0,
+  market: false,
   models_fetched_at: 0,
   ...over,
 });

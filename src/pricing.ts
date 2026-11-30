@@ -18,7 +18,7 @@
  * 通用定价，而是某条上游协议自带的定价模式，写在 `src/deepseek.ts` 与 `protocols.ts` 的
  * `pricing` 里；表里的 DeepSeek 条目只取它的高峰价——上界，宁高估不漏收。
  */
-import { CATALOG_NANOS } from './catalog';
+import { CATALOG_NANOS, catalogFor, priceNanos } from './catalog';
 import { DEEPSEEK_TARIFFS } from './deepseek';
 
 export type Rates = {
@@ -74,6 +74,34 @@ export const MODEL_RATES: PriceEntry[] = [
   // 其余型号来自 `catalog/models.json`：同一份资料既喂账本也喂模型目录。
   ...CATALOG_NANOS,
 ];
+
+/**
+ * 公开上架的倍率上限：10000 bps = 100% = 官方零售价。
+ *
+ * 公开报价只允许**不高于**官方价。这条上限替买家做了价格保护：卖家可以打折，不能加价，
+ * 所以买家不需要再维护一份「我最多接受几倍」的本地设置，也不会因为卖家事后调高倍率而在
+ * 一次已经开始的会话里被多收。要加价卖，先改这条常量——那是一次可审查的合并。
+ */
+export const MAX_PRICE_RATE_BPS = 10_000;
+
+/** 官方价 × 倍率，仍是纳美元 / 1M token：`price_rate_bps × rates / 10000`。 */
+export function rateBps(rates: Rates, bps: number): Rates {
+  const scale = (value: number): number => Math.round((value * bps) / MAX_PRICE_RATE_BPS);
+  return { input: scale(rates.input), cached: scale(rates.cached), output: scale(rates.output) };
+}
+
+/**
+ * 一条公开上架模型的**正式 Token 价**。
+ *
+ * 锚点只能是模型资料 JSON 里按 token 计费的那条官方价（`catalogFor`）：没有官方价就没有
+ * 可核对的数，也就不允许上架（服务端在写入时已经拦过一次，这里再回 null 是让两条路各自
+ * 成立）。`match` 带上倍率，账单里那句「按哪条规则算的」才说得清。
+ */
+export function listingAnchor(model: string, bps: number): PriceAnchor | null {
+  const entry = catalogFor(model);
+  if (entry === null || entry.billing !== 'token' || entry.price === undefined) return null;
+  return { match: `${entry.match}@${bps}bps`, rates: rateBps(priceNanos(entry.price), bps) };
+}
 
 /** 一个请求的 token 事实：输入总量（含缓存命中）、其中命中缓存的、输出。 */
 export type Usage = {

@@ -7,6 +7,8 @@ import { logError } from '../log';
 import { PROTOCOLS, isProtocol, protocolFor, type ModelInfo } from '../protocols';
 import { hostOf } from '../base-urls';
 import { parseModalitiesInput, parseModalitiesText, probeErrorText, probeProviderModels } from '../models';
+import { catalogFor, priceNanos } from '../catalog';
+import { MAX_PRICE_RATE_BPS, rateBps } from '../pricing';
 import { normalizeModelName } from '../model-names';
 import { keyHintOf, sealProviderKey } from '../seal';
 import { parseProxyUrl, proxyHintOf } from '../proxy';
@@ -15,9 +17,12 @@ import {
   dropProviderModel,
   dropProviderModels,
   findProvider,
+  findProviderModel,
   insertProviderModel,
   listProviderModels,
   listProviders,
+  setProviderModelListing,
+  type ProviderModelRow,
 } from '../store';
 import {
   openaiAccountHint,
@@ -217,6 +222,41 @@ providerRoutes.post('/:id/enabled', async (c) => {
  * 没有第二份名单：上游说的、人加的，都在这张表里。`models_fetched_at` 只说明上一次
  * 「拉取」是什么时候，不参与「这行算不算数」——算不算数只看行在不在。
  */
+/**
+ * 一行清单的读法：上游的事实（模态）、模型资料里的事实（官方价与模态）、以及这一行自己
+ * 的公开状态。
+ *
+ * `official` 直接来自 `catalog/models.json`——那是**引用**，不是在这里重新判断一遍：
+ * 资料里没有价，`can_list` 就是 false，页面据此把上架开关置灰。`rates` 是正式 Token 价
+ * （纳美元 / 1M token = 倍率 × 官方价 / 10000），只有能上架时才有。
+ */
+function providerModelView(row: ProviderModelRow) {
+  const official = catalogFor(row.model);
+  const canList = official !== null && official.billing === 'token' && official.price !== undefined;
+  return {
+    model: row.model,
+    modalities: parseModalitiesText(row.modalities) ?? null,
+    fetched_at: row.fetched_at,
+    is_public: row.is_public === 1,
+    price_rate_bps: row.price_rate_bps,
+    official:
+      official === null
+        ? null
+        : {
+            match: official.match,
+            billing: official.billing,
+            input: official.input,
+            output: official.output,
+            ...(official.price === undefined ? {} : { price: official.price }),
+            source: official.source,
+            checked_at: official.checked_at,
+            ...(official.note === undefined ? {} : { note: official.note }),
+          },
+    can_list: canList,
+    rates: canList ? rateBps(priceNanos(official.price!), row.price_rate_bps) : null,
+  };
+}
+
 providerRoutes.get('/:id/models', async (c) => {
   const address = c.get('principal').address;
   const provider = await findProvider(c.env, address, c.req.param('id'));
@@ -224,11 +264,7 @@ providerRoutes.get('/:id/models', async (c) => {
   const rows = await listProviderModels(c.env, provider.id);
   return c.json({
     id: provider.id,
-    models: rows.map((row) => ({
-      model: row.model,
-      modalities: parseModalitiesText(row.modalities) ?? null,
-      fetched_at: row.fetched_at,
-    })),
+    models: rows.map(providerModelView),
     models_fetched_at: provider.models_fetched_at,
   });
 });
@@ -249,6 +285,57 @@ providerRoutes.post('/:id/models', async (c) => {
   const inserted = await insertProviderModel(c.env, provider.id, parsed.name, nowSeconds());
   if (!inserted) fail(409, 'model_exists', `这条上游已经有 ${parsed.name} 了`);
   return c.json({ id: provider.id, model: parsed.name }, 201);
+});
+
+/**
+ * 单个型号的公开上架 / 下架与倍率：`PATCH /api/v1/providers/:id/models/:model`。
+ *
+ * 上架是一行的事，不是整条上游的事：请求体只带 `is_public` / `price_rate_bps`，别的列
+ * （名字、模态、确认时刻）一个不动。打开公开之前先查模型资料：没有**按 token 的官方价**
+ * 或没有模态，就拒绝——没有官方价就没有可核对的成交锚点，正式 Token 费算不出来。
+ *
+ * 倍率上限是 `MAX_PRICE_RATE_BPS`（10000 = 官方价）。公开报价只允许不高于官方零售价：
+ * 买家不必再维护一份价格上限，卖家也不可能在一条已有会话里把价格抬到官方价以上。
+ */
+providerRoutes.patch('/:id/models/:model{.+}', async (c) => {
+  const address = c.get('principal').address;
+  const provider = await findProvider(c.env, address, c.req.param('id'));
+  if (!provider) fail(404, 'provider_not_found', '上游提供商不存在或已撤销');
+  const model = decodeURIComponent(c.req.param('model') ?? '').trim();
+  if (model === '') fail(400, 'model_invalid', 'model 不能为空');
+
+  const entry = await findProviderModel(c.env, provider.id, model);
+  if (entry === null) fail(404, 'model_not_found', `这条上游没有 ${model}`);
+
+  const body = await c.req.json<{ is_public?: unknown; price_rate_bps?: unknown }>();
+  if (body.is_public !== undefined && typeof body.is_public !== 'boolean') {
+    fail(400, 'is_public_invalid', 'is_public 必须是布尔值');
+  }
+  let priceRateBps = entry.price_rate_bps;
+  if (body.price_rate_bps !== undefined) {
+    const raw = body.price_rate_bps;
+    if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 1 || raw > MAX_PRICE_RATE_BPS) {
+      fail(400, 'price_rate_bps_invalid', `price_rate_bps 必须是 1..${MAX_PRICE_RATE_BPS} 的整数（100 bps = 1%）`);
+    }
+    priceRateBps = raw;
+  }
+  const isPublic = body.is_public ?? entry.is_public === 1;
+
+  if (isPublic) {
+    const official = catalogFor(model);
+    if (official === null || official.billing !== 'token' || official.price === undefined) {
+      fail(
+        400,
+        'model_not_listable',
+        `模型资料里没有 ${model} 的官方 token 价与模态，不能上架：先在 catalog/models.json 收录它`,
+      );
+    }
+  }
+
+  await setProviderModelListing(c.env, provider.id, model, { isPublic, priceRateBps });
+  const fresh = await findProviderModel(c.env, provider.id, model);
+  if (fresh === null) fail(404, 'model_not_found', `这条上游没有 ${model}`);
+  return c.json({ id: provider.id, ...providerModelView(fresh) });
 });
 
 /** 手动删一行。名字里可能带斜杠（`meta-llama/Llama-3`），所以这里不能用单段参数。 */
@@ -320,11 +407,7 @@ providerRoutes.post('/:id/models/apply', async (c) => {
   return c.json({
     id: provider.id,
     added,
-    models: rows.map((row) => ({
-      model: row.model,
-      modalities: parseModalitiesText(row.modalities) ?? null,
-      fetched_at: row.fetched_at,
-    })),
+    models: rows.map(providerModelView),
     models_fetched_at: fresh?.models_fetched_at ?? provider.models_fetched_at,
   });
 });

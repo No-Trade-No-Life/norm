@@ -17,7 +17,9 @@ import {
   useProviderModels,
   useProviders,
   useRemoveProviderModels,
+  useSetProviderModelListing,
 } from '../queries';
+import type { ProviderModel } from '../types';
 
 /** 与服务端 `src/model-names.ts` 同一个上限：这里先拦一次，人到服务端时不该再被拒。 */
 const MAX_MODEL_NAME_BYTES = 128;
@@ -43,6 +45,10 @@ export function ProviderModelsPage() {
   const add = useAddProviderModel();
   const remove = useDeleteProviderModel();
   const removeMany = useRemoveProviderModels();
+  const listing = useSetProviderModelListing();
+
+  const [rateDraft, setRateDraft] = useState<Record<string, string>>({});
+  const [listingError, setListingError] = useState<string | null>(null);
 
   const [pulling, setPulling] = useState(false);
   const [draft, setDraft] = useState('');
@@ -62,7 +68,7 @@ export function ProviderModelsPage() {
   // 用清单反查一遍：清单变了（删掉了、拉取补了新行）之后，选择里不会留下已经不存在的名字。
   const picked = rows.filter((row) => selected.has(row.model)).map((row) => row.model);
   const allPicked = rows.length > 0 && picked.length === rows.length;
-  const busy = add.isPending || remove.isPending || removeMany.isPending;
+  const busy = add.isPending || remove.isPending || removeMany.isPending || listing.isPending;
 
   const back = (
     <Button variant="outline" size="sm" render={<Link to="/providers" />}>
@@ -87,6 +93,52 @@ export function ProviderModelsPage() {
   }
 
   const title = providerName(provider.label, safeHost(provider.base_url));
+
+  /** 上架 / 下架一个型号：公开只对这一行生效，别的行与整条上游都不动。 */
+  const toggleListing = async (row: ProviderModel): Promise<void> => {
+    setListingError(null);
+    setNotice(null);
+    try {
+      await listing.mutateAsync({ id: provider.id, model: row.model, isPublic: !row.is_public });
+      setRateDraft((current) => {
+        const next = { ...current };
+        delete next[row.model];
+        return next;
+      });
+    } catch (caught) {
+      setListingError((caught as Error).message);
+    }
+  };
+
+  /** 改倍率：页面按百分比输入（100 = 官方价），服务端收基点（10000 = 官方价）。 */
+  const commitRate = async (row: ProviderModel): Promise<void> => {
+    const raw = rateDraft[row.model];
+    if (raw === undefined) return;
+    const percent = Number(raw);
+    if (!Number.isFinite(percent) || percent <= 0 || percent > 100) {
+      setListingError(t('mp.rate_invalid'));
+      return;
+    }
+    const bps = Math.max(1, Math.round(percent * 100));
+    const clear = () =>
+      setRateDraft((current) => {
+        const next = { ...current };
+        delete next[row.model];
+        return next;
+      });
+    if (bps === row.price_rate_bps) {
+      clear();
+      return;
+    }
+    setListingError(null);
+    try {
+      await listing.mutateAsync({ id: provider.id, model: row.model, priceRateBps: bps });
+      clear();
+    } catch (caught) {
+      setListingError((caught as Error).message);
+    }
+  };
+
 
   const submit = async (): Promise<void> => {
     const name = draft.trim();
@@ -295,7 +347,17 @@ export function ProviderModelsPage() {
               </div>
             ) : null}
 
+            {provider.mine ? (
+              <p className="border-b border-border px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
+                {t('mp.listing_hint')}
+              </p>
+            ) : null}
             {notice ? <p className="px-3 pt-2.5 text-[11px] text-muted-foreground">{notice}</p> : null}
+            {listingError ? (
+              <div className="px-3 pt-2.5">
+                <ErrorNote message={listingError} />
+              </div>
+            ) : null}
             {listError ? (
               <div className="px-3 pt-2.5">
                 <ErrorNote message={listError} />
@@ -321,16 +383,78 @@ export function ProviderModelsPage() {
                           onCheckedChange={() => toggleRow(row.model)}
                         />
                       ) : null}
-                      <span className="min-w-0 flex-1 truncate font-mono text-xs" title={row.model}>
-                        {row.model}
-                      </span>
-                      {row.modalities === null ? (
-                        <span className="shrink-0 text-[10px] text-muted-foreground">{t('mp.modalities_unknown')}</span>
-                      ) : (
-                        <span className="shrink-0 text-[10px] text-muted-foreground">
-                          {row.modalities.input.join('+') || '—'} → {row.modalities.output.join('+') || '—'}
-                        </span>
-                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-mono text-xs" title={row.model}>
+                          {row.model}
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-muted-foreground">
+                          {row.official === null ? (
+                            <span>{t('mp.official_missing')}</span>
+                          ) : (
+                            <>
+                              <span>
+                                {row.official.price === undefined
+                                  ? t('mp.official_no_price')
+                                  : t('mp.official_price', {
+                                      input: `$${row.official.price.input}`,
+                                      cached: `$${row.official.price.cached}`,
+                                      output: `$${row.official.price.output}`,
+                                    })}
+                              </span>
+                              <span>
+                                {row.official.input.join('+') || '—'} → {row.official.output.join('+') || '—'}
+                              </span>
+                            </>
+                          )}
+                          {row.modalities === null ? null : (
+                            <span>
+                              {t('mp.upstream_modalities')}: {row.modalities.input.join('+') || '—'} →{' '}
+                              {row.modalities.output.join('+') || '—'}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      {provider.mine ? (
+                        row.can_list ? (
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            {row.is_public ? (
+                              <>
+                                <Input
+                                  type="number"
+                                  min={1}
+                                  max={100}
+                                  step={0.01}
+                                  value={rateDraft[row.model] ?? String(row.price_rate_bps / 100)}
+                                  onChange={(event) =>
+                                    setRateDraft((current) => ({ ...current, [row.model]: event.target.value }))
+                                  }
+                                  onBlur={() => void commitRate(row)}
+                                  onKeyDown={(event) => {
+                                    if (event.key !== 'Enter') return;
+                                    event.preventDefault();
+                                    void commitRate(row);
+                                  }}
+                                  className="h-6 w-16 text-right text-[11px] tabular-nums"
+                                  aria-label={t('mp.rate_label')}
+                                />
+                                <span className="text-[10px] text-muted-foreground">%</span>
+                              </>
+                            ) : null}
+                            <Button
+                              size="sm"
+                              variant={row.is_public ? 'default' : 'outline'}
+                              disabled={busy}
+                              onClick={() => void toggleListing(row)}
+                            >
+                              {row.is_public ? t('mp.unlist_action') : t('mp.list_action')}
+                            </Button>
+                          </div>
+                        ) : (
+                          <Badge variant="outline" className="shrink-0 px-1.5 font-normal text-[10px] text-muted-foreground">
+                            {t('mp.not_listable')}
+                          </Badge>
+                        )
+                      ) : null}
                       <span className="w-28 shrink-0 text-right text-[10px] text-muted-foreground tabular-nums">
                         {when(row.fetched_at)}
                       </span>

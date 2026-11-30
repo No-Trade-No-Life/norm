@@ -12,7 +12,13 @@ import {
   type CatalogModelRow,
 } from '../models';
 import type { ModelInfo, Protocol } from '../protocols';
-import { listModelsOfProviders, listProviders, type ProviderScope, type ProviderView } from '../store';
+import {
+  listModelsOfProviders,
+  listProviders,
+  type ProviderModelRow,
+  type ProviderScope,
+  type ProviderView,
+} from '../store';
 
 /**
  * 账户的模型总表：`GET /api/v1/models`（签名）。
@@ -42,8 +48,15 @@ type CatalogProvider = {
   mine: boolean;
   /** 1 = 启用中。0 的那条不贡献任何模型行。 */
   enabled: number;
-  /** 清单里几个型号（表里的行 + 协议自带的型号表）。 */
+  /** 清单里几个型号（表里的行 + 协议自带的型号表）。对别家的上游只数公开上架的那几行。 */
   count: number;
+  /** 其中公开上架了几个型号；0 = 没有可被别家调用的型号。 */
+  public_models: number;
+  /**
+   * true = 别家名下的上游，因为公开上架了型号才出现在这张表里。
+   * 买家看到的只有它标了公开的那几行；其余型号仍然只属于卖家。
+   */
+  market: boolean;
   /** 上一次「拉取」的时刻；0 = 从没拉过（表里的行都是人手动加的）。 */
   models_fetched_at: number;
 };
@@ -54,8 +67,11 @@ export const modelCatalogRoutes = new Hono<{ Bindings: Env; Variables: { princip
 
 modelCatalogRoutes.get('/', async (c: CatalogContext) => {
   const address = c.get('principal').address;
-  // 已撤销的不在里面；未信任的公共池上游既不出现在目录里，也不贡献任何模型行。
-  const providers = (await listProviders(c.env, address)).filter((provider) => provider.trusted);
+  // 已撤销的不在里面；未信任的他人上游既不出现在目录里，也不贡献任何模型行。
+  // `includePublic`：别家公开上架的型号要能在这里看货——那是「上架」这个词的唯一落点。
+  const providers = (await listProviders(c.env, address, { includePublic: true })).filter(
+    (provider) => provider.trusted,
+  );
   const rows = await listModelsOfProviders(
     c.env,
     providers.map((provider) => provider.id),
@@ -64,7 +80,7 @@ modelCatalogRoutes.get('/', async (c: CatalogContext) => {
   const catalogs: CatalogProvider[] = [];
   const merged: CatalogEntry[] = [];
   for (const provider of providers) {
-    const items = itemsOf(provider, rows.get(provider.id) ?? []);
+    const items = itemsOf(provider, visibleRows(provider, rows.get(provider.id) ?? []));
     catalogs.push(catalogRow(provider, items.length));
     // 禁用的那条只列不并：它现在调不动，名字不该出现在「可用」里。
     if (provider.enabled === 1 && items.length > 0) {
@@ -87,8 +103,22 @@ modelCatalogRoutes.get('/', async (c: CatalogContext) => {
   });
 });
 
+/**
+ * 这条上游在这次读法里能露出的行：自己的与公共池的全露，别家的只露公开上架的那几行。
+ *
+ * 公开是逐型号的承诺，不是整条上游的承诺。把没标的型号一并露出来，买家会以为能调它，
+ * 真正调用时又被选址挡下——那是拿一张好看的清单骗人。
+ */
+function visibleRows(
+  provider: ProviderView,
+  rows: readonly ProviderModelRow[],
+): readonly ProviderModelRow[] {
+  if (provider.mine || provider.scope === 'pool') return rows;
+  return rows.filter((row) => row.is_public === 1);
+}
+
 /** 一条上游这份清单的内容：表里的行（带模态）+ 协议自带的型号表（问不出来、只能声明）。 */
-function itemsOf(provider: ProviderView, rows: readonly { model: string; modalities: string | null }[]): ModelInfo[] {
+function itemsOf(provider: ProviderView, rows: readonly ProviderModelRow[]): ModelInfo[] {
   const items: ModelInfo[] = rows.map((row) => {
     const modalities = parseModalitiesText(row.modalities);
     return modalities === undefined ? { id: row.model } : { id: row.model, modalities };
@@ -109,6 +139,8 @@ function catalogRow(provider: ProviderView, count: number): CatalogProvider {
     mine: provider.mine,
     enabled: provider.enabled,
     count,
+    public_models: provider.public_models,
+    market: !provider.mine && provider.scope !== 'pool',
     models_fetched_at: provider.models_fetched_at,
   };
 }

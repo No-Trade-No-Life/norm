@@ -27,6 +27,8 @@ function provider(id: string, label: string, protocol: CatalogProvider['protocol
     mine: true,
     enabled: 1,
     count: 1,
+    public_models: 0,
+    market: false,
     models_fetched_at: 0,
   };
 }

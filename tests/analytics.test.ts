@@ -82,6 +82,7 @@ function sampleRecord(overrides: Partial<RequestRecord> = {}): RequestRecord {
     imagePixels: 0,
     gasFeeNanos: 3_225,
     tokenNanos: 45_000,
+    priceRateBps: 10_000,
     feeNanos: 48_225,
     unbilledNanos: 0,
     at: 1_760_000_000,
@@ -252,6 +253,7 @@ describe('Analytics Engine 请求抄送编码与列位契约', () => {
       host: 'api.openai.com',
       model: 'gpt-4o-mini',
       rate: null,
+      listingRateBps: null,
       telemetry: {
         kind: 'chat',
         dialect: 'openai-chat',
