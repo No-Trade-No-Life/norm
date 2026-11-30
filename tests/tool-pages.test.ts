@@ -24,6 +24,7 @@ const provider = (over: Partial<ModelCatalog['providers'][number]> & { id: strin
   probed: true,
   ok: true,
   count: 0,
+  declared: 0,
   latency_ms: 10,
   error: null,
   ...over,

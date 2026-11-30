@@ -137,6 +137,9 @@ e2e_tps    = Σoutput_tokens / Σlatency_ms                      // 含首字，
 | PATCH | `/api/v1/providers/:id` | 编辑已保存的配置，body 同下（全部可选，密钥留空即不改） |
 | POST | `/api/v1/providers/:id/scope` | `{scope: 'private' \| 'pool'}`，进 / 出公共池（只有站点地址能写 `pool`） |
 | POST | `/api/v1/providers/:id/enabled` | `{enabled: bool}`，禁用/启用 |
+| GET | `/api/v1/providers/:id/models` | 这条上游的模型名：`{id, custom_models, probed_models, models_fetched_at}` |
+| POST | `/api/v1/providers/:id/models` | `{models: string[]}`，整份替换自定义名单 |
+| POST | `/api/v1/providers/:id/models/sync` | 现在就问一次上游清单，答 `{ok, probed_models, models_fetched_at, error}` |
 | DELETE | `/api/v1/providers/:id` | 撤销 |
 
 基址从哪来由**协议**决定（见 `GET /api/v1/protocols` 的 `base_url` / `fields`）：四条通用方言
@@ -196,6 +199,31 @@ e2e_tps    = Σoutput_tokens / Σlatency_ms                      // 含首字，
 
 响应里的每条上游提供商还带一个 `trusted` 布尔：自有上游恒为 `true`；公共池里的他人上游仅在
 `base_url` 的主机名精确命中本账户的信任白名单（`/api/v1/trusted-hosts`）时才为 `true`。
+
+### 自定义模型名
+
+模型清单本来只有一个来源：上游自己的 `GET /models`（落进 `provider_models` 的那份快照）。
+可它不总是可用——中转站常常 404，聚合型上游会列出几百个实际跑不了的型号，还有些名字只有
+这条上游认得。所以每条上游另有一份**自定义名单**，两条事实分开回：
+
+| 字段 | 含义 |
+|---|---|
+| `custom_models` | 人写的名字。与上游清单**取并集**；同名时以清单里的那一份为准（`created` / `owned_by` / 模态不丢） |
+| `probed_models` | 上一次真的问到的名字。可能是旧快照，也可能从没抓到过（`models_fetched_at = 0`） |
+
+名单非空之后，这条上游就不再算「清单未知」：**名单之外的型号不会再来它这里兜底试**——
+人写名单就是在说「它只跑这些」。名单为空时规则不变：清单抓过就按清单筛，没抓过就允许一试。
+数据面 `GET /v1/models` 与模型总表 `GET /api/v1/models` 会把这份名单并进去（探测失败的那些
+上游照样贡献自己的名单），转发时的模型筛选用的是同一份并集。
+
+`POST /api/v1/providers/:id/models` 是**整份替换**：`{"models": ["gpt-4o-mini", "my-relay-name"]}`。
+服务端去首尾空白、去重；最多 64 个，每个名字 UTF-8 不超过 128 字节，不接受控制字符
+（否则 `400 models_invalid`）。它与凭证配置是两条独立的接口：换名单不用重新提交密钥，
+`PATCH /api/v1/providers/:id` 也不接受这一列——两件不相干的事不该挤进同一张表单。
+
+`POST /api/v1/providers/:id/models/sync` 现在问一次上游：成功回
+`{ok: true, probed_models, models_fetched_at, error: null}`；失败回 `ok: false` 与上游原话
+（或我们自己那句说明），并且**不改**已有清单——一次答不上话不该覆盖上一次的真话。
 
 ## 信任主机白名单（签名）
 
@@ -503,7 +531,7 @@ false）、`allowed_domains` / `blocked_domains`（裸域名数组、互斥，�
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/v1/models` | 这个账户能调哪些模型：账户里启用中的每条上游各问一次，同名的合成一行，问不出来、只能由协议声明的型号（图像工具、音频原生）也一并报出。`{object:"list", data:[{id, object:"model", created?, owned_by?}], norm:{hosts:[…]}}`。下游网关据它同步模型行，所以它不能是「某一条上游刚才说了什么」 |
+| GET | `/v1/models` | 这个账户能调哪些模型：账户里启用中的每条上游各问一次，同名的合成一行；问不出来、只能由协议声明的型号（图像工具、音频原生）与每条上游手写的自定义名单也一并报出。`{object:"list", data:[{id, object:"model", created?, owned_by?}], norm:{hosts:[…]}}`。下游网关据它同步模型行，所以它不能是「某一条上游刚才说了什么」 |
 | GET | `/v1/models/{model}` | 单个模型；没有上游的清单里有它 → `404 model_not_served`；选中那条的清单里没有 → `404 model_not_found` |
 
 选址规则与转发完全一样（自己的上游优先、公共池兜底、会话亲和）。

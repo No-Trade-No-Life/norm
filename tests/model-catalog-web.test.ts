@@ -29,6 +29,7 @@ function provider(id: string, label: string, protocol: CatalogProvider['protocol
     probed: true,
     ok: true,
     count: 1,
+    declared: 0,
     latency_ms: 10,
     error: null,
   };
