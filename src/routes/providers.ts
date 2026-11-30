@@ -4,13 +4,20 @@ import type { Identity } from '../auth';
 import { fail } from '../http';
 import { nowSeconds, uuidv4 } from '../ids';
 import { logError } from '../log';
-import { PROTOCOLS, isProtocol, protocolFor } from '../protocols';
+import { PROTOCOLS, isProtocol, protocolFor, type ModelInfo } from '../protocols';
 import { hostOf } from '../base-urls';
-import { parseModalitiesText, probeErrorText, syncProviderModels } from '../models';
+import { parseModalitiesInput, parseModalitiesText, probeErrorText, probeProviderModels } from '../models';
 import { normalizeModelName } from '../model-names';
 import { keyHintOf, sealProviderKey } from '../seal';
 import { parseProxyUrl, proxyHintOf } from '../proxy';
-import { dropProviderModel, findProvider, insertProviderModel, listProviderModels, listProviders } from '../store';
+import {
+  applyProviderModels,
+  dropProviderModel,
+  findProvider,
+  insertProviderModel,
+  listProviderModels,
+  listProviders,
+} from '../store';
 import {
   openaiAccountHint,
   openaiAuthorize,
@@ -163,7 +170,7 @@ providerRoutes.post('/', async (c) => {
     )
     .run();
 
-  // 清单不在这里抓：`provider_models` 只在人按下「拉取」时更新（见 `POST /:id/models/sync`），
+  // 清单不在这里抓：`provider_models` 只在人按下「拉取」并勾选之后更新（见 `POST /:id/models/apply`），
   // 新建一条上游不该偷偷打一次它、更不该因为打不通就写下一份空快照。没有清单的上游
   // 仍然按「未知」参与兜底。
 
@@ -256,29 +263,68 @@ providerRoutes.delete('/:id/models/:model{.+}', async (c) => {
 });
 
 /**
- * 立刻重抓一次上游清单（页面上的「拉取」）。这是 `provider_models` 唯一的批量写入口：
- * 问一次、把答案整份替换进表里——上游这次没列的名字会被删掉，包括人手加的那几行。
+ * 问一次上游「你现在有哪些模型」，只答不写（页面上的「拉取」第一步）。
  *
- * 抓不到时原话照抄，表里的旧行一行不动：人不该为了知道「为什么不回」再去翻别处，
- * 也不该因为一次网络故障丢掉一份还能用的清单。
+ * 这是 `provider_models` 之外唯一的「读上游清单」动作，而它写不进去任何东西：答案回到
+ * 弹窗里由人勾选，勾中的那几个再走 `apply`。抓不到时原话照抄，表里的旧行一行不动——
+ * 人不该为了知道「为什么不回」再去翻别处，也不该因为一次网络故障丢掉一份还能用的清单。
  */
-providerRoutes.post('/:id/models/sync', async (c) => {
+providerRoutes.post('/:id/models/probe', async (c) => {
   const address = c.get('principal').address;
   const provider = await findProvider(c.env, address, c.req.param('id'));
   if (!provider) fail(404, 'provider_not_found', '上游提供商不存在或已撤销');
-  const probe = await syncProviderModels({ env: c.env, address, provider });
-  // 写回的时刻由 `recordProviderModels` 落库，这里重读一次拿到那一份，而不是另算一个。
-  const fresh = probe.ok ? await findProvider(c.env, address, provider.id) : null;
-  const rows = probe.ok ? await listProviderModels(c.env, provider.id) : [];
+  const probe = await probeProviderModels({ env: c.env, address, provider });
   return c.json({
     ok: probe.ok,
+    // 失败时是空数组：这一次什么都没看到，不代表清单里没有东西。
+    models: probe.ok ? probe.items.map((item) => ({ model: item.id, modalities: item.modalities ?? null })) : [],
+    error: probeErrorText(probe),
+  });
+});
+
+/** 一次 apply 最多收几个名字。上游清单能列几百个，两千已经远超任何一条真实上游。 */
+const MAX_APPLY_MODELS = 2000;
+
+/**
+ * 把勾选过的那几个型号补进清单（页面上的「拉取」第二步）。
+ *
+ * 只补缺失的行：已有的名字原样留着（模态与确认时刻都不动），新名字各插一行，然后把
+ * `models_fetched_at` 记成这一次。什么都没勾就一行不写——清单保持「没建立过」，
+ * 兜底照旧。名字与模态都在这里先校验一次，坏输入不该落到表里。
+ */
+providerRoutes.post('/:id/models/apply', async (c) => {
+  const body = await c.req.json<{ models?: unknown }>();
+  if (!Array.isArray(body.models)) fail(400, 'models_invalid', 'models 必须是数组');
+  if (body.models.length > MAX_APPLY_MODELS) {
+    fail(400, 'models_too_many', `一次最多应用 ${MAX_APPLY_MODELS} 个型号`);
+  }
+  const picked: ModelInfo[] = [];
+  for (const item of body.models) {
+    const row = (item ?? {}) as { model?: unknown; modalities?: unknown };
+    const parsed = normalizeModelName(row.model);
+    if (!parsed.ok) fail(400, 'model_invalid', parsed.message);
+    const modalities = parseModalitiesInput(row.modalities);
+    if (!modalities.ok) fail(400, 'modalities_invalid', modalities.message);
+    picked.push({ id: parsed.name, ...(modalities.modalities === undefined ? {} : { modalities: modalities.modalities }) });
+  }
+
+  const address = c.get('principal').address;
+  const provider = await findProvider(c.env, address, c.req.param('id'));
+  if (!provider) fail(404, 'provider_not_found', '上游提供商不存在或已撤销');
+
+  const at = nowSeconds();
+  const { added } = await applyProviderModels(c.env, provider.id, picked, at);
+  const rows = await listProviderModels(c.env, provider.id);
+  const fresh = await findProvider(c.env, address, provider.id);
+  return c.json({
+    id: provider.id,
+    added,
     models: rows.map((row) => ({
       model: row.model,
       modalities: parseModalitiesText(row.modalities) ?? null,
       fetched_at: row.fetched_at,
     })),
     models_fetched_at: fresh?.models_fetched_at ?? provider.models_fetched_at,
-    error: probeErrorText(probe),
   });
 });
 

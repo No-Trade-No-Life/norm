@@ -143,14 +143,33 @@ export type ProviderModelList = {
   models_fetched_at: number;
 };
 
-/** 拉取一次上游清单的答复（`POST /api/v1/providers/:id/models/sync`）。 */
-export type ProviderModelSync = {
+/**
+ * 问一次上游清单的答复（`POST /api/v1/providers/:id/models/probe`）。
+ *
+ * **只答不写**：这是「拉取」的第一步，答案只是候选，写不写由人在弹窗里勾。
+ */
+export type ProviderModelProbe = {
   ok: boolean;
-  /** 成功时是拉取后的整份清单；失败时为空——表里的旧行一行没动。 */
-  models: ProviderModel[];
-  models_fetched_at: number;
+  /** 上游这次列出的型号（带它自述的模态）；失败时为空数组——没看到不等于没有。 */
+  models: Array<{ model: string; modalities: { input: string[]; output: string[] } | null }>;
   /** 抓不到时上游的原话（或我们自己那句说明）；抓到了就是 null。 */
   error: string | null;
+};
+
+/**
+ * apply 请求体里的一行：名字，加上上游这次自述的模态（没有就不带）。
+ *
+ * 模态只对**新行**有意义：表里已经有的名字原样留着，这一行不会去改它。
+ */
+export type ApplyModel = {
+  model: string;
+  modalities?: { input: string[]; output: string[] } | null;
+};
+
+/** 把勾中的型号补进清单的答复（`POST /api/v1/providers/:id/models/apply`）。 */
+export type ProviderModelApply = ProviderModelList & {
+  /** 这次真的插进去了几行。勾的全是已有的就是 0。 */
+  added: number;
 };
 
 /**

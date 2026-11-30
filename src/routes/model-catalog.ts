@@ -16,8 +16,8 @@ import { listModelsOfProviders, listProviders, type ProviderScope, type Provider
 /**
  * 账户的模型总表：`GET /api/v1/models`（签名）。
  *
- * **纯读**：`provider_models` 里有什么就是什么。上游清单只在人按下「拉取」时更新
- * （`POST /api/v1/providers/:id/models/sync`），这条路径不去问上游、也不写库——
+ * **纯读**：`provider_models` 里有什么就是什么。上游清单只在人按下「拉取」并勾选后
+ * 才更新（`POST /api/v1/providers/:id/models/apply`），这条路径不去问上游、也不写库——
  * 「看一眼总表」不该顺手改变路由用的事实，更不该把一次页面刷新变成 N 次上游请求。
  *
  * 两条规矩：

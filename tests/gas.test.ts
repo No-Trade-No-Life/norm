@@ -30,9 +30,9 @@ import {
 } from '../src/consumers';
 import { HttpError } from '../src/http';
 import {
+  applyProviderModels,
   dropProviderModel,
   forgetAffinity,
-  recordProviderModels,
   rememberAffinity,
   resolveProvider,
 } from '../src/store';
@@ -364,71 +364,70 @@ describe('D1 WITHOUT ROWID、零额外 Overhead 与集合 diff 验证', () => {
     expect(await forgetAffinity(env, address, 'fresh_hash')).toBe(0);
   });
 
-  it('recordProviderModels 按集合 diff 更新：清单未变时 0 次 D1 写，仅变更增删行', async () => {
+  it('applyProviderModels 只补缺失的行：勾的全是已有的就 0 次 D1 写', async () => {
     const db = new DatabaseSync(':memory:');
     migrate(db);
     const spy = spyD1(db);
     const env = { DB: spy.DB } as unknown as Env;
 
-    const address = 'model-diff-fixture';
+    const address = 'model-apply-fixture';
     db.prepare('INSERT INTO principals (address, created_at) VALUES (?, ?)').run(address, 1_700_000_000);
     db.prepare(
       `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'private', 1, ?)`,
     ).run('prv_m', address, 'p', 'https://api.openai.com/v1', 'sk-a…z', 'sealed', 'aes-256-gcm', 'openai-chat', 1_700_000_000);
 
-    // 首次同步：3 个模型全部写入
+    // 第一次勾三个：三条新行 + 一次 models_fetched_at
     spy.resetCounts();
-    const first = await recordProviderModels(
-      env,
-      'prv_m',
-      [{ id: 'm-a' }, { id: 'm-b' }, { id: 'm-c' }],
-      1_700_000_100,
-    );
-    expect(first).toEqual({ added: 3, removed: 0, updated: 0 });
-    expect(spy.counts().writes).toBe(2); // 1 batch INSERT + 1 UPDATE models_fetched_at
+    const first = await applyProviderModels(env, 'prv_m', [{ id: 'm-a' }, { id: 'm-b' }, { id: 'm-c' }], 1_700_000_100);
+    expect(first).toEqual({ added: 3 });
+    expect(spy.counts().writes).toBe(2);
 
-    // 清单未变再次同步：严格 0 次 D1 写
+    // 再勾同一批：一条都不插，也就不写「拉取于」
     spy.resetCounts();
-    const same = await recordProviderModels(
-      env,
-      'prv_m',
-      [{ id: 'm-c' }, { id: 'm-a' }, { id: 'm-b' }],
-      1_700_000_200,
-    );
-    expect(same).toEqual({ added: 0, removed: 0, updated: 0 });
+    const same = await applyProviderModels(env, 'prv_m', [{ id: 'm-c' }, { id: 'm-a' }, { id: 'm-b' }], 1_700_000_200);
+    expect(same).toEqual({ added: 0 });
     expect(spy.counts().writes).toBe(0);
 
-    // 下线 m-b、新增 m-d：只删 1、只插 1
+    // 上游这次只勾一个全新的名字：只插一行，旧的三行一个不删
     spy.resetCounts();
-    const changed = await recordProviderModels(
-      env,
-      'prv_m',
-      [{ id: 'm-a' }, { id: 'm-c' }, { id: 'm-d' }],
-      1_700_000_300,
-    );
-    expect(changed).toEqual({ added: 1, removed: 1, updated: 0 });
+    const changed = await applyProviderModels(env, 'prv_m', [{ id: 'm-a' }, { id: 'm-d' }], 1_700_000_300);
+    expect(changed).toEqual({ added: 1 });
+    expect(spy.counts().writes).toBe(2); // 1 行 INSERT + 1 次 models_fetched_at
+
     const stored = (
-      db.prepare('SELECT model FROM provider_models WHERE provider_id = ? ORDER BY model').all('prv_m') as Array<{
+      db.prepare('SELECT model, fetched_at FROM provider_models WHERE provider_id = ? ORDER BY model').all('prv_m') as Array<{
         model: string;
+        fetched_at: number;
       }>
-    ).map((r) => r.model);
-    expect(stored).toEqual(['m-a', 'm-c', 'm-d']);
+    );
+    expect(stored.map((row) => row.model)).toEqual(['m-a', 'm-b', 'm-c', 'm-d']);
+    // 旧行的确认时刻没被这次 apply 改掉
+    expect(stored.filter((row) => row.model !== 'm-d').every((row) => row.fetched_at === 1_700_000_100)).toBe(true);
+    expect(
+      (db.prepare('SELECT models_fetched_at FROM providers WHERE id = ?').get('prv_m') as { models_fetched_at: number })
+        .models_fetched_at,
+    ).toBe(1_700_000_300);
+
+    // 什么都没勾：一行不写，清单照旧
+    spy.resetCounts();
+    expect(await applyProviderModels(env, 'prv_m', [], 1_700_000_400)).toEqual({ added: 0 });
+    expect(spy.counts().writes).toBe(0);
   });
 
-  it('清单没变、只是上游改了模态：只 UPDATE 那一行，不删不插', async () => {
+  it('applyProviderModels 不动已有行：它带着的模态不会被上游这次的说法改写', async () => {
     const db = new DatabaseSync(':memory:');
     migrate(db);
     const spy = spyD1(db);
     const env = { DB: spy.DB } as unknown as Env;
 
-    const address = 'model-modality-fixture';
+    const address = 'model-apply-keep-fixture';
     db.prepare('INSERT INTO principals (address, created_at) VALUES (?, ?)').run(address, 1_700_000_000);
     db.prepare(
       `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'private', 1, ?)`,
     ).run(
-      'prv_mm',
+      'prv_keep',
       address,
       'p',
       'https://openrouter.ai/api/v1',
@@ -439,40 +438,32 @@ describe('D1 WITHOUT ROWID、零额外 Overhead 与集合 diff 验证', () => {
       1_700_000_000,
     );
 
-    const first = await recordProviderModels(
-      env,
-      'prv_mm',
-      [{ id: 'm', modalities: { input: ['text'], output: ['text'] } }],
-      1_700_000_100,
-    );
-    expect(first).toEqual({ added: 1, removed: 0, updated: 0 });
+    expect(
+      await applyProviderModels(
+        env,
+        'prv_keep',
+        [{ id: 'm', modalities: { input: ['text'], output: ['text'] } }],
+        1_700_000_100,
+      ),
+    ).toEqual({ added: 1 });
 
-    // 名字没变、上游改口说它也能读图：只改这一行的模态，不重插（主键与索引都不动）。
+    // 上游改口说它也能读图：名字已经有了就不再插，那一行的说法与时刻都留着。
     spy.resetCounts();
-    const changed = await recordProviderModels(
+    const again = await applyProviderModels(
       env,
-      'prv_mm',
+      'prv_keep',
       [{ id: 'm', modalities: { input: ['text', 'image'], output: ['text'] } }],
       1_700_000_200,
     );
-    expect(changed).toEqual({ added: 0, removed: 0, updated: 1 });
-    expect(spy.counts().writes).toBe(2); // 1 次 UPDATE 那一行 + 1 次 UPDATE models_fetched_at
-
-    const stored = db.prepare('SELECT modalities FROM provider_models WHERE provider_id = ?').get('prv_mm') as {
-      modalities: string | null;
-    };
-    expect(JSON.parse(stored.modalities ?? '{}')).toEqual({ input: ['text', 'image'], output: ['text'] });
-
-    // 再说同样的话：0 次写。
-    spy.resetCounts();
-    const again = await recordProviderModels(
-      env,
-      'prv_mm',
-      [{ id: 'm', modalities: { input: ['text', 'image'], output: ['text'] } }],
-      1_700_000_300,
-    );
-    expect(again).toEqual({ added: 0, removed: 0, updated: 0 });
+    expect(again).toEqual({ added: 0 });
     expect(spy.counts().writes).toBe(0);
+
+    const stored = db.prepare('SELECT modalities, fetched_at FROM provider_models WHERE provider_id = ?').get('prv_keep') as {
+      modalities: string | null;
+      fetched_at: number;
+    };
+    expect(JSON.parse(stored.modalities ?? '{}')).toEqual({ input: ['text'], output: ['text'] });
+    expect(stored.fetched_at).toBe(1_700_000_100);
   });
 
   it('纯读模式（readOnly: true）绝不「读导致写」：命中亲和沿用，未命中不写 affinities', async () => {

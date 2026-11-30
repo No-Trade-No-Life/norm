@@ -27,7 +27,7 @@ import {
   type CatalogFilters,
   type CatalogGroupBy,
 } from '../lib/model-catalog';
-import { useModelCatalog, useSyncProviderModels } from '../queries';
+import { useModelCatalog } from '../queries';
 import { PROTOCOLS, type CatalogModel, type CatalogProvider } from '../types';
 
 /** 分组轴的文案键。 */
@@ -481,59 +481,29 @@ function TrustCell({ serving, lang }: { serving: CatalogProvider[]; lang: Lang }
 }
 
 /**
- * 一条上游的清单状态：几个型号、上次拉取是什么时候，以及「拉取」。
+ * 一条上游的清单状态：几个型号、上次拉取是什么时候，以及去改它的入口。
  *
- * 拉取会整份替换这条上游的清单（手加的名字也会被删），所以按钮是先确认、再动手：
- * 一个按钮变两个，比弹一层确认框轻，也不会在已有的详情弹窗上再叠一层。
+ * 「拉取」不再是这一格里的一个动作：勾选屏、清单、增删都在那条上游自己的页面上
+ * （`/providers/:id/models`）。这里只负责把人送过去——在一个模型详情的弹窗里叠一层
+ * 上游清单的弹窗，两层的焦点与高度预算都不好交代。
  */
 function ModelState({ provider }: { provider: CatalogProvider }) {
   const { t } = useI18n();
-  const sync = useSyncProviderModels(provider.id);
-  const [confirm, setConfirm] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   if (provider.enabled === 0) return <Badge variant="outline">{t('md.up_disabled')}</Badge>;
 
-  const run = async (): Promise<void> => {
-    setConfirm(false);
-    setError(null);
-    try {
-      const result = await sync.mutateAsync(provider.id);
-      if (!result.ok) setError(result.error ?? t('md.pull_failed'));
-    } catch (caught) {
-      setError((caught as Error).message);
-    }
-  };
-
   return (
-    <span className="flex min-w-0 flex-col gap-1">
-      <span className="flex flex-wrap items-center gap-1.5">
-        <span className="text-[11px] tabular-nums">{t('md.up_models_detail', { count: provider.count })}</span>
-        <span className="text-[11px] text-muted-foreground">
-          {provider.models_fetched_at > 0
-            ? t('md.up_pulled_at', { time: when(provider.models_fetched_at) })
-            : t('md.up_never_pulled')}
-        </span>
-        {confirm ? (
-          <>
-            <Button size="sm" variant="destructive" disabled={sync.isPending} onClick={() => void run()}>
-              {t('md.pull_action')}
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => setConfirm(false)}>
-              {t('action.cancel')}
-            </Button>
-          </>
-        ) : (
-          <Button size="sm" variant="outline" disabled={sync.isPending} onClick={() => setConfirm(true)}>
-            <RotateCwIcon className={sync.isPending ? 'animate-spin' : undefined} />
-            {sync.isPending ? t('md.pulling') : t('md.pull')}
-          </Button>
-        )}
+    <span className="flex flex-wrap items-center gap-1.5">
+      <span className="text-[11px] tabular-nums">{t('md.up_models_detail', { count: provider.count })}</span>
+      <span className="text-[11px] text-muted-foreground">
+        {provider.models_fetched_at > 0
+          ? t('md.up_pulled_at', { time: when(provider.models_fetched_at) })
+          : t('md.up_never_pulled')}
       </span>
-      {confirm ? (
-        <span className="max-w-64 text-[10px] leading-snug text-muted-foreground">{t('md.pull_confirm_short')}</span>
-      ) : null}
-      {error ? <span className="max-w-64 break-words text-[10px] text-destructive">{error}</span> : null}
+      <Button size="sm" variant="outline" render={<Link to={`/providers/${provider.id}/models`} />}>
+        <RotateCwIcon />
+        {t('md.pull')}
+      </Button>
     </span>
   );
 }

@@ -1,8 +1,8 @@
 import { PlusIcon } from 'lucide-react';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 
 import { Empty, ErrorNote, PageHeader, Section, SkeletonRows } from '../components/page';
-import { ProviderModelsDialog } from '../components/provider-models-dialog';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import {
@@ -46,7 +46,6 @@ export function ProvidersPage() {
   const removeTrustedHost = useRemoveTrustedHost();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<Provider | null>(null);
-  const [modelsFor, setModelsFor] = useState<Provider | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
 
   const items = providers.data?.items ?? [];
@@ -97,7 +96,6 @@ export function ProvidersPage() {
                   canOwnPool={canOwnPool}
                   onConfirm={(value) => setConfirmId(value ? item.id : null)}
                   onEdit={() => setEditing(item)}
-                  onModels={() => setModelsFor(item)}
                   onToggleEnabled={(value) => setEnabled.mutate({ id: item.id, enabled: value })}
                   onTogglePool={(value) => setScope.mutate({ id: item.id, scope: value ? 'pool' : 'private' })}
                   onRevoke={() => {
@@ -135,8 +133,6 @@ export function ProvidersPage() {
       {/* 以 key 重挂载：换一条就重新读一次已保存的配置，不残留上一条的草稿。 */}
       {editing ? <EditProviderDialog key={editing.id} provider={editing} onClose={() => setEditing(null)} /> : null}
 
-      {/* 模型名单独一个弹窗：改动名单不该经过密钥那一屏，见 provider-models-dialog。 */}
-      {modelsFor ? <ProviderModelsDialog key={modelsFor.id} provider={modelsFor} onClose={() => setModelsFor(null)} /> : null}
     </div>
   );
 }
@@ -149,7 +145,6 @@ function ProviderRow({
   trustBusy,
   onConfirm,
   onEdit,
-  onModels,
   onToggleEnabled,
   onTogglePool,
   onRevoke,
@@ -162,7 +157,6 @@ function ProviderRow({
   trustBusy: boolean;
   onConfirm: (value: boolean) => void;
   onEdit: () => void;
-  onModels: () => void;
   onToggleEnabled: (value: boolean) => void;
   onTogglePool: (value: boolean) => void;
   onRevoke: () => void;
@@ -237,7 +231,13 @@ function ProviderRow({
       <TableCell className="text-right">
         {item.mine ? (
           <div className="flex items-center justify-end gap-1">
-            <Button variant="ghost" size="sm" className="whitespace-nowrap" onClick={onModels}>
+            {/* 清单是单独一页：几百个模型名与勾选屏不该挤在这张表的一个格子里。 */}
+            <Button
+              variant="ghost"
+              size="sm"
+              className="whitespace-nowrap"
+              render={<Link to={`/providers/${item.id}/models`} />}
+            >
               {t('pr.models_action')}
             </Button>
             <Button variant="ghost" size="sm" className="whitespace-nowrap" onClick={onEdit}>
