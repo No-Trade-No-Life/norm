@@ -552,6 +552,25 @@ export function useDeleteProviderModel() {
 }
 
 /**
+ * 批量划掉勾中的名字（清单页上的「删除选中」）。只删点名的那些，别的行一个不动。
+ *
+ * 一次请求带一整批，而不是循环打单行删除：勾二十行就是二十次往返，中途断一次还会留下
+ * 删了一半的清单。服务端把**真的删掉了哪些名字**回过来，页面上的提示才数得准。
+ */
+export function useRemoveProviderModels() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, models }: { id: string; models: string[] }) =>
+      requestJson<{ id: string; models: string[]; count: number }>({
+        path: `/api/v1/providers/${id}/models/remove`,
+        method: 'POST',
+        body: JSON.stringify({ models }),
+      }),
+    onSuccess: (_data, variables) => invalidateModels(queryClient, variables.id),
+  });
+}
+
+/**
  * 问一次上游清单（「拉取」的第一步）。**只答不写**：不 invalidate 任何东西，因为这一趟
  * 一行库都没改。答案进的是弹窗里的勾选步骤，不是表。
  *

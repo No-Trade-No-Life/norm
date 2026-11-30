@@ -32,6 +32,7 @@ import { HttpError } from '../src/http';
 import {
   applyProviderModels,
   dropProviderModel,
+  dropProviderModels,
   forgetAffinity,
   rememberAffinity,
   resolveProvider,
@@ -362,6 +363,49 @@ describe('D1 WITHOUT ROWID、零额外 Overhead 与集合 diff 验证', () => {
     expect(await dropProviderModel(env, 'prv_1', 'gpt-test')).toBe(0);
     expect(await forgetAffinity(env, address, 'fresh_hash')).toBe(1);
     expect(await forgetAffinity(env, address, 'fresh_hash')).toBe(0);
+  });
+
+  it('dropProviderModels 只删点名的那些：别的行、别的上游一行不动，空输入 0 次写', async () => {
+    const db = new DatabaseSync(':memory:');
+    migrate(db);
+    const spy = spyD1(db);
+    const env = { DB: spy.DB } as unknown as Env;
+    const now = 1_700_020_000;
+
+    const insert = db.prepare('INSERT INTO provider_models (provider_id, model, fetched_at) VALUES (?, ?, ?)');
+    for (const model of ['m-a', 'm-b', 'm-c']) insert.run('prv_b', model, now);
+    // 同名行属于另一条上游：批量删除按 (上游, 名字) 划范围，不该殃及池鱼。
+    insert.run('prv_other', 'm-a', now);
+
+    // 勾两个，其中一个点两遍：去重后只删这两行，第三条留着；一条 DELETE 就装得下
+    spy.resetCounts();
+    expect(await dropProviderModels(env, 'prv_b', ['m-a', 'm-c', 'm-a'])).toEqual(['m-a', 'm-c']);
+    expect(spy.counts().writes).toBe(1);
+
+    const left = (id: string): string[] =>
+      (db.prepare('SELECT model FROM provider_models WHERE provider_id = ? ORDER BY model').all(id) as Array<{ model: string }>)
+        .map((row) => row.model);
+    expect(left('prv_b')).toEqual(['m-b']);
+    expect(left('prv_other')).toEqual(['m-a']);
+
+    // 一个都不在表里：读一次确认，一行不写（不是「删了 0 行」的写语句）
+    spy.resetCounts();
+    expect(await dropProviderModels(env, 'prv_b', ['m-a', 'm-c'])).toEqual([]);
+    expect(spy.counts()).toEqual({ reads: 1, writes: 0 });
+
+    // 空数组 / 全空名字：连读都不做
+    spy.resetCounts();
+    expect(await dropProviderModels(env, 'prv_b', [])).toEqual([]);
+    expect(await dropProviderModels(env, 'prv_b', ['', ''])).toEqual([]);
+    expect(spy.counts()).toEqual({ reads: 0, writes: 0 });
+
+    // 超过一块（MODEL_QUERY_CHUNK = 40）：切块删，一次调用把所有名字都删掉
+    const many = Array.from({ length: 45 }, (_, index) => `bulk-${String(index).padStart(2, '0')}`);
+    for (const model of many) insert.run('prv_bulk', model, now);
+    spy.resetCounts();
+    expect((await dropProviderModels(env, 'prv_bulk', many)).length).toBe(45);
+    expect(spy.counts().writes).toBe(2); // 40 + 5 两块
+    expect(left('prv_bulk')).toEqual([]);
   });
 
   it('applyProviderModels 只补缺失的行：勾的全是已有的就 0 次 D1 写', async () => {

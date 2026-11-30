@@ -13,6 +13,7 @@ import { parseProxyUrl, proxyHintOf } from '../proxy';
 import {
   applyProviderModels,
   dropProviderModel,
+  dropProviderModels,
   findProvider,
   insertProviderModel,
   listProviderModels,
@@ -326,6 +327,41 @@ providerRoutes.post('/:id/models/apply', async (c) => {
     })),
     models_fetched_at: fresh?.models_fetched_at ?? provider.models_fetched_at,
   });
+});
+
+/** 一次 remove 最多收几个名字：与 apply 同一个上限（两千已远超任何一条真实上游）。 */
+const MAX_REMOVE_MODELS = MAX_APPLY_MODELS;
+
+/**
+ * 一次划掉勾中的那几个型号（模型页上的「删除选中」）。
+ *
+ * 只删点名的名字：清单里别的行一个不动，`models_fetched_at` 也不动。全都不在表里就
+ * `404 model_not_found`——那是「你以为删掉了，其实早就没有」，得让人知道这一趟什么都没发生，
+ * 而不是回一句「成功了」再让清单看起来没变化。
+ *
+ * 一次请求收一批，而不是让前端循环打单行删除：勾二十行就是二十次往返，中途断一次还会
+ * 留下删了一半的清单。答案里带回**真的删掉了哪些名字**，页面上的提示才数得准。
+ */
+providerRoutes.post('/:id/models/remove', async (c) => {
+  const body = await c.req.json<{ models?: unknown }>();
+  if (!Array.isArray(body.models)) fail(400, 'models_invalid', 'models 必须是数组');
+  if (body.models.length > MAX_REMOVE_MODELS) {
+    fail(400, 'models_too_many', `一次最多删除 ${MAX_REMOVE_MODELS} 个型号`);
+  }
+  const wanted: string[] = [];
+  for (const item of body.models) {
+    const parsed = normalizeModelName(item);
+    if (!parsed.ok) fail(400, 'model_invalid', parsed.message);
+    wanted.push(parsed.name);
+  }
+
+  const address = c.get('principal').address;
+  const provider = await findProvider(c.env, address, c.req.param('id'));
+  if (!provider) fail(404, 'provider_not_found', '上游提供商不存在或已撤销');
+
+  const removed = await dropProviderModels(c.env, provider.id, wanted);
+  if (removed.length === 0) fail(404, 'model_not_found', '这条上游没有勾中的这些型号');
+  return c.json({ id: provider.id, models: removed, count: removed.length });
 });
 
 /**

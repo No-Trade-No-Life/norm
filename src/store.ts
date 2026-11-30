@@ -549,6 +549,47 @@ export async function dropProviderModel(env: Env, providerId: string, model: str
   return result.meta?.rows_written ?? 0;
 }
 
+/**
+ * 批量划掉若干行：模型页上勾一批名字一次删掉。
+ *
+ * 先读一遍这条上游的清单，把「真的在表里」的那些挑出来，再把它们按 `MODEL_QUERY_CHUNK`
+ * 切块删——一个名字一个变量，SQLite 的变量上限是 100，几百个名字不该撞死在这条线上。
+ *
+ * 先读的意义与 `applyProviderModels` 相同：勾的全是不在表里的名字（比如另一处刚删过／
+ * 清单已经换了一份）时，这一读换来的是 **0 次写**。它同时让「删掉了几个」这个数字是真的，
+ * 而不是写行数——调用方要拿它告诉人这次到底动了什么。
+ *
+ * 只删点名的那几个：清单里别的行一个不动，`models_fetched_at` 也不动（它记的是「上一次
+ * 拉取」，不是「上一次改动」）。
+ */
+export async function dropProviderModels(
+  env: Env,
+  providerId: string,
+  models: readonly string[],
+): Promise<string[]> {
+  const wanted = new Set(models.filter((name) => name.length > 0));
+  if (wanted.size === 0) return [];
+
+  const existing = await env.DB.prepare('SELECT model FROM provider_models WHERE provider_id = ?')
+    .bind(providerId)
+    .all<{ model: string }>();
+  const removed = existing.results.map((row) => row.model).filter((name) => wanted.has(name));
+  if (removed.length === 0) return [];
+
+  const statements = [];
+  for (let start = 0; start < removed.length; start += MODEL_QUERY_CHUNK) {
+    const chunk = removed.slice(start, start + MODEL_QUERY_CHUNK);
+    statements.push(
+      env.DB.prepare(
+        `DELETE FROM provider_models
+          WHERE provider_id = ? AND model IN (${chunk.map(() => '?').join(', ')})`,
+      ).bind(providerId, ...chunk),
+    );
+  }
+  await env.DB.batch(statements);
+  return removed;
+}
+
 /** 忘掉一条会话的粘性：这条路选错了，下一次重挑。返回实际删掉的行数（0 或 1，WITHOUT ROWID = 1 行写）。 */
 export async function forgetAffinity(env: Env, address: string, hash: string): Promise<number> {
   const result = await env.DB.prepare('DELETE FROM affinities WHERE address = ? AND affinity_hash = ?')
