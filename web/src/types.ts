@@ -488,6 +488,14 @@ export type CatalogModel = {
     off_peak?: { input: number; cached: number; output: number };
   } | null;
   /**
+   * 计费方式：`token` 按 token、`duration` 按时长、`other` 按张 / 按字符 / 按次。
+   * `official` 为 null 时它仍可能有值——「不按 token 计价」不是「没收录」。
+   * `match` 是说出这句话的资料前缀。
+   */
+  billing: { kind: 'token' | 'duration' | 'other'; match: string } | null;
+  /** 命中的那条模型资料；null = 资料没收录这个模型名。 */
+  facts: { match: string; source: string; checked_at: string; note?: string } | null;
+  /**
    * 上游**自己声明**的输入 / 输出模态；谁都没声明就是 null——不是「只能文本」。
    * `declared` 是这一行有几条上游真的说了，少于 `providers.length` 时说明数组是并集。
    */

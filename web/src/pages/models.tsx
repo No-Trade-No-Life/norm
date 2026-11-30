@@ -12,12 +12,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { useI18n } from '../i18n';
 import type { CopyKey, Lang } from '../copy';
 import { perMillion, when } from '../lib/format';
-import { modalityLabel, modalitySetLabel, protocolLabel, trustLabel, vendorLabel } from '../lib/labels';
+import { billingLabel, modalityLabel, modalitySetLabel, protocolLabel, trustLabel, vendorLabel } from '../lib/labels';
 import {
   ALL,
   EMPTY_CATALOG_FILTERS,
   catalogFacets,
-  catalogProviderCount,
   catalogVendorCount,
   filterCatalog,
   filtered,
@@ -36,12 +35,6 @@ const GROUP_BY_KEYS: Record<CatalogGroupBy, CopyKey> = {
   input: 'md.group_input',
   output: 'md.group_output',
 };
-
-/**
- * 窄屏藏掉哪一列。上游与落点都能从模型名下面那行字与详情里查回来，
- * 而「谁有它」在模型名下面有一份文字副本——事实不能被表宽挤掉。
- */
-const HIDE_MD = 'hidden md:table-cell';
 
 /** 输出里有非文本模态：这类模型根本走不了 chat completions，值得单独标出来。 */
 const textOnly = (output: string[]): boolean => output.every((token) => token === 'text');
@@ -135,8 +128,9 @@ export function ModelsPage() {
 
   const noProvider = catalog.data !== undefined && providers.length === 0;
 
-  const showVendor = groupBy !== 'vendor';
-  const columns = showVendor ? 7 : 6;
+  // 列表只回答四件事：叫什么、谁家的、吃什么吐什么、怎么算钱。
+  // 「谁在提供它、落在信任清单内外」是逐条上游的事实，只在详情里给。
+  const columns = 5;
 
   return (
     <div className="flex flex-col gap-4">
@@ -235,7 +229,6 @@ export function ModelsPage() {
               ? t('md.counts', {
                   models: visible.length,
                   vendors: catalogVendorCount(visible),
-                  providers: catalogProviderCount(visible),
                   time: when(catalog.data.fetched_at),
                 })
               : '—'}
@@ -258,7 +251,7 @@ export function ModelsPage() {
         </div>
 
         {catalog.isPending ? (
-          <SkeletonRows rows={10} cols={showVendor ? 5 : 4} />
+          <SkeletonRows rows={10} cols={4} />
         ) : noProvider ? (
           <Empty className="border-0">
             <span>
@@ -284,11 +277,9 @@ export function ModelsPage() {
             <TableHeader>
               <TableRow>
                 <TableHead>{t('md.col_model')}</TableHead>
-                {showVendor ? <TableHead>{t('md.col_vendor')}</TableHead> : null}
+                <TableHead>{t('md.col_vendor')}</TableHead>
                 <TableHead>{t('md.col_modalities')}</TableHead>
                 <TableHead>{t('md.col_official')}</TableHead>
-                <TableHead className={HIDE_MD}>{t('md.col_providers')}</TableHead>
-                <TableHead>{t('md.col_trust')}</TableHead>
                 <TableHead className="w-8">
                   <span className="sr-only">{t('md.col_detail')}</span>
                 </TableHead>
@@ -311,14 +302,7 @@ export function ModelsPage() {
                   </TableHead>
                 </TableRow>
                 {group.models.map((model) => (
-                  <ModelRow
-                    key={model.id}
-                    model={model}
-                    serving={servingOf(model)}
-                    lang={lang}
-                    showVendor={showVendor}
-                    onOpen={() => setDetailId(model.id)}
-                  />
+                  <ModelRow key={model.id} model={model} lang={lang} onOpen={() => setDetailId(model.id)} />
                 ))}
               </TableBody>
             ))}
@@ -341,26 +325,10 @@ function groupLabel(key: string, groupBy: CatalogGroupBy, lang: Lang) {
   return groupBy === 'vendor' ? vendorLabel(key, lang) : modalitySetLabel(key, lang);
 }
 
-function ModelRow({
-  model,
-  serving,
-  lang,
-  showVendor,
-  onOpen,
-}: {
-  model: CatalogModel;
-  serving: CatalogProvider[];
-  lang: Lang;
-  showVendor: boolean;
-  onOpen: () => void;
-}) {
+function ModelRow({ model, lang, onOpen }: { model: CatalogModel; lang: Lang; onOpen: () => void }) {
   const { t } = useI18n();
-  const official = model.official;
   const modalities = model.modalities;
   const alert = modalities !== null && !textOnly(modalities.output);
-  const shown = serving.slice(0, 2);
-  const rest = serving.length - shown.length;
-  const servingText = serving.map((provider) => `${provider.label ?? '—'} · ${provider.host}`).join('\n');
 
   return (
     <TableRow
@@ -378,16 +346,10 @@ function ModelRow({
         <span className="block max-w-72 truncate font-mono text-xs md:max-w-[26rem]" title={model.id}>
           {model.id}
         </span>
-        {/* 窄屏的上游列藏起来了，这里补一份文字副本。 */}
-        <span className="mt-0.5 block truncate text-[11px] text-muted-foreground md:hidden">
-          {serving.map((provider) => provider.label ?? provider.host).join(' · ')}
-        </span>
       </TableCell>
-      {showVendor ? (
-        <TableCell className="max-w-28 truncate text-xs" title={vendorLabel(model.vendor, lang)}>
-          {vendorLabel(model.vendor, lang)}
-        </TableCell>
-      ) : null}
+      <TableCell className="max-w-28 truncate text-xs" title={vendorLabel(model.vendor, lang)}>
+        {vendorLabel(model.vendor, lang)}
+      </TableCell>
       <TableCell>
         {modalities === null ? (
           <span className="text-[11px] text-muted-foreground" title={t('md.modalities_missing_hint')}>
@@ -418,56 +380,7 @@ function ModelRow({
         )}
       </TableCell>
       <TableCell>
-        {official === null ? (
-          <span className="text-xs text-muted-foreground">{t('md.official_missing')}</span>
-        ) : (
-          // 表里只放两个最常比的数（输入 / 输出），缓存价与低谷价挂在 title 里：
-          // 这一列是锚点，不是账单。
-          <span
-            className="whitespace-nowrap font-mono text-xs tabular-nums"
-            title={[
-              t('md.official_hint', {
-                match: official.match,
-                input: perMillion(official.input),
-                cached: perMillion(official.cached),
-                output: perMillion(official.output),
-              }),
-              official.off_peak
-                ? t('md.official_off_peak', {
-                    input: perMillion(official.off_peak.input),
-                    cached: perMillion(official.off_peak.cached),
-                    output: perMillion(official.off_peak.output),
-                  })
-                : null,
-            ]
-              .filter(Boolean)
-              .join('\n')}
-          >
-            {perMillion(official.input)} / {perMillion(official.output)}
-          </span>
-        )}
-      </TableCell>
-      <TableCell className={HIDE_MD}>
-        <span className="flex flex-wrap items-center gap-1">
-          {shown.map((provider) => (
-            <Badge
-              key={provider.id}
-              variant="secondary"
-              className="max-w-36 truncate font-normal"
-              title={servingText}
-            >
-              {provider.label ?? provider.host}
-            </Badge>
-          ))}
-          {rest > 0 ? (
-            <Badge variant="outline" className="font-normal" title={servingText}>
-              +{rest}
-            </Badge>
-          ) : null}
-        </span>
-      </TableCell>
-      <TableCell>
-        <TrustCell serving={serving} lang={lang} />
+        <PriceCell model={model} lang={lang} />
       </TableCell>
       <TableCell className="text-right">
         <Button
@@ -486,21 +399,62 @@ function ModelRow({
   );
 }
 
-/** 落点：信任清单是全票、全不在，还是混合。 */
-function TrustCell({ serving, lang }: { serving: CatalogProvider[]; lang: Lang }) {
+/**
+ * 官方价，以及它**怎么算**。
+ *
+ * 价目只覆盖按 token 计费的型号；按时长 / 按张的型号没有这个数，但「怎么算钱」仍是
+ * 这一列必须回答的事——只写「未收录」会被读成「免费」。所以有价目时先给两个最常比的
+ * 数（输入 / 输出），下面一行写计费方式；没有价目时把计费方式放到主行，token 计价但
+ * 没收录价目的那一种再补一句「未收录」。
+ */
+function PriceCell({ model, lang }: { model: CatalogModel; lang: Lang }) {
   const { t } = useI18n();
-  const trusted = serving.filter((provider) => provider.trusted).length;
-  if (serving.length > 0 && trusted === serving.length) {
-    return <Badge variant="secondary">{trustLabel(true, lang)}</Badge>;
+  const official = model.official;
+  const billing = model.billing;
+
+  if (official !== null) {
+    return (
+      <span
+        className="flex flex-col gap-0.5"
+        title={[
+          t('md.official_hint', {
+            match: official.match,
+            input: perMillion(official.input),
+            cached: perMillion(official.cached),
+            output: perMillion(official.output),
+          }),
+          official.off_peak
+            ? t('md.official_off_peak', {
+                input: perMillion(official.off_peak.input),
+                cached: perMillion(official.off_peak.cached),
+                output: perMillion(official.off_peak.output),
+              })
+            : null,
+        ]
+          .filter(Boolean)
+          .join('\n')}
+      >
+        <span className="whitespace-nowrap font-mono text-xs tabular-nums">
+          {perMillion(official.input)} / {perMillion(official.output)}
+        </span>
+        <span className="text-[11px] text-muted-foreground" title={t('md.billing_hint')}>
+          {billingLabel(billing?.kind ?? 'token', lang)}
+        </span>
+      </span>
+    );
   }
-  if (trusted === 0) return <Badge variant="outline">{trustLabel(false, lang)}</Badge>;
+  if (billing === null) {
+    return <span className="text-xs text-muted-foreground">{t('md.official_missing')}</span>;
+  }
   return (
-    <Badge
-      variant="outline"
-      title={t('md.trust_mixed_hint', { trusted, off: serving.length - trusted })}
-    >
-      {t('md.trust_mixed')}
-    </Badge>
+    <span className="flex flex-col gap-0.5" title={t('md.billing_hint')}>
+      <span className="text-xs">{billingLabel(billing.kind, lang)}</span>
+      {billing.kind === 'token' ? (
+        <span className="text-[11px] text-muted-foreground" title={t('md.detail_price_none')}>
+          {t('md.official_missing')}
+        </span>
+      ) : null}
+    </span>
   );
 }
 
@@ -561,6 +515,8 @@ function ModelDetailDialog({
   const { t } = useI18n();
   const official = model?.official ?? null;
   const modalities = model?.modalities ?? null;
+  const billing = model?.billing ?? null;
+  const facts = model?.facts ?? null;
 
   return (
     <Dialog open={model !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
@@ -600,7 +556,11 @@ function ModelDetailDialog({
               </DetailTerm>
               <DetailTerm label={t('md.detail_price')}>
                 {official === null ? (
-                  <span className="text-xs text-muted-foreground">{t('md.detail_price_none')}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {billing !== null && billing.kind !== 'token'
+                      ? t('md.detail_price_basis', { kind: billingLabel(billing.kind, lang) })
+                      : t('md.detail_price_none')}
+                  </span>
                 ) : (
                   <span className="flex flex-col gap-0.5">
                     <span className="font-mono text-xs tabular-nums">
@@ -626,6 +586,20 @@ function ModelDetailDialog({
                   </span>
                 )}
               </DetailTerm>
+              <DetailTerm label={t('md.detail_billing')}>
+                {billing === null ? (
+                  <span className="text-xs text-muted-foreground">{t('md.detail_facts_none')}</span>
+                ) : (
+                  <span className="flex flex-col gap-0.5">
+                    <Badge variant="outline" className="w-fit font-normal">
+                      {billingLabel(billing.kind, lang)}
+                    </Badge>
+                    <span className="text-[11px] text-muted-foreground">
+                      {t('md.billing_match', { match: billing.match })}
+                    </span>
+                  </span>
+                )}
+              </DetailTerm>
               <DetailTerm label={t('md.detail_declared')}>
                 <span className="text-xs text-muted-foreground">
                   {modalities === null
@@ -635,6 +609,30 @@ function ModelDetailDialog({
                         total: model.providers.length,
                       })}
                 </span>
+              </DetailTerm>
+              <DetailTerm label={t('md.detail_facts')}>
+                {facts === null ? (
+                  <span className="text-xs text-muted-foreground">{t('md.detail_facts_none')}</span>
+                ) : (
+                  <span className="flex flex-col gap-0.5">
+                    <span className="text-xs">
+                      <a
+                        className="underline underline-offset-2 hover:text-foreground"
+                        href={facts.source}
+                        target="_blank"
+                        rel="noreferrer"
+                        title={facts.source}
+                      >
+                        {facts.match}
+                      </a>
+                      <span className="text-muted-foreground">
+                        {' · '}
+                        {t('md.detail_facts_checked', { date: facts.checked_at })}
+                      </span>
+                    </span>
+                    {facts.note ? <span className="text-[11px] text-muted-foreground">{facts.note}</span> : null}
+                  </span>
+                )}
               </DetailTerm>
               {model.owned_by || model.created !== undefined ? (
                 <DetailTerm label={t('md.detail_attested')}>

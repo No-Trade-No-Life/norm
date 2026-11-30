@@ -14,7 +14,7 @@ import { imageCodecFor } from './images';
 import { dialectCodecFor, type Modalities, type ModelInfo } from './codecs';
 import type { Env } from './env';
 import { decodeOauthModels } from './oauth';
-import { catalogFor } from './catalog';
+import { catalogFor, type Billing } from './catalog';
 import { ratesFor, type Rates } from './pricing';
 import { protocolFor, tariffFor, type Protocol } from './protocols';
 import { providerCredential } from './credentials';
@@ -236,6 +236,22 @@ export type CatalogModelRow = Omit<ModelInfo, 'modalities'> & {
   providers: string[];
   official: (Rates & { match: string; off_peak?: Rates }) | null;
   /**
+   * 计费方式，以及它是按哪一条资料算的。
+   *
+   * 与 `official` 分开：`official` 只回答「每百万 token 多少钱」，而按时长 / 按张计费的
+   * 型号根本没有这个数——它们需要的是「怎么算钱」。所以 `official` 为 null 时 `billing`
+   * 仍可能是 `duration` / `other`：那是「不按 token 计价」，不是「没收录」。
+   */
+  billing: { kind: Billing; match: string } | null;
+  /**
+   * 命中的那条模型资料（前缀、来源、核对日期、备注）；null = 资料没收录这个模型名。
+   *
+   * `modalities` / `billing` 只带得回「是什么」，带不回「凭什么」——详情页要能点回来源，
+   * 所以把出处一起回。上游自己声明了模态时它也照样在：那一行说的仍是「这份资料怎么描述
+   * 这个型号」，只是模态没被采用。
+   */
+  facts: { match: string; source: string; checked_at: string; note?: string } | null;
+  /**
    * 上游自述的输入 / 输出模态；**谁都没声明就是 null**，不是「只能文本」。
    *
    * `declared` 是这一行有几条上游真的说了，少于 `providers` 的条数时，`input` / `output`
@@ -299,7 +315,8 @@ function anchorOf(protocol: Protocol, model: string): CatalogModelRow['official'
  * 同一家把同一个模型列两遍（见过）不会让它在 `providers` 里出现两次。
  */
 export function mergeCatalog(entries: CatalogEntry[]): CatalogModelRow[] {
-  type Draft = Omit<CatalogModelRow, 'modalities'> & {
+  // billing / facts 是整行合并完才说得出的（要用最终价目与资料），草稿阶段先不算。
+  type Draft = Omit<CatalogModelRow, 'modalities' | 'billing' | 'facts'> & {
     input: Set<string>;
     output: Set<string>;
     /** 真的声明了模态的那几条上游 id：同一个名字被几家提供时，只算「有人说过」。 */
@@ -344,12 +361,34 @@ export function mergeCatalog(entries: CatalogEntry[]): CatalogModelRow[] {
   return [...byId.values()]
     .map(({ input, output, declaring, ...row }) => {
       const providers = [...new Set(row.providers)];
+      const entry = catalogFor(row.id);
+      // 资料出处：即使模态用的是上游答话，这一行仍要说清 Norm 资料怎么描述这个型号
+      // （计费方式、价格来源），所以不跟着模态的来源走。
+      const facts =
+        entry === null
+          ? null
+          : {
+              match: entry.match,
+              source: entry.source,
+              checked_at: entry.checked_at,
+              ...(entry.note === undefined ? {} : { note: entry.note }),
+            };
+      // 有价目就是 token 计价（价目只挂在 token 条目上）；没有价目时看资料怎么说，
+      // 资料也没收录才是「不知道」。
+      const billing =
+        row.official !== null
+          ? { kind: 'token' as const, match: row.official.match }
+          : entry === null
+            ? null
+            : { kind: entry.billing, match: entry.match };
       // 上游自己说过就以上游为准（它是这次的真实答话）；谁都没说时才由模型资料补，
       // 并标明来源与命中的前缀。资料也没收录就留 null，不按模型名猜。
       if (declaring.size > 0) {
         return {
           ...row,
           providers,
+          billing,
+          facts,
           modalities: {
             input: orderModalities(input),
             output: orderModalities(output),
@@ -358,10 +397,11 @@ export function mergeCatalog(entries: CatalogEntry[]): CatalogModelRow[] {
           },
         };
       }
-      const entry = catalogFor(row.id);
       return {
         ...row,
         providers,
+        billing,
+        facts,
         modalities:
           entry === null
             ? null

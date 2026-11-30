@@ -37,6 +37,8 @@ function model(id: string, providers: string[], input?: string[], output?: strin
     vendor: 'unknown',
     providers,
     official: null,
+    billing: null,
+    facts: null,
     modalities:
       input === undefined ? null : { input, output: output ?? ['text'], declared: providers.length },
   };

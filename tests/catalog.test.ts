@@ -10,6 +10,7 @@ const base = () => ({
   models: [
     {
       match: 'demo-model',
+      billing: 'token',
       input: ['text'],
       output: ['text'],
       price: { input: '1.00', cached: '0.10', output: '2.00' },
@@ -72,6 +73,26 @@ describe('catalog/models.json', () => {
     ).toThrow(/https/);
   });
 
+  it('计费方式必须认识，价格只能挂在按 token 计费的条目上', () => {
+    expect(
+      broken((value) => {
+        (value.models[0] as Record<string, unknown>).billing = 'per-smile';
+      }),
+    ).toThrow(/计费方式/);
+    expect(
+      broken((value) => {
+        (value.models[0] as { billing: string }).billing = 'duration';
+      }),
+    ).toThrow(/价格/);
+    // 按时长 / 其他计费的条目必须没有价格：有价就必须是 token 价，单位不能混。
+    expect(
+      parseCatalog({
+        ...base(),
+        models: [{ ...base().models[0], billing: 'duration', price: undefined }],
+      }).models[0].billing,
+    ).toBe('duration');
+  });
+
   it('价格写法与「缓存比输入贵」都拒绝', () => {
     expect(
       broken((value) => {
@@ -92,6 +113,15 @@ describe('catalogFor / 账本同源', () => {
     expect(catalogFor('gpt-5.4-mini-2026-03-17')?.match).toBe('gpt-5.4-mini');
     expect(catalogFor('gpt-5.4')?.match).toBe('gpt-5.4');
     expect(catalogFor('某种没收录的名字')).toBeNull();
+  });
+
+  it('非 token 计费的型号只收模态与计费方式，不会被塞进账本', () => {
+    const image = catalogFor('gpt-image');
+    expect(image?.billing).toBe('other');
+    expect(image?.price).toBeUndefined();
+    const asr = catalogFor('qwen3-asr');
+    expect(asr?.billing).toBe('duration');
+    expect(ratesFor('qwen3-asr').match).not.toBe('qwen3-asr');
   });
 
   it('账本读的就是这份资料的价，不存在第二张表', () => {

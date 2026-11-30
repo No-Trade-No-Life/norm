@@ -180,6 +180,37 @@ describe('mergeCatalog', () => {
  * 这条判定会删掉 `provider_models` 里的一行，所以宁可少认：把一次参数错误当成
  * 「它没有这个型号」，等于让一个坏请求把一条好上游从路由里删掉。
  */
+describe('mergeCatalog 的计费方式与资料出处', () => {
+  it('有价目的型号是 token 计价，并带回命中的价目前缀', () => {
+    const rows = mergeCatalog([
+      { provider_id: 'p', protocol: 'openai-chat', items: [{ id: 'gpt-5.4-mini' }] },
+    ]);
+    expect(rows[0].billing).toEqual({ kind: 'token', match: 'gpt-5.4-mini' });
+    expect(rows[0].facts?.match).toBe('gpt-5.4-mini');
+    expect(rows[0].facts?.source.startsWith('https://')).toBe(true);
+  });
+
+  it('只按张 / 按时长计费的型号：没有 token 价，但计费方式不是未知', () => {
+    const rows = mergeCatalog([
+      { provider_id: 'p', protocol: 'openai-chat', items: [{ id: 'gpt-image' }, { id: 'qwen3-asr' }] },
+    ]);
+    const image = rows.find((row) => row.id === 'gpt-image');
+    const asr = rows.find((row) => row.id === 'qwen3-asr');
+    expect(image?.official).toBeNull();
+    expect(image?.billing).toEqual({ kind: 'other', match: 'gpt-image' });
+    expect(asr?.official).toBeNull();
+    expect(asr?.billing).toEqual({ kind: 'duration', match: 'qwen3-asr' });
+  });
+
+  it('资料没收录的名字：计费方式与出处都是 null，不猜', () => {
+    const rows = mergeCatalog([
+      { provider_id: 'p', protocol: 'openai-chat', items: [{ id: 'unknown-exotic-model' }] },
+    ]);
+    expect(rows[0].billing).toBeNull();
+    expect(rows[0].facts).toBeNull();
+  });
+});
+
 describe('isModelNotServed', () => {
   const deepseekSaid =
     '{"message":"The supported API model names are deepseek-flash, deepseek-v4-pro, but you passed deepseek-v4.1-flash.","type":"invalid_request_error"}';

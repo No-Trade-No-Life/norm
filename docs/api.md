@@ -121,7 +121,7 @@ e2e_tps    = Σoutput_tokens / Σlatency_ms                      // 含首字，
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/v1/pricing` | 公开价目表：`{unit, default, models, protocols, gas_fee}`，单位是**纳美元 / 每百万 token** |
-| GET | `/api/v1/model-catalog` | 公开的模型资料（模态 + 官方价）：`{version, updated_at, sha256, count, models:[{match, input, output, price?, nanos?, source, checked_at, note?}]}`；价格单位是美元 / 1M token，`nanos` 是同一价目的账本单位；带 `ETag`，内容没变回 `304` |
+| GET | `/api/v1/model-catalog` | 公开的模型资料（模态 + 官方价）：`{version, updated_at, sha256, count, models:[{match, billing, input, output, price?, nanos?, source, checked_at, note?}]}`；`billing` 是 `token` / `duration` / `other`（价格只挂在 `token` 上）；价格单位是美元 / 1M token，`nanos` 是同一价目的账本单位；带 `ETag`，内容没变回 `304` |
 | GET | `/api/v1/protocols` | 协议契约：`{items:[{protocol, dialect, base_url, fields}]}`，前端据此「先选协议、再渲染字段」 |
 
 `models` 是通用平表（一个型号一个价）；`protocols` 是协议自带的定价模式——目前只有
