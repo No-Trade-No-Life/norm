@@ -6,11 +6,18 @@ import { Empty, ErrorNote, PageHeader, Section, SkeletonRows } from '../componen
 import { ProviderModelPicker } from '../components/provider-model-picker';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
+import { Checkbox } from '../components/ui/checkbox';
 import { Input } from '../components/ui/input';
 import { useI18n } from '../i18n';
 import { providerName, safeHost, when } from '../lib/format';
 import { protocolLabel } from '../lib/labels';
-import { useAddProviderModel, useDeleteProviderModel, useProviderModels, useProviders } from '../queries';
+import {
+  useAddProviderModel,
+  useDeleteProviderModel,
+  useProviderModels,
+  useProviders,
+  useRemoveProviderModels,
+} from '../queries';
 
 /** 与服务端 `src/model-names.ts` 同一个上限：这里先拦一次，人到服务端时不该再被拒。 */
 const MAX_MODEL_NAME_BYTES = 128;
@@ -35,15 +42,27 @@ export function ProviderModelsPage() {
   const models = useProviderModels(id === '' ? null : id);
   const add = useAddProviderModel();
   const remove = useDeleteProviderModel();
+  const removeMany = useRemoveProviderModels();
 
   const [pulling, setPulling] = useState(false);
   const [draft, setDraft] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // 两条错误各归各的位置：清单上的动作（删一行 / 删一批）说在清单紧上方，加一行说在
+  // 输入框紧下方。清单可能有几十行，把它们混成一条丢在页面末尾，等于要人滚动去找。
+  const [listError, setListError] = useState<string | null>(null);
+  const [addError, setAddError] = useState<string | null>(null);
+  // 勾中的名字记「勾上的那些」，不是「取消的那些」：这一页的默认状态是一行都没选
+  // （删除是破坏性动作，不该默认瞄准任何东西），勾几行就记几条，比记两百条「没勾」便宜。
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  // 删除选中要按两次：第一次只是把按钮换成「确认删除」，换完这一次选择就锁住不动。
+  const [confirming, setConfirming] = useState(false);
 
   const rows = models.data?.models ?? [];
   const names = new Set(rows.map((row) => row.model));
-  const busy = add.isPending || remove.isPending;
+  // 用清单反查一遍：清单变了（删掉了、拉取补了新行）之后，选择里不会留下已经不存在的名字。
+  const picked = rows.filter((row) => selected.has(row.model)).map((row) => row.model);
+  const allPicked = rows.length > 0 && picked.length === rows.length;
+  const busy = add.isPending || remove.isPending || removeMany.isPending;
 
   const back = (
     <Button variant="outline" size="sm" render={<Link to="/providers" />}>
@@ -73,30 +92,69 @@ export function ProviderModelsPage() {
     const name = draft.trim();
     if (name === '') return;
     if (names.has(name)) {
-      setError(t('pm.duplicate'));
+      setAddError(t('pm.duplicate'));
       return;
     }
     if (encoder.encode(name).byteLength > MAX_MODEL_NAME_BYTES) {
-      setError(t('pm.too_long', { bytes: MAX_MODEL_NAME_BYTES }));
+      setAddError(t('pm.too_long', { bytes: MAX_MODEL_NAME_BYTES }));
       return;
     }
-    setError(null);
+    setAddError(null);
     setNotice(null);
     try {
       await add.mutateAsync({ id: provider.id, model: name });
       setDraft('');
     } catch (caught) {
-      setError((caught as Error).message);
+      setAddError((caught as Error).message);
     }
   };
 
   const drop = async (model: string): Promise<void> => {
-    setError(null);
+    setListError(null);
     setNotice(null);
     try {
       await remove.mutateAsync({ id: provider.id, model });
+      // 单行删除与勾选共用同一个选择集合：删掉的那一行如果正被勾着，勾也一起消失，
+      // 否则「删除选中 3」里会有一行早已不存在。
+      setSelected((current) => {
+        if (!current.has(model)) return current;
+        const next = new Set(current);
+        next.delete(model);
+        return next;
+      });
     } catch (caught) {
-      setError((caught as Error).message);
+      setListError((caught as Error).message);
+    }
+  };
+
+  /**
+   * 勾/取消勾一行。改选就撤掉上一次那声「确认」：那句话指的是刚才那一批名字，
+   * 现在这批已经不是那批了。
+   */
+  const toggleRow = (model: string): void => {
+    setConfirming(false);
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(model)) next.delete(model);
+      else next.add(model);
+      return next;
+    });
+  };
+
+  /** 删掉勾中的那一批。一次请求带一整批：勾二十行不该变成二十次往返。 */
+  const dropPicked = async (): Promise<void> => {
+    if (picked.length === 0) return;
+    const batch = picked;
+    setListError(null);
+    setNotice(null);
+    try {
+      const result = await removeMany.mutateAsync({ id: provider.id, models: batch });
+      setSelected(new Set());
+      setConfirming(false);
+      setNotice(t('mp.removed', { count: result.count }));
+    } catch (caught) {
+      setConfirming(false);
+      setListError((caught as Error).message);
     }
   };
 
@@ -149,8 +207,10 @@ export function ProviderModelsPage() {
               size="sm"
               disabled={busy || pulling}
               onClick={() => {
-                setError(null);
+                setListError(null);
+                setAddError(null);
                 setNotice(null);
+                setConfirming(false);
                 setPulling(true);
               }}
             >
@@ -171,37 +231,121 @@ export function ProviderModelsPage() {
           </div>
         ) : (
           <>
+            {/*
+              选择工具条钉在清单最上面：清单可能有几十行，删除的确认与结果必须落在人正在
+              看的地方，不能跟着列表末尾沉到屏幕外。删一行的按钮留在行内，这里只管一批。
+            */}
+            {provider.mine && rows.length > 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy || allPicked}
+                    onClick={() => {
+                      setConfirming(false);
+                      setSelected(new Set(rows.map((row) => row.model)));
+                    }}
+                  >
+                    {t('mp.select_all')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy || picked.length === 0}
+                    onClick={() => {
+                      setConfirming(false);
+                      setSelected(new Set());
+                    }}
+                  >
+                    {t('mp.select_none')}
+                  </Button>
+                  <span className="pl-1 text-[11px] text-muted-foreground tabular-nums">
+                    {t('mp.selected_count', { count: picked.length, total: rows.length })}
+                  </span>
+                </div>
+                {confirming && picked.length > 0 ? (
+                  <div className="flex items-center gap-1.5">
+                    <Button size="sm" variant="ghost" disabled={removeMany.isPending} onClick={() => setConfirming(false)}>
+                      {t('action.cancel')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      disabled={removeMany.isPending}
+                      onClick={() => void dropPicked()}
+                    >
+                      <Trash2Icon />
+                      {removeMany.isPending
+                        ? t('mp.removing')
+                        : t('mp.remove_confirm', { count: picked.length })}
+                    </Button>
+                  </div>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    disabled={busy || picked.length === 0}
+                    onClick={() => setConfirming(true)}
+                  >
+                    <Trash2Icon />
+                    {t('mp.remove_selected', { count: picked.length })}
+                  </Button>
+                )}
+              </div>
+            ) : null}
+
             {notice ? <p className="px-3 pt-2.5 text-[11px] text-muted-foreground">{notice}</p> : null}
+            {listError ? (
+              <div className="px-3 pt-2.5">
+                <ErrorNote message={listError} />
+              </div>
+            ) : null}
+
             {rows.length === 0 ? (
               <p className="px-3 py-8 text-center text-xs text-muted-foreground">{t('pm.empty')}</p>
             ) : (
               <ul className="divide-y divide-border">
-                {rows.map((row) => (
-                  <li key={row.model} className="group flex items-center gap-2 px-3 py-2">
-                    <span className="min-w-0 flex-1 truncate font-mono text-xs" title={row.model}>
-                      {row.model}
-                    </span>
-                    {row.modalities === null ? (
-                      <span className="shrink-0 text-[10px] text-muted-foreground">{t('mp.modalities_unknown')}</span>
-                    ) : (
-                      <span className="shrink-0 text-[10px] text-muted-foreground">
-                        {row.modalities.input.join('+') || '—'} → {row.modalities.output.join('+') || '—'}
-                      </span>
-                    )}
-                    <span className="w-28 shrink-0 text-right text-[10px] text-muted-foreground tabular-nums">
-                      {when(row.fetched_at)}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={busy || !provider.mine}
-                      className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-destructive disabled:opacity-40"
-                      aria-label={t('pm.remove', { name: row.model })}
-                      onClick={() => void drop(row.model)}
+                {rows.map((row) => {
+                  const checked = picked.includes(row.model);
+                  return (
+                    <li
+                      key={row.model}
+                      className={checked ? 'group flex items-center gap-2 bg-muted/40 px-3 py-2' : 'group flex items-center gap-2 px-3 py-2'}
                     >
-                      <Trash2Icon className="size-3.5" />
-                    </button>
-                  </li>
-                ))}
+                      {provider.mine ? (
+                        <Checkbox
+                          checked={checked}
+                          disabled={busy}
+                          aria-label={t('mp.select_row', { name: row.model })}
+                          onCheckedChange={() => toggleRow(row.model)}
+                        />
+                      ) : null}
+                      <span className="min-w-0 flex-1 truncate font-mono text-xs" title={row.model}>
+                        {row.model}
+                      </span>
+                      {row.modalities === null ? (
+                        <span className="shrink-0 text-[10px] text-muted-foreground">{t('mp.modalities_unknown')}</span>
+                      ) : (
+                        <span className="shrink-0 text-[10px] text-muted-foreground">
+                          {row.modalities.input.join('+') || '—'} → {row.modalities.output.join('+') || '—'}
+                        </span>
+                      )}
+                      <span className="w-28 shrink-0 text-right text-[10px] text-muted-foreground tabular-nums">
+                        {when(row.fetched_at)}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={busy || !provider.mine}
+                        className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-destructive disabled:opacity-40"
+                        aria-label={t('pm.remove', { name: row.model })}
+                        onClick={() => void drop(row.model)}
+                      >
+                        <Trash2Icon className="size-3.5" />
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             )}
 
@@ -228,12 +372,7 @@ export function ProviderModelsPage() {
                 <p className="text-[11px] leading-relaxed text-muted-foreground">
                   {t('pm.add_hint', { bytes: MAX_MODEL_NAME_BYTES })}
                 </p>
-              </div>
-            ) : null}
-
-            {error ? (
-              <div className="px-3 pb-3">
-                <ErrorNote message={error} />
+                {addError ? <ErrorNote message={addError} /> : null}
               </div>
             ) : null}
           </>

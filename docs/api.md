@@ -142,6 +142,7 @@ e2e_tps    = Σoutput_tokens / Σlatency_ms                      // 含首字，
 | DELETE | `/api/v1/providers/:id/models/{model}` | 手动删一行（不在清单里 → `404 model_not_found`） |
 | POST | `/api/v1/providers/:id/models/probe` | 现在就问一次上游，**只答不写**：`{ok, models:[{model, modalities}], error}` |
 | POST | `/api/v1/providers/:id/models/apply` | `{models:[{model, modalities?}]}`，把勾中的那几个**补进**清单（已有的不动），答 `{id, added, models, models_fetched_at}` |
+| POST | `/api/v1/providers/:id/models/remove` | `{models:[string]}`，**删掉**点名的那些（别的行不动），答 `{id, models, count}`；全都不在清单里 → `404 model_not_found` |
 | DELETE | `/api/v1/providers/:id` | 撤销 |
 
 基址从哪来由**协议**决定（见 `GET /api/v1/protocols` 的 `base_url` / `fields`）：四条通用方言
@@ -215,6 +216,7 @@ e2e_tps    = Σoutput_tokens / Σlatency_ms                      // 含首字，
 | 拉取 | `POST …/models/probe` → `POST …/models/apply` | 先只问一次上游（不写库），人在弹窗里勾选，勾中的那几个再补进表里。**只补缺失的行**：已有的名字连模态带时刻原样留着；这次没勾的名字不会被删。抓不到时表里一行不动 |
 | 加一行 | `POST /api/v1/providers/:id/models` | `{"model": "gpt-4o-mini"}`；去首尾空白，单个名字 UTF-8 不超过 128 字节，不接受控制字符（否则 `400 model_invalid`） |
 | 删一行 | `DELETE /api/v1/providers/:id/models/{model}` | 名字里可能带斜杠，整段作为路径最后一段 |
+| 删一批 | `POST /api/v1/providers/:id/models/remove` | `{"models": ["gpt-4o-mini", "gpt-4o"]}`，一次划掉点名的那些；只删点名的行，别的行与 `models_fetched_at` 都不动 |
 
 **没有自动探测**：新建、编辑上游、打开模型总表都不会去打上游的 `/models`。页面上的
 「拉取」是唯一的批量更新动作，而且它分两步：`probe` 只问不写，`apply` 只写人勾中的那几个。
