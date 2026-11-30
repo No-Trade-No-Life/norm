@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "updated_at": "2026-11-30",
   "models": [
     {
@@ -25,14 +25,9 @@
       "output": [
         "text"
       ],
-      "price": {
-        "input": "3.00",
-        "cached": "0.30",
-        "output": "15.00"
-      },
       "source": "https://platform.claude.com/docs/en/about-claude/pricing",
       "checked_at": "2026-11-30",
-      "note": "未单独收录的 Claude 型号按此上界。"
+      "note": "通配条目只补模态，不挂价：Claude 家族内价差大（$0.25–$15 输入），逐个型号收录，不用一个数代表全家。"
     },
     {
       "match": "claude-3-5-haiku",
@@ -82,7 +77,7 @@
       ],
       "price": {
         "input": "10.00",
-        "cached": "0.25",
+        "cached": "1.00",
         "output": "50.00"
       },
       "source": "https://platform.claude.com/docs/en/about-claude/pricing",
@@ -141,10 +136,29 @@
       },
       "source": "https://platform.claude.com/docs/en/about-claude/pricing",
       "checked_at": "2026-11-30",
-      "note": "Input ≤100K；超过 100K 为 $0.50/$2.50。"
+      "note": "≤100K：$0.10 / $0.50，缓存读 $0.01；>100K：$0.50 / $2.50，缓存读 $0.05；缓存写 $0.125 / $0.625。"
     },
     {
       "match": "claude-opus-4",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "15.00",
+        "cached": "1.50",
+        "output": "75.00"
+      },
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "checked_at": "2026-11-30",
+      "note": "Opus 4 / 4.1 为 $15 / $75（已退役，仅 Google 托管端）；Opus 4.5–4.8 见更具体条目 $5 / $25。"
+    },
+    {
+      "match": "claude-opus-4-5",
       "billing": "token",
       "input": [
         "text",
@@ -159,7 +173,65 @@
         "output": "25.00"
       },
       "source": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-11-30",
+      "note": "Opus 4.5 系列价 $5 / $25；Opus 4 / 4.1 为 $15 / $75（已退役）。"
+    },
+    {
+      "match": "claude-opus-4-6",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "5.00",
+        "cached": "0.50",
+        "output": "25.00"
+      },
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "checked_at": "2026-11-30",
+      "note": "Opus 4.5 系列价 $5 / $25；Opus 4 / 4.1 为 $15 / $75（已退役）。"
+    },
+    {
+      "match": "claude-opus-4-7",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "5.00",
+        "cached": "0.50",
+        "output": "25.00"
+      },
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "checked_at": "2026-11-30",
+      "note": "Opus 4.5 系列价 $5 / $25；Opus 4 / 4.1 为 $15 / $75（已退役）。"
+    },
+    {
+      "match": "claude-opus-4-8",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "5.00",
+        "cached": "0.50",
+        "output": "25.00"
+      },
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "checked_at": "2026-11-30",
+      "note": "Opus 4.5 系列价 $5 / $25；Opus 4 / 4.1 为 $15 / $75（已退役）。"
     },
     {
       "match": "claude-opus-5",
@@ -226,12 +298,13 @@
         "text"
       ],
       "price": {
-        "input": "3.00",
-        "cached": "0.30",
-        "output": "15.00"
+        "input": "2.00",
+        "cached": "0.20",
+        "output": "10.00"
       },
       "source": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-11-30",
+      "note": "$2 / $10 是现行标准价；原定 2026-09-01 的 $3 / $15 涨价已取消。"
     },
     {
       "match": "claude-sonnet-5.5",
@@ -312,13 +385,9 @@
       "output": [
         "text"
       ],
-      "price": {
-        "input": "0.27",
-        "cached": "0.027",
-        "output": "0.41"
-      },
       "source": "https://api-docs.deepseek.com/quick_start/pricing",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-11-30",
+      "note": "官方价目页已下架该型号；没有可核对的现价，不保留旧数字。"
     },
     {
       "match": "deepseek-v4-flash",
@@ -362,12 +431,12 @@
       ],
       "price": {
         "input": "0.30",
-        "cached": "0.003",
+        "cached": "0.006",
         "output": "1.20"
       },
       "source": "https://api-docs.deepseek.com/quick_start/pricing",
       "checked_at": "2026-11-30",
-      "note": "高峰价；低谷减半（$0.15/$0.60）。"
+      "note": "高峰价 $0.30 / $1.20 / 缓存命中 $0.006；低峰 $0.15 / $0.60 / 缓存 $0.003。"
     },
     {
       "match": "doubao-seed",
@@ -457,14 +526,9 @@
       "output": [
         "text"
       ],
-      "price": {
-        "input": "0.30",
-        "cached": "0.075",
-        "output": "2.50"
-      },
       "source": "https://ai.google.dev/gemini-api/docs/pricing",
       "checked_at": "2026-11-30",
-      "note": "未单独收录的 Gemini 型号按此上界。"
+      "note": "通配条目只补模态，不挂价：Gemini 家族内价差大（$0.10–$4 输入），逐个型号收录。"
     },
     {
       "match": "gemini-2.5-flash",
@@ -480,11 +544,12 @@
       ],
       "price": {
         "input": "0.30",
-        "cached": "0.075",
+        "cached": "0.03",
         "output": "2.50"
       },
       "source": "https://ai.google.dev/gemini-api/docs/pricing",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-11-30",
+      "note": "文本 / 图像 / 视频输入 $0.30、音频 $1.00；缓存 $0.03（音频 $0.10）；输出 $2.50。"
     },
     {
       "match": "gemini-2.5-flash-lite",
@@ -500,11 +565,12 @@
       ],
       "price": {
         "input": "0.10",
-        "cached": "0.025",
+        "cached": "0.01",
         "output": "0.40"
       },
       "source": "https://ai.google.dev/gemini-api/docs/pricing",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-11-30",
+      "note": "文本 / 图像 / 视频输入 $0.10、音频 $0.30；缓存 $0.01（音频 $0.03）；输出 $0.40。"
     },
     {
       "match": "gemini-2.5-pro",
@@ -560,13 +626,13 @@
         "text"
       ],
       "price": {
-        "input": "0.75",
-        "cached": "0.075",
-        "output": "3.75"
+        "input": "1.50",
+        "cached": "0.15",
+        "output": "7.50"
       },
       "source": "https://ai.google.dev/gemini-api/docs/pricing",
       "checked_at": "2026-11-30",
-      "note": "2026-12-31 前为推广价，之后 $1.50/$7.50。"
+      "note": "标准价 $1.50 / $7.50 / 缓存 $0.15；2026-12-31 前促销 $0.75 / $3.75 / $0.075。"
     },
     {
       "match": "gemini-3.7-flash",
@@ -580,14 +646,9 @@
       "output": [
         "text"
       ],
-      "price": {
-        "input": "0.75",
-        "cached": "0.075",
-        "output": "3.75"
-      },
       "source": "https://ai.google.dev/gemini-api/docs/pricing",
       "checked_at": "2026-11-30",
-      "note": "2026-12-31 前为推广价，之后 $1.50/$7.50。"
+      "note": "官方价目页没有这个型号；只收模态与计费方式，不挂一个对不上的价。"
     },
     {
       "match": "gemini-3.8-flash",
@@ -602,13 +663,13 @@
         "text"
       ],
       "price": {
-        "input": "0.75",
-        "cached": "0.075",
-        "output": "3.75"
+        "input": "1.50",
+        "cached": "0.15",
+        "output": "7.50"
       },
       "source": "https://ai.google.dev/gemini-api/docs/pricing",
       "checked_at": "2026-11-30",
-      "note": "2026-12-31 前为推广价，之后 $1.50/$7.50。"
+      "note": "标准价 $1.50 / $7.50 / 缓存 $0.15；2026-12-31 前促销 $0.75 / $3.75 / $0.075。"
     },
     {
       "match": "gemini-4-argon",
@@ -623,13 +684,13 @@
         "text"
       ],
       "price": {
-        "input": "2.00",
-        "cached": "0.10",
-        "output": "10.00"
+        "input": "4.00",
+        "cached": "0.20",
+        "output": "20.00"
       },
       "source": "https://ai.google.dev/gemini-api/docs/pricing",
       "checked_at": "2026-11-30",
-      "note": "2026-11-30 前推广价；12-01 起 $4.00/$20.00。"
+      "note": "标准价 $4 / $20 / 缓存 $0.20；2026-11-30 前促销价 $2 / $10 / $0.10 已到期。"
     },
     {
       "match": "gemini-4-carbon",
@@ -644,13 +705,13 @@
         "text"
       ],
       "price": {
-        "input": "2.00",
-        "cached": "0.10",
-        "output": "10.00"
+        "input": "4.00",
+        "cached": "0.20",
+        "output": "20.00"
       },
       "source": "https://ai.google.dev/gemini-api/docs/pricing",
       "checked_at": "2026-11-30",
-      "note": "2026-11-30 前推广价；12-01 起 $4.00/$20.00。"
+      "note": "标准价 $4 / $20 / 缓存 $0.20；2026-11-30 前促销价 $2 / $10 / $0.10 已到期。"
     },
     {
       "match": "gemini-4-hydrogen",
@@ -864,12 +925,12 @@
       ],
       "price": {
         "input": "0.15",
-        "cached": "0.15",
+        "cached": "0.03",
         "output": "0.50"
       },
       "source": "https://docs.z.ai/guides/overview/pricing",
       "checked_at": "2026-11-30",
-      "note": "官方未单列缓存价，缓存按输入价计。"
+      "note": "官方单列缓存输入 $0.03。"
     },
     {
       "match": "glm-5.3-flashx",
@@ -881,13 +942,13 @@
         "text"
       ],
       "price": {
-        "input": "0.08",
-        "cached": "0.08",
-        "output": "0.30"
+        "input": "0.37",
+        "cached": "0.075",
+        "output": "1.25"
       },
       "source": "https://docs.z.ai/guides/overview/pricing",
       "checked_at": "2026-11-30",
-      "note": "官方未单列缓存价，缓存按输入价计。"
+      "note": "官方价 $0.37 / $1.25，缓存输入 $0.075。"
     },
     {
       "match": "glm-5.3-prime",
@@ -1075,7 +1136,7 @@
       },
       "source": "https://developers.openai.com/api/docs/pricing",
       "checked_at": "2026-11-30",
-      "note": "官方未单列缓存价，缓存按输入价计，宁高估。"
+      "note": "官方未提供缓存价（表中为 -）；缓存价按输入价上估。"
     },
     {
       "match": "gpt-5.4",
@@ -1148,7 +1209,7 @@
       },
       "source": "https://developers.openai.com/api/docs/pricing",
       "checked_at": "2026-11-30",
-      "note": "官方未单列缓存价，缓存按输入价计，宁高估。"
+      "note": "官方未提供缓存价（表中为 -）；缓存价按输入价上估。长上下文档 $60 / $270。"
     },
     {
       "match": "gpt-5.5",
@@ -1193,12 +1254,12 @@
       ],
       "price": {
         "input": "10.00",
-        "cached": "10.00",
+        "cached": "1.00",
         "output": "50.00"
       },
       "source": "https://developers.openai.com/api/docs/pricing",
       "checked_at": "2026-11-30",
-      "note": "官方未单列缓存价，缓存按输入价计，宁高估。"
+      "note": "标准档 $10 / $50 / 缓存 $1.00；长上下文档 $20 / $75 / 缓存 $2.00。"
     },
     {
       "match": "gpt-6-luna",
@@ -1302,11 +1363,12 @@
       ],
       "price": {
         "input": "1.25",
-        "cached": "0.25",
+        "cached": "0.20",
         "output": "2.50"
       },
       "source": "https://docs.x.ai/docs/models",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-11-30",
+      "note": "<200K 提示：$1.25 / $2.50 / 缓存 $0.20；≥200K：$2.50 / $5.00 / 缓存 $0.40。"
     },
     {
       "match": "grok-4.5",
@@ -1592,12 +1654,12 @@
       ],
       "price": {
         "input": "0.30",
-        "cached": "0.30",
+        "cached": "0.03",
         "output": "1.20"
       },
       "source": "https://platform.minimaxi.com/document/Price",
       "checked_at": "2026-11-30",
-      "note": "官方未单列缓存价，缓存按输入价计。"
+      "note": "官网现价目页已下架；按旧表 ¥2.1 / ¥8.4 / ¥0.21 每百万折 $0.30 / $1.20 / 缓存 $0.03。"
     },
     {
       "match": "minimax-m3",
@@ -1611,12 +1673,12 @@
       ],
       "price": {
         "input": "0.30",
-        "cached": "0.30",
+        "cached": "0.06",
         "output": "1.20"
       },
       "source": "https://platform.minimaxi.com/document/Price",
       "checked_at": "2026-11-30",
-      "note": "官方未单列缓存价，缓存按输入价计。"
+      "note": "≤512K 输入永久五折：$0.30 / $1.20；缓存命中 $0.06。"
     },
     {
       "match": "mistral-large",
@@ -1805,12 +1867,12 @@
       ],
       "price": {
         "input": "2.50",
-        "cached": "2.50",
+        "cached": "0.56",
         "output": "7.50"
       },
       "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
       "checked_at": "2026-11-30",
-      "note": "官方未单列缓存价，缓存按输入价计。"
+      "note": "新加坡国际站 $2.50 / $7.50；缓存命中 ¥3.7472/1M ÷ 6.708 = $0.56。"
     },
     {
       "match": "qwen3.7-plus",
@@ -1850,12 +1912,12 @@
       ],
       "price": {
         "input": "0.15",
-        "cached": "0.15",
+        "cached": "0.017",
         "output": "0.47"
       },
       "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
       "checked_at": "2026-11-30",
-      "note": "官方未单列缓存价，缓存按输入价计。"
+      "note": "新加坡国际站 $0.15 / $0.47；缓存命中 ¥0.117/1M ÷ 6.708 = $0.017。"
     },
     {
       "match": "qwen3.8-max",
@@ -1869,12 +1931,12 @@
       ],
       "price": {
         "input": "2.00",
-        "cached": "2.00",
+        "cached": "0.28",
         "output": "6.00"
       },
       "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
       "checked_at": "2026-11-30",
-      "note": "官方未单列缓存价，缓存按输入价计。"
+      "note": "新加坡国际站 $2 / $6；缓存命中 ¥1.874/1M ÷ 6.708 = $0.28。"
     },
     {
       "match": "qwen3.8-omni-flash",
