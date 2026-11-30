@@ -67,13 +67,13 @@ function isNonceOrMempoolError(msg: string): boolean {
 export class BaseRelayerDO {
   private readonly state: DurableObjectState;
   private readonly env: Env;
-  private readonly rpcFactory: (url: string) => BaseRpcClient;
+  private readonly rpcFactory: (url: string | string[]) => BaseRpcClient;
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(
     state: DurableObjectState,
     env: Env,
-    rpcFactory: (url: string) => BaseRpcClient = (url) => new BaseRpcClient(url),
+    rpcFactory: (url: string | string[]) => BaseRpcClient = (url) => new BaseRpcClient(url),
   ) {
     this.state = state;
     this.env = env;
@@ -115,7 +115,7 @@ export class BaseRelayerDO {
         return Response.json({ enabled: false, relayer_address: null, eth_balance_wei: null });
       }
       const relayerAddress = evmAddressFromPrivateKey(key);
-      const rpc = this.rpcFactory(cfg.rpcUrl);
+      const rpc = this.rpcFactory(cfg.rpcUrls);
       const [ethBalance, nextNonce] = await Promise.all([
         rpc.getEthBalance(relayerAddress).catch(() => null),
         this.state.storage.get<string>(NONCE_STORAGE_KEY),
@@ -272,7 +272,7 @@ export class BaseRelayerDO {
       return { status: row.status, tx_hash: row.tx_hash, last_error: 'relayer_not_configured' };
     }
 
-    const rpc = this.rpcFactory(cfg.rpcUrl);
+    const rpc = this.rpcFactory(cfg.rpcUrls);
 
     try {
       // 1. 先检查链上支票是否已兑付（无论由本中继还是用户自领，都幂等标为 confirmed）。
@@ -400,7 +400,7 @@ export class BaseRelayerDO {
     const addresses = await this.selectUnsweptAddresses(0n);
     if (addresses.length === 0) return { swept_count: 0, tx_hash: null };
 
-    const rpc = this.rpcFactory(cfg.rpcUrl);
+    const rpc = this.rpcFactory(cfg.rpcUrls);
     try {
       const pubkeys = addresses.map((addr) => normAddressToBytes32(addr));
       const calldata = encodeSweepBatchCall(pubkeys);

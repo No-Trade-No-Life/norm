@@ -47,7 +47,7 @@ vaultPublicRoutes.get('/reserve', async (c) => {
     getReserveSnapshot(c.env),
     listPublicGasWithdrawals(c.env, 20),
     cfg.enabled && cfg.vaultAddress
-      ? new BaseRpcClient(cfg.rpcUrl)
+      ? new BaseRpcClient(cfg.rpcUrls)
           .getErc20Balance(cfg.usdcAddress, cfg.vaultAddress, 'latest')
           .catch(() => null)
       : Promise.resolve(null),
