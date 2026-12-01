@@ -83,8 +83,8 @@
     "BASE_CCTP_TOKEN_MESSENGER_ADDRESS": "0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d",
     "BASE_CCTP_MESSAGE_TRANSMITTER_ADDRESS": "0x81D40F21F12A8F0E3252Bccb954D722d4c464B64",
     "BASE_CCTP_ROUTER_ADDRESS": "0x807B51E26aac32ff7243DD803492F188c072861e",
-    // 多链同址统一 EVM 充值路由（NormDepositRouter，各链通过 0x4e59... 确定性部署到同一地址；留空时维持旧 Base 单链地址）：
-    "DEPOSIT_ROUTER_ADDRESS": "",
+    // 多链同址统一 EVM 充值路由（NormDepositRouter，Base / Arbitrum / OP / Polygon 四链确定性同址，部署记录见 docs/vault.md 第 7 节）：
+    "DEPOSIT_ROUTER_ADDRESS": "0x8601f9C5a12C658ac6aBe7fB1c3D37bfbc6CFAca",
     "DEPOSIT_SWEEPER_INIT_CODE_HASH": "0x80bd2bb51c83921cc009a64568d42df6ed59b609b7bbc08a75bc3b00345c790a",
     "DEPOSIT_ENABLED_RAILS": "evm-base-usdc,arb-usdc,op-usdc,polygon-usdc",
     // 有权发起「提取站点实收 Gas 费」的地址（受守恒式严格限制，绝不挪用用户余额，且公开记账）。

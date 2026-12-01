@@ -375,9 +375,9 @@ export const UNIFIED_DEPOSIT_RAILS: readonly UnifiedDepositRailSpec[] = [
     confirmationTag: 'finalized',
     isBase: false,
     defaultRpcUrls: [
-      'https://polygon-bor-rpc.publicnode.com',
       'https://polygon.drpc.org',
       'https://1rpc.io/matic',
+      'https://polygon-bor-rpc.publicnode.com',
     ],
   },
 ] as const;
