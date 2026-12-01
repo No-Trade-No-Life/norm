@@ -79,9 +79,9 @@
     "BASE_SWEEPER_INIT_CODE_HASH": "0xbdea7cd588d706c5cfcf366e457503599c51accdc45c8e223c20ec2387e6aa77",
     "BASE_WITHDRAW_SIGNER_ADDRESS": "0x4D0844c9f52523c6b8C0867fEB17C5f55C11A22C",
     "BASE_EXPLORER_URL": "https://basescan.org",
-    // Circle CCTP v2 跨链提现路由（部署在 Base，复用上述 NormVault；留空时仅启用 Base 直提，部署 NormCctpRouter 后填入地址即激活）：
+    // Circle CCTP v2 跨链提现路由（部署在 Base，复用上述 NormVault，部署记录见 docs/vault.md 第 7 节）：
     "BASE_CCTP_TOKEN_MESSENGER_ADDRESS": "0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d",
-    "BASE_CCTP_ROUTER_ADDRESS": "",
+    "BASE_CCTP_ROUTER_ADDRESS": "0x807B51E26aac32ff7243DD803492F188c072861e",
     // 有权发起「提取站点实收 Gas 费」的地址（受守恒式严格限制，绝不挪用用户余额，且公开记账）。
     "GAS_TREASURY_ADDRESSES": "75A9RSbK1rvZUQ1ZA8Wp247AwutTJhUdTJ9dt77YtkY5",
     // 可信发布证明：CI 在 deploy 时用 --var 覆盖，公开在 /api/v1/attestation。
