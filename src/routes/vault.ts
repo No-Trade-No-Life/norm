@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import type { Identity } from '../auth';
+import { listPublicWithdrawalRails } from '../cctp';
 import { baseVaultConfig, canWithdrawGas, type Env } from '../env';
 import { BaseRpcClient, normAddressToBytes32 } from '../evm';
 import { fail } from '../http';
@@ -18,6 +19,7 @@ import {
   getReserveSnapshot,
   listPublicGasWithdrawals,
   listUserWithdrawals,
+  quoteCctpWithdrawal,
   refreshUserWithdrawal,
   syncBaseDeposit,
 } from '../vault';
@@ -65,6 +67,10 @@ vaultPublicRoutes.get('/reserve', async (c) => {
       explorer_url: cfg.explorerUrl,
       withdraw_signing_enabled: cfg.withdrawSigningEnabled,
       relay_enabled: cfg.relayEnabled,
+      cctp_enabled: cfg.cctpEnabled,
+      cctp_router_address: cfg.cctpRouterAddress,
+      cctp_token_messenger_address: cfg.cctpTokenMessengerAddress,
+      withdrawal_rails: listPublicWithdrawalRails(cfg),
       relay_fee_nanos: RELAY_FEE_NANOS,
       min_relay_withdraw_nanos: MIN_RELAY_WITHDRAW_NANOS,
       min_self_withdraw_nanos: MIN_SELF_WITHDRAW_NANOS,
@@ -81,6 +87,19 @@ vaultPublicRoutes.get('/reserve', async (c) => {
     200,
     { 'Cache-Control': 'no-store' },
   );
+});
+
+/** 公开实时查询 CCTP v2 跨链提现费用报价（只读、0 D1 写入、透明透传 Circle Iris 费率）。 */
+vaultPublicRoutes.get('/cctp-quote', async (c) => {
+  const rail = c.req.query('rail');
+  const amountRaw = c.req.query('amount_nanos');
+  const mode = c.req.query('mode');
+  const quote = await quoteCctpWithdrawal(c.env, {
+    rail,
+    amount_nanos: amountRaw ? Number(amountRaw) : undefined,
+    mode: mode || undefined,
+  });
+  return c.json(quote, 200, { 'Cache-Control': 'no-store' });
 });
 
 /**
@@ -119,6 +138,10 @@ vaultSignedRoutes.get('/', async (c) => {
     explorer_url: cfg.explorerUrl,
     withdraw_signing_enabled: cfg.withdrawSigningEnabled,
     relay_enabled: cfg.relayEnabled,
+    cctp_enabled: cfg.cctpEnabled,
+    cctp_router_address: cfg.cctpRouterAddress,
+    cctp_token_messenger_address: cfg.cctpTokenMessengerAddress,
+    withdrawal_rails: listPublicWithdrawalRails(cfg),
     relay_fee_nanos: RELAY_FEE_NANOS,
     min_relay_withdraw_nanos: MIN_RELAY_WITHDRAW_NANOS,
     min_self_withdraw_nanos: MIN_SELF_WITHDRAW_NANOS,
@@ -150,10 +173,11 @@ vaultSignedRoutes.post('/sync', async (c) => {
   return c.json(result);
 });
 
-/** 发起用户提现（relay 代发直提 / self 钱包自领）。 */
+/** 发起用户提现（支持 Base 直提与 CCTP v2 跨链提现；relay 代发直提 / self 钱包自领）。 */
 vaultSignedRoutes.post('/withdraw', async (c) => {
   const address = c.get('principal').address;
   const body = (await c.req.json().catch(() => null)) as {
+    rail?: unknown;
     recipient?: unknown;
     amount_nanos?: unknown;
     mode?: unknown;
@@ -162,7 +186,12 @@ vaultSignedRoutes.post('/withdraw', async (c) => {
     fail(400, 'invalid_body', '请求体必须是 JSON 对象');
   }
   const cfg = baseVaultConfig(c.env);
-  const { withdrawal, balance_nanos } = await createUserWithdrawal(c.env, address, { recipient: body.recipient, amount_nanos: body.amount_nanos, mode: body.mode });
+  const { withdrawal, balance_nanos } = await createUserWithdrawal(c.env, address, {
+    rail: body.rail,
+    recipient: body.recipient,
+    amount_nanos: body.amount_nanos,
+    mode: body.mode,
+  });
   return c.json(
     {
       withdrawal: {

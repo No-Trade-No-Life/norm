@@ -11,11 +11,21 @@
  *        withdrawable_gas = (Σrecharge - Σuser_withdraw) - Σmax(available, 0) - Σgas_withdrawals
  *      单条 SQL 原子校验入库，自动剔除测试期透支负余额缺口，绝不挪用任何用户正余额。
  */
+import {
+  BASE_USDC_RAIL,
+  CCTP_FORWARD_HOOK_DATA,
+  MIN_CCTP_RECEIVE_USDC_RAW,
+  fetchCctpFeeQuote,
+  findWithdrawalRail,
+  type WithdrawalRailSpec,
+} from './cctp';
 import { baseVaultConfig, canWithdrawGas, type BaseVaultConfig, type Env } from './env';
 import {
   BaseRpcClient,
+  computeCctpWithdrawId,
   computeCreate2Address,
   evmAddressFromPrivateKey,
+  evmAddressToBytes32,
   keccak256Hex,
   normAddressToBytes32,
   normalizeEvmAddress,
@@ -26,7 +36,7 @@ import { nowSeconds, randomToken, uuidv7 } from './ids';
 import { logError } from './log';
 import { availableNanos, findPrincipal, type PrincipalCounters } from './store';
 
-export const BASE_USDC_RAIL = 'base-usdc';
+export { BASE_USDC_RAIL };
 
 /** 1 USDC 最小单位（1e-6 USD）= 1,000 纳美元（1e-9 USD），精确整数换算。 */
 export const USDC_RAW_TO_NANOS = 1_000;
@@ -65,6 +75,31 @@ export type WithdrawalRow = {
   last_error: string | null;
   created_at: number;
   updated_at: number;
+  cctp_salt_hex: string | null;
+  cctp_dest_domain: number | null;
+  cctp_max_fee_raw: number | null;
+  cctp_min_finality: number | null;
+  cctp_hook_data: string | null;
+  cctp_dest_tx_hash: string | null;
+  cctp_forward_state: string | null;
+};
+
+export type CctpWithdrawalQuote = {
+  rail: string;
+  destination_domain: number;
+  mode: WithdrawalMode;
+  gross_nanos: number;
+  relay_fee_nanos: number;
+  burn_usdc_raw: number;
+  protocol_fee_bps: number;
+  protocol_fee_usdc_raw: number;
+  forward_fee_usdc_raw: number;
+  estimated_cctp_fee_usdc_raw: number;
+  max_fee_usdc_raw: number;
+  min_finality_threshold: number;
+  estimated_receive_usdc_raw: number;
+  min_receive_usdc_raw: number;
+  estimated_seconds: number;
 };
 
 export type GasWithdrawalRow = {
@@ -299,12 +334,22 @@ export async function syncBaseDeposit(
   fail(409, 'sync_conflict', '充值水表并发更新冲突，请稍后重试');
 }
 
-/** 构造用户/站点的永久 EIP-712 提现支票载荷（前端与链上自领均可直接核验与提交）。 */
+/** 构造用户/站点的永久 EIP-712 提现支票载荷（Base 直提与 CCTP v2 跨链提现均可直接核验与链上自领）。 */
 export function buildVoucherPayload(
   cfg: BaseVaultConfig,
-  row: { withdraw_id_hex: string; recipient: string; net_usdc_raw: number; voucher_sig: string },
+  row: {
+    withdraw_id_hex: string;
+    recipient: string;
+    net_usdc_raw: number;
+    voucher_sig: string;
+    cctp_salt_hex?: string | null;
+    cctp_dest_domain?: number | null;
+    cctp_max_fee_raw?: number | null;
+    cctp_min_finality?: number | null;
+    cctp_hook_data?: string | null;
+  },
 ) {
-  return {
+  const base = {
     chain_id: Number(cfg.chainId),
     vault_address: cfg.vaultAddress,
     usdc_address: cfg.usdcAddress,
@@ -312,6 +357,104 @@ export function buildVoucherPayload(
     recipient: row.recipient,
     amount_usdc_raw: String(row.net_usdc_raw),
     signature: row.voucher_sig,
+  };
+  if (
+    row.cctp_dest_domain !== null &&
+    row.cctp_dest_domain !== undefined &&
+    row.cctp_salt_hex &&
+    row.cctp_max_fee_raw !== null &&
+    row.cctp_max_fee_raw !== undefined &&
+    row.cctp_min_finality !== null &&
+    row.cctp_min_finality !== undefined
+  ) {
+    return {
+      ...base,
+      cctp: {
+        router_address: cfg.cctpRouterAddress,
+        token_messenger_address: cfg.cctpTokenMessengerAddress,
+        salt: row.cctp_salt_hex,
+        destination_domain: row.cctp_dest_domain,
+        mint_recipient: evmAddressToBytes32(row.recipient),
+        max_fee_usdc_raw: String(row.cctp_max_fee_raw),
+        min_finality_threshold: row.cctp_min_finality,
+        hook_data: row.cctp_hook_data ?? CCTP_FORWARD_HOOK_DATA,
+      },
+    };
+  }
+  return base;
+}
+
+function parseWithdrawalMode(raw: unknown): WithdrawalMode {
+  if (raw === 'self') return 'self';
+  if (raw === undefined || raw === 'relay') return 'relay';
+  fail(400, 'invalid_mode', '提现模式只能是 relay（代发直提）或 self（钱包自领）');
+}
+
+function parseWithdrawalRail(raw: unknown): WithdrawalRailSpec {
+  const rail = raw === undefined || raw === null || raw === '' ? BASE_USDC_RAIL : typeof raw === 'string' ? raw.trim() : '';
+  const spec = findWithdrawalRail(rail);
+  if (!spec) {
+    fail(400, 'invalid_rail', `不支持的提现链路：${String(raw ?? '')}`);
+  }
+  return spec;
+}
+
+/** 查询 CCTP v2 跨链提现实时报价（公开只读，0 D1 写入）。 */
+export async function quoteCctpWithdrawal(
+  env: Env,
+  input: { rail: unknown; amount_nanos: unknown; mode?: unknown },
+  options: { fetcher?: typeof fetch } = {},
+): Promise<CctpWithdrawalQuote> {
+  const cfg = requireVaultEnabled(env);
+  const spec = parseWithdrawalRail(input.rail);
+  if (!spec.isCctp) {
+    fail(400, 'rail_not_cctp', 'Base 原生提现不经 CCTP，无需跨链报价');
+  }
+  if (!cfg.cctpEnabled || !cfg.cctpRouterAddress) {
+    fail(503, 'cctp_not_configured', 'CCTP v2 跨链提现路由尚未部署激活');
+  }
+  const mode = parseWithdrawalMode(input.mode);
+  const minNanos = mode === 'relay' ? MIN_RELAY_WITHDRAW_NANOS : MIN_SELF_WITHDRAW_NANOS;
+  const grossNanos = parseUsdcNanosAmount(input.amount_nanos, minNanos);
+  const relayFeeNanos = mode === 'relay' ? RELAY_FEE_NANOS : 0;
+  const burnNanos = grossNanos - relayFeeNanos;
+  const burnUsdcRaw = burnNanos / USDC_RAW_TO_NANOS;
+
+  let breakdown;
+  try {
+    breakdown = await fetchCctpFeeQuote(cfg.cctpIrisApiUrl, spec.cctpDomain, BigInt(burnUsdcRaw), options.fetcher);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Circle Iris 报价暂不可用';
+    fail(502, 'cctp_quote_failed', msg);
+  }
+
+  const estimatedReceive = burnUsdcRaw - breakdown.estimatedCctpFeeUsdcRaw;
+  const minReceive = burnUsdcRaw - breakdown.maxFeeUsdcRaw;
+  if (minReceive <= 0 || estimatedReceive < MIN_CCTP_RECEIVE_USDC_RAW) {
+    const minGross = Math.ceil((breakdown.maxFeeUsdcRaw + MIN_CCTP_RECEIVE_USDC_RAW) * USDC_RAW_TO_NANOS + relayFeeNanos);
+    fail(
+      400,
+      'amount_below_cctp_fee',
+      `提现金额不足以覆盖 ${spec.name} CCTP 跨链与自动转发费用（建议至少 $${(minGross / 1e9).toFixed(2)}）`,
+    );
+  }
+
+  return {
+    rail: spec.rail,
+    destination_domain: spec.cctpDomain,
+    mode,
+    gross_nanos: grossNanos,
+    relay_fee_nanos: relayFeeNanos,
+    burn_usdc_raw: burnUsdcRaw,
+    protocol_fee_bps: breakdown.protocolFeeBps,
+    protocol_fee_usdc_raw: breakdown.protocolFeeUsdcRaw,
+    forward_fee_usdc_raw: breakdown.forwardFeeMedUsdcRaw,
+    estimated_cctp_fee_usdc_raw: breakdown.estimatedCctpFeeUsdcRaw,
+    max_fee_usdc_raw: breakdown.maxFeeUsdcRaw,
+    min_finality_threshold: breakdown.minFinalityThreshold,
+    estimated_receive_usdc_raw: estimatedReceive,
+    min_receive_usdc_raw: minReceive,
+    estimated_seconds: breakdown.estimatedSeconds,
   };
 }
 
@@ -353,16 +496,19 @@ export async function dispatchRelayerSweep(env: Env): Promise<void> {
 /**
  * 发起用户提现：
  *   - 永远不允许透支（即使测试期 `ALLOW_OVERDRAFT = true`，提现仍严格校验 `available >= amount_nanos`）；
- *   - `relay` 模式扣 `$0.01` 代发费计入 `gas_spend_nanos`，净额计入 `withdraw_nanos` 并自动代发（支持直提交易所）；
- *   - `self` 模式 0 手续费，直接返回永久 EIP-712 支票由用户钱包自领。
+ *   - 支持 Base 原生直提（`base-usdc`）与 CCTP v2 跨链提现（Arbitrum / OP / Polygon / Ethereum / Avalanche）；
+ *   - `relay` 模式扣 `$0.01` Base 代发费计入 `gas_spend_nanos`，净额计入 `withdraw_nanos` 并自动代发；
+ *   - `self` 模式 0 Base 代发费，直接返回永久 EIP-712 支票由用户钱包自领。
  */
 export async function createUserWithdrawal(
   env: Env,
   address: string,
-  input: { recipient: unknown; amount_nanos: unknown; mode?: unknown },
+  input: { rail?: unknown; recipient: unknown; amount_nanos: unknown; mode?: unknown },
+  options: { fetcher?: typeof fetch } = {},
 ): Promise<{ withdrawal: WithdrawalRow; balance_nanos: number }> {
   const { cfg, signerKey } = requireWithdrawSigner(env);
-  const mode: WithdrawalMode = input.mode === 'self' ? 'self' : input.mode === undefined || input.mode === 'relay' ? 'relay' : fail(400, 'invalid_mode', '提现模式只能是 relay（代发直提）或 self（钱包自领）');
+  const spec = parseWithdrawalRail(input.rail);
+  const mode = parseWithdrawalMode(input.mode);
 
   if (mode === 'relay' && !cfg.relayEnabled) {
     fail(503, 'relayer_not_configured', '当前未启用代发中继，请选择「钱包自领（self）」模式零手续费提现');
@@ -377,6 +523,20 @@ export async function createUserWithdrawal(
     fail(400, 'amount_too_small', '扣除代发费后净提现金额必须大于 0');
   }
   const netUsdcRaw = netNanos / USDC_RAW_TO_NANOS;
+
+  // 跨链提现在扣账前先向 Circle Iris 拿实时费率报价，确保不因报价失败或金额低于跨链费而误扣余额。
+  let cctpQuote: CctpWithdrawalQuote | null = null;
+  if (spec.isCctp) {
+    if (!cfg.cctpEnabled || !cfg.cctpRouterAddress) {
+      fail(503, 'cctp_not_configured', 'CCTP v2 跨链提现路由尚未部署激活');
+    }
+    cctpQuote = await quoteCctpWithdrawal(
+      env,
+      { rail: spec.rail, amount_nanos: grossNanos, mode },
+      { fetcher: options.fetcher },
+    );
+  }
+
   const countersSql = 'recharge_nanos, earn_nanos, gas_spend_nanos, token_spend_nanos, withdraw_nanos';
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -419,12 +579,30 @@ export async function createUserWithdrawal(
 
     const now = nowSeconds();
     const id = uuidv7();
-    const withdrawIdHex = keccak256Hex(`norm:withdraw:${id}`);
+    const cctpSaltHex = cctpQuote ? keccak256Hex(`norm:cctp-withdraw:${id}`) : null;
+    const cctpDestDomain = cctpQuote ? cctpQuote.destination_domain : null;
+    const cctpMaxFeeRaw = cctpQuote ? cctpQuote.max_fee_usdc_raw : null;
+    const cctpMinFinality = cctpQuote ? cctpQuote.min_finality_threshold : null;
+    const cctpHookData = cctpQuote ? CCTP_FORWARD_HOOK_DATA : null;
+
+    const withdrawIdHex = cctpQuote
+      ? computeCctpWithdrawId({
+          saltHex: cctpSaltHex!,
+          destinationDomain: cctpDestDomain!,
+          mintRecipientBytes32: evmAddressToBytes32(recipient),
+          amountUsdcRaw: BigInt(netUsdcRaw),
+          maxFeeUsdcRaw: BigInt(cctpMaxFeeRaw!),
+          minFinalityThreshold: cctpMinFinality!,
+          hookDataHex: cctpHookData!,
+        })
+      : keccak256Hex(`norm:withdraw:${id}`);
+
+    const vaultRecipient = cctpQuote ? cfg.cctpRouterAddress! : recipient;
     const voucherSig = signWithdrawalVoucher(signerKey, {
       chainId: cfg.chainId,
       vaultAddress: cfg.vaultAddress,
       withdrawIdHex,
-      recipient,
+      recipient: vaultRecipient,
       amountUsdcRaw: BigInt(netUsdcRaw),
     });
     const initialStatus: WithdrawalStatus = mode === 'relay' ? 'pending' : 'self_claim';
@@ -434,13 +612,15 @@ export async function createUserWithdrawal(
       env.DB.prepare(
         `INSERT INTO withdrawals
            (id, withdraw_id_hex, address, rail, mode, recipient, gross_nanos, relay_fee_nanos, net_usdc_raw,
-            voucher_sig, status, tx_hash, last_error, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)`,
+            voucher_sig, status, tx_hash, last_error, created_at, updated_at,
+            cctp_salt_hex, cctp_dest_domain, cctp_max_fee_raw, cctp_min_finality, cctp_hook_data,
+            cctp_dest_tx_hash, cctp_forward_state)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)`,
       ).bind(
         id,
         withdrawIdHex,
         address,
-        BASE_USDC_RAIL,
+        spec.rail,
         mode,
         recipient,
         grossNanos,
@@ -450,6 +630,11 @@ export async function createUserWithdrawal(
         initialStatus,
         now,
         now,
+        cctpSaltHex,
+        cctpDestDomain,
+        cctpMaxFeeRaw,
+        cctpMinFinality,
+        cctpHookData,
       ),
       env.DB.prepare(
         `INSERT INTO ledger (id, address, kind, amount_nanos, available_after_nanos, created_at)
@@ -461,7 +646,7 @@ export async function createUserWithdrawal(
       id,
       withdraw_id_hex: withdrawIdHex,
       address,
-      rail: BASE_USDC_RAIL,
+      rail: spec.rail,
       mode,
       recipient,
       gross_nanos: grossNanos,
@@ -473,11 +658,22 @@ export async function createUserWithdrawal(
       last_error: null,
       created_at: now,
       updated_at: now,
+      cctp_salt_hex: cctpSaltHex,
+      cctp_dest_domain: cctpDestDomain,
+      cctp_max_fee_raw: cctpMaxFeeRaw,
+      cctp_min_finality: cctpMinFinality,
+      cctp_hook_data: cctpHookData,
+      cctp_dest_tx_hash: null,
+      cctp_forward_state: null,
     };
 
     if (mode === 'relay') {
       const relayed = await dispatchRelayerSubmit(env, 'withdrawals', id);
       if (relayed) {
+        const latest = await env.DB.prepare('SELECT * FROM withdrawals WHERE id = ? AND address = ?')
+          .bind(id, address)
+          .first<WithdrawalRow>();
+        if (latest) return { withdrawal: latest, balance_nanos: nextBalance };
         row.status = relayed.status;
         row.tx_hash = relayed.tx_hash;
         row.last_error = relayed.last_error;
@@ -490,7 +686,7 @@ export async function createUserWithdrawal(
   fail(409, 'withdraw_conflict', '账户余额并发变动，请重试提现');
 }
 
-/** 刷新单笔用户提现状态（自领支票查链上 used；代发提现唤醒中继查回执或重试）。 */
+/** 刷新单笔用户提现状态（自领支票查链上 used/routed；代发提现唤醒中继查回执或 Iris 转发状态）。 */
 export async function refreshUserWithdrawal(
   env: Env,
   address: string,
@@ -506,8 +702,11 @@ export async function refreshUserWithdrawal(
   const cfg = requireVaultEnabled(env);
   if (row.mode === 'self') {
     const rpc = options.rpc ?? new BaseRpcClient(cfg.rpcUrls);
-    const used = await rpc.isWithdrawalUsed(cfg.vaultAddress, row.withdraw_id_hex);
-    if (used) {
+    const done =
+      row.cctp_dest_domain !== null && cfg.cctpRouterAddress
+        ? await rpc.isCctpWithdrawalRouted(cfg.cctpRouterAddress, row.withdraw_id_hex)
+        : await rpc.isWithdrawalUsed(cfg.vaultAddress, row.withdraw_id_hex);
+    if (done) {
       const now = nowSeconds();
       await env.DB.prepare("UPDATE withdrawals SET status = 'confirmed', updated_at = ? WHERE id = ?")
         .bind(now, row.id)

@@ -107,6 +107,11 @@ export function normAddressToBytes32(normAddress: string): string {
   return bytesToHex(bytes);
 }
 
+/** 把 20 字节 EVM 地址左补 12 字节零，转为 CCTP v2 / Solidity 的 bytes32 十六进制。 */
+export function evmAddressToBytes32(address: string): string {
+  return bytesToHex(padAddress(address));
+}
+
 /**
  * CREATE2 确定性推导专属充值地址，与 `NormVault.depositAddress(bytes32)` 逐字节一致：
  *   keccak256(0xff || vault(20) || salt(32) || sweeperInitCodeHash(32))[12..32]
@@ -156,9 +161,53 @@ function selectorOf(signature: string): Uint8Array {
 const SEL_BALANCE_OF = selectorOf('balanceOf(address)');
 const SEL_DEPOSIT_STATE = selectorOf('depositState(bytes32)');
 const SEL_USED = selectorOf('used(bytes32)');
+const SEL_ROUTED = selectorOf('routed(bytes32)');
 const SEL_SWEEP_BATCH = selectorOf('sweepBatch(bytes32[])');
 const SEL_WITHDRAW = selectorOf('withdraw(bytes32,address,uint256,bytes)');
 const SEL_SWEEP_AND_WITHDRAW = selectorOf('sweepAndWithdraw(bytes32[],bytes32,address,uint256,bytes)');
+const SEL_WITHDRAW_VIA_CCTP = selectorOf(
+  'withdrawViaCctp(bytes32,uint32,bytes32,uint256,uint256,uint32,bytes,bytes)',
+);
+const SEL_SWEEP_AND_WITHDRAW_VIA_CCTP = selectorOf(
+  'sweepAndWithdrawViaCctp(bytes32[],bytes32,uint32,bytes32,uint256,uint256,uint32,bytes,bytes)',
+);
+const CCTP_WITHDRAW_TAG = keccak_256(encoder.encode('NORM_CCTP_V2_WITHDRAW'));
+
+function encodeDynamicBytes(data: Uint8Array): Uint8Array {
+  const paddedLen = Math.ceil(data.length / 32) * 32;
+  const padded = new Uint8Array(paddedLen);
+  padded.set(data, 0);
+  return concatBytes(padUint256(BigInt(data.length)), padded);
+}
+
+export type CctpWithdrawCommitment = {
+  saltHex: string;
+  destinationDomain: number;
+  mintRecipientBytes32: string;
+  amountUsdcRaw: bigint;
+  maxFeeUsdcRaw: bigint;
+  minFinalityThreshold: number;
+  hookDataHex: string;
+};
+
+/**
+ * 与 `NormCctpRouter.computeWithdrawId` 逐字节一致的跨链提现承诺哈希：
+ *   keccak256(abi.encode(CCTP_WITHDRAW_TAG, salt, dstDomain, mintRecipient, amount, maxFee, minFinality, keccak256(hookData)))
+ */
+export function computeCctpWithdrawId(params: CctpWithdrawCommitment): string {
+  const hookHash = keccak_256(hexToBytes(params.hookDataHex));
+  const encoded = concatBytes(
+    CCTP_WITHDRAW_TAG,
+    padBytes32(params.saltHex),
+    padUint256(BigInt(params.destinationDomain)),
+    padBytes32(params.mintRecipientBytes32),
+    padUint256(params.amountUsdcRaw),
+    padUint256(params.maxFeeUsdcRaw),
+    padUint256(BigInt(params.minFinalityThreshold)),
+    hookHash,
+  );
+  return bytesToHex(keccak_256(encoded));
+}
 
 export function encodeBalanceOfCall(account: string): string {
   return bytesToHex(concatBytes(SEL_BALANCE_OF, padAddress(account)));
@@ -170,6 +219,10 @@ export function encodeDepositStateCall(normPubkeyBytes32: string): string {
 
 export function encodeUsedCall(withdrawIdBytes32: string): string {
   return bytesToHex(concatBytes(SEL_USED, padBytes32(withdrawIdBytes32)));
+}
+
+export function encodeRoutedCall(withdrawIdBytes32: string): string {
+  return bytesToHex(concatBytes(SEL_ROUTED, padBytes32(withdrawIdBytes32)));
 }
 
 export function encodeSweepBatchCall(normPubkeysBytes32: string[]): string {
@@ -239,6 +292,65 @@ export function encodeSweepAndWithdrawCall(
     parts.push(padBytes32(key));
   }
   parts.push(padUint256(65n), paddedSig);
+  return bytesToHex(concatBytes(...parts));
+}
+
+export function encodeWithdrawViaCctpCall(
+  params: CctpWithdrawCommitment & { signatureHex: string },
+): string {
+  const sig = hexToBytes(params.signatureHex);
+  if (sig.length !== 65) throw new Error(`支票签名长度必须是 65 字节，收到 ${sig.length}`);
+  const hookEncoded = encodeDynamicBytes(hexToBytes(params.hookDataHex));
+  const sigEncoded = encodeDynamicBytes(sig);
+  // 8 个头槽共 256 字节
+  const hookOffset = 256n;
+  const sigOffset = hookOffset + BigInt(hookEncoded.length);
+  return bytesToHex(
+    concatBytes(
+      SEL_WITHDRAW_VIA_CCTP,
+      padBytes32(params.saltHex),
+      padUint256(BigInt(params.destinationDomain)),
+      padBytes32(params.mintRecipientBytes32),
+      padUint256(params.amountUsdcRaw),
+      padUint256(params.maxFeeUsdcRaw),
+      padUint256(BigInt(params.minFinalityThreshold)),
+      padUint256(hookOffset),
+      padUint256(sigOffset),
+      hookEncoded,
+      sigEncoded,
+    ),
+  );
+}
+
+export function encodeSweepAndWithdrawViaCctpCall(
+  normPubkeysBytes32: string[],
+  params: CctpWithdrawCommitment & { signatureHex: string },
+): string {
+  const sig = hexToBytes(params.signatureHex);
+  if (sig.length !== 65) throw new Error(`支票签名长度必须是 65 字节，收到 ${sig.length}`);
+  const hookEncoded = encodeDynamicBytes(hexToBytes(params.hookDataHex));
+  const sigEncoded = encodeDynamicBytes(sig);
+  // 9 个头槽共 288 字节
+  const pubkeysOffset = 288n;
+  const hookOffset = pubkeysOffset + BigInt(32 + normPubkeysBytes32.length * 32);
+  const sigOffset = hookOffset + BigInt(hookEncoded.length);
+  const parts: Uint8Array[] = [
+    SEL_SWEEP_AND_WITHDRAW_VIA_CCTP,
+    padUint256(pubkeysOffset),
+    padBytes32(params.saltHex),
+    padUint256(BigInt(params.destinationDomain)),
+    padBytes32(params.mintRecipientBytes32),
+    padUint256(params.amountUsdcRaw),
+    padUint256(params.maxFeeUsdcRaw),
+    padUint256(BigInt(params.minFinalityThreshold)),
+    padUint256(hookOffset),
+    padUint256(sigOffset),
+    padUint256(BigInt(normPubkeysBytes32.length)),
+  ];
+  for (const key of normPubkeysBytes32) {
+    parts.push(padBytes32(key));
+  }
+  parts.push(hookEncoded, sigEncoded);
   return bytesToHex(concatBytes(...parts));
 }
 
@@ -547,6 +659,11 @@ export class BaseRpcClient {
 
   async isWithdrawalUsed(vaultAddress: string, withdrawIdHex: string): Promise<boolean> {
     const raw = await this.ethCall(vaultAddress, encodeUsedCall(withdrawIdHex), 'latest');
+    return decodeBool(raw);
+  }
+
+  async isCctpWithdrawalRouted(routerAddress: string, withdrawIdHex: string): Promise<boolean> {
+    const raw = await this.ethCall(routerAddress, encodeRoutedCall(withdrawIdHex), 'latest');
     return decodeBool(raw);
   }
 

@@ -90,7 +90,28 @@ NormVault.sweepAndWithdraw(normPubkeys, withdrawId, recipient, amount, signature
 
 同一笔交易内先将未归集资金扫入金库，再立即向用户打款，省去等待两块延迟与额外基础 Gas。
 
-## 5. 站点实收 Gas 提取守恒式与公开验资
+## 5. EVM 跨链提现（统一流动性 · Circle CCTP v2 + Forwarding Service）
+
+Norm 坚持**统一流动性优先**立场：全站资金始终沉淀在 Base 主网唯一 `NormVault` 池中，不在多链分散备付金、不做人工跨链调拨、也不在任何目标链运维原生 Gas 钱包。
+
+通过新增极简、不可升级、零资金留存的 [`contracts/src/NormCctpRouter.sol`](../contracts/src/NormCctpRouter.sol)（复用现有已部署的 Base `NormVault`，不迁移任何存量资金与充值地址），支持将 Base 统一金库中的 USDC 经 Circle **CCTP v2 + Forwarding Service** 原生销毁并自动铸造到以下 EVM 主流链（仅覆盖 Circle 官方支持原生 USDC + Forwarding 的网络；BSC 无 Circle 原生 USDC 且 CCTP Domain 17 仅支持 USYC，故不纳入）：
+
+| `rail` | 目标链 | Chain ID | CCTP Domain | 目标链原生 USDC |
+| :--- | :--- | :---: | :---: | :--- |
+| `arb-usdc` | Arbitrum One | `42161` | `3` | `0xaf88d065e77c8cC2239327C5EDb3A432268e5831` |
+| `op-usdc` | OP Mainnet | `10` | `2` | `0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85` |
+| `polygon-usdc` | Polygon PoS | `137` | `7` | `0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359` |
+| `eth-usdc` | Ethereum | `1` | `0` | `0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48` |
+| `avax-usdc` | Avalanche C-Chain | `43114` | `1` | `0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E` |
+
+### 防抢跑与抗滞留安全模型
+
+1. **参数承诺绑定 `withdrawId`**：签发跨链支票时，`withdrawId = keccak256(abi.encode(CCTP_WITHDRAW_TAG, salt, destinationDomain, mintRecipient, amount, maxFee, minFinalityThreshold, keccak256(hookData)))`，且 EIP-712 支票的 `NormVault` 收款人钉死为 `NormCctpRouter`。任何人在链上改动任意 1 字节跨链参数都会使 `withdrawId` 变化并被 `NormVault` 拒签。
+2. **抗直接调用滞留（Anti-Griefing）**：若有人抢跑绕过路由直接调用 `NormVault.withdraw(withdrawId, NormCctpRouter, amount, sig)` 把资金先转进路由合约，`NormCctpRouter` 在发现 `VAULT.used(withdrawId) == true` 且 `!routed[withdrawId]` 时会自行复验同一张 `SIGNER` 支票并直接执行 CCTP burn，彻底杜绝资金滞留。
+3. **无许可逃生与零目标链 Gas**：调用 `TokenMessengerV2.depositForBurnWithHook` 时附带 `cctp-forward` hook（Circle 自动代付目标链 Mint Gas）且 `destinationCaller = bytes32(0)`。即便 Circle Forwarding 服务短暂异常，用户仍可凭 Base 销毁交易哈希从 Circle Iris 取回 Attestation 在目标链无许可自领。
+4. **账本守恒与 0 加价**：Base 侧仅收原固定 `$0.01` 代发费（`self` 模式 `$0`），完整净额 `burn_usdc_raw` 离库销毁并记入 `withdraw_nanos`，使 Base `NormVault` 储备账目精确到微美元；Circle 协议费与目标链转发费由 Circle 在目标链 Mint 时按实扣减（不超过链上承诺的 `maxFee`），Norm 不加价。
+
+## 6. 站点实收 Gas 提取守恒式与公开验资
 
 Norm 赚取的 Gas 费与用户提现共用同一条 `NormVault.withdraw` 支票路径，合约不单独设置管理员提款方法。站点可提上限由公开可复算的守恒式在 D1 单句 SQL 内原子强制执行：
 
@@ -101,7 +122,7 @@ withdrawable_gas = (Σrecharge - Σuser_withdraw) - Σmax(available, 0) - Σgas_
 - **绝不挪用用户余额**：测试期历史透支产生的负余额账户（`available < 0`）会直接抬高 `Σmax(available, 0)` 相对净流入的占比，从而自动从站点可提 Gas 中扣除欠费缺口。
 - **完全透明**：`GET /api/v1/funds/reserve` 匿名公开全站账本聚合数、实时链上 `NormVault` USDC 余额、合约地址与所有站点 Gas 提取记录。
 
-## 6. 主网部署与激活清单
+## 7. 主网部署与激活清单
 
 **已部署实例（Base 主网 · Chain ID 8453）**
 
@@ -135,4 +156,14 @@ withdrawable_gas = (Σrecharge - Σuser_withdraw) - Σmax(available, 0) - Σgas_
      pnpm exec wrangler secret put WITHDRAW_SIGNER_KEY --config wrangler.jsonc
      pnpm exec wrangler secret put RELAYER_ETH_KEY --config wrangler.jsonc
      ```
-4. **实测闭环后关闭测试期欠费**：在主网验证一笔小额充值 + 代发提现 + 自领提现无误后，再将 `src/gas.ts` 中的 `ALLOW_OVERDRAFT` 切换为 `false`。
+4. **部署 `NormCctpRouter` 激活 EVM CCTP v2 跨链提现（复用现有 `NormVault`）**：
+   ```bash
+   forge test --root contracts -vvv
+   VAULT_ADDRESS=0xfa43B9c0202252Ab397F5AcFD7a67Ac807878fD8 \
+   TOKEN_MESSENGER_V2_ADDRESS=0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d \
+   forge script script/DeployNormCctpRouter.s.sol:DeployNormCctpRouter \
+     --root contracts --rpc-url https://mainnet.base.org \
+     --private-key "$DEPLOYER_KEY" --broadcast --verify
+   ```
+   将部署输出的 `NormCctpRouter` 地址写入 `wrangler.jsonc` 中的 `BASE_CCTP_ROUTER_ADDRESS` 并合并发布即自动激活（无需新增 Secret，也无需在任何目标链充 Gas）。
+5. **实测闭环后关闭测试期欠费**：在主网验证一笔小额充值 + 代发提现 + 自领提现无误后，再将 `src/gas.ts` 中的 `ALLOW_OVERDRAFT` 切换为 `false`。

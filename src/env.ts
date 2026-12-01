@@ -1,3 +1,4 @@
+import { DEFAULT_CCTP_IRIS_API_URL, DEFAULT_CCTP_TOKEN_MESSENGER_V2 } from './cctp';
 import { DEFAULT_MIN_BALANCE_NANOS, GAS_FLOOR_NANOS } from './gas';
 import { isValidBytes32, isValidEvmAddress, checksumAddress } from './evm';
 
@@ -50,6 +51,12 @@ export type Env = {
   BASE_WITHDRAW_SIGNER_ADDRESS?: string;
   /** 区块浏览器基址（例如 https://basescan.org）。 */
   BASE_EXPLORER_URL?: string;
+  /** 已部署在 Base 的 NormCctpRouter 合约地址；留空表示 CCTP v2 跨链提现尚未激活（Base 直提不受影响）。 */
+  BASE_CCTP_ROUTER_ADDRESS?: string;
+  /** Base 主网 Circle CCTP v2 TokenMessengerV2 地址，默认 0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d。 */
+  BASE_CCTP_TOKEN_MESSENGER_ADDRESS?: string;
+  /** Circle Iris v2 API 基址（用于跨链费率报价与 Forwarding 状态追踪），默认 https://iris-api.circle.com。 */
+  CCTP_IRIS_API_URL?: string;
   /**
    * 水表查询使用的区块标签：生产默认 `safe` 防极端重组；本地 Anvil 测试可设为 `latest`。
    */
@@ -83,6 +90,10 @@ export type BaseVaultConfig = {
   confirmationTag: 'safe' | 'latest';
   withdrawSigningEnabled: boolean;
   relayEnabled: boolean;
+  cctpRouterAddress: string | null;
+  cctpTokenMessengerAddress: string;
+  cctpIrisApiUrl: string;
+  cctpEnabled: boolean;
 };
 
 const DEFAULT_BASE_USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
@@ -122,9 +133,21 @@ export function baseVaultConfig(env: Env): BaseVaultConfig {
   );
   const confirmationTag = env.BASE_CONFIRMATION_TAG?.trim() === 'latest' ? 'latest' : 'safe';
 
+  const rawCctpRouter = (env.BASE_CCTP_ROUTER_ADDRESS ?? '').trim();
+  const cctpRouterAddress = isValidEvmAddress(rawCctpRouter) ? checksumAddress(rawCctpRouter) : null;
+  const rawCctpMessenger = (env.BASE_CCTP_TOKEN_MESSENGER_ADDRESS ?? DEFAULT_CCTP_TOKEN_MESSENGER_V2).trim();
+  const cctpTokenMessengerAddress = isValidEvmAddress(rawCctpMessenger)
+    ? checksumAddress(rawCctpMessenger)
+    : DEFAULT_CCTP_TOKEN_MESSENGER_V2;
+  const cctpIrisApiUrl = ((env.CCTP_IRIS_API_URL ?? DEFAULT_CCTP_IRIS_API_URL).trim() || DEFAULT_CCTP_IRIS_API_URL).replace(
+    /\/+$/,
+    '',
+  );
+
   const enabled = vaultAddress !== null && sweeperInitCodeHash !== null;
   const withdrawSigningEnabled = enabled && Boolean(env.WITHDRAW_SIGNER_KEY?.trim());
   const relayEnabled = withdrawSigningEnabled && Boolean(env.RELAYER_ETH_KEY?.trim()) && Boolean(env.BASE_RELAYER);
+  const cctpEnabled = enabled && cctpRouterAddress !== null;
 
   return {
     enabled,
@@ -139,6 +162,10 @@ export function baseVaultConfig(env: Env): BaseVaultConfig {
     confirmationTag,
     withdrawSigningEnabled,
     relayEnabled,
+    cctpRouterAddress,
+    cctpTokenMessengerAddress,
+    cctpIrisApiUrl,
+    cctpEnabled,
   };
 }
 
