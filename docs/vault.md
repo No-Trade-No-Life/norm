@@ -129,10 +129,13 @@ withdrawable_gas = (Σrecharge - Σuser_withdraw) - Σmax(available, 0) - Σgas_
 | 项 | 值 |
 | :--- | :--- |
 | `NormVault` | `0xfa43B9c0202252Ab397F5AcFD7a67Ac807878fD8` |
-| 部署交易 | `0xed5bc76f4d0e262f56a21cfba030f91cea9b6c1fd63d4c6f67a29e4f1898ccb7` |
+| `NormVault` 部署交易 | `0xed5bc76f4d0e262f56a21cfba030f91cea9b6c1fd63d4c6f67a29e4f1898ccb7` |
 | `USDC()` | `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` |
 | `SIGNER()` | `0x4D0844c9f52523c6b8C0867fEB17C5f55C11A22C` |
 | `SWEEPER_INIT_CODE_HASH()` | `0xbdea7cd588d706c5cfcf366e457503599c51accdc45c8e223c20ec2387e6aa77` |
+| `NormCctpRouter` | `0x807B51E26aac32ff7243DD803492F188c072861e` |
+| `NormCctpRouter` 部署交易 | `0x33dd0707c7152b9c0503cc238cbaf560ef00ddc17ae5f523e1102f148fe62baf`（Block `64729394`） |
+| `TOKEN_MESSENGER()` | `0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d`（Circle CCTP v2） |
 
 部署者 / 代发中继地址：`0x7Df7931B2B96794A7a754E78dF9F22bA2BeB34a4`（合约中无任何权限，可随时热换）。
 
@@ -158,12 +161,13 @@ withdrawable_gas = (Σrecharge - Σuser_withdraw) - Σmax(available, 0) - Σgas_
      ```
 4. **部署 `NormCctpRouter` 激活 EVM CCTP v2 跨链提现（复用现有 `NormVault`）**：
    ```bash
-   forge test --root contracts -vvv
+   cd contracts
+   forge test -vvv
    VAULT_ADDRESS=0xfa43B9c0202252Ab397F5AcFD7a67Ac807878fD8 \
    TOKEN_MESSENGER_V2_ADDRESS=0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d \
    forge script script/DeployNormCctpRouter.s.sol:DeployNormCctpRouter \
-     --root contracts --rpc-url https://mainnet.base.org \
-     --private-key "$DEPLOYER_KEY" --broadcast --verify
+     --rpc-url https://mainnet.base.org \
+     --private-key "$DEPLOYER_KEY" --broadcast
    ```
    将部署输出的 `NormCctpRouter` 地址写入 `wrangler.jsonc` 中的 `BASE_CCTP_ROUTER_ADDRESS` 并合并发布即自动激活（无需新增 Secret，也无需在任何目标链充 Gas）。
 5. **实测闭环后关闭测试期欠费**：在主网验证一笔小额充值 + 代发提现 + 自领提现无误后，再将 `src/gas.ts` 中的 `ALLOW_OVERDRAFT` 切换为 `false`。
