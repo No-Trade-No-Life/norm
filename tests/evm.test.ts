@@ -11,6 +11,7 @@ import {
   decodeUint256,
   encodeBalanceOfCall,
   encodeDepositStateCall,
+  encodeReceiveMessageCall,
   encodeRoutedCall,
   encodeSweepAndWithdrawCall,
   encodeSweepAndWithdrawViaCctpCall,
@@ -229,5 +230,11 @@ describe('ABI 编码 / 解码与 EIP-712 支票', () => {
     );
     // 4B selector + 9*32B head + (32B len + 32B 1 elem) + (32B len + 32B hookData) + (32B len + 96B sig) = 548B = 1096 hex chars
     expect(sweepCctpCall.length).toBe(2 + 1096);
+
+    const receiveData = encodeReceiveMessageCall('0x' + 'ab'.repeat(40), '0x' + 'cd'.repeat(65));
+    // selector of receiveMessage(bytes,bytes) = 0x57ecfd28
+    expect(receiveData.slice(0, 10)).toBe('0x57ecfd28');
+    // 4B sel + 2*32B head + (32B len + 64B msg) + (32B len + 96B att) = 292B = 584 hex chars
+    expect(receiveData.length).toBe(2 + 584);
   });
 });

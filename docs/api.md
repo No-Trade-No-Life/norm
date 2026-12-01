@@ -49,17 +49,17 @@ message = "norm-v1\n" + METHOD + "\n" + PATH + "\n" + timestamp + "\n" + sha256h
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/v1/funds/reserve` | 匿名公开链上金库配置（`vault_address` / `cctp_router_address` / `usdc_address` / `signer_address` / `withdrawal_rails`）、全站账本聚合数（累计充值、用户提现、用户正余额合计、测试期欠费缺口、站点可提与已提 Gas）、金库实时 USDC 余额及近期站点 Gas 提取审计列表 |
+| GET | `/api/v1/funds/reserve` | 匿名公开链上金库配置（`vault_address` / `deposit_router_address` / `cctp_router_address` / `usdc_address` / `signer_address` / `deposit_rails` / `withdrawal_rails`）、全站账本聚合数（含 `in_flight_cctp_usdc_raw` 在途归集）、金库实时 USDC 余额及近期站点 Gas 提取与 CCTP 归集审计列表 |
 | GET | `/api/v1/funds/cctp-quote` | 匿名实时查询 CCTP v2 跨链提现费率报价（`?rail=arb-usdc&amount_nanos=...&mode=relay\|self`），0 D1 写入，透明透传 Circle Iris v2 Fast + Forwarding 费用估算与链上 `maxFee` 上限 |
 
-## 资金（签名，Base 统一流动性金库 + EVM CCTP v2 跨链提现）
+## 资金（签名，全 EVM 同址统一充值 + Base 统一流动性金库 + EVM CCTP v2 跨链提现）
 
-详见 `docs/vault.md`。当 `BASE_VAULT_ADDRESS` 未配置时，`GET /api/v1/funds` 返回 `enabled: false`，写接口返回 `503 vault_not_configured`，确保合约未部署前平稳降级；当 `BASE_CCTP_ROUTER_ADDRESS` 未配置时，Base 直提照常工作，CCTP 跨链链路返回 `cctp_enabled: false` 与 `503 cctp_not_configured`。
+详见 `docs/vault.md`。当 `BASE_VAULT_ADDRESS` 未配置时，`GET /api/v1/funds` 返回 `enabled: false`，写接口返回 `503 vault_not_configured`；当 `DEPOSIT_ROUTER_ADDRESS` 未配置时，保持 Base 单链专属地址，配置后自动切换为 Base / Arbitrum / OP / Polygon 共用的同一 `0x...` 地址并兼容检查历史旧 Base 地址。
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/v1/funds` | 返回当前账户的专属 Base `CREATE2` 充值地址（离线推导，0 链上 RPC）、水表快照、可用提现链路清单（`withdrawal_rails`）、余额及提现记录（每条附带永久 EIP-712 支票，跨链记录含 `voucher.cctp` 与目标链 Mint 哈希） |
-| POST | `/api/v1/funds/sync` | 单次 `eth_call` 抄水表（`NormVault.depositState`），将新到账 Base USDC 增量原子入账至 `principals.recharge_nanos` 与 `ledger` |
+| GET | `/api/v1/funds` | 返回当前账户的专属充值地址（启用 `NormDepositRouter` 后为全 EVM 同址 `0x...`，离线 CREATE2 推导，0 链上 RPC）、各链水表快照（`deposit_rails`）、可用提现链路清单（`withdrawal_rails`）、余额及提现记录（每条附带永久 EIP-712 支票） |
+| POST | `/api/v1/funds/sync` | 并行向所有启用充值链发单次 `eth_call` 抄水表（并兼容检查历史旧 Base 地址），将新到账 USDC 增量原子入账至 `principals.recharge_nanos` 与 `ledger`，达阈值时异步触发攒批归集（源链 0 费用 CCTP Standard 回流 Base） |
 | POST | `/api/v1/funds/withdraw` | 发起提现（`{ rail?: "base-usdc" \| "arb-usdc" \| "op-usdc" \| "polygon-usdc" \| "eth-usdc" \| "avax-usdc", recipient, amount_nanos, mode: "relay" \| "self" }`）。Base 直提走 `NormVault.withdraw`；其余 EVM 原生 USDC 链路经 `NormCctpRouter` + Circle CCTP v2 Forwarding Service 从 Base 统一金库单笔销毁并在目标链自动 Mint。`relay` 收固定 `$0.01` Base 代发费由 `BaseRelayerDO` 自动广播上链；`self` 0 Base 代发费签发永久支票供钱包自领。提现永不允许透支 |
 | POST | `/api/v1/funds/withdrawals/{id}/refresh` | 刷新单笔提现状态：`self` 模式查链上 `used(withdrawId)` / `routed(withdrawId)`；`relay` 模式唤醒中继查 Base 回执、重试或轮询 Circle Iris v2 Forwarding 目标链 Mint 状态 |
 | POST | `/api/v1/funds/gas-withdraw` | 仅 `GAS_TREASURY_ADDRESSES` 清单内地址可调用；受守恒式单句 SQL 原子限制上限，走同一条 `NormVault.withdraw` 支票路径并公开记入 `gas_withdrawals`（合约不单独设管理员提款入口） |

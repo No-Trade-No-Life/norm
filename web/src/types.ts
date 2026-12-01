@@ -679,6 +679,20 @@ export type PublicGasWithdrawal = {
   updated_at: number;
 };
 
+export type DepositRailInfo = {
+  rail: string;
+  name: string;
+  short_name: string;
+  chain_id: number;
+  cctp_domain: number;
+  usdc_address: string;
+  explorer_url: string;
+  is_base: boolean;
+  synced_usdc_raw?: number;
+  unswept_usdc_raw?: number;
+  updated_at?: number | null;
+};
+
 export type ReserveLedger = {
   total_recharge_nanos: number;
   total_user_withdraw_nanos: number;
@@ -689,6 +703,7 @@ export type ReserveLedger = {
   withdrawable_gas_nanos: number;
   expected_onchain_usdc_nanos: number;
   total_unswept_usdc_raw: number;
+  in_flight_cctp_usdc_raw?: number;
 };
 
 export type FundsReserve = {
@@ -705,6 +720,10 @@ export type FundsReserve = {
   cctp_enabled: boolean;
   cctp_router_address: string | null;
   cctp_token_messenger_address: string;
+  unified_deposit_enabled?: boolean;
+  deposit_router_address?: string | null;
+  deposit_sweeper_init_code_hash?: string | null;
+  deposit_rails?: DepositRailInfo[];
   withdrawal_rails: WithdrawalRailInfo[];
   relay_fee_nanos: number;
   min_relay_withdraw_nanos: number;
@@ -728,12 +747,22 @@ export type FundsOverview = {
   cctp_enabled: boolean;
   cctp_router_address: string | null;
   cctp_token_messenger_address: string;
+  unified_deposit_enabled?: boolean;
+  deposit_router_address?: string | null;
+  deposit_sweeper_init_code_hash?: string | null;
+  deposit_rails?: DepositRailInfo[];
   withdrawal_rails: WithdrawalRailInfo[];
   relay_fee_nanos: number;
   min_relay_withdraw_nanos: number;
   min_self_withdraw_nanos: number;
   can_withdraw_gas: boolean;
   deposit_address: string | null;
+  legacy_base_deposit_address?: string | null;
+  legacy_base_watermark?: {
+    synced_usdc_raw: number;
+    unswept_usdc_raw: number;
+    updated_at: number | null;
+  } | null;
   norm_pubkey_hex: string | null;
   watermark: {
     synced_usdc_raw: number;

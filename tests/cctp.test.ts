@@ -8,8 +8,11 @@ import type { Env } from '../src/env';
 import app from '../src/index';
 import {
   CCTP_FORWARD_HOOK_DATA,
+  EVM_BASE_DEPOSIT_RAIL,
   computeCctpFeeBreakdown,
+  fetchCctpAttestation,
   fetchCctpForwardStatus,
+  parseIrisAttestation,
   parseIrisForwardStatus,
 } from '../src/cctp';
 import { sha256Hex, signingMessage } from '../src/crypto';
@@ -27,9 +30,11 @@ import {
   RELAY_FEE_NANOS,
   buildVoucherPayload,
   createUserWithdrawal,
+  deriveUserUnifiedDepositAddress,
   getReserveSnapshot,
   quoteCctpWithdrawal,
   refreshUserWithdrawal,
+  syncAllDeposits,
 } from '../src/vault';
 import { baseVaultConfig } from '../src/env';
 
@@ -510,5 +515,188 @@ describe('CCTP v2 跨链提现业务流、路由与 BaseRelayerDO 追踪', () =>
     const hitsBeforeAlarm = irisHits;
     await relayer.alarm();
     expect(irisHits).toBe(hitsBeforeAlarm);
+  });
+});
+
+describe('多链同址统一 EVM 充值（NormDepositRouter + 0 费用 CCTP Standard 回流 Base）', () => {
+  const DEPOSIT_ROUTER = '0x8601f9C5a12C658ac6aBe7fB1c3D37bfbc6CFAca';
+
+  it('Iris Attestation 解析覆盖 404 未就绪、pending 与 complete', async () => {
+    const notReady = await fetchCctpAttestation(
+      'https://iris.test',
+      3,
+      '0x' + '11'.repeat(32),
+      (async () => new Response('not found', { status: 404 })) as unknown as typeof fetch,
+    );
+    expect(notReady).toEqual({ ready: false, status: null });
+
+    expect(parseIrisAttestation({ messages: [{ status: 'pending_confirmations' }] })).toEqual({
+      ready: false,
+      status: 'pending_confirmations',
+    });
+
+    expect(
+      parseIrisAttestation({
+        messages: [{ status: 'complete', message: '0xAABB', attestation: '0xCCDD' }],
+      }),
+    ).toEqual({
+      ready: true,
+      status: 'complete',
+      messageHex: '0xaabb',
+      attestationHex: '0xccdd',
+    });
+  });
+
+  it('全 EVM 链路共用同一专属充值地址，并行同步容忍单链 RPC 异常，Polygon 使用 finalized 标签', async () => {
+    const db = new DatabaseSync(':memory:');
+    migrate(db);
+    const alice = makeIdentity(31);
+    db.prepare('INSERT INTO principals (address, created_at) VALUES (?, ?)').run(alice.address, 1_700_000_000);
+
+    const env = makeEnv(db, {
+      DEPOSIT_ROUTER_ADDRESS: DEPOSIT_ROUTER,
+      DEPOSIT_ENABLED_RAILS: 'evm-base-usdc,arb-usdc,op-usdc,polygon-usdc',
+      BASE_RELAYER: {} as unknown as DurableObjectNamespace,
+    });
+
+    const unifiedAddr = deriveUserUnifiedDepositAddress(env, alice.address);
+    expect(unifiedAddr).toMatch(/^0x[0-9a-fA-F]{40}$/);
+
+    const observedTags = new Map<string, string>();
+    const rpcFactory = (rail: string) =>
+      ({
+        getDepositState: async (_contract: string, _pk: string, tag: string) => {
+          observedTags.set(rail, tag);
+          if (rail === 'op-usdc') throw new Error('RPC HTTP 429');
+          if (rail === 'arb-usdc') return { sweptTotal: 0n, unsweptBalance: 60_000_000n }; // $60
+          if (rail === 'polygon-usdc') return { sweptTotal: 0n, unsweptBalance: 15_000_000n }; // $15
+          if (rail === EVM_BASE_DEPOSIT_RAIL) return { sweptTotal: 0n, unsweptBalance: 5_000_000n }; // $5
+          return { sweptTotal: 0n, unsweptBalance: 0n };
+        },
+      }) as unknown as BaseRpcClient;
+
+    const r1 = await syncAllDeposits(env, alice.address, { rpcFactory });
+    expect(r1.deposit_address).toBe(unifiedAddr);
+    // $60 (Arb) + $15 (Polygon) + $5 (Base) = $80，OP 429 不阻塞其他 3 条链入账
+    expect(r1.credited_nanos).toBe(80_000_000_000);
+    expect(r1.balance_nanos).toBe(80_000_000_000);
+    expect(r1.rails.filter((x) => !x.legacy).every((x) => x.deposit_address === unifiedAddr)).toBe(true);
+    expect(r1.rails.find((x) => x.rail === 'op-usdc')?.error).toContain('429');
+    expect(r1.sweep_rails).toEqual(['arb-usdc']); // 仅 Arbitrum >= $50 阈值
+    expect(observedTags.get('polygon-usdc')).toBe('finalized');
+    expect(observedTags.get('arb-usdc')).toBe('safe');
+    expect(observedTags.get(EVM_BASE_DEPOSIT_RAIL)).toBe('safe');
+
+    // 二次同步严格幂等（0 增量）
+    const r2 = await syncAllDeposits(env, alice.address, { rpcFactory });
+    expect(r2.credited_nanos).toBe(0);
+    expect(r2.balance_nanos).toBe(80_000_000_000);
+  });
+
+  it('Spoke 归集 -> Circle Standard Attestation -> Base receiveMessage 0 费用铸币全闭环且储备全程守恒', async () => {
+    const db = new DatabaseSync(':memory:');
+    migrate(db);
+    const alice = makeIdentity(32);
+    db.prepare('INSERT INTO principals (address, created_at, recharge_nanos) VALUES (?, ?, ?)').run(
+      alice.address,
+      1_700_000_000,
+      60_000_000_000, // $60
+    );
+    db.prepare(
+      'INSERT INTO deposit_watermarks (address, rail, synced_usdc_raw, unswept_usdc_raw, updated_at) VALUES (?, ?, ?, ?, ?)',
+    ).run(alice.address, 'arb-usdc', 60_000_000, 60_000_000, 1_700_000_000);
+
+    const env = makeEnv(db, {
+      DEPOSIT_ROUTER_ADDRESS: DEPOSIT_ROUTER,
+      DEPOSIT_ENABLED_RAILS: 'evm-base-usdc,arb-usdc,op-usdc,polygon-usdc',
+      ARB_RPC_URL: 'https://arb.rpc.test',
+    });
+
+    const arbBurnTx = '0x' + 'a1'.repeat(32);
+    const baseMintTx = '0x' + 'b2'.repeat(32);
+    let arbMined = false;
+    let irisReady = false;
+    let baseMined = false;
+    let baseMintTo = '';
+    let baseMintData = '';
+
+    const rpcFactory = (urls: string | string[]) => {
+      const list = Array.isArray(urls) ? urls : [urls];
+      const isArb = list.some((u) => u.includes('arb.rpc.test'));
+      if (isArb) {
+        return {
+          estimateGas: async (_from: string, to: string) => {
+            expect(to).toBe(DEPOSIT_ROUTER);
+            return 220_000n;
+          },
+          getFeeParams: async () => ({ maxFeePerGas: 100_000_000n, maxPriorityFeePerGas: 5_000_000n }),
+          getTransactionCount: async () => 0n,
+          sendRawTransaction: async () => arbBurnTx,
+          getTransactionReceipt: async () =>
+            arbMined ? { transactionHash: arbBurnTx, blockNumber: '0x10', status: '0x1' } : null,
+        } as unknown as BaseRpcClient;
+      }
+      return {
+        estimateGas: async (_from: string, to: string, data: string) => {
+          baseMintTo = to;
+          baseMintData = data;
+          return 180_000n;
+        },
+        getFeeParams: async () => ({ maxFeePerGas: 2_000_000_000n, maxPriorityFeePerGas: 5_000_000n }),
+        getTransactionCount: async () => 0n,
+        sendRawTransaction: async () => baseMintTx,
+        getTransactionReceipt: async () =>
+          baseMined ? { transactionHash: baseMintTx, blockNumber: '0x20', status: '0x1' } : null,
+      } as unknown as BaseRpcClient;
+    };
+
+    const irisFetcher = (async () => {
+      if (!irisReady) {
+        return Response.json({ messages: [{ status: 'pending_confirmations' }] });
+      }
+      return Response.json({
+        messages: [
+          {
+            status: 'complete',
+            message: '0x' + '11'.repeat(64),
+            attestation: '0x' + '22'.repeat(65),
+          },
+        ],
+      });
+    }) as unknown as typeof fetch;
+
+    const doHolder = makeFakeDoState();
+    const relayer = new BaseRelayerDO(doHolder.state, env, rpcFactory, irisFetcher);
+
+    // 1. 触发 Arbitrum 批量归集 -> 写入 cctp_sweeps(burning)，此时未归集仍为 $60、在途为 0（不重复计数）
+    const swept = await relayer.sweepUnswept('arb-usdc');
+    expect(swept).toEqual({ swept_count: 1, tx_hash: arbBurnTx });
+    const snapBurning = await getReserveSnapshot(env);
+    expect(snapBurning.total_unswept_usdc_raw).toBe(60_000_000);
+    expect(snapBurning.in_flight_cctp_usdc_raw).toBe(0);
+
+    // 2. Arbitrum 交易确认 -> 原子清零 unswept_usdc_raw 并进入 attesting（待归集 0 + 在途 $60 = $60）
+    arbMined = true;
+    await relayer.alarm();
+    const snapAttesting = await getReserveSnapshot(env);
+    expect(snapAttesting.total_unswept_usdc_raw).toBe(0);
+    expect(snapAttesting.in_flight_cctp_usdc_raw).toBe(60_000_000);
+
+    // 3. Circle Iris Standard Attestation 就绪 -> Base Relayer 调 MessageTransmitterV2.receiveMessage
+    irisReady = true;
+    baseMined = true;
+    await relayer.alarm();
+    expect(baseMintTo).toBe('0x81D40F21F12A8F0E3252Bccb954D722d4c464B64');
+    expect(baseMintData.slice(0, 10)).toBe('0x57ecfd28');
+
+    // 4. Base Mint 确认 -> 归集状态为 confirmed，在途清零（$60 100% 落入 Base NormVault）
+    const snapFinal = await getReserveSnapshot(env);
+    expect(snapFinal.total_unswept_usdc_raw).toBe(0);
+    expect(snapFinal.in_flight_cctp_usdc_raw).toBe(0);
+    const sweepRow = db.prepare('SELECT status, base_tx_hash FROM cctp_sweeps WHERE source_tx_hash = ?').get(arbBurnTx) as {
+      status: string;
+      base_tx_hash: string;
+    };
+    expect(sweepRow).toEqual({ status: 'confirmed', base_tx_hash: baseMintTx });
   });
 });

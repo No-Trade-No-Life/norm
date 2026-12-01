@@ -9,10 +9,16 @@
  *     在同一笔交易里原子完成归集与出金。
  *   - 无待处理交易时不设 alarm，彻底零空转成本。
  */
-import { CCTP_FORWARD_HOOK_DATA, fetchCctpForwardStatus } from './cctp';
-import { baseVaultConfig, type BaseVaultConfig, type Env } from './env';
+import {
+  CCTP_FORWARD_HOOK_DATA,
+  EVM_BASE_DEPOSIT_RAIL,
+  fetchCctpAttestation,
+  fetchCctpForwardStatus,
+} from './cctp';
+import { baseVaultConfig, type BaseVaultConfig, type Env, type ResolvedUnifiedDepositRail } from './env';
 import {
   BaseRpcClient,
+  encodeReceiveMessageCall,
   encodeSweepAndWithdrawCall,
   encodeSweepAndWithdrawViaCctpCall,
   encodeSweepBatchCall,
@@ -23,9 +29,9 @@ import {
   normAddressToBytes32,
   signEip1559Transaction,
 } from './evm';
-import { nowSeconds } from './ids';
+import { nowSeconds, uuidv7 } from './ids';
 import { errorSummary, logError } from './log';
-import { BASE_USDC_RAIL, type WithdrawalStatus } from './vault';
+import { BASE_USDC_RAIL, type CctpSweepRow, type WithdrawalStatus } from './vault';
 
 type WithdrawalTable = 'withdrawals' | 'gas_withdrawals';
 
@@ -60,9 +66,22 @@ const MAX_SWEEP_BATCH = 20;
 const RESUBMIT_TIMEOUT_SECONDS = 60;
 const FAST_ALARM_MS = 4_000;
 const SLOW_ALARM_MS = 15_000;
+const CCTP_SWEEP_ALARM_MS = 30_000;
 /** CCTP Forwarding 后台轮询上限：1 小时（Fast Transfer 正常约 20 秒；超期后停止后台唤醒，用户仍可手动点刷新）。 */
 const CCTP_ALARM_MAX_AGE_SECONDS = 3_600;
-const NONCE_STORAGE_KEY = 'relayer:next_nonce';
+/** CCTP Standard 归集后台轮询上限：2 小时（Standard Transfer 正常约 15 分钟）。 */
+const CCTP_SWEEP_MAX_AGE_SECONDS = 7_200;
+const BASE_NONCE_STORAGE_KEY = 'relayer:next_nonce';
+
+type SweptRecord = string[] | { rail: string; addresses: string[] };
+
+function nonceKeyForChain(chainId: bigint, baseChainId: bigint): string {
+  return chainId === baseChainId ? BASE_NONCE_STORAGE_KEY : `relayer:next_nonce:${chainId.toString()}`;
+}
+
+function isNonceAlreadyUsedCctpError(msg: string): boolean {
+  return msg.toLowerCase().includes('nonce already used');
+}
 
 function isCctpRow(row: RelayRow): boolean {
   return (
@@ -133,7 +152,9 @@ export class BaseRelayerDO {
     }
 
     if (request.method === 'POST' && url.pathname === '/sweep') {
-      const result = await this.enqueue(() => this.sweepUnswept());
+      const body = (await request.json().catch(() => null)) as { rail?: unknown } | null;
+      const rail = typeof body?.rail === 'string' && body.rail.trim().length > 0 ? body.rail.trim() : undefined;
+      const result = await this.enqueue(() => this.sweepUnswept(rail));
       return Response.json(result);
     }
 
@@ -147,7 +168,7 @@ export class BaseRelayerDO {
       const rpc = this.rpcFactory(cfg.rpcUrls);
       const [ethBalance, nextNonce] = await Promise.all([
         rpc.getEthBalance(relayerAddress).catch(() => null),
-        this.state.storage.get<string>(NONCE_STORAGE_KEY),
+        this.state.storage.get<string>(BASE_NONCE_STORAGE_KEY),
       ]);
       return Response.json({
         enabled: true,
@@ -166,7 +187,8 @@ export class BaseRelayerDO {
       if (!cfg.enabled || !this.env.RELAYER_ETH_KEY?.trim()) return;
 
       const cutoff = nowSeconds() - CCTP_ALARM_MAX_AGE_SECONDS;
-      const [userRows, gasRows] = await Promise.all([
+      const sweepCutoff = nowSeconds() - CCTP_SWEEP_MAX_AGE_SECONDS;
+      const [userRows, gasRows, sweepRows] = await Promise.all([
         this.env.DB.prepare(
           `SELECT id FROM withdrawals
             WHERE mode = 'relay'
@@ -182,10 +204,27 @@ export class BaseRelayerDO {
             WHERE mode = 'relay' AND status IN ('pending', 'submitted')
             ORDER BY id ASC LIMIT 10`,
         ).all<{ id: string }>(),
+        this.env.DB.prepare(
+          `SELECT id FROM cctp_sweeps
+            WHERE status IN ('burning', 'attesting', 'minting')
+              AND created_at >= ?
+            ORDER BY id ASC LIMIT 10`,
+        )
+          .bind(sweepCutoff)
+          .all<{ id: string }>(),
       ]);
 
       let hasPending = false;
       let hasError = false;
+      let hasAttestingSweep = false;
+
+      // 先推进在途的 Spoke -> Base CCTP 归集，尽量让 Base Vault 先拿到现金再兑付提现。
+      for (const row of sweepRows.results) {
+        const res = await this.processCctpSweep(row.id);
+        if (res.status === 'burning' || res.status === 'minting') hasPending = true;
+        if (res.status === 'attesting') hasAttestingSweep = true;
+        if (res.last_error) hasError = true;
+      }
 
       for (const row of userRows.results) {
         const res = await this.processWithdrawal('withdrawals', row.id);
@@ -200,6 +239,8 @@ export class BaseRelayerDO {
 
       if (hasPending) {
         await this.scheduleAlarm(hasError ? SLOW_ALARM_MS : FAST_ALARM_MS);
+      } else if (hasAttestingSweep) {
+        await this.scheduleAlarm(CCTP_SWEEP_ALARM_MS);
       }
     });
   }
@@ -212,24 +253,35 @@ export class BaseRelayerDO {
     }
   }
 
-  private async markSweptConfirmed(txHash: string | null): Promise<void> {
-    if (!txHash) return;
-    const key = sweptKey(txHash);
-    const addresses = await this.state.storage.get<string[]>(key);
-    if (!addresses || addresses.length === 0) return;
+  private async markSweptConfirmed(txHash: string | null, extraStatements: D1PreparedStatement[] = []): Promise<void> {
+    const key = txHash ? sweptKey(txHash) : null;
+    const raw = key ? await this.state.storage.get<SweptRecord>(key) : undefined;
+    const rail = Array.isArray(raw) ? BASE_USDC_RAIL : (raw?.rail ?? BASE_USDC_RAIL);
+    const addresses = Array.isArray(raw) ? raw : (raw?.addresses ?? []);
     const now = nowSeconds();
-    const statements = addresses.map((addr) =>
-      this.env.DB.prepare(
-        'UPDATE deposit_watermarks SET unswept_usdc_raw = 0, updated_at = ? WHERE address = ? AND rail = ?',
-      ).bind(now, addr, BASE_USDC_RAIL),
-    );
-    await this.env.DB.batch(statements);
-    await this.state.storage.delete(key);
+    const statements: D1PreparedStatement[] = [
+      ...addresses.map((addr) =>
+        this.env.DB.prepare(
+          'UPDATE deposit_watermarks SET unswept_usdc_raw = 0, updated_at = ? WHERE address = ? AND rail = ?',
+        ).bind(now, addr, rail),
+      ),
+      ...extraStatements,
+    ];
+    if (statements.length > 0) {
+      await this.env.DB.batch(statements);
+    }
+    if (key && raw) {
+      await this.state.storage.delete(key);
+    }
   }
 
-  private async allocateNonce(rpc: BaseRpcClient, relayerAddress: string): Promise<bigint> {
+  private async allocateNonce(
+    rpc: BaseRpcClient,
+    relayerAddress: string,
+    nonceKey = BASE_NONCE_STORAGE_KEY,
+  ): Promise<bigint> {
     const chainNonce = await rpc.getTransactionCount(relayerAddress, 'pending');
-    const storedRaw = await this.state.storage.get<string>(NONCE_STORAGE_KEY);
+    const storedRaw = await this.state.storage.get<string>(nonceKey);
     if (storedRaw && /^\d+$/.test(storedRaw)) {
       const stored = BigInt(storedRaw);
       if (stored > chainNonce) return stored;
@@ -237,16 +289,19 @@ export class BaseRelayerDO {
     return chainNonce;
   }
 
-  private async recordNonceUsed(nonce: bigint): Promise<void> {
-    await this.state.storage.put(NONCE_STORAGE_KEY, (nonce + 1n).toString());
+  private async recordNonceUsed(nonce: bigint, nonceKey = BASE_NONCE_STORAGE_KEY): Promise<void> {
+    await this.state.storage.put(nonceKey, (nonce + 1n).toString());
   }
 
-  private async resetStoredNonce(): Promise<void> {
-    await this.state.storage.delete(NONCE_STORAGE_KEY);
+  private async resetStoredNonce(nonceKey = BASE_NONCE_STORAGE_KEY): Promise<void> {
+    await this.state.storage.delete(nonceKey);
   }
 
-  /** 为金库补齐现金：挑出金额最大的未归集充值地址（上限 MAX_SWEEP_BATCH 个）。 */
-  private async selectUnsweptAddresses(deficitRaw: bigint): Promise<string[]> {
+  /** 为金库补齐现金：挑出指定链路金额最大的未归集充值地址（上限 MAX_SWEEP_BATCH 个）。 */
+  private async selectUnsweptForRail(
+    rail: string,
+    deficitRaw: bigint,
+  ): Promise<{ addresses: string[]; totalRaw: bigint }> {
     const { results } = await this.env.DB.prepare(
       `SELECT address, unswept_usdc_raw
          FROM deposit_watermarks
@@ -254,10 +309,10 @@ export class BaseRelayerDO {
         ORDER BY unswept_usdc_raw DESC
         LIMIT ?`,
     )
-      .bind(BASE_USDC_RAIL, MAX_SWEEP_BATCH)
+      .bind(rail, MAX_SWEEP_BATCH)
       .all<{ address: string; unswept_usdc_raw: number }>();
 
-    if (results.length === 0) return [];
+    if (results.length === 0) return { addresses: [], totalRaw: 0n };
     const chosen: string[] = [];
     let covered = 0n;
     for (const row of results) {
@@ -268,7 +323,12 @@ export class BaseRelayerDO {
         break;
       }
     }
-    return chosen;
+    return { addresses: chosen, totalRaw: covered };
+  }
+
+  private async selectUnsweptAddresses(deficitRaw: bigint): Promise<string[]> {
+    const { addresses } = await this.selectUnsweptForRail(BASE_USDC_RAIL, deficitRaw);
+    return addresses;
   }
 
   private async loadRow(table: WithdrawalTable, id: string): Promise<RelayRow | null> {
@@ -484,16 +544,29 @@ export class BaseRelayerDO {
         }
       }
 
-      // 3. 检查 Vault 现金余额；不够则查未归集地址，构造原子 sweepAndWithdraw / sweepAndWithdrawViaCctp。
+      // 3. 检查 Vault 现金余额；不够则先扫旧 Base 未归集地址（单笔原子），若还不够则先触发统一 Base / Spoke 归集补现。
       const amountRaw = BigInt(row.net_usdc_raw);
-      const vaultBalance = await rpc.getErc20Balance(cfg.usdcAddress, cfg.vaultAddress, 'latest');
+      let vaultBalance = await rpc.getErc20Balance(cfg.usdcAddress, cfg.vaultAddress, 'latest');
       let sweptAddresses: string[] = [];
 
       if (vaultBalance < amountRaw) {
         const deficit = amountRaw - vaultBalance;
         sweptAddresses = await this.selectUnsweptAddresses(deficit);
-        if (sweptAddresses.length === 0) {
-          const msg = '金库现金暂时不足且暂无已知待归集充值地址，等待后续充值同步或稍后重试';
+        if (sweptAddresses.length === 0 && cfg.unifiedDepositEnabled) {
+          // 优先把统一 Base 充值路由上的待归集余额直接扫入 NormVault（同链 1 块确认）；
+          // 若 Base 也为空，再顺手触发任意有余额的 Spoke 链 CCTP 回流。
+          const baseUnified = await this.sweepUnswept(EVM_BASE_DEPOSIT_RAIL);
+          if (baseUnified.swept_count > 0) {
+            vaultBalance = await rpc.getErc20Balance(cfg.usdcAddress, cfg.vaultAddress, 'latest');
+          } else {
+            for (const spoke of cfg.unifiedDepositRails.filter((r) => !r.isBase)) {
+              const swept = await this.sweepUnswept(spoke.rail);
+              if (swept.swept_count > 0) break;
+            }
+          }
+        }
+        if (vaultBalance < amountRaw && sweptAddresses.length === 0) {
+          const msg = '金库现金暂时不足，已尝试触发未归集地址回流，等待链上确认后自动重试';
           await this.updateRow(table, id, { status: 'pending', txHash: null, lastError: msg });
           await this.scheduleAlarm(SLOW_ALARM_MS);
           return { status: 'pending', tx_hash: null, last_error: msg };
@@ -572,26 +645,108 @@ export class BaseRelayerDO {
     }
   }
 
-  /** 顺手把达到阈值的未归集充值地址批量扫回金库（无权限操作，任何人均可触发）。 */
-  async sweepUnswept(): Promise<{ swept_count: number; tx_hash: string | null }> {
+  /** 推进一笔 Spoke -> Base 0 费用 CCTP Standard 归集批次（burning -> attesting -> minting -> confirmed）。 */
+  async processCctpSweep(id: string): Promise<{ status: CctpSweepRow['status']; last_error: string | null }> {
+    const sweep = await this.env.DB.prepare('SELECT * FROM cctp_sweeps WHERE id = ?').bind(id).first<CctpSweepRow>();
+    if (!sweep) return { status: 'failed', last_error: 'sweep_not_found' };
+    if (sweep.status === 'confirmed' || sweep.status === 'failed') {
+      return { status: sweep.status, last_error: sweep.last_error };
+    }
+
     const cfg = baseVaultConfig(this.env);
     const relayerKey = this.env.RELAYER_ETH_KEY?.trim() ?? '';
     if (!cfg.enabled || !cfg.vaultAddress || !relayerKey) {
-      return { swept_count: 0, tx_hash: null };
+      return { status: sweep.status, last_error: 'relayer_not_configured' };
     }
 
-    const addresses = await this.selectUnsweptAddresses(0n);
-    if (addresses.length === 0) return { swept_count: 0, tx_hash: null };
+    const spoke = cfg.unifiedDepositRails.find((r) => r.rail === sweep.rail && !r.isBase);
+    const now = nowSeconds();
 
-    const rpc = this.rpcFactory(cfg.rpcUrls);
     try {
-      const pubkeys = addresses.map((addr) => normAddressToBytes32(addr));
-      const calldata = encodeSweepBatchCall(pubkeys);
+      // 1. burning: 等待源链 NormDepositRouter.sweepBatch 确认；确认后原子清零未归集标记并切入 attesting。
+      if (sweep.status === 'burning') {
+        if (!spoke) {
+          await this.env.DB.prepare("UPDATE cctp_sweeps SET status = 'failed', last_error = ?, updated_at = ? WHERE id = ?")
+            .bind('spoke_rail_disabled', now, sweep.id)
+            .run();
+          return { status: 'failed', last_error: 'spoke_rail_disabled' };
+        }
+        const spokeRpc = this.rpcFactory(spoke.rpcUrls);
+        const receipt = await spokeRpc.getTransactionReceipt(sweep.source_tx_hash);
+        if (!receipt) {
+          if (now - sweep.created_at < RESUBMIT_TIMEOUT_SECONDS * 2) {
+            await this.scheduleAlarm(FAST_ALARM_MS);
+            return { status: 'burning', last_error: null };
+          }
+          await this.resetStoredNonce(nonceKeyForChain(spoke.chainId, cfg.chainId));
+          await this.state.storage.delete(sweptKey(sweep.source_tx_hash));
+          await this.env.DB.prepare("UPDATE cctp_sweeps SET status = 'failed', last_error = ?, updated_at = ? WHERE id = ?")
+            .bind('source_burn_timeout', now, sweep.id)
+            .run();
+          return { status: 'failed', last_error: 'source_burn_timeout' };
+        }
+        if (receipt.status !== '0x1') {
+          await this.resetStoredNonce(nonceKeyForChain(spoke.chainId, cfg.chainId));
+          await this.state.storage.delete(sweptKey(sweep.source_tx_hash));
+          await this.env.DB.prepare("UPDATE cctp_sweeps SET status = 'failed', last_error = ?, updated_at = ? WHERE id = ?")
+            .bind('source_burn_reverted', now, sweep.id)
+            .run();
+          return { status: 'failed', last_error: 'source_burn_reverted' };
+        }
+        await this.markSweptConfirmed(sweep.source_tx_hash, [
+          this.env.DB.prepare(
+            "UPDATE cctp_sweeps SET status = 'attesting', last_error = NULL, updated_at = ? WHERE id = ?",
+          ).bind(now, sweep.id),
+        ]);
+        sweep.status = 'attesting';
+      }
+
+      const baseRpc = this.rpcFactory(cfg.rpcUrls);
+
+      // 2. minting: Base MessageTransmitterV2.receiveMessage 已广播，等待 Base 回执确认。
+      if (sweep.status === 'minting' && sweep.base_tx_hash) {
+        const receipt = await baseRpc.getTransactionReceipt(sweep.base_tx_hash);
+        if (receipt) {
+          if (receipt.status === '0x1') {
+            await this.env.DB.prepare(
+              "UPDATE cctp_sweeps SET status = 'confirmed', last_error = NULL, updated_at = ? WHERE id = ?",
+            )
+              .bind(now, sweep.id)
+              .run();
+            return { status: 'confirmed', last_error: null };
+          }
+          await this.resetStoredNonce(BASE_NONCE_STORAGE_KEY);
+          await this.env.DB.prepare(
+            "UPDATE cctp_sweeps SET status = 'attesting', base_tx_hash = NULL, last_error = ?, updated_at = ? WHERE id = ?",
+          )
+            .bind('base_mint_reverted', now, sweep.id)
+            .run();
+          sweep.status = 'attesting';
+          sweep.base_tx_hash = null;
+        } else if (now - sweep.updated_at < RESUBMIT_TIMEOUT_SECONDS) {
+          await this.scheduleAlarm(FAST_ALARM_MS);
+          return { status: 'minting', last_error: null };
+        } else {
+          await this.resetStoredNonce(BASE_NONCE_STORAGE_KEY);
+          sweep.status = 'attesting';
+        }
+      }
+
+      // 3. attesting: 向 Circle Iris 查询 Standard Transfer Attestation，拿到后直接在 Base 铸币入 NormVault。
+      const att = await fetchCctpAttestation(cfg.cctpIrisApiUrl, sweep.source_domain, sweep.source_tx_hash, this.irisFetcher);
+      if (!att.ready) {
+        if (now - sweep.created_at < CCTP_SWEEP_MAX_AGE_SECONDS) {
+          await this.scheduleAlarm(CCTP_SWEEP_ALARM_MS);
+        }
+        return { status: 'attesting', last_error: null };
+      }
+
+      const calldata = encodeReceiveMessageCall(att.messageHex, att.attestationHex);
       const relayerAddress = evmAddressFromPrivateKey(relayerKey);
       const [estimatedGas, feeParams, nonce] = await Promise.all([
-        rpc.estimateGas(relayerAddress, cfg.vaultAddress, calldata),
-        rpc.getFeeParams(),
-        this.allocateNonce(rpc, relayerAddress),
+        baseRpc.estimateGas(relayerAddress, cfg.cctpMessageTransmitterAddress, calldata),
+        baseRpc.getFeeParams(),
+        this.allocateNonce(baseRpc, relayerAddress, BASE_NONCE_STORAGE_KEY),
       ]);
       const gasLimit = estimatedGas + estimatedGas / 3n + 30_000n;
       const { rawTx, txHash } = signEip1559Transaction(relayerKey, {
@@ -599,14 +754,143 @@ export class BaseRelayerDO {
         nonce,
         maxPriorityFeePerGas: feeParams.maxPriorityFeePerGas,
         maxFeePerGas: feeParams.maxFeePerGas,
-        gasLimit: gasLimit > 120_000n ? gasLimit : 120_000n,
-        to: cfg.vaultAddress,
+        gasLimit: gasLimit > 160_000n ? gasLimit : 160_000n,
+        to: cfg.cctpMessageTransmitterAddress,
+        data: calldata,
+      });
+      const sentHash = await baseRpc.sendRawTransaction(rawTx);
+      const finalBaseHash = sentHash || txHash;
+      await this.recordNonceUsed(nonce, BASE_NONCE_STORAGE_KEY);
+
+      const instantReceipt = await baseRpc.getTransactionReceipt(finalBaseHash).catch(() => null);
+      if (instantReceipt && instantReceipt.status === '0x1') {
+        await this.env.DB.prepare(
+          "UPDATE cctp_sweeps SET status = 'confirmed', base_tx_hash = ?, last_error = NULL, updated_at = ? WHERE id = ?",
+        )
+          .bind(finalBaseHash, now, sweep.id)
+          .run();
+        return { status: 'confirmed', last_error: null };
+      }
+
+      await this.env.DB.prepare(
+        "UPDATE cctp_sweeps SET status = 'minting', base_tx_hash = ?, last_error = NULL, updated_at = ? WHERE id = ?",
+      )
+        .bind(finalBaseHash, now, sweep.id)
+        .run();
+      await this.scheduleAlarm(FAST_ALARM_MS);
+      return { status: 'minting', last_error: null };
+    } catch (error) {
+      const msg = errorSummary(error);
+      // RECOVERY: 若外部中继或先前交易已完成 Base receiveMessage，Circle MessageTransmitterV2 会报 Nonce already used，幂等收敛为 confirmed。
+      if (isNonceAlreadyUsedCctpError(msg)) {
+        await this.env.DB.prepare(
+          "UPDATE cctp_sweeps SET status = 'confirmed', last_error = NULL, updated_at = ? WHERE id = ?",
+        )
+          .bind(now, sweep.id)
+          .run();
+        return { status: 'confirmed', last_error: null };
+      }
+      if (isNonceOrMempoolError(msg)) {
+        await this.resetStoredNonce(BASE_NONCE_STORAGE_KEY);
+      }
+      logError('relayer_cctp_sweep_failed', error, { id: sweep.id, rail: sweep.rail, status: sweep.status });
+      await this.env.DB.prepare('UPDATE cctp_sweeps SET last_error = ?, updated_at = ? WHERE id = ?')
+        .bind(msg.slice(0, 400), now, sweep.id)
+        .run();
+      await this.scheduleAlarm(CCTP_SWEEP_ALARM_MS);
+      return { status: sweep.status, last_error: msg.slice(0, 400) };
+    }
+  }
+
+  /**
+   * 顺手把未归集充值地址批量扫回金库（支持旧 Base NormVault、统一 Base NormDepositRouter 与 Arbitrum/OP/Polygon 源链）。
+   * 源链归集完成后自动写入 `cctp_sweeps` 并在后台等待 Circle Attestation 0 费用铸进 Base NormVault。
+   */
+  async sweepUnswept(rail?: string): Promise<{ swept_count: number; tx_hash: string | null }> {
+    const cfg = baseVaultConfig(this.env);
+    const relayerKey = this.env.RELAYER_ETH_KEY?.trim() ?? '';
+    if (!cfg.enabled || !cfg.vaultAddress || !relayerKey) {
+      return { swept_count: 0, tx_hash: null };
+    }
+
+    const targetRail = rail ?? (cfg.unifiedDepositEnabled ? EVM_BASE_DEPOSIT_RAIL : BASE_USDC_RAIL);
+    const unifiedSpec: ResolvedUnifiedDepositRail | null =
+      targetRail === BASE_USDC_RAIL
+        ? null
+        : (cfg.unifiedDepositRails.find((r) => r.rail === targetRail) ?? null);
+
+    if (targetRail !== BASE_USDC_RAIL && (!unifiedSpec || !cfg.depositRouterAddress)) {
+      return { swept_count: 0, tx_hash: null };
+    }
+
+    const { addresses, totalRaw } = await this.selectUnsweptForRail(targetRail, 0n);
+    if (addresses.length === 0) return { swept_count: 0, tx_hash: null };
+
+    const contractTo = unifiedSpec ? cfg.depositRouterAddress! : cfg.vaultAddress;
+    const targetChainId = unifiedSpec ? unifiedSpec.chainId : cfg.chainId;
+    const targetRpcUrls = unifiedSpec ? unifiedSpec.rpcUrls : cfg.rpcUrls;
+    const isSpokeCctp = unifiedSpec !== null && !unifiedSpec.isBase;
+    const nonceKey = nonceKeyForChain(targetChainId, cfg.chainId);
+
+    const rpc = this.rpcFactory(targetRpcUrls);
+    try {
+      const pubkeys = addresses.map((addr) => normAddressToBytes32(addr));
+      const calldata = encodeSweepBatchCall(pubkeys);
+      const relayerAddress = evmAddressFromPrivateKey(relayerKey);
+      const [estimatedGas, feeParams, nonce] = await Promise.all([
+        rpc.estimateGas(relayerAddress, contractTo, calldata),
+        rpc.getFeeParams(),
+        this.allocateNonce(rpc, relayerAddress, nonceKey),
+      ]);
+      const gasLimit = estimatedGas + estimatedGas / 3n + 30_000n;
+      const { rawTx, txHash } = signEip1559Transaction(relayerKey, {
+        chainId: targetChainId,
+        nonce,
+        maxPriorityFeePerGas: feeParams.maxPriorityFeePerGas,
+        maxFeePerGas: feeParams.maxFeePerGas,
+        gasLimit: gasLimit > 140_000n ? gasLimit : 140_000n,
+        to: contractTo,
         data: calldata,
       });
       const sentHash = await rpc.sendRawTransaction(rawTx);
       const finalHash = sentHash || txHash;
-      await this.recordNonceUsed(nonce);
-      await this.state.storage.put(sweptKey(finalHash), addresses);
+      await this.recordNonceUsed(nonce, nonceKey);
+      await this.state.storage.put(sweptKey(finalHash), { rail: targetRail, addresses });
+
+      const now = nowSeconds();
+      if (isSpokeCctp) {
+        const sweepId = uuidv7();
+        await this.env.DB.prepare(
+          `INSERT INTO cctp_sweeps
+             (id, rail, source_domain, source_chain_id, amount_usdc_raw, source_tx_hash, base_tx_hash,
+              status, last_error, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, NULL, 'burning', NULL, ?, ?)`,
+        )
+          .bind(
+            sweepId,
+            targetRail,
+            unifiedSpec.cctpDomain,
+            Number(unifiedSpec.chainId),
+            Number(totalRaw),
+            finalHash,
+            now,
+            now,
+          )
+          .run();
+
+        const instantReceipt = await rpc.getTransactionReceipt(finalHash).catch(() => null);
+        if (instantReceipt && instantReceipt.status === '0x1') {
+          await this.markSweptConfirmed(finalHash, [
+            this.env.DB.prepare(
+              "UPDATE cctp_sweeps SET status = 'attesting', last_error = NULL, updated_at = ? WHERE id = ?",
+            ).bind(now, sweepId),
+          ]);
+          await this.processCctpSweep(sweepId);
+        } else {
+          await this.scheduleAlarm(FAST_ALARM_MS);
+        }
+        return { swept_count: addresses.length, tx_hash: finalHash };
+      }
 
       const instantReceipt = await rpc.getTransactionReceipt(finalHash).catch(() => null);
       if (instantReceipt && instantReceipt.status === '0x1') {
@@ -616,9 +900,9 @@ export class BaseRelayerDO {
     } catch (error) {
       const msg = errorSummary(error);
       if (isNonceOrMempoolError(msg)) {
-        await this.resetStoredNonce();
+        await this.resetStoredNonce(nonceKey);
       }
-      logError('relayer_sweep_failed', error, { count: addresses.length });
+      logError('relayer_sweep_failed', error, { rail: targetRail, count: addresses.length });
       return { swept_count: 0, tx_hash: null };
     }
   }
