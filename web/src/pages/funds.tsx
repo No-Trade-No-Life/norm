@@ -590,6 +590,10 @@ export function FundsPage() {
     ].join(' ');
   }, [activeVoucher]);
 
+  const unifiedDepositEnabled = Boolean(data?.unified_deposit_enabled);
+  const depositRails = useMemo(() => data?.deposit_rails ?? reserveData?.deposit_rails ?? [], [data, reserveData]);
+  const depositRailChainNames = useMemo(() => depositRails.map((r) => r.short_name).join(' / '), [depositRails]);
+
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <PageHeader title={t('fn.title')} description={t('fn.desc')} />
@@ -622,7 +626,9 @@ export function FundsPage() {
         <div className="rounded-xl border border-border bg-card px-3 py-2.5">
           <p className="text-[11px] uppercase tracking-[0.1em] text-muted-foreground">{t('fn.card_rail')}</p>
           <div className="mt-1 flex items-center gap-2">
-            <span className="font-mono text-sm font-medium">Base USDC</span>
+            <span className="font-mono text-sm font-medium">
+              {unifiedDepositEnabled ? 'EVM USDC (CCTP v2)' : 'Base USDC'}
+            </span>
             <Badge variant={data?.enabled ? 'default' : 'outline'}>
               {data?.enabled ? t('fn.status_active') : t('fn.status_pending_deploy')}
             </Badge>
@@ -643,14 +649,33 @@ export function FundsPage() {
         {/* 左栏：充值 */}
         <Section
           className="min-w-0"
-          title={t('fn.deposit_title')}
-          description={t('fn.deposit_desc')}
+          title={unifiedDepositEnabled ? t('fn.deposit_title_unified') : t('fn.deposit_title')}
+          description={unifiedDepositEnabled ? t('fn.deposit_desc_unified') : t('fn.deposit_desc')}
           bodyClassName="flex flex-col gap-3 p-4"
         >
           {syncDeposit.isError ? <ErrorNote message={(syncDeposit.error as Error).message} /> : null}
           {syncNotice ? (
             <div className="rounded-lg border border-border bg-muted/50 px-3 py-2 text-xs text-foreground">
               {syncNotice}
+            </div>
+          ) : null}
+
+          {unifiedDepositEnabled && depositRails.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {depositRails.map((r) => (
+                <a
+                  key={r.rail}
+                  href={data?.deposit_address ? `${r.explorer_url}/address/${data.deposit_address}` : r.explorer_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1"
+                >
+                  <Badge variant="secondary" className="font-mono text-[11px]">
+                    {r.short_name}
+                    <ExternalLinkIcon className="ml-0.5 size-2.5 opacity-60" />
+                  </Badge>
+                </a>
+              ))}
             </div>
           ) : null}
 
@@ -667,7 +692,9 @@ export function FundsPage() {
 
             <div className="flex w-full min-w-0 flex-1 flex-col gap-2.5">
               <div className="flex flex-col gap-1">
-                <Label>{t('fn.deposit_address_label')}</Label>
+                <Label>
+                  {unifiedDepositEnabled ? t('fn.deposit_address_label_unified') : t('fn.deposit_address_label')}
+                </Label>
                 <div className="rounded-lg border border-border bg-muted/40 px-2.5 py-2 font-mono text-xs break-all select-all">
                   {data?.deposit_address ?? '—'}
                 </div>
@@ -730,8 +757,35 @@ export function FundsPage() {
             </div>
           </div>
 
+          {unifiedDepositEnabled && depositRails.length > 1 ? (
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {depositRails.map((r) => (
+                <div key={r.rail} className="rounded-lg border border-border/50 bg-muted/20 px-2 py-1.5 text-[11px]">
+                  <p className="font-medium text-foreground">{r.short_name}</p>
+                  <p className="mt-0.5 font-mono text-muted-foreground tabular-nums">
+                    {formatUsdcRaw(r.synced_usdc_raw ?? 0)}
+                  </p>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          {unifiedDepositEnabled &&
+          data?.legacy_base_deposit_address &&
+          ((data.legacy_base_watermark?.synced_usdc_raw ?? 0) > 0 ||
+            (data.legacy_base_watermark?.unswept_usdc_raw ?? 0) > 0) ? (
+            <p className="text-[11px] text-muted-foreground">
+              {t('fn.deposit_legacy_note', {
+                addr: shortAddress(data.legacy_base_deposit_address),
+                synced: formatUsdcRaw(data.legacy_base_watermark?.synced_usdc_raw ?? 0),
+              })}
+            </p>
+          ) : null}
+
           <p className="rounded-lg border border-border/70 bg-muted/30 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
-            {t('fn.deposit_warn', { chainId: data?.chain_id ?? 8453 })}
+            {unifiedDepositEnabled
+              ? t('fn.deposit_warn_unified', { chains: depositRailChainNames || 'Base' })
+              : t('fn.deposit_warn', { chainId: data?.chain_id ?? 8453 })}
           </p>
         </Section>
 
@@ -985,6 +1039,14 @@ export function FundsPage() {
               label: t('fn.res_unswept'),
               value: reserveData ? formatUsdcRaw(reserveData.ledger.total_unswept_usdc_raw) : '—',
             },
+            ...(reserveData?.unified_deposit_enabled || (reserveData?.ledger.in_flight_cctp_usdc_raw ?? 0) > 0
+              ? [
+                  {
+                    label: t('fn.res_in_flight_cctp'),
+                    value: reserveData ? formatUsdcRaw(reserveData.ledger.in_flight_cctp_usdc_raw ?? 0) : '—',
+                  },
+                ]
+              : []),
           ].map((item) => (
             <div key={item.label} className="rounded-lg border border-border/60 px-3 py-2">
               <p className="text-[11px] text-muted-foreground">{item.label}</p>
@@ -1014,6 +1076,24 @@ export function FundsPage() {
                   className="inline-flex items-center gap-1 hover:underline"
                 >
                   {reserveData.vault_address}
+                  <ExternalLinkIcon className="size-3 shrink-0 text-muted-foreground" />
+                </a>
+              ) : (
+                <span className="text-muted-foreground">—</span>
+              )}
+            </dd>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+            <dt className="w-full shrink-0 text-muted-foreground sm:w-48">{t('fn.res_deposit_router_contract')}</dt>
+            <dd className="min-w-0 flex-1 font-mono break-all">
+              {reserveData?.deposit_router_address ? (
+                <a
+                  href={`${explorerUrl}/address/${reserveData.deposit_router_address}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 hover:underline"
+                >
+                  {reserveData.deposit_router_address}
                   <ExternalLinkIcon className="size-3 shrink-0 text-muted-foreground" />
                 </a>
               ) : (

@@ -1,4 +1,11 @@
-import { DEFAULT_CCTP_IRIS_API_URL, DEFAULT_CCTP_TOKEN_MESSENGER_V2 } from './cctp';
+import {
+  DEFAULT_CCTP_IRIS_API_URL,
+  DEFAULT_CCTP_MESSAGE_TRANSMITTER_V2,
+  DEFAULT_CCTP_TOKEN_MESSENGER_V2,
+  UNIFIED_DEPOSIT_RAILS,
+  findUnifiedDepositRail,
+  type UnifiedDepositRailSpec,
+} from './cctp';
 import { DEFAULT_MIN_BALANCE_NANOS, GAS_FLOOR_NANOS } from './gas';
 import { isValidBytes32, isValidEvmAddress, checksumAddress } from './evm';
 
@@ -55,8 +62,20 @@ export type Env = {
   BASE_CCTP_ROUTER_ADDRESS?: string;
   /** Base 主网 Circle CCTP v2 TokenMessengerV2 地址，默认 0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d。 */
   BASE_CCTP_TOKEN_MESSENGER_ADDRESS?: string;
+  /** Base 主网 Circle CCTP v2 MessageTransmitterV2 地址（用于 Standard Transfer 0 费铸币），默认 0x81D40F21F12A8F0E3252Bccb954D722d4c464B64。 */
+  BASE_CCTP_MESSAGE_TRANSMITTER_ADDRESS?: string;
   /** Circle Iris v2 API 基址（用于跨链费率报价与 Forwarding 状态追踪），默认 https://iris-api.circle.com。 */
   CCTP_IRIS_API_URL?: string;
+  /** 全 EVM 同址统一充值路由 NormDepositRouter 合约地址；留空时保持旧 Base NormVault 单链充值。 */
+  DEPOSIT_ROUTER_ADDRESS?: string;
+  /** NormDepositRouter.SWEEPER_INIT_CODE_HASH（零参 NormUniversalSweeper 编译期常量）。 */
+  DEPOSIT_SWEEPER_INIT_CODE_HASH?: string;
+  /** 已部署并启用的统一充值链路（逗号分隔，如 evm-base-usdc,arb-usdc,op-usdc,polygon-usdc）。 */
+  DEPOSIT_ENABLED_RAILS?: string;
+  /** 可选：Arbitrum / OP / Polygon 自定义 JSON-RPC 列表（逗号分隔），留空使用内置多端点兜底。 */
+  ARB_RPC_URL?: string;
+  OP_RPC_URL?: string;
+  POLYGON_RPC_URL?: string;
   /**
    * 水表查询使用的区块标签：生产默认 `safe` 防极端重组；本地 Anvil 测试可设为 `latest`。
    */
@@ -73,6 +92,19 @@ export type Env = {
   ATTEST_SOURCE_SHA256: string;
   ATTEST_ASSETS_SHA256: string;
   ATTEST_RUN_URL: string;
+};
+
+export type ResolvedUnifiedDepositRail = {
+  rail: string;
+  name: string;
+  shortName: string;
+  chainId: bigint;
+  cctpDomain: number;
+  usdcAddress: string;
+  explorerUrl: string;
+  confirmationTag: 'safe' | 'finalized' | 'latest';
+  isBase: boolean;
+  rpcUrls: string[];
 };
 
 export type BaseVaultConfig = {
@@ -92,11 +124,19 @@ export type BaseVaultConfig = {
   relayEnabled: boolean;
   cctpRouterAddress: string | null;
   cctpTokenMessengerAddress: string;
+  cctpMessageTransmitterAddress: string;
   cctpIrisApiUrl: string;
   cctpEnabled: boolean;
+  depositRouterAddress: string | null;
+  depositSweeperInitCodeHash: string;
+  unifiedDepositRails: ResolvedUnifiedDepositRail[];
+  unifiedDepositEnabled: boolean;
 };
 
 const DEFAULT_BASE_USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
+/** 零参 NormUniversalSweeper 编译期常量 keccak256(creationCode)，全 EVM 链一致。 */
+const DEFAULT_DEPOSIT_SWEEPER_INIT_CODE_HASH =
+  '0x80bd2bb51c83921cc009a64568d42df6ed59b609b7bbc08a75bc3b00345c790a';
 
 /**
  * 默认 RPC 端点（按优先级）。
@@ -139,15 +179,64 @@ export function baseVaultConfig(env: Env): BaseVaultConfig {
   const cctpTokenMessengerAddress = isValidEvmAddress(rawCctpMessenger)
     ? checksumAddress(rawCctpMessenger)
     : DEFAULT_CCTP_TOKEN_MESSENGER_V2;
+  const rawCctpTransmitter = (env.BASE_CCTP_MESSAGE_TRANSMITTER_ADDRESS ?? DEFAULT_CCTP_MESSAGE_TRANSMITTER_V2).trim();
+  const cctpMessageTransmitterAddress = isValidEvmAddress(rawCctpTransmitter)
+    ? checksumAddress(rawCctpTransmitter)
+    : DEFAULT_CCTP_MESSAGE_TRANSMITTER_V2;
   const cctpIrisApiUrl = ((env.CCTP_IRIS_API_URL ?? DEFAULT_CCTP_IRIS_API_URL).trim() || DEFAULT_CCTP_IRIS_API_URL).replace(
     /\/+$/,
     '',
   );
 
+  const rawDepositRouter = (env.DEPOSIT_ROUTER_ADDRESS ?? '').trim();
+  const depositRouterAddress = isValidEvmAddress(rawDepositRouter) ? checksumAddress(rawDepositRouter) : null;
+  const rawDepositSweeperHash = (env.DEPOSIT_SWEEPER_INIT_CODE_HASH ?? DEFAULT_DEPOSIT_SWEEPER_INIT_CODE_HASH).trim();
+  const depositSweeperInitCodeHash = isValidBytes32(rawDepositSweeperHash)
+    ? rawDepositSweeperHash.toLowerCase()
+    : DEFAULT_DEPOSIT_SWEEPER_INIT_CODE_HASH;
+
+  const rawEnabledDepositRails = parseAddressList(env.DEPOSIT_ENABLED_RAILS);
+  const selectedSpecs: UnifiedDepositRailSpec[] =
+    rawEnabledDepositRails.length > 0
+      ? rawEnabledDepositRails
+          .map((rail) => findUnifiedDepositRail(rail))
+          .filter((spec): spec is UnifiedDepositRailSpec => spec !== null)
+      : [...UNIFIED_DEPOSIT_RAILS];
+
+  const unifiedDepositRails: ResolvedUnifiedDepositRail[] =
+    depositRouterAddress === null
+      ? []
+      : selectedSpecs.map((spec) => {
+          const overrideRaw =
+            spec.rail === 'evm-base-usdc'
+              ? env.BASE_RPC_URL
+              : spec.rail === 'arb-usdc'
+                ? env.ARB_RPC_URL
+                : spec.rail === 'op-usdc'
+                  ? env.OP_RPC_URL
+                  : spec.rail === 'polygon-usdc'
+                    ? env.POLYGON_RPC_URL
+                    : undefined;
+          const customUrls = parseAddressList(overrideRaw);
+          return {
+            rail: spec.rail,
+            name: spec.name,
+            shortName: spec.shortName,
+            chainId: spec.isBase ? chainId : BigInt(spec.chainId),
+            cctpDomain: spec.cctpDomain,
+            usdcAddress: spec.isBase ? usdcAddress : spec.usdcAddress,
+            explorerUrl: spec.isBase ? explorerUrl : spec.explorerUrl,
+            confirmationTag: confirmationTag === 'latest' ? 'latest' : spec.confirmationTag,
+            isBase: spec.isBase,
+            rpcUrls: customUrls.length > 0 ? customUrls : [...spec.defaultRpcUrls],
+          };
+        });
+
   const enabled = vaultAddress !== null && sweeperInitCodeHash !== null;
   const withdrawSigningEnabled = enabled && Boolean(env.WITHDRAW_SIGNER_KEY?.trim());
   const relayEnabled = withdrawSigningEnabled && Boolean(env.RELAYER_ETH_KEY?.trim()) && Boolean(env.BASE_RELAYER);
   const cctpEnabled = enabled && cctpRouterAddress !== null;
+  const unifiedDepositEnabled = enabled && depositRouterAddress !== null && unifiedDepositRails.length > 0;
 
   return {
     enabled,
@@ -164,8 +253,13 @@ export function baseVaultConfig(env: Env): BaseVaultConfig {
     relayEnabled,
     cctpRouterAddress,
     cctpTokenMessengerAddress,
+    cctpMessageTransmitterAddress,
     cctpIrisApiUrl,
     cctpEnabled,
+    depositRouterAddress,
+    depositSweeperInitCodeHash,
+    unifiedDepositRails,
+    unifiedDepositEnabled,
   };
 }
 

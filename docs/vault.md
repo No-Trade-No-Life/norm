@@ -47,7 +47,11 @@ Norm 整体坚持「无特权用户 / 无管理员」立场，但在链上资金
    - `depositState(bytes32)` 在同一区块快照内同时返回 `(sweptTotal, unsweptBalance)`。
    - 无论 `sweep` 何时发生，两者之和严格单调不减。
    - Worker 收到 `POST /api/v1/funds/sync` 时只需一次 `eth_call`（生产默认 `safe` 区块标签防重组），把差额经 `deposit_watermarks(address, rail)` 乐观锁原子计入 `principals.recharge_nanos` 与 `ledger`，彻底免去 7×24 后台扫链进程。
-3. **多链抽象**：`deposit_watermarks` 以 `(address, rail)` 为复合主键（当前为 `base-usdc`）。未来接入 Solana 等其他链路时只需增加新的 `rail`，账户可用余额仍由 `principals.recharge_nanos` 统一汇总。
+3. **全 EVM 同址统一充值（`NormDepositRouter` + 0 费用 CCTP Standard 回流 Base）**：
+   - 通过全 EVM 通用确定性工厂（Nick's Factory `0x4e59b44847b379578588920cA78FbF26c0B4956C`）以相同 `salt` 在 Base / Arbitrum / OP / Polygon 部署零构造参数的 [`contracts/src/NormDepositRouter.sol`](../contracts/src/NormDepositRouter.sol)（配合零参 `NormUniversalSweeper`），使同一用户在所有 EVM 链上拥有**完全一致的同一个 `0x...` 专属充值地址**，彻底杜绝充错链。
+   - 用户点击同步（`POST /api/v1/funds/sync`）时，Worker 并行向各启用链发一次 `eth_call` 抄水表（Base / Arbitrum / OP 用 `safe`，Polygon 用 `finalized`）并兼容检查历史旧 Base 地址，确认即入账到统一的 `principals.recharge_nanos`。
+   - 后台攒批归集（`≥ $50` 或 Base 缺现时自动触发）：Base 链直接扫入现有 `NormVault`；Arbitrum / OP / Polygon 经 Circle **CCTP v2 Standard Transfer（`minFinalityThreshold = 2000`, `maxFee = 0`）** 销毁后由现有 `BaseRelayerDO` 在 Base 调用 `MessageTransmitterV2.receiveMessage` **0 协议费、100.000000% 足额铸入 `NormVault`**，全站流动性始终统一在 Base 单池。
+   - 在途归集通过 `cctp_sweeps` 表公开追踪，储备公式全程微美元守恒：`Vault 实时 USDC + 待归集估算 + 在途 CCTP 归集 = 应有链上 USDC`。
 
 ### 提现到自己的充值地址（自指回流，允许）
 
@@ -170,4 +174,19 @@ withdrawable_gas = (Σrecharge - Σuser_withdraw) - Σmax(available, 0) - Σgas_
      --private-key "$DEPLOYER_KEY" --broadcast
    ```
    将部署输出的 `NormCctpRouter` 地址写入 `wrangler.jsonc` 中的 `BASE_CCTP_ROUTER_ADDRESS` 并合并发布即自动激活（无需新增 Secret，也无需在任何目标链充 Gas）。
-5. **实测闭环后关闭测试期欠费**：在主网验证一笔小额充值 + 代发提现 + 自领提现无误后，再将 `src/gas.ts` 中的 `ALLOW_OVERDRAFT` 切换为 `false`。
+5. **部署 `NormDepositRouter` 激活四链同址统一 EVM 充值（Base / Arbitrum / OP / Polygon）**：
+   ```bash
+   cd contracts
+   forge test -vvv
+   # 在 4 条链上用同一份脚本依次部署（确定性 CREATE2 保证 4 链合约地址完全一致：0x8601f9C5a12C658ac6aBe7fB1c3D37bfbc6CFAca）
+   for rpc in \
+     https://mainnet.base.org \
+     https://arb1.arbitrum.io/rpc \
+     https://mainnet.optimism.io \
+     https://polygon-bor-rpc.publicnode.com; do
+     forge script script/DeployNormDepositRouter.s.sol:DeployNormDepositRouter \
+       --rpc-url "$rpc" --private-key "$DEPLOYER_KEY" --broadcast
+   done
+   ```
+   将确定性地址写入 `wrangler.jsonc` 中的 `DEPOSIT_ROUTER_ADDRESS`（并确保 `RELAYER_ETH_KEY` 对应地址在 Arbitrum / OP / Polygon 备有少量原生 Gas 币用于攒批归集，如各 \$1–\$2），合并发布即自动激活。
+6. **实测闭环后关闭测试期欠费**：在主网验证一笔小额充值 + 代发提现 + 自领提现无误后，再将 `src/gas.ts` 中的 `ALLOW_OVERDRAFT` 切换为 `false`。

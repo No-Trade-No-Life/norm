@@ -15,13 +15,15 @@ import {
   createGasWithdrawal,
   createUserWithdrawal,
   deriveUserBaseDepositAddress,
+  deriveUserUnifiedDepositAddress,
   dispatchRelayerSweep,
   getReserveSnapshot,
   listPublicGasWithdrawals,
+  listRecentCctpSweeps,
   listUserWithdrawals,
   quoteCctpWithdrawal,
   refreshUserWithdrawal,
-  syncBaseDeposit,
+  syncAllDeposits,
 } from '../vault';
 
 export type VaultPublicRoutes = Hono<{ Bindings: Env }>;
@@ -45,9 +47,10 @@ function safeWaitUntil(c: { executionCtx: { waitUntil(p: Promise<unknown>): void
  */
 vaultPublicRoutes.get('/reserve', async (c) => {
   const cfg = baseVaultConfig(c.env);
-  const [ledger, recentGasWithdrawals, vaultUsdcRaw] = await Promise.all([
+  const [ledger, recentGasWithdrawals, recentCctpSweeps, vaultUsdcRaw] = await Promise.all([
     getReserveSnapshot(c.env),
     listPublicGasWithdrawals(c.env, 20),
+    listRecentCctpSweeps(c.env, 10),
     cfg.enabled && cfg.vaultAddress
       ? new BaseRpcClient(cfg.rpcUrls)
           .getErc20Balance(cfg.usdcAddress, cfg.vaultAddress, 'latest')
@@ -55,10 +58,34 @@ vaultPublicRoutes.get('/reserve', async (c) => {
       : Promise.resolve(null),
   ]);
 
+  const depositRails = cfg.unifiedDepositEnabled
+    ? cfg.unifiedDepositRails.map((r) => ({
+        rail: r.rail,
+        name: r.name,
+        short_name: r.shortName,
+        chain_id: Number(r.chainId),
+        cctp_domain: r.cctpDomain,
+        usdc_address: r.usdcAddress,
+        explorer_url: r.explorerUrl,
+        is_base: r.isBase,
+      }))
+    : [
+        {
+          rail: BASE_USDC_RAIL,
+          name: 'Base',
+          short_name: 'Base',
+          chain_id: Number(cfg.chainId),
+          cctp_domain: 6,
+          usdc_address: cfg.usdcAddress,
+          explorer_url: cfg.explorerUrl,
+          is_base: true,
+        },
+      ];
+
   return c.json(
     {
       enabled: cfg.enabled,
-      rail: BASE_USDC_RAIL,
+      rail: cfg.unifiedDepositEnabled ? 'unified-evm' : BASE_USDC_RAIL,
       chain_id: Number(cfg.chainId),
       usdc_address: cfg.usdcAddress,
       vault_address: cfg.vaultAddress,
@@ -70,6 +97,10 @@ vaultPublicRoutes.get('/reserve', async (c) => {
       cctp_enabled: cfg.cctpEnabled,
       cctp_router_address: cfg.cctpRouterAddress,
       cctp_token_messenger_address: cfg.cctpTokenMessengerAddress,
+      unified_deposit_enabled: cfg.unifiedDepositEnabled,
+      deposit_router_address: cfg.depositRouterAddress,
+      deposit_sweeper_init_code_hash: cfg.depositSweeperInitCodeHash,
+      deposit_rails: depositRails,
       withdrawal_rails: listPublicWithdrawalRails(cfg),
       relay_fee_nanos: RELAY_FEE_NANOS,
       min_relay_withdraw_nanos: MIN_RELAY_WITHDRAW_NANOS,
@@ -83,6 +114,7 @@ vaultPublicRoutes.get('/reserve', async (c) => {
             }
           : null,
       recent_gas_withdrawals: recentGasWithdrawals,
+      recent_cctp_sweeps: recentCctpSweeps,
     },
     200,
     { 'Cache-Control': 'no-store' },
@@ -108,28 +140,78 @@ vaultPublicRoutes.get('/cctp-quote', async (c) => {
 vaultSignedRoutes.get('/', async (c) => {
   const address = c.get('principal').address;
   const cfg = baseVaultConfig(c.env);
-  const [principal, wm, withdrawals] = await Promise.all([
+  const [principal, wmRows, withdrawals] = await Promise.all([
     findPrincipal(c.env, address),
     c.env.DB.prepare(
-      'SELECT synced_usdc_raw, unswept_usdc_raw, updated_at FROM deposit_watermarks WHERE address = ? AND rail = ?',
+      'SELECT rail, synced_usdc_raw, unswept_usdc_raw, updated_at FROM deposit_watermarks WHERE address = ?',
     )
-      .bind(address, BASE_USDC_RAIL)
-      .first<{ synced_usdc_raw: number; unswept_usdc_raw: number; updated_at: number }>(),
+      .bind(address)
+      .all<{ rail: string; synced_usdc_raw: number; unswept_usdc_raw: number; updated_at: number }>(),
     listUserWithdrawals(c.env, address, 50),
   ]);
 
+  const wmByRail = new Map(wmRows.results.map((row) => [row.rail, row]));
+
   let normPubkeyHex: string | null = null;
-  let depositAddress: string | null = null;
+  let legacyBaseDepositAddress: string | null = null;
+  let unifiedDepositAddress: string | null = null;
   try {
     normPubkeyHex = normAddressToBytes32(address);
-    depositAddress = deriveUserBaseDepositAddress(c.env, address);
+    legacyBaseDepositAddress = deriveUserBaseDepositAddress(c.env, address);
+    unifiedDepositAddress = deriveUserUnifiedDepositAddress(c.env, address);
   } catch {
     // 非标准 32 字节测试地址时降级为 null，不影响基础页面展示。
   }
 
+  const depositAddress = cfg.unifiedDepositEnabled ? unifiedDepositAddress : legacyBaseDepositAddress;
+  const depositRails = cfg.unifiedDepositEnabled
+    ? cfg.unifiedDepositRails.map((r) => {
+        const wm = wmByRail.get(r.rail);
+        return {
+          rail: r.rail,
+          name: r.name,
+          short_name: r.shortName,
+          chain_id: Number(r.chainId),
+          cctp_domain: r.cctpDomain,
+          usdc_address: r.usdcAddress,
+          explorer_url: r.explorerUrl,
+          is_base: r.isBase,
+          synced_usdc_raw: wm?.synced_usdc_raw ?? 0,
+          unswept_usdc_raw: wm?.unswept_usdc_raw ?? 0,
+          updated_at: wm?.updated_at ?? null,
+        };
+      })
+    : [
+        {
+          rail: BASE_USDC_RAIL,
+          name: 'Base',
+          short_name: 'Base',
+          chain_id: Number(cfg.chainId),
+          cctp_domain: 6,
+          usdc_address: cfg.usdcAddress,
+          explorer_url: cfg.explorerUrl,
+          is_base: true,
+          synced_usdc_raw: wmByRail.get(BASE_USDC_RAIL)?.synced_usdc_raw ?? 0,
+          unswept_usdc_raw: wmByRail.get(BASE_USDC_RAIL)?.unswept_usdc_raw ?? 0,
+          updated_at: wmByRail.get(BASE_USDC_RAIL)?.updated_at ?? null,
+        },
+      ];
+
+  let totalSynced = 0;
+  let totalUnswept = 0;
+  let latestUpdatedAt: number | null = null;
+  for (const row of wmRows.results) {
+    totalSynced += row.synced_usdc_raw;
+    totalUnswept += row.unswept_usdc_raw;
+    if (latestUpdatedAt === null || row.updated_at > latestUpdatedAt) {
+      latestUpdatedAt = row.updated_at;
+    }
+  }
+  const legacyWm = wmByRail.get(BASE_USDC_RAIL);
+
   return c.json({
     enabled: cfg.enabled,
-    rail: BASE_USDC_RAIL,
+    rail: cfg.unifiedDepositEnabled ? 'unified-evm' : BASE_USDC_RAIL,
     chain_id: Number(cfg.chainId),
     usdc_address: cfg.usdcAddress,
     vault_address: cfg.vaultAddress,
@@ -141,17 +223,29 @@ vaultSignedRoutes.get('/', async (c) => {
     cctp_enabled: cfg.cctpEnabled,
     cctp_router_address: cfg.cctpRouterAddress,
     cctp_token_messenger_address: cfg.cctpTokenMessengerAddress,
+    unified_deposit_enabled: cfg.unifiedDepositEnabled,
+    deposit_router_address: cfg.depositRouterAddress,
+    deposit_sweeper_init_code_hash: cfg.depositSweeperInitCodeHash,
+    deposit_rails: depositRails,
     withdrawal_rails: listPublicWithdrawalRails(cfg),
     relay_fee_nanos: RELAY_FEE_NANOS,
     min_relay_withdraw_nanos: MIN_RELAY_WITHDRAW_NANOS,
     min_self_withdraw_nanos: MIN_SELF_WITHDRAW_NANOS,
     can_withdraw_gas: canWithdrawGas(c.env, address),
     deposit_address: depositAddress,
+    legacy_base_deposit_address: cfg.unifiedDepositEnabled ? legacyBaseDepositAddress : null,
+    legacy_base_watermark: cfg.unifiedDepositEnabled
+      ? {
+          synced_usdc_raw: legacyWm?.synced_usdc_raw ?? 0,
+          unswept_usdc_raw: legacyWm?.unswept_usdc_raw ?? 0,
+          updated_at: legacyWm?.updated_at ?? null,
+        }
+      : null,
     norm_pubkey_hex: normPubkeyHex,
     watermark: {
-      synced_usdc_raw: wm?.synced_usdc_raw ?? 0,
-      unswept_usdc_raw: wm?.unswept_usdc_raw ?? 0,
-      updated_at: wm?.updated_at ?? null,
+      synced_usdc_raw: totalSynced,
+      unswept_usdc_raw: totalUnswept,
+      updated_at: latestUpdatedAt,
     },
     balance_nanos: availableNanos(principal),
     recharge_nanos: principal.recharge_nanos,
@@ -163,12 +257,12 @@ vaultSignedRoutes.get('/', async (c) => {
   });
 });
 
-/** 主动同步一次当前账户的 Base USDC 充值水表（单次 eth_call，无新充值不写 D1）。 */
+/** 主动同步一次当前账户的全部启用充值水表（每链单次 eth_call 并行查询，无新充值不写 D1）。 */
 vaultSignedRoutes.post('/sync', async (c) => {
   const address = c.get('principal').address;
-  const result = await syncBaseDeposit(c.env, address);
-  if (result.should_trigger_sweep) {
-    safeWaitUntil(c, dispatchRelayerSweep(c.env));
+  const result = await syncAllDeposits(c.env, address);
+  for (const rail of result.sweep_rails) {
+    safeWaitUntil(c, dispatchRelayerSweep(c.env, rail));
   }
   return c.json(result);
 });

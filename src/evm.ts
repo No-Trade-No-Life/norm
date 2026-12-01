@@ -171,6 +171,7 @@ const SEL_WITHDRAW_VIA_CCTP = selectorOf(
 const SEL_SWEEP_AND_WITHDRAW_VIA_CCTP = selectorOf(
   'sweepAndWithdrawViaCctp(bytes32[],bytes32,uint32,bytes32,uint256,uint256,uint32,bytes,bytes)',
 );
+const SEL_RECEIVE_MESSAGE = selectorOf('receiveMessage(bytes,bytes)');
 const CCTP_WITHDRAW_TAG = keccak_256(encoder.encode('NORM_CCTP_V2_WITHDRAW'));
 
 function encodeDynamicBytes(data: Uint8Array): Uint8Array {
@@ -352,6 +353,23 @@ export function encodeSweepAndWithdrawViaCctpCall(
   }
   parts.push(hookEncoded, sigEncoded);
   return bytesToHex(concatBytes(...parts));
+}
+
+/** 编码 Circle CCTP v2 `MessageTransmitterV2.receiveMessage(bytes message, bytes attestation)` 调用。 */
+export function encodeReceiveMessageCall(messageHex: string, attestationHex: string): string {
+  const messageEncoded = encodeDynamicBytes(hexToBytes(messageHex));
+  const attestationEncoded = encodeDynamicBytes(hexToBytes(attestationHex));
+  const msgOffset = 64n;
+  const attOffset = msgOffset + BigInt(messageEncoded.length);
+  return bytesToHex(
+    concatBytes(
+      SEL_RECEIVE_MESSAGE,
+      padUint256(msgOffset),
+      padUint256(attOffset),
+      messageEncoded,
+      attestationEncoded,
+    ),
+  );
 }
 
 export function decodeUint256(hex: string): bigint {
@@ -646,7 +664,7 @@ export class BaseRpcClient {
   async getDepositState(
     vaultAddress: string,
     normPubkeyBytes32: string,
-    blockTag: 'safe' | 'latest' = 'safe',
+    blockTag: 'safe' | 'latest' | 'finalized' = 'safe',
   ): Promise<{ sweptTotal: bigint; unsweptBalance: bigint }> {
     const raw = await this.ethCall(vaultAddress, encodeDepositStateCall(normPubkeyBytes32), blockTag);
     return decodeDepositState(raw);

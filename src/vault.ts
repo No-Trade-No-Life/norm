@@ -129,6 +129,7 @@ export type ReserveSnapshot = {
   withdrawable_gas_nanos: number;
   expected_onchain_usdc_nanos: number;
   total_unswept_usdc_raw: number;
+  in_flight_cctp_usdc_raw: number;
 };
 
 export type DepositSyncResult = {
@@ -141,6 +142,42 @@ export type DepositSyncResult = {
   credited_nanos: number;
   balance_nanos: number;
   should_trigger_sweep: boolean;
+};
+
+export type DepositRailSyncItem = {
+  rail: string;
+  name: string;
+  short_name: string;
+  chain_id: number;
+  explorer_url: string;
+  deposit_address: string;
+  legacy: boolean;
+  swept_usdc_raw: number;
+  unswept_usdc_raw: number;
+  cumulative_usdc_raw: number;
+  synced_usdc_raw: number;
+  credited_nanos: number;
+  should_trigger_sweep: boolean;
+  error: string | null;
+};
+
+export type MultiDepositSyncResult = DepositSyncResult & {
+  rails: DepositRailSyncItem[];
+  sweep_rails: string[];
+};
+
+export type CctpSweepRow = {
+  id: string;
+  rail: string;
+  source_domain: number;
+  source_chain_id: number;
+  amount_usdc_raw: number;
+  source_tx_hash: string;
+  base_tx_hash: string | null;
+  status: 'burning' | 'attesting' | 'minting' | 'confirmed' | 'failed';
+  last_error: string | null;
+  created_at: number;
+  updated_at: number;
 };
 
 function requireVaultEnabled(env: Env): BaseVaultConfig & { vaultAddress: string; sweeperInitCodeHash: string } {
@@ -168,12 +205,20 @@ function requireWithdrawSigner(env: Env): {
   return { cfg, signerKey, signerAddress: derivedAddress };
 }
 
-/** 根据用户 Norm 公钥（base58）离线确定性推导 Base 专属充值地址。 */
+/** 根据用户 Norm 公钥（base58）离线确定性推导旧 Base NormVault 专属充值地址。 */
 export function deriveUserBaseDepositAddress(env: Env, normAddress: string): string | null {
   const cfg = baseVaultConfig(env);
   if (!cfg.enabled || !cfg.vaultAddress || !cfg.sweeperInitCodeHash) return null;
   const pubkeyBytes32 = normAddressToBytes32(normAddress);
   return computeCreate2Address(cfg.vaultAddress, pubkeyBytes32, cfg.sweeperInitCodeHash);
+}
+
+/** 根据用户 Norm 公钥（base58）离线确定性推导全 EVM 统一充值地址（NormDepositRouter）。 */
+export function deriveUserUnifiedDepositAddress(env: Env, normAddress: string): string | null {
+  const cfg = baseVaultConfig(env);
+  if (!cfg.unifiedDepositEnabled || !cfg.depositRouterAddress) return null;
+  const pubkeyBytes32 = normAddressToBytes32(normAddress);
+  return computeCreate2Address(cfg.depositRouterAddress, pubkeyBytes32, cfg.depositSweeperInitCodeHash);
 }
 
 /** 校验 EVM 收款地址，拒绝非法格式、错误 EIP-55 校验和与全零黑洞地址。 */
@@ -206,24 +251,24 @@ export function parseUsdcNanosAmount(raw: unknown, minNanos: number): number {
   return value;
 }
 
-/**
- * 同步用户的 Base USDC 充值水表：单次 eth_call 读出 (已归集累计, 当前未归集余额)，
- * 将增量部分通过 D1 乐观锁原子入账到 `principals.recharge_nanos` 与 `ledger`。
- */
-export async function syncBaseDeposit(
+/** 单条充值链路的单调水表同步核心（被 Base 旧地址与全 EVM 统一多链同步共用）。 */
+async function syncSingleDepositRail(
   env: Env,
   address: string,
-  options: { rpc?: BaseRpcClient } = {},
+  params: {
+    rail: string;
+    contractAddress: string;
+    depositAddress: string;
+    pubkeyBytes32: string;
+    rpc: BaseRpcClient;
+    confirmationTag: 'safe' | 'finalized' | 'latest';
+    relayEnabled: boolean;
+  },
 ): Promise<DepositSyncResult> {
-  const cfg = requireVaultEnabled(env);
-  const pubkeyBytes32 = normAddressToBytes32(address);
-  const depositAddress = computeCreate2Address(cfg.vaultAddress, pubkeyBytes32, cfg.sweeperInitCodeHash);
-  const rpc = options.rpc ?? new BaseRpcClient(cfg.rpcUrls);
-
-  const { sweptTotal, unsweptBalance } = await rpc.getDepositState(
-    cfg.vaultAddress,
-    pubkeyBytes32,
-    cfg.confirmationTag,
+  const { sweptTotal, unsweptBalance } = await params.rpc.getDepositState(
+    params.contractAddress,
+    params.pubkeyBytes32,
+    params.confirmationTag,
   );
   const cumulativeRaw = sweptTotal + unsweptBalance;
   if (cumulativeRaw > MAX_SAFE_USDC_RAW) {
@@ -240,7 +285,7 @@ export async function syncBaseDeposit(
     let wm = await env.DB.prepare(
       'SELECT synced_usdc_raw, unswept_usdc_raw FROM deposit_watermarks WHERE address = ? AND rail = ?',
     )
-      .bind(address, BASE_USDC_RAIL)
+      .bind(address, params.rail)
       .first<{ synced_usdc_raw: number; unswept_usdc_raw: number }>();
 
     if (!wm) {
@@ -248,12 +293,12 @@ export async function syncBaseDeposit(
         `INSERT OR IGNORE INTO deposit_watermarks (address, rail, synced_usdc_raw, unswept_usdc_raw, updated_at)
          VALUES (?, ?, 0, 0, ?)`,
       )
-        .bind(address, BASE_USDC_RAIL, now)
+        .bind(address, params.rail, now)
         .run();
       wm = (await env.DB.prepare(
         'SELECT synced_usdc_raw, unswept_usdc_raw FROM deposit_watermarks WHERE address = ? AND rail = ?',
       )
-        .bind(address, BASE_USDC_RAIL)
+        .bind(address, params.rail)
         .first<{ synced_usdc_raw: number; unswept_usdc_raw: number }>()) ?? {
         synced_usdc_raw: 0,
         unswept_usdc_raw: 0,
@@ -266,20 +311,20 @@ export async function syncBaseDeposit(
         await env.DB.prepare(
           'UPDATE deposit_watermarks SET unswept_usdc_raw = ?, updated_at = ? WHERE address = ? AND rail = ?',
         )
-          .bind(unsweptNum, now, address, BASE_USDC_RAIL)
+          .bind(unsweptNum, now, address, params.rail)
           .run();
       }
       const principal = await findPrincipal(env, address);
       return {
-        rail: BASE_USDC_RAIL,
-        deposit_address: depositAddress,
+        rail: params.rail,
+        deposit_address: params.depositAddress,
         swept_usdc_raw: sweptNum,
         unswept_usdc_raw: unsweptNum,
         cumulative_usdc_raw: cumulativeNum,
         synced_usdc_raw: wm.synced_usdc_raw,
         credited_nanos: 0,
         balance_nanos: availableNanos(principal),
-        should_trigger_sweep: cfg.relayEnabled && unsweptBalance >= AUTO_SWEEP_THRESHOLD_RAW,
+        should_trigger_sweep: params.relayEnabled && unsweptBalance >= AUTO_SWEEP_THRESHOLD_RAW,
       };
     }
 
@@ -292,7 +337,7 @@ export async function syncBaseDeposit(
           SET synced_usdc_raw = ?, unswept_usdc_raw = ?, updated_at = ?
         WHERE address = ? AND rail = ? AND synced_usdc_raw = ?`,
     )
-      .bind(cumulativeNum, unsweptNum, now, address, BASE_USDC_RAIL, wm.synced_usdc_raw)
+      .bind(cumulativeNum, unsweptNum, now, address, params.rail, wm.synced_usdc_raw)
       .run();
 
     if ((claim.meta?.changes ?? 0) === 0) {
@@ -319,19 +364,213 @@ export async function syncBaseDeposit(
       .run();
 
     return {
-      rail: BASE_USDC_RAIL,
-      deposit_address: depositAddress,
+      rail: params.rail,
+      deposit_address: params.depositAddress,
       swept_usdc_raw: sweptNum,
       unswept_usdc_raw: unsweptNum,
       cumulative_usdc_raw: cumulativeNum,
       synced_usdc_raw: cumulativeNum,
       credited_nanos: deltaNanos,
       balance_nanos: nextAvail,
-      should_trigger_sweep: cfg.relayEnabled && unsweptBalance >= AUTO_SWEEP_THRESHOLD_RAW,
+      should_trigger_sweep: params.relayEnabled && unsweptBalance >= AUTO_SWEEP_THRESHOLD_RAW,
     };
   }
 
   fail(409, 'sync_conflict', '充值水表并发更新冲突，请稍后重试');
+}
+
+/**
+ * 同步用户的 Base USDC 充值水表：单次 eth_call 读出 (已归集累计, 当前未归集余额)，
+ * 将增量部分通过 D1 乐观锁原子入账到 `principals.recharge_nanos` 与 `ledger`。
+ */
+export async function syncBaseDeposit(
+  env: Env,
+  address: string,
+  options: { rpc?: BaseRpcClient } = {},
+): Promise<DepositSyncResult> {
+  const cfg = requireVaultEnabled(env);
+  const pubkeyBytes32 = normAddressToBytes32(address);
+  const depositAddress = computeCreate2Address(cfg.vaultAddress, pubkeyBytes32, cfg.sweeperInitCodeHash);
+  const rpc = options.rpc ?? new BaseRpcClient(cfg.rpcUrls);
+  return syncSingleDepositRail(env, address, {
+    rail: BASE_USDC_RAIL,
+    contractAddress: cfg.vaultAddress,
+    depositAddress,
+    pubkeyBytes32,
+    rpc,
+    confirmationTag: cfg.confirmationTag,
+    relayEnabled: cfg.relayEnabled,
+  });
+}
+
+/**
+ * 同步当前账户全部启用充值链路的水表：
+ *   - 启用统一多链充值（NormDepositRouter）时并行查询全部已启用的 EVM 链（Base / Arbitrum / OP / Polygon）
+ *     并顺带兼容检查旧 Base NormVault 地址，单条链 RPC 抖动不影响其余链路入账；
+ *   - 未启用时退化为单查 Base NormVault。
+ */
+export async function syncAllDeposits(
+  env: Env,
+  address: string,
+  options: { rpcFactory?: (rail: string, rpcUrls: string[]) => BaseRpcClient } = {},
+): Promise<MultiDepositSyncResult> {
+  const cfg = requireVaultEnabled(env);
+  const makeRpc = options.rpcFactory ?? ((_rail: string, urls: string[]) => new BaseRpcClient(urls));
+
+  if (!cfg.unifiedDepositEnabled || !cfg.depositRouterAddress) {
+    const base = await syncBaseDeposit(env, address, { rpc: makeRpc(BASE_USDC_RAIL, cfg.rpcUrls) });
+    return {
+      ...base,
+      rails: [
+        {
+          rail: BASE_USDC_RAIL,
+          name: 'Base',
+          short_name: 'Base',
+          chain_id: Number(cfg.chainId),
+          explorer_url: cfg.explorerUrl,
+          deposit_address: base.deposit_address,
+          legacy: false,
+          swept_usdc_raw: base.swept_usdc_raw,
+          unswept_usdc_raw: base.unswept_usdc_raw,
+          cumulative_usdc_raw: base.cumulative_usdc_raw,
+          synced_usdc_raw: base.synced_usdc_raw,
+          credited_nanos: base.credited_nanos,
+          should_trigger_sweep: base.should_trigger_sweep,
+          error: null,
+        },
+      ],
+      sweep_rails: base.should_trigger_sweep ? [BASE_USDC_RAIL] : [],
+    };
+  }
+
+  const pubkeyBytes32 = normAddressToBytes32(address);
+  const unifiedAddress = computeCreate2Address(
+    cfg.depositRouterAddress,
+    pubkeyBytes32,
+    cfg.depositSweeperInitCodeHash,
+  );
+  const legacyAddress = computeCreate2Address(cfg.vaultAddress, pubkeyBytes32, cfg.sweeperInitCodeHash);
+
+  const targets = [
+    ...cfg.unifiedDepositRails.map((r) => ({
+      rail: r.rail,
+      name: r.name,
+      shortName: r.shortName,
+      chainId: Number(r.chainId),
+      explorerUrl: r.explorerUrl,
+      contractAddress: cfg.depositRouterAddress!,
+      depositAddress: unifiedAddress,
+      rpcUrls: r.rpcUrls,
+      confirmationTag: r.confirmationTag,
+      legacy: false,
+    })),
+    // COMPATIBILITY: 兼容在切换统一 EVM 地址之前已保存或使用过旧 Base NormVault 地址的用户。
+    // 当旧地址连续 90 天无新增充值且所有旧地址 unswept_usdc_raw == 0 时可移除此兼容查询。
+    {
+      rail: BASE_USDC_RAIL,
+      name: 'Base (Legacy)',
+      shortName: 'Base Legacy',
+      chainId: Number(cfg.chainId),
+      explorerUrl: cfg.explorerUrl,
+      contractAddress: cfg.vaultAddress,
+      depositAddress: legacyAddress,
+      rpcUrls: cfg.rpcUrls,
+      confirmationTag: cfg.confirmationTag as 'safe' | 'finalized' | 'latest',
+      legacy: true,
+    },
+  ];
+
+  const settled = await Promise.allSettled(
+    targets.map(async (target) => {
+      const res = await syncSingleDepositRail(env, address, {
+        rail: target.rail,
+        contractAddress: target.contractAddress,
+        depositAddress: target.depositAddress,
+        pubkeyBytes32,
+        rpc: makeRpc(target.rail, target.rpcUrls),
+        confirmationTag: target.confirmationTag,
+        relayEnabled: cfg.relayEnabled,
+      });
+      return { target, res };
+    }),
+  );
+
+  const rails: DepositRailSyncItem[] = [];
+  const sweepRails: string[] = [];
+  let succeededCount = 0;
+  let totalCreditedNanos = 0;
+  let totalSwept = 0;
+  let totalUnswept = 0;
+  let totalSynced = 0;
+  let firstError: string | null = null;
+
+  for (let i = 0; i < targets.length; i += 1) {
+    const target = targets[i]!;
+    const item = settled[i]!;
+    if (item.status === 'fulfilled') {
+      succeededCount += 1;
+      const r = item.value.res;
+      totalCreditedNanos += r.credited_nanos;
+      totalSwept += r.swept_usdc_raw;
+      totalUnswept += r.unswept_usdc_raw;
+      totalSynced += r.synced_usdc_raw;
+      if (r.should_trigger_sweep) sweepRails.push(target.rail);
+      rails.push({
+        rail: target.rail,
+        name: target.name,
+        short_name: target.shortName,
+        chain_id: target.chainId,
+        explorer_url: target.explorerUrl,
+        deposit_address: target.depositAddress,
+        legacy: target.legacy,
+        swept_usdc_raw: r.swept_usdc_raw,
+        unswept_usdc_raw: r.unswept_usdc_raw,
+        cumulative_usdc_raw: r.cumulative_usdc_raw,
+        synced_usdc_raw: r.synced_usdc_raw,
+        credited_nanos: r.credited_nanos,
+        should_trigger_sweep: r.should_trigger_sweep,
+        error: null,
+      });
+    } else {
+      const msg = item.reason instanceof Error ? item.reason.message : String(item.reason);
+      if (!firstError) firstError = msg;
+      rails.push({
+        rail: target.rail,
+        name: target.name,
+        short_name: target.shortName,
+        chain_id: target.chainId,
+        explorer_url: target.explorerUrl,
+        deposit_address: target.depositAddress,
+        legacy: target.legacy,
+        swept_usdc_raw: 0,
+        unswept_usdc_raw: 0,
+        cumulative_usdc_raw: 0,
+        synced_usdc_raw: 0,
+        credited_nanos: 0,
+        should_trigger_sweep: false,
+        error: msg,
+      });
+    }
+  }
+
+  if (succeededCount === 0) {
+    fail(502, 'deposit_sync_failed', firstError ?? '全部充值链路 RPC 均不可用，请稍后重试');
+  }
+
+  const principal = await findPrincipal(env, address);
+  return {
+    rail: 'unified-evm',
+    deposit_address: unifiedAddress,
+    swept_usdc_raw: totalSwept,
+    unswept_usdc_raw: totalUnswept,
+    cumulative_usdc_raw: totalSwept + totalUnswept,
+    synced_usdc_raw: totalSynced,
+    credited_nanos: totalCreditedNanos,
+    balance_nanos: availableNanos(principal),
+    should_trigger_sweep: sweepRails.length > 0,
+    rails,
+    sweep_rails: sweepRails,
+  };
 }
 
 /** 构造用户/站点的永久 EIP-712 提现支票载荷（Base 直提与 CCTP v2 跨链提现均可直接核验与链上自领）。 */
@@ -481,15 +720,19 @@ export async function dispatchRelayerSubmit(
   }
 }
 
-/** 通知无权限代发中继 DO 顺手攒批归集未归集地址（fire-and-forget）。 */
-export async function dispatchRelayerSweep(env: Env): Promise<void> {
+/** 通知无权限代发中继 DO 顺手攒批归集指定链路的未归集地址（fire-and-forget）。 */
+export async function dispatchRelayerSweep(env: Env, rail?: string): Promise<void> {
   if (!env.BASE_RELAYER) return;
   const cfg = baseVaultConfig(env);
   try {
     const stub = env.BASE_RELAYER.get(env.BASE_RELAYER.idFromName(`base-${cfg.chainId.toString()}`));
-    await stub.fetch('https://relayer.internal/sweep', { method: 'POST' });
+    await stub.fetch('https://relayer.internal/sweep', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(rail ? { rail } : {}),
+    });
   } catch (error) {
-    logError('relayer_sweep_dispatch_failed', error);
+    logError('relayer_sweep_dispatch_failed', error, rail ? { rail } : undefined);
   }
 }
 
@@ -739,7 +982,7 @@ export async function listUserWithdrawals(env: Env, address: string, limit = 50)
  *   withdrawable_gas = max(0, (Σrecharge - Σuser_withdraw) - Σmax(available, 0) - Σgas_withdrawals)
  */
 export async function getReserveSnapshot(env: Env): Promise<ReserveSnapshot> {
-  const [pRow, gRow, wRow] = await Promise.all([
+  const [pRow, gRow, wRow, sRow] = await Promise.all([
     env.DB.prepare(
       `SELECT
          COALESCE(SUM(recharge_nanos), 0) AS total_recharge_nanos,
@@ -762,11 +1005,13 @@ export async function getReserveSnapshot(env: Env): Promise<ReserveSnapshot> {
     env.DB.prepare('SELECT COALESCE(SUM(amount_nanos), 0) AS total_gas_withdrawn_nanos FROM gas_withdrawals').first<{
       total_gas_withdrawn_nanos: number;
     }>(),
+    env.DB.prepare('SELECT COALESCE(SUM(unswept_usdc_raw), 0) AS total_unswept_usdc_raw FROM deposit_watermarks').first<{
+      total_unswept_usdc_raw: number;
+    }>(),
+    // 仅统计已在源链 burn 确认并清空未归集标记、尚未在 Base 完成 receiveMessage 的在途金额，杜绝重复计数或遗漏。
     env.DB.prepare(
-      'SELECT COALESCE(SUM(unswept_usdc_raw), 0) AS total_unswept_usdc_raw FROM deposit_watermarks WHERE rail = ?',
-    )
-      .bind(BASE_USDC_RAIL)
-      .first<{ total_unswept_usdc_raw: number }>(),
+      "SELECT COALESCE(SUM(amount_usdc_raw), 0) AS in_flight_cctp_usdc_raw FROM cctp_sweeps WHERE status IN ('attesting', 'minting')",
+    ).first<{ in_flight_cctp_usdc_raw: number }>(),
   ]);
 
   const totalRecharge = pRow?.total_recharge_nanos ?? 0;
@@ -776,6 +1021,7 @@ export async function getReserveSnapshot(env: Env): Promise<ReserveSnapshot> {
   const overdraftDeficit = pRow?.overdraft_deficit_nanos ?? 0;
   const totalGasWithdrawn = gRow?.total_gas_withdrawn_nanos ?? 0;
   const totalUnsweptRaw = wRow?.total_unswept_usdc_raw ?? 0;
+  const inFlightCctpRaw = sRow?.in_flight_cctp_usdc_raw ?? 0;
 
   const netUserFlow = totalRecharge - totalUserWithdraw;
   const withdrawableGas = Math.max(0, netUserFlow - positiveBalances - totalGasWithdrawn);
@@ -791,7 +1037,23 @@ export async function getReserveSnapshot(env: Env): Promise<ReserveSnapshot> {
     withdrawable_gas_nanos: withdrawableGas,
     expected_onchain_usdc_nanos: expectedOnchainNanos,
     total_unswept_usdc_raw: totalUnsweptRaw,
+    in_flight_cctp_usdc_raw: inFlightCctpRaw,
   };
+}
+
+/** 公开审计列表：最近通过 CCTP v2 Standard 回流 Base 金库的源链归集批次。 */
+export async function listRecentCctpSweeps(env: Env, limit = 10): Promise<CctpSweepRow[]> {
+  const safeLimit = Math.min(Math.max(Math.floor(limit), 1), 50);
+  const { results } = await env.DB.prepare(
+    `SELECT id, rail, source_domain, source_chain_id, amount_usdc_raw, source_tx_hash, base_tx_hash,
+            status, last_error, created_at, updated_at
+       FROM cctp_sweeps
+      ORDER BY id DESC
+      LIMIT ?`,
+  )
+    .bind(safeLimit)
+    .all<CctpSweepRow>();
+  return results;
 }
 
 /**
