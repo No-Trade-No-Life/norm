@@ -140,6 +140,12 @@ withdrawable_gas = (Σrecharge - Σuser_withdraw) - Σmax(available, 0) - Σgas_
 | `NormCctpRouter` | `0x807B51E26aac32ff7243DD803492F188c072861e` |
 | `NormCctpRouter` 部署交易 | `0x33dd0707c7152b9c0503cc238cbaf560ef00ddc17ae5f523e1102f148fe62baf`（Block `64729394`） |
 | `TOKEN_MESSENGER()` | `0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d`（Circle CCTP v2） |
+| `NormDepositRouter`（四链同址） | `0x8601f9C5a12C658ac6aBe7fB1c3D37bfbc6CFAca` |
+| `NormDepositRouter.SWEEPER_INIT_CODE_HASH` | `0x80bd2bb51c83921cc009a64568d42df6ed59b609b7bbc08a75bc3b00345c790a` |
+| Base (`8453`) 部署交易 | `0x9f35100a096c82e0d555e2b5f167cd41c7ed95db0483338cb1508b5e311aaf76` |
+| Arbitrum (`42161`) 部署交易 | `0xcc053ca0a1e0947e4f1ea0ec6ed4137e18f225be1741678430c088cb9946801d` |
+| OP Mainnet (`10`) 部署交易 | `0x1c5ca86c4714939565bc4dda6166738d40c66b3e429cc8c135aeb19d8c1e405c` |
+| Polygon PoS (`137`) 部署交易 | `0xdf96699a199650769424aedc5e5a07bd217094a80fe662f2a5870bd0a27b1c4c` |
 
 部署者 / 代发中继地址：`0x7Df7931B2B96794A7a754E78dF9F22bA2BeB34a4`（合约中无任何权限，可随时热换）。
 
