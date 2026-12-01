@@ -1003,8 +1003,8 @@ export const COPY = {
   },
   'ab.fee_title': { zh: '计费', en: 'Billing' },
   'ab.fee_body': {
-    zh: 'Gas 费与 Token 费分开结算：Gas 费由 Norm 收取，从 300 纳美元起步按实际资源付费点动态累加（自有上游稳态直通非流式基础 3,065 纳美元，含 250 纳 AE 分析抄送，另按出站体积 +400 纳/KB；正式模式余额低于 10,000 纳美元提前拒单），成功失败都收；Token 费是用户间的价值转移——调用自己的上游只付 Gas 费（Token 账单直接付给上游厂商，Norm 不收 Token 费）；调用公共池（他人上游）时，Token 费直接转入该上游提供者的账户，失败时免收 Token 费。',
-    en: 'Gas and token fees are billed separately. Gas is paid to Norm, metered dynamically from 300 nano-USD along actual execution steps (3,065 nano-USD base for own-upstream non-stream passthrough, including 250 nano-USD AE analytics sync, plus 400 nano-USD/KB of output volume; production pre-rejects below 10,000 nano-USD) and charged whether a call succeeds or fails. Token fees are a value transfer between users: calling your own upstream only costs Gas (you pay your vendor directly), while calling a public-pool upstream transfers the token fee directly to that provider owner’s account (waived on failure).',
+    zh: 'Gas 费与 Token 费分开结算：Gas 费由 Norm 收取，从 300 纳美元起步按实际资源付费点动态累加（自有上游稳态直通非流式基础 3,320 纳美元，含 250 纳 AE 分析抄送，另按出站体积 +604 纳/KB；正式模式余额低于 10,000 纳美元提前拒单），成功失败都收；Token 费是用户间的价值转移——调用自己的上游只付 Gas 费（Token 账单直接付给上游厂商，Norm 不收 Token 费）；调用公共池（他人上游）时，Token 费直接转入该上游提供者的账户，失败时免收 Token 费。',
+    en: 'Gas and token fees are billed separately. Gas is paid to Norm, metered dynamically from 300 nano-USD along actual execution steps (3,320 nano-USD base for own-upstream non-stream passthrough, including 250 nano-USD AE analytics sync, plus 604 nano-USD/KB of output volume; production pre-rejects below 10,000 nano-USD) and charged whether a call succeeds or fails. Token fees are a value transfer between users: calling your own upstream only costs Gas (you pay your vendor directly), while calling a public-pool upstream transfers the token fee directly to that provider owner’s account (waived on failure).',
   },
 
   'common.loading': { zh: '加载中…', en: 'Loading…' },
