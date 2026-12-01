@@ -138,22 +138,16 @@ export function tps(value: number | null | undefined): string {
 }
 
 /**
- * 一笔调用的生成速度：输出 token ÷ (总耗时 − 首字)。
+ * 一笔调用的速度：输出 token ÷ 总耗时。
  *
- * 为什么扣首字：总耗时里有「等第一个字」和「出字」两段，账本已经把它俩分列展示过；
- * 速度若再把等待算进去，就成了同一段时间的第三次重复，而且短回答会被首字压成个位数。
+ * 为什么不扣首字：等首字的时间也是用户等掉的时间，端到端才是「这些字到手有多快」。
+ * 更要紧的是，扣掉首字之后剩下的只是「首字之后的出字速度」，而那个数取决于上游什么时候
+ * 攒批下发——一帧塞进几百 token 时它会读出上千 tok/s，是个假读数；Σtoken ÷ Σ总耗时
+ * 无论怎么下发都成立。
  *
- * 为什么非流式没有这个数：非流式一次性返回，「第一个字」这个观测点根本不存在，扣不了它
- * 就是另一个口径。把两个口径塞进同一列，这一列就没法横向比较了，所以留空。
- *
- * ASSUMPTION: 生成时间不足 200 ms 的不给读数。分母这么小时，帧到达的抖动与流收尾开销
- * （半个 RTT、usage 帧、连接关闭）会主导结果——报一个偏高的数字比显示「—」更糟。
- * 判断成「太短」时：这一行少一个读数，钱与 token 数不受影响；判断成「够长」时：多一个
- * 偏高的读数，同样不影响记账。
+ * 非流式也有这个数：只要真的产出了字，就有「多久拿到多少个字」。
  */
-export function decodeTps(outputTokens: number, latencyMs: number, firstTokenMs: number | null): number | null {
-  if (firstTokenMs === null || outputTokens <= 0) return null;
-  const generating = latencyMs - firstTokenMs;
-  if (generating < 200) return null;
-  return (outputTokens / generating) * 1000;
+export function requestTps(outputTokens: number, latencyMs: number): number | null {
+  if (outputTokens <= 0 || latencyMs <= 0) return null;
+  return (outputTokens / latencyMs) * 1000;
 }
