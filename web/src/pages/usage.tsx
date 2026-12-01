@@ -95,14 +95,9 @@ export function UsagePage() {
       // 体感：首字是「等多久」，总耗时是「这一笔要多久」。首字只对流式有值。
       { label: t('us.avg_ttft'), value: latency(me.data?.latency?.avg_first_token_ms), note: t('us.ttft_only_stream') },
       { label: t('us.avg_total'), value: latency(me.data?.latency?.avg_latency_ms), note: null as string | null },
-      // 速度两种口径并排：扣首字是「上游出字多快」，含首字是「等这些字到手花了多久」。
-      // 两个数一起看才知道这次是慢在等，还是慢在出。
-      {
-        label: t('us.tps_decode'),
-        value: tps(me.data?.latency?.decode_tps),
-        note: t('us.tps_decode_note', { count: me.data?.latency?.tps_requests ?? 0 }),
-      },
-      { label: t('us.tps_e2e'), value: tps(me.data?.latency?.e2e_tps), note: t('us.tps_e2e_note') },
+      // 速度只有一个口径：端到端。等首字的时间也是用户等掉的时间；而扣掉首字的那个
+      // 「出字速度」会随上游攒批下发被抬成假读数，不该出现在账本上。
+      { label: t('us.tps'), value: tps(me.data?.latency?.tps), note: t('us.tps_note') },
     ],
     [me.data, t],
   );

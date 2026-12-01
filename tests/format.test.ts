@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { decodeTps, nusd, perMillion, signedUsd, tps, usd } from '../web/src/lib/format';
+import { nusd, perMillion, requestTps, signedUsd, tps, usd } from '../web/src/lib/format';
 
 /**
  * 金额按**有效数字**给位数（三位），不按固定小数位：同一个账本里既有 $0.00075 的一次搜索、
@@ -71,27 +71,26 @@ describe('nusd：整数纳美元（只用在请求列表的两个构成列）', 
 });
 
 /**
- * 速度两个口径的分工：逐行只给「扣掉首字」的那个。
+ * 逐行速度就是端到端：输出 token ÷ 总耗时。
  *
- * 首字是等待、出字才是速度；两者在明细里已经分列展示，速度若再把等待算进分母，
- * 同一段时间就被说了第三遍，短回答还会被压成个位数。
+ * 不扣首字：等首字的时间也是用户等掉的时间。扣掉之后剩下的只是「首字之后的出字速度」，
+ * 那个数取决于上游什么时候攒批下发——一帧塞进几百 token 就会读出上千 tok/s 的假数字。
  */
-describe('decodeTps：逐行的出字速度', () => {
-  it('扣掉首字：200 token / (3.00 s − 200 ms)', () => {
-    expect(decodeTps(200, 3000, 200)).toBeCloseTo(71.43, 2);
+describe('requestTps：逐行的端到端速度', () => {
+  it('200 token / 3.00 s，含等首字的时间', () => {
+    expect(requestTps(200, 3000)).toBeCloseTo(66.67, 2);
   });
 
-  it('非流式没有首字可扣，给不出这个口径', () => {
-    expect(decodeTps(200, 3000, null)).toBeNull();
-  });
-
-  it('生成时间不足 200 ms 时不给读数：抖动与收尾开销会主导结果', () => {
-    expect(decodeTps(20, 250, 200)).toBeNull();
-    expect(decodeTps(20, 400, 200)).toBeCloseTo(100, 6);
+  it('非流式同样有读数：只要真的产出了字', () => {
+    expect(requestTps(400, 2000)).toBeCloseTo(200, 6);
   });
 
   it('没有输出就没有速度：音频行、失败行、0 token 的流', () => {
-    expect(decodeTps(0, 3000, 200)).toBeNull();
+    expect(requestTps(0, 3000)).toBeNull();
+  });
+
+  it('总耗时算不出正数时不读数', () => {
+    expect(requestTps(20, 0)).toBeNull();
   });
 });
 
