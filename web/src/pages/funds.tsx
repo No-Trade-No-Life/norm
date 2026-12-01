@@ -41,6 +41,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { useI18n } from '../i18n';
 import { shortAddress, shortHash, usd, when } from '../lib/format';
 import {
+  useCctpQuote,
   useCreateGasWithdrawal,
   useCreateWithdrawal,
   useFunds,
@@ -48,7 +49,14 @@ import {
   useRefreshWithdrawal,
   useSyncBaseDeposit,
 } from '../queries';
-import type { PublicGasWithdrawal, WithdrawalMode, WithdrawalRecord, WithdrawalStatus, WithdrawalVoucher } from '../types';
+import type {
+  PublicGasWithdrawal,
+  WithdrawalMode,
+  WithdrawalRailInfo,
+  WithdrawalRecord,
+  WithdrawalStatus,
+  WithdrawalVoucher,
+} from '../types';
 
 const USDC_RAW_TO_NANOS = 1_000;
 const AUTO_SYNC_INTERVAL_MS = 15_000;
@@ -99,8 +107,14 @@ function useCopyText() {
   return { copiedKey, copy };
 }
 
-function StatusBadge({ status }: { status: WithdrawalStatus }) {
+function StatusBadge({ status, forwardState }: { status: WithdrawalStatus; forwardState?: string | null }) {
   const { t } = useI18n();
+  if (status === 'submitted' && forwardState === 'FAILED') {
+    return <Badge variant="destructive">{t('fn.st_forward_failed')}</Badge>;
+  }
+  if (status === 'submitted' && forwardState === 'PENDING') {
+    return <Badge variant="secondary">{t('fn.st_forwarding')}</Badge>;
+  }
   switch (status) {
     case 'confirmed':
       return <Badge variant="default">{t('fn.st_confirmed')}</Badge>;
@@ -133,6 +147,7 @@ export function FundsPage() {
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
 
   // 用户提现表单
+  const [rail, setRail] = useState('base-usdc');
   const [mode, setMode] = useState<WithdrawalMode>('relay');
   const [recipient, setRecipient] = useState('');
   const [amountText, setAmountText] = useState('');
@@ -184,12 +199,53 @@ export function FundsPage() {
     return () => window.clearInterval(timer);
   }, [autoSync, data?.enabled, handleSync]);
 
+  const rails = useMemo<WithdrawalRailInfo[]>(
+    () =>
+      data?.withdrawal_rails ??
+      reserveData?.withdrawal_rails ?? [
+        {
+          rail: 'base-usdc',
+          name: 'Base',
+          short_name: 'Base',
+          chain_id: data?.chain_id ?? 8453,
+          cctp_domain: 6,
+          usdc_address: data?.usdc_address ?? '',
+          explorer_url: data?.explorer_url ?? 'https://basescan.org',
+          is_cctp: false,
+          enabled: Boolean(data?.enabled),
+          estimated_seconds: 5,
+        },
+      ],
+    [data, reserveData],
+  );
+  const railMap = useMemo(() => new Map(rails.map((item) => [item.rail, item])), [rails]);
+  const selectedRail = railMap.get(rail) ?? rails[0]!;
+  const isCctpSelected = selectedRail.is_cctp;
+
+  const railOptions = useMemo(
+    () =>
+      rails.map((item) => ({
+        value: item.rail,
+        label: item.is_cctp
+          ? `${item.name} (${t('fn.rail_cctp_tag', { sec: item.estimated_seconds })})`
+          : `${item.name} (${t('fn.rail_native_tag')})`,
+      })),
+    [rails, t],
+  );
+
   const parsedAmountNanos = useMemo(() => parseUsdInputToNanos(amountText), [amountText]);
   const relayFeeNanos = mode === 'relay' ? (data?.relay_fee_nanos ?? 10_000_000) : 0;
   const minWithdrawNanos =
     mode === 'relay' ? (data?.min_relay_withdraw_nanos ?? 100_000_000) : (data?.min_self_withdraw_nanos ?? 10_000_000);
   const netWithdrawNanos =
     parsedAmountNanos !== null ? Math.max(0, parsedAmountNanos - relayFeeNanos) : null;
+
+  const cctpQuote = useCctpQuote(
+    rail,
+    parsedAmountNanos,
+    mode,
+    isCctpSelected && Boolean(data?.cctp_enabled) && parsedAmountNanos !== null && parsedAmountNanos >= minWithdrawNanos,
+  );
 
   const modeOptions = useMemo(() => {
     const items: Array<{ value: WithdrawalMode; label: string }> = [];
@@ -205,6 +261,10 @@ export function FundsPage() {
     setFormError(null);
     setFormSuccess(null);
 
+    if (isCctpSelected && !data?.cctp_enabled) {
+      setFormError(t('fn.rail_cctp_pending'));
+      return;
+    }
     const trimmedRecipient = recipient.trim();
     if (!/^0x[0-9a-fA-F]{40}$/.test(trimmedRecipient)) {
       setFormError(t('fn.withdraw_invalid_recipient'));
@@ -225,7 +285,7 @@ export function FundsPage() {
     }
 
     createWithdrawal.mutate(
-      { recipient: trimmedRecipient, amount_nanos: nanos, mode },
+      { rail, recipient: trimmedRecipient, amount_nanos: nanos, mode },
       {
         onSuccess: (res) => {
           setAmountText('');
@@ -296,27 +356,40 @@ export function FundsPage() {
       {
         accessorKey: 'mode',
         header: () => t('fn.col_mode'),
-        cell: ({ row }) => (
-          <Badge variant="outline">
-            {row.original.mode === 'relay' ? t('fn.mode_relay_short') : t('fn.mode_self_short')}
-          </Badge>
-        ),
+        cell: ({ row }) => {
+          const item = row.original;
+          const info = railMap.get(item.rail);
+          return (
+            <div className="flex flex-wrap items-center gap-1">
+              <Badge variant={info?.is_cctp ? 'secondary' : 'outline'}>
+                {info?.short_name ?? item.rail}
+              </Badge>
+              <Badge variant="outline">
+                {item.mode === 'relay' ? t('fn.mode_relay_short') : t('fn.mode_self_short')}
+              </Badge>
+            </div>
+          );
+        },
       },
       {
         accessorKey: 'recipient',
         header: () => t('fn.col_recipient'),
-        cell: ({ row }) => (
-          <a
-            href={`${explorerUrl}/address/${row.original.recipient}`}
-            target="_blank"
-            rel="noreferrer"
-            title={row.original.recipient}
-            className="inline-flex items-center gap-1 font-mono text-xs hover:underline"
-          >
-            {shortAddress(row.original.recipient)}
-            <ExternalLinkIcon className="size-3 text-muted-foreground" />
-          </a>
-        ),
+        cell: ({ row }) => {
+          const info = railMap.get(row.original.rail);
+          const destExplorer = info?.explorer_url ?? explorerUrl;
+          return (
+            <a
+              href={`${destExplorer}/address/${row.original.recipient}`}
+              target="_blank"
+              rel="noreferrer"
+              title={row.original.recipient}
+              className="inline-flex items-center gap-1 font-mono text-xs hover:underline"
+            >
+              {shortAddress(row.original.recipient)}
+              <ExternalLinkIcon className="size-3 text-muted-foreground" />
+            </a>
+          );
+        },
       },
       {
         id: 'amount',
@@ -337,7 +410,7 @@ export function FundsPage() {
         header: () => t('fn.col_status'),
         cell: ({ row }) => (
           <div className="flex flex-col gap-0.5">
-            <StatusBadge status={row.original.status} />
+            <StatusBadge status={row.original.status} forwardState={row.original.cctp_forward_state} />
             {row.original.last_error ? (
               <span className="max-w-44 truncate text-[11px] text-destructive" title={row.original.last_error}>
                 {row.original.last_error}
@@ -351,6 +424,9 @@ export function FundsPage() {
         header: () => <span className="block text-right">{t('fn.col_actions')}</span>,
         cell: ({ row }) => {
           const item = row.original;
+          const info = railMap.get(item.rail);
+          const isCctp = Boolean(info?.is_cctp);
+          const destExplorer = info?.explorer_url ?? explorerUrl;
           return (
             <div className="flex items-center justify-end gap-1.5">
               {item.tx_hash ? (
@@ -359,7 +435,22 @@ export function FundsPage() {
                   size="sm"
                   render={<a href={`${explorerUrl}/tx/${item.tx_hash}`} target="_blank" rel="noreferrer" />}
                 >
-                  <span className="font-mono text-xs">{shortHash(item.tx_hash)}</span>
+                  <span className="font-mono text-xs">
+                    {isCctp ? `${t('fn.tx_burn')} ` : ''}
+                    {shortHash(item.tx_hash)}
+                  </span>
+                  <ExternalLinkIcon className="size-3" />
+                </Button>
+              ) : null}
+              {item.cctp_dest_tx_hash ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  render={<a href={`${destExplorer}/tx/${item.cctp_dest_tx_hash}`} target="_blank" rel="noreferrer" />}
+                >
+                  <span className="font-mono text-xs">
+                    {t('fn.tx_mint')} {shortHash(item.cctp_dest_tx_hash)}
+                  </span>
                   <ExternalLinkIcon className="size-3" />
                 </Button>
               ) : null}
@@ -383,7 +474,7 @@ export function FundsPage() {
         },
       },
     ],
-    [explorerUrl, refreshWithdrawal, t],
+    [explorerUrl, railMap, refreshWithdrawal, t],
   );
 
   const withdrawalsData = useMemo(() => data?.withdrawals ?? [], [data?.withdrawals]);
@@ -468,7 +559,25 @@ export function FundsPage() {
   });
 
   const castCommand = useMemo(() => {
-    if (!activeVoucher || !activeVoucher.vault_address) return '';
+    if (!activeVoucher) return '';
+    if (activeVoucher.cctp?.router_address) {
+      const c = activeVoucher.cctp;
+      return [
+        `cast send ${c.router_address}`,
+        '"withdrawViaCctp(bytes32,uint32,bytes32,uint256,uint256,uint32,bytes,bytes)"',
+        c.salt,
+        String(c.destination_domain),
+        c.mint_recipient,
+        activeVoucher.amount_usdc_raw,
+        c.max_fee_usdc_raw,
+        String(c.min_finality_threshold),
+        c.hook_data,
+        activeVoucher.signature,
+        '--rpc-url https://mainnet.base.org',
+        '--private-key "$ETH_PRIVATE_KEY"',
+      ].join(' ');
+    }
+    if (!activeVoucher.vault_address) return '';
     return [
       `cast send ${activeVoucher.vault_address}`,
       '"withdraw(bytes32,address,uint256,bytes)"',
@@ -647,6 +756,35 @@ export function FundsPage() {
             ) : null}
 
             <div className="flex flex-col gap-1.5">
+              <Label>{t('fn.rail_label')}</Label>
+              <Select
+                value={rail}
+                onValueChange={(value) => {
+                  setRail(value as string);
+                  setFormError(null);
+                }}
+                items={railOptions}
+                disabled={!data?.withdraw_signing_enabled}
+              >
+                <SelectTrigger className="min-w-0 overflow-hidden">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {railOptions.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {isCctpSelected && data && !data.cctp_enabled ? (
+                <p className="rounded-lg border border-dashed border-border px-2.5 py-1.5 text-[11px] text-muted-foreground">
+                  {t('fn.rail_cctp_pending')}
+                </p>
+              ) : null}
+            </div>
+
+            <div className="flex flex-col gap-1.5">
               <Label>{t('fn.mode_label')}</Label>
               <Select
                 value={mode}
@@ -668,12 +806,12 @@ export function FundsPage() {
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="withdraw-recipient">{t('fn.recipient_label')}</Label>
+              <Label htmlFor="withdraw-recipient">{t('fn.recipient_label', { chain: selectedRail.name })}</Label>
               <Input
                 id="withdraw-recipient"
                 value={recipient}
                 onChange={(e) => setRecipient(e.target.value)}
-                placeholder={t('fn.recipient_placeholder')}
+                placeholder={t('fn.recipient_placeholder', { chain: selectedRail.name })}
                 disabled={!data?.withdraw_signing_enabled}
                 className="font-mono text-xs"
                 autoComplete="off"
@@ -705,26 +843,72 @@ export function FundsPage() {
               />
             </div>
 
-            <div className="grid grid-cols-3 gap-2 rounded-lg border border-border/60 bg-muted/20 px-3 py-2 text-xs">
-              <div>
-                <p className="text-[11px] text-muted-foreground">{t('fn.summary_gross')}</p>
-                <p className="mt-0.5 font-mono tabular-nums">{parsedAmountNanos !== null ? usd(parsedAmountNanos) : '—'}</p>
+            {isCctpSelected ? (
+              <div className="flex flex-col gap-2">
+                <div className="grid grid-cols-2 gap-2 rounded-lg border border-border/60 bg-muted/20 px-3 py-2 text-xs sm:grid-cols-4">
+                  <div>
+                    <p className="text-[11px] text-muted-foreground">{t('fn.summary_gross')}</p>
+                    <p className="mt-0.5 font-mono tabular-nums">
+                      {parsedAmountNanos !== null ? usd(parsedAmountNanos) : '—'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-muted-foreground">{t('fn.summary_fee')}</p>
+                    <p className="mt-0.5 font-mono tabular-nums">{usd(relayFeeNanos)}</p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-muted-foreground">{t('fn.summary_cctp_fee')}</p>
+                    <p className="mt-0.5 font-mono tabular-nums">
+                      {cctpQuote.isFetching
+                        ? t('fn.summary_cctp_quoting')
+                        : cctpQuote.data
+                          ? formatUsdcRaw(cctpQuote.data.estimated_cctp_fee_usdc_raw)
+                          : '—'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-muted-foreground">{t('fn.summary_cctp_net')}</p>
+                    <p className="mt-0.5 font-mono font-semibold tabular-nums">
+                      {cctpQuote.data ? formatUsdcRaw(cctpQuote.data.estimated_receive_usdc_raw) : '—'}
+                    </p>
+                  </div>
+                </div>
+                {cctpQuote.isError ? <ErrorNote message={(cctpQuote.error as Error).message} /> : null}
+                {cctpQuote.data ? (
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">
+                    {t('fn.summary_cctp_note', {
+                      maxFee: formatUsdcRaw(cctpQuote.data.max_fee_usdc_raw),
+                      minReceive: formatUsdcRaw(cctpQuote.data.min_receive_usdc_raw),
+                    })}
+                  </p>
+                ) : null}
               </div>
-              <div>
-                <p className="text-[11px] text-muted-foreground">{t('fn.summary_fee')}</p>
-                <p className="mt-0.5 font-mono tabular-nums">{usd(relayFeeNanos)}</p>
+            ) : (
+              <div className="grid grid-cols-3 gap-2 rounded-lg border border-border/60 bg-muted/20 px-3 py-2 text-xs">
+                <div>
+                  <p className="text-[11px] text-muted-foreground">{t('fn.summary_gross')}</p>
+                  <p className="mt-0.5 font-mono tabular-nums">{parsedAmountNanos !== null ? usd(parsedAmountNanos) : '—'}</p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-muted-foreground">{t('fn.summary_fee')}</p>
+                  <p className="mt-0.5 font-mono tabular-nums">{usd(relayFeeNanos)}</p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-muted-foreground">{t('fn.summary_net')}</p>
+                  <p className="mt-0.5 font-mono font-semibold tabular-nums">
+                    {netWithdrawNanos !== null ? usd(netWithdrawNanos) : '—'}
+                  </p>
+                </div>
               </div>
-              <div>
-                <p className="text-[11px] text-muted-foreground">{t('fn.summary_net')}</p>
-                <p className="mt-0.5 font-mono font-semibold tabular-nums">
-                  {netWithdrawNanos !== null ? usd(netWithdrawNanos) : '—'}
-                </p>
-              </div>
-            </div>
+            )}
 
             <Button
               type="submit"
-              disabled={!data?.withdraw_signing_enabled || createWithdrawal.isPending}
+              disabled={
+                !data?.withdraw_signing_enabled ||
+                createWithdrawal.isPending ||
+                (isCctpSelected && (!data?.cctp_enabled || cctpQuote.isError))
+              }
               className="w-full"
             >
               {createWithdrawal.isPending ? t('fn.submitting') : t('fn.submit_withdraw')}
@@ -830,6 +1014,24 @@ export function FundsPage() {
                   className="inline-flex items-center gap-1 hover:underline"
                 >
                   {reserveData.vault_address}
+                  <ExternalLinkIcon className="size-3 shrink-0 text-muted-foreground" />
+                </a>
+              ) : (
+                <span className="text-muted-foreground">—</span>
+              )}
+            </dd>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+            <dt className="w-full shrink-0 text-muted-foreground sm:w-48">{t('fn.res_cctp_router_contract')}</dt>
+            <dd className="min-w-0 flex-1 font-mono break-all">
+              {reserveData?.cctp_router_address ? (
+                <a
+                  href={`${explorerUrl}/address/${reserveData.cctp_router_address}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 hover:underline"
+                >
+                  {reserveData.cctp_router_address}
                   <ExternalLinkIcon className="size-3 shrink-0 text-muted-foreground" />
                 </a>
               ) : (
@@ -966,7 +1168,7 @@ export function FundsPage() {
               </Select>
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="gas-recipient">{t('fn.recipient_label')}</Label>
+              <Label htmlFor="gas-recipient">{t('fn.recipient_label', { chain: 'Base' })}</Label>
               <Input
                 id="gas-recipient"
                 value={gasRecipient}

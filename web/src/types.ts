@@ -592,7 +592,7 @@ export type Bill = {
   audio_characters?: number | null;
 };
 
-/** 永久 EIP-712 提现支票载荷：不设过期时间，用户任何时候均可凭此在链上自领。 */
+/** 永久 EIP-712 提现支票载荷：不设过期时间，用户任何时候均可凭此在链上自领（含 CCTP v2 跨链参数）。 */
 export type WithdrawalVoucher = {
   chain_id: number;
   vault_address: string | null;
@@ -601,6 +601,47 @@ export type WithdrawalVoucher = {
   recipient: string;
   amount_usdc_raw: string;
   signature: string;
+  cctp?: {
+    router_address: string | null;
+    token_messenger_address: string;
+    salt: string;
+    destination_domain: number;
+    mint_recipient: string;
+    max_fee_usdc_raw: string;
+    min_finality_threshold: number;
+    hook_data: string;
+  };
+};
+
+export type WithdrawalRailInfo = {
+  rail: string;
+  name: string;
+  short_name: string;
+  chain_id: number;
+  cctp_domain: number;
+  usdc_address: string;
+  explorer_url: string;
+  is_cctp: boolean;
+  enabled: boolean;
+  estimated_seconds: number;
+};
+
+export type CctpWithdrawalQuote = {
+  rail: string;
+  destination_domain: number;
+  mode: WithdrawalMode;
+  gross_nanos: number;
+  relay_fee_nanos: number;
+  burn_usdc_raw: number;
+  protocol_fee_bps: number;
+  protocol_fee_usdc_raw: number;
+  forward_fee_usdc_raw: number;
+  estimated_cctp_fee_usdc_raw: number;
+  max_fee_usdc_raw: number;
+  min_finality_threshold: number;
+  estimated_receive_usdc_raw: number;
+  min_receive_usdc_raw: number;
+  estimated_seconds: number;
 };
 
 export type WithdrawalStatus = 'pending' | 'submitted' | 'confirmed' | 'self_claim' | 'failed';
@@ -622,6 +663,13 @@ export type WithdrawalRecord = {
   last_error: string | null;
   created_at: number;
   updated_at: number;
+  cctp_salt_hex?: string | null;
+  cctp_dest_domain?: number | null;
+  cctp_max_fee_raw?: number | null;
+  cctp_min_finality?: number | null;
+  cctp_hook_data?: string | null;
+  cctp_dest_tx_hash?: string | null;
+  cctp_forward_state?: string | null;
   voucher: WithdrawalVoucher;
 };
 
@@ -664,6 +712,10 @@ export type FundsReserve = {
   explorer_url: string;
   withdraw_signing_enabled: boolean;
   relay_enabled: boolean;
+  cctp_enabled: boolean;
+  cctp_router_address: string | null;
+  cctp_token_messenger_address: string;
+  withdrawal_rails: WithdrawalRailInfo[];
   relay_fee_nanos: number;
   min_relay_withdraw_nanos: number;
   min_self_withdraw_nanos: number;
@@ -683,6 +735,10 @@ export type FundsOverview = {
   explorer_url: string;
   withdraw_signing_enabled: boolean;
   relay_enabled: boolean;
+  cctp_enabled: boolean;
+  cctp_router_address: string | null;
+  cctp_token_messenger_address: string;
+  withdrawal_rails: WithdrawalRailInfo[];
   relay_fee_nanos: number;
   min_relay_withdraw_nanos: number;
   min_self_withdraw_nanos: number;

@@ -4,17 +4,22 @@ import { base58 } from '../src/ids';
 import {
   BaseRpcClient,
   checksumAddress,
+  computeCctpWithdrawId,
   computeCreate2Address,
   decodeBool,
   decodeDepositState,
   decodeUint256,
   encodeBalanceOfCall,
   encodeDepositStateCall,
+  encodeRoutedCall,
   encodeSweepAndWithdrawCall,
+  encodeSweepAndWithdrawViaCctpCall,
   encodeSweepBatchCall,
   encodeUsedCall,
   encodeWithdrawCall,
+  encodeWithdrawViaCctpCall,
   evmAddressFromPrivateKey,
+  evmAddressToBytes32,
   hexToBytes,
   keccak256Hex,
   normAddressToBytes32,
@@ -185,5 +190,44 @@ describe('ABI 编码 / 解码与 EIP-712 支票', () => {
     });
     expect(rawTx.startsWith('0x02')).toBe(true);
     expect(txHash).toBe(keccak256Hex(hexToBytes(rawTx)));
+  });
+
+  it('CCTP v2 承诺哈希与 NormCctpRouter ABI 编码符合 Solidity 字节布局', () => {
+    const recipientBytes32 = evmAddressToBytes32(ANVIL_ADDR_0);
+    expect(recipientBytes32).toBe('0x000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266');
+
+    const hookData = '0x636374702d666f72776172640000000000000000000000000000000000000000';
+    const baseCommitment = {
+      saltHex: '0x' + '11'.repeat(32),
+      destinationDomain: 3,
+      mintRecipientBytes32: recipientBytes32,
+      amountUsdcRaw: 9_990_000n,
+      maxFeeUsdcRaw: 85_000n,
+      minFinalityThreshold: 1000,
+      hookDataHex: hookData,
+    };
+
+    const id1 = computeCctpWithdrawId(baseCommitment);
+    const id2 = computeCctpWithdrawId(baseCommitment);
+    expect(id1).toBe(id2);
+    expect(id1).toMatch(/^0x[0-9a-f]{64}$/);
+    // 任意跨链参数变化 1 bit 都会改变 withdrawId
+    expect(computeCctpWithdrawId({ ...baseCommitment, destinationDomain: 2 })).not.toBe(id1);
+    expect(computeCctpWithdrawId({ ...baseCommitment, maxFeeUsdcRaw: 85_001n })).not.toBe(id1);
+    expect(computeCctpWithdrawId({ ...baseCommitment, hookDataHex: '0x' })).not.toBe(id1);
+
+    expect(encodeRoutedCall(id1).length).toBe(2 + 8 + 64);
+
+    const fakeSig = '0x' + '33'.repeat(64) + '1b';
+    const cctpCall = encodeWithdrawViaCctpCall({ ...baseCommitment, signatureHex: fakeSig });
+    // 4B selector + 8*32B head + (32B len + 32B hookData) + (32B len + 96B sig) = 452B = 904 hex chars
+    expect(cctpCall.length).toBe(2 + 904);
+
+    const sweepCctpCall = encodeSweepAndWithdrawViaCctpCall(
+      ['0x' + 'aa'.repeat(32)],
+      { ...baseCommitment, signatureHex: fakeSig },
+    );
+    // 4B selector + 9*32B head + (32B len + 32B 1 elem) + (32B len + 32B hookData) + (32B len + 96B sig) = 548B = 1096 hex chars
+    expect(sweepCctpCall.length).toBe(2 + 1096);
   });
 });

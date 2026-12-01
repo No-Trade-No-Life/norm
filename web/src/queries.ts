@@ -23,6 +23,7 @@ import type {
   ModelCatalog,
   ModelList,
   RequestRow,
+  CctpWithdrawalQuote,
   DepositSyncResponse,
   FundsOverview,
   FundsReserve,
@@ -453,10 +454,28 @@ export function useSyncBaseDeposit() {
   });
 }
 
+export function useCctpQuote(
+  rail: string,
+  amountNanos: number | null,
+  mode: WithdrawalMode,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: ['cctp-quote', rail, amountNanos, mode],
+    enabled: enabled && rail !== 'base-usdc' && amountNanos !== null && amountNanos > 0,
+    retry: false,
+    staleTime: 15_000,
+    queryFn: () =>
+      publicJson<CctpWithdrawalQuote>(
+        `/api/v1/funds/cctp-quote?rail=${encodeURIComponent(rail)}&amount_nanos=${amountNanos}&mode=${encodeURIComponent(mode)}`,
+      ),
+  });
+}
+
 export function useCreateWithdrawal() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: { recipient: string; amount_nanos: number; mode: WithdrawalMode }) =>
+    mutationFn: (body: { rail?: string; recipient: string; amount_nanos: number; mode: WithdrawalMode }) =>
       requestJson<{ withdrawal: WithdrawalRecord; balance_nanos: number }>({
         path: '/api/v1/funds/withdraw',
         method: 'POST',
