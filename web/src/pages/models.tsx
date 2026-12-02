@@ -598,7 +598,8 @@ function ModelDetailDialog({
 
   // 信任开关就地落在这一列：以前看到「未信任」还得自己走去白名单页把那台主机抄一遍。
   // 打开就是加入白名单、关掉就是移出，两件事都会让目录重取，同一主机的每一行一起变。
-  // 自有上游默认受信任、也不该被关掉，所以它的开关是「已开且只读」。
+  // 自有上游恒受信任，白名单根本管不到它：这里不画一个关不掉的开关，只给状态和出口——
+  // 要让它停止参与选址，去上游页禁用整条上游。
   const addHost = useAddTrustedHost();
   const removeHost = useRemoveTrustedHost();
   const mutatingTrust = addHost.isPending || removeHost.isPending;
@@ -779,24 +780,43 @@ function ModelDetailDialog({
                             </Badge>
                           </TableCell>
                           <TableCell>
-                            <span className="flex items-center gap-2">
-                              <Switch
-                                checked={provider.trusted}
-                                disabled={provider.mine || mutatingTrust}
-                                onCheckedChange={(checked) => setTrust(provider.host, checked)}
-                                aria-label={`${t('md.up_trust')} ${provider.host}`}
-                                title={
-                                  provider.mine
-                                    ? t('md.up_trust_own_hint')
-                                    : provider.trusted
+                            {provider.mine ? (
+                              <div className="flex flex-col gap-1">
+                                <Badge variant="secondary" className="w-fit font-normal">
+                                  {trustLabel(provider.trusted, lang)}
+                                </Badge>
+                                <span
+                                  className="text-[11px] text-muted-foreground"
+                                  title={t('md.up_trust_own_hint')}
+                                >
+                                  {t('md.up_trust_own_status')}
+                                  <span className="px-1">·</span>
+                                  <Link
+                                    to="/providers"
+                                    className="underline underline-offset-2 hover:text-foreground"
+                                  >
+                                    {t('md.up_trust_own_action')}
+                                  </Link>
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="flex items-center gap-2">
+                                <Switch
+                                  checked={provider.trusted}
+                                  disabled={mutatingTrust}
+                                  onCheckedChange={(checked) => setTrust(provider.host, checked)}
+                                  aria-label={`${t('md.up_trust')} ${provider.host}`}
+                                  title={
+                                    provider.trusted
                                       ? t('md.up_trust_off_hint', { host: provider.host })
                                       : t('md.up_trust_on_hint', { host: provider.host })
-                                }
-                              />
-                              <span className="text-[11px] text-muted-foreground">
-                                {trustLabel(provider.trusted, lang)}
+                                  }
+                                />
+                                <span className="text-[11px] text-muted-foreground">
+                                  {trustLabel(provider.trusted, lang)}
+                                </span>
                               </span>
-                            </span>
+                            )}
                           </TableCell>
                           <TableCell>
                             <Badge variant={provider.scope === 'pool' ? 'secondary' : 'outline'} className="font-normal">

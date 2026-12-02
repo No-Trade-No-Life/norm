@@ -886,9 +886,11 @@ export const COPY = {
   'md.up_never_pulled': { zh: '还没拉取过', en: 'Never pulled' },
   'md.up_pulled_at': { zh: '拉取于 {time}', en: 'Pulled {time}' },
   'md.up_disabled': { zh: '已禁用', en: 'Disabled' },
+  'md.up_trust_own_status': { zh: '自有恒信任', en: 'Always trusted' },
+  'md.up_trust_own_action': { zh: '去上游页禁用', en: 'Disable on Providers' },
   'md.up_trust_own_hint': {
-    zh: '自有上游默认受信任，这个开关只读。',
-    en: 'Your own providers are trusted by default; this switch is read-only.',
+    zh: '自有上游恒受信任，不受主机白名单约束。要让它停止参与选址，请到「上游提供商」页禁用整条上游。',
+    en: 'Your own providers are always trusted and are not gated by the host allowlist. To stop one from being selected, disable it on the Providers page.',
   },
   'md.up_trust_on_hint': {
     zh: '打开：把 {host} 加入信任白名单，它在公共池里上架的型号从此可以调用。',
