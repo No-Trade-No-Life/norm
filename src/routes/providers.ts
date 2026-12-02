@@ -115,7 +115,14 @@ providerRoutes.post('/oauth/exchange', async (c) => {
  * 共同点是**服务端不存流程状态**——`device_code` 随响应回到浏览器，下一次轮询带回来。
  * 所以这里不落库、不签名、不占任何存储。
  */
-providerRoutes.post('/copilot/device/start', async (c) => c.json(await copilotDeviceStart()));
+providerRoutes.post('/copilot/device/start', async (c) => {
+  try {
+    return c.json(await copilotDeviceStart());
+  } catch (error) {
+    // 打不出去 / GitHub 拒了：原话交回去。「服务内部错误」会把唯一一条能诊断的信息吞掉。
+    fail(502, 'copilot_device_unavailable', (error as Error).message);
+  }
+});
 
 /**
  * 问一次「人点完了没有」。成了就把那枚 `ghu_…` 当 provider_key 交回去——它走的还是 BYOK
@@ -128,7 +135,11 @@ providerRoutes.post('/copilot/device/poll', async (c) => {
   const body = await c.req.json<{ device_code?: string }>();
   const deviceCode = (body.device_code ?? '').trim();
   if (!deviceCode) fail(400, 'device_code_missing', '需要上一次设备码授权拿到的 device_code');
-  return c.json(await copilotDevicePoll(deviceCode));
+  try {
+    return c.json(await copilotDevicePoll(deviceCode));
+  } catch (error) {
+    fail(502, 'copilot_device_unavailable', (error as Error).message);
+  }
 });
 
 providerRoutes.post('/', async (c) => {
