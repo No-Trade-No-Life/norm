@@ -48,6 +48,14 @@ const OAUTH_SCOPE = 'read:user';
 const DEVICE_CODE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
 
 /**
+ * GitHub 这两条端点收的是**表单**，而 Worker 的 `fetch` 传字符串 body 时盖的是
+ * `text/plain;charset=UTF-8`——GitHub 见到非表单内容直接回 `404 {"error":"Not Found"}`，
+ * 于是「设备码拿不到」长成一次 404，查起来像地址写错了。所以这个头必须显式写死，
+ * 不能指望 fetch 替我们补（`oauth.ts` 那条 OpenAI 的换币请求同一个道理）。
+ */
+const FORM_HEADERS = { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' };
+
+/**
  * 客户端身份四件套。Copilot 网关按这几个头认「你是哪一族客户端」，名单在服务端，缺一个
  * 就是一句不好查的 4xx（`missing required Copilot-Integration-Id header`）。声明的是一族
  * 真实存在的客户端，不是伪造版本号：版本抬门槛时跟着抬。
@@ -264,7 +272,7 @@ export type CopilotDevicePoll =
 export async function copilotDeviceStart(): Promise<CopilotDeviceStart> {
   const response = await fetch(DEVICE_CODE_URL, {
     method: 'POST',
-    headers: { Accept: 'application/json' },
+    headers: FORM_HEADERS,
     body: new URLSearchParams({ client_id: OAUTH_CLIENT_ID, scope: OAUTH_SCOPE }).toString(),
   });
   if (!response.ok) {
@@ -296,7 +304,7 @@ export async function copilotDeviceStart(): Promise<CopilotDeviceStart> {
 export async function copilotDevicePoll(deviceCode: string): Promise<CopilotDevicePoll> {
   const response = await fetch(ACCESS_TOKEN_URL, {
     method: 'POST',
-    headers: { Accept: 'application/json' },
+    headers: FORM_HEADERS,
     body: new URLSearchParams({
       client_id: OAUTH_CLIENT_ID,
       device_code: deviceCode,
@@ -328,6 +336,8 @@ export async function copilotDevicePoll(deviceCode: string): Promise<CopilotDevi
 /** 令牌属于哪个 GitHub 账号；读不出来就是 null——这只是展示用的一行字。 */
 async function githubLoginOf(token: string): Promise<string | null> {
   try {
+    // `clientHeaders()` 里的 `User-Agent` 在这条路上不是装饰：Worker 的 fetch 默认不带 UA，
+    // 而 api.github.com 对没有 UA 的请求回 403 `Request forbidden by administrative rules`。
     const response = await fetch('https://api.github.com/user', {
       headers: { Authorization: `token ${token}`, Accept: 'application/vnd.github+json', ...clientHeaders() },
     });

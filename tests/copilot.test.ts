@@ -168,6 +168,19 @@ describe('GitHub 设备码授权', () => {
     expect(String(calls[0].init.body)).toContain('client_id=Iv1.b507a08c87ecfe98');
     // 设备码流程是公共客户端：不传 client_secret。
     expect(String(calls[0].init.body)).not.toContain('client_secret');
+    // 这条头不能省：Worker 的 fetch 给字符串 body 盖的是 text/plain，GitHub 见到就回
+    // `404 {"error":"Not Found"}`——「拿不到设备码」会长成一次看起来像地址写错的 404。
+    expect(calls[0].init.headers).toMatchObject({ 'Content-Type': 'application/x-www-form-urlencoded' });
+  });
+
+  it('轮询也必须是表单：同一个头，少一次就白跑一趟', async () => {
+    const calls: Array<RequestInit> = [];
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      calls.push(init);
+      return new Response(JSON.stringify({ error: 'authorization_pending' }), { status: 200 });
+    });
+    await copilotDevicePoll('dc');
+    expect(calls[0].headers).toMatchObject({ 'Content-Type': 'application/x-www-form-urlencoded' });
   });
 
   it('第二步四种答案各说各的：还在等 / 问太勤 / 过期 / 被拒', async () => {
