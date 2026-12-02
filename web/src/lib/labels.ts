@@ -12,6 +12,7 @@ const PROTOCOL_KEYS: Record<string, CopyKey> = {
   'openai-audio': 'proto.openai-audio',
   qwen: 'proto.qwen',
   naive: 'proto.naive',
+  'github-copilot': 'proto.github-copilot',
 };
 
 /** 枚举值原样兜底，避免后端新增取值被前端吞掉。 */
