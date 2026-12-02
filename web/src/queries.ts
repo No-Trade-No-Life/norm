@@ -333,6 +333,44 @@ export function useExchangeOAuth() {
   });
 }
 
+/**
+ * GitHub Copilot 的第一步：向 GitHub 要一个设备码。
+ *
+ * GitHub 的 OAuth 端点不给 CORS 头，浏览器自己打不了，所以这一步由服务端代打；
+ * 服务端不存流程状态，`device_code` 随响应回到这里，下一次轮询再带回去。
+ */
+export function useStartCopilotDevice() {
+  return useMutation({
+    mutationFn: () =>
+      requestJson<{
+        device_code: string;
+        user_code: string;
+        verification_uri: string;
+        interval: number;
+        expires_in: number;
+      }>({ path: '/api/v1/providers/copilot/device/start', method: 'POST' }),
+  });
+}
+
+/** 一次轮询的答案：`ok` 才带凭据，其余三种（还在等 / 问太勤 / 过期或被拒）各说各的。 */
+export type CopilotDevicePoll =
+  | { state: 'ok'; provider_key: string; login: string | null }
+  | { state: 'pending' }
+  | { state: 'slow_down'; retry_after_seconds: number }
+  | { state: 'expired' | 'denied'; message: string };
+
+/** 第二步（反复执行）：问一次人点完了没有。 */
+export function usePollCopilotDevice() {
+  return useMutation({
+    mutationFn: (body: { device_code: string }) =>
+      requestJson<CopilotDevicePoll>({
+        path: '/api/v1/providers/copilot/device/poll',
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+  });
+}
+
 export function useUpdateProvider() {
   const queryClient = useQueryClient();
   return useMutation({

@@ -145,11 +145,19 @@ tps = Σoutput_tokens / Σlatency_ms   // 含首字，算上全部真正产出�
 | POST | `/api/v1/providers/:id/models/apply` | `{models:[{model, modalities?}]}`，把勾中的那几个**补进**清单（已有的不动），答 `{id, added, models, models_fetched_at}` |
 | POST | `/api/v1/providers/:id/models/remove` | `{models:[string]}`，**删掉**点名的那些（别的行不动），答 `{id, models, count}`；全都不在清单里 → `404 model_not_found` |
 | DELETE | `/api/v1/providers/:id` | 撤销 |
+| POST | `/api/v1/providers/copilot/device/start` | GitHub 设备码授权第一步：`{device_code, user_code, verification_uri, interval, expires_in}`（服务端不存流程状态） |
+| POST | `/api/v1/providers/copilot/device/poll` | 第二步（反复执行）：`{device_code}` → `pending` / `slow_down` / `expired` / `denied`，成了回 `{state:'ok', provider_key, login}` |
 
 基址从哪来由**协议**决定（见 `GET /api/v1/protocols` 的 `base_url` / `fields`）：四条通用方言
 要 `base_url` + `provider_key`；`deepseek` / `qwen` / `naive` / `github-copilot` / `openai-oauth` 的基址由协议钉死，只填凭据。
 给固定基址的协议另填一个不同的 `base_url` 会被拒（`400 base_url_fixed`）——那不是在配置，
 是在以为它能选。
+
+`github-copilot` 与 `openai-oauth` 一样是「连接」而不是「贴密钥」，但手势是设备码：点「连接 GitHub」
+→ 打开 `github.com/login/device` 输入一串码 → 浏览器里轮询，成了就把一枚 `ghu_…` 交回来当
+`provider_key`。两个端点各自**不存任何流程状态**（`device_code` 只在这只浏览器与 GitHub 之间流转），
+也不需要 `client_secret`——设备码流程是公共客户端。换令牌端点只认它认得的 GitHub App 发的令牌，
+所以 PAT（`ghp_` / `github_pat_`）在这条协议上换不出东西：这不是 Norm 的限制，是上游的。
 
 `openai-oauth` **只填凭据**（它还能出图、搜索与转写：图像走 `image_generation` 工具，
 搜索由 Norm 包 `web_search`，转写走桌面端点的 `chatgpt-desktop` 方言）：基址钉死为官方地址 `https://chatgpt.com/backend-api/codex`，
@@ -179,8 +187,8 @@ tps = Σoutput_tokens / Σlatency_ms   // 含首字，算上全部真正产出�
                                      // | naive（说 Chat，基址是 NaiveAI 官方的 /v1，
                                      //    发出去之前剥掉 service_tier）
                                      // | github-copilot（说 Chat，基址是 api.githubcopilot.com，
-                                     //    provider_key 填长效 GitHub token（gho_ / github_pat_…），
-                                     //    转发前换一枚约半小时有效的 Copilot 令牌）
+                                     //    provider_key 是「连接 GitHub」设备码授权发的 ghu_ 令牌，
+                                     //    转发前换一枚约半小时有效的 Copilot 令牌；PAT 换不出来）
                                      // | qwen / openai-oauth / openai-search / openai-audio
   "scope": "private",                // private | pool（pool = 公开：进公共池，全站兜底用它；
                                      // 只有 POOL_ADMIN_ADDRESSES 里的地址能写 pool）

@@ -470,6 +470,18 @@ export const COPY = {
   'proto.openai-audio': { zh: 'OpenAI 音频（Qwen LB 等）', en: 'OpenAI audio (Qwen LB etc.)' },
 
   'pr.oauth_start': { zh: '连接 ChatGPT', en: 'Connect ChatGPT' },
+  'pr.copilot_connect': { zh: '连接 GitHub', en: 'Connect GitHub' },
+  'pr.copilot_starting': { zh: '正在向 GitHub 要设备码…', en: 'Requesting a device code from GitHub…' },
+  'pr.copilot_pending': { zh: '等你在浏览器里点同意…', en: 'Waiting for your approval in the browser…' },
+  'pr.copilot_code_hint': {
+    zh: '打开 {url}，输入 {code}。这个对话框会自己轮询，点完同意就会亮起来。',
+    en: 'Open {url} and enter {code}. This dialog polls on its own and lights up once you approve.',
+  },
+  'pr.copilot_connected': { zh: '已连接 @{account}', en: 'Connected as @{account}' },
+  'pr.copilot_credential_hint': {
+    zh: '凭据是 GitHub 设备码授权发的 ghu_ 令牌：Norm 只在你调用时拿它换一枚约半小时有效的 Copilot 令牌，不存明文。PAT（ghp_ / github_pat_）换不出 Copilot 令牌。',
+    en: 'The credential is the ghu_ token GitHub’s device flow issues; Norm only exchanges it for a ~30-minute Copilot token when you call, and keeps no plaintext. PATs (ghp_ / github_pat_) cannot be exchanged.',
+  },
   'pr.oauth_starting': { zh: '正在打开授权页…', en: 'Opening the authorization page…' },
   'pr.oauth_hint': {
     zh: '登录后浏览器会停在 localhost:1455/auth/callback——那台机器上没有服务，页面打不开，但地址栏里已经有 code。把整行贴到下面即可。',

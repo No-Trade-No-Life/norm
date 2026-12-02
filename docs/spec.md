@@ -170,7 +170,7 @@ Norm 把**线缆方言（`Dialect`）**和**上游协议契约（`Protocol`）**
 | `openai-audio` | `openai-chat` | `{base}/chat/completions`（同一个基址上还有音频） | 把一条**已经说 OpenAI 音频**的上游接进来（Qwen LB / OpenAI / 任何兼容实现）：`{base}/audio/transcriptions` 与 `{base}/audio/speech` 零翻译直通，基址由用户填——这正是 Qwen LB 接进 NormAI 的那种接法，只是换了个入口 |
 | `qwen` | `openai-chat` | `{base}/compatible-mode/v1/chat/completions` | 百炼：文本与视觉零翻译复用 `openai-chat`（`image_url` 内容块原样透传）；音频走 `qwen-native` 方言（原生多模态生成 / 语音合成器），因为兼容层没有转写端点 |
 | `naive` | `openai-chat` | `{base}/chat/completions` | NaiveAI（`api.naive.ai/v1`，官方只有 Chat Completions 与 Anthropic Messages，没有 Responses）：零翻译复用 `openai-chat`；钉死官方基址，并叠加一条请求契约 `drop_service_tier`——`ultrafast` 贵 10 倍且上游不回显档位，接住了就无法核对，转发层在发出去之前把它删掉 |
-| `github-copilot` | `openai-chat` | `{base}/chat/completions` | 零翻译复用 `openai-chat`；基址钉死为 `https://api.githubcopilot.com`，并叠加**两层凭据**（用户交长效 GitHub token，转发前在 `api.github.com/copilot_internal/v2/token` 换一枚约半小时有效的 Copilot 令牌写回库，见 `src/copilot.ts`）与客户端身份头（`Copilot-Integration-Id: vscode-chat` + `Editor-Version` + `Editor-Plugin-Version` + `X-GitHub-Api-Version`，缺一个网关就拒）；换令牌应答里的 `endpoints.api` 故意不用，地址永远是协议的常量 |
+| `github-copilot` | `openai-chat` | `{base}/chat/completions` | 零翻译复用 `openai-chat`；基址钉死为 `https://api.githubcopilot.com`，并叠加**两层凭据**（凭据来自 GitHub 的设备码 OAuth——公共客户端 `Iv1.b507a08c87ecfe98`，发的 `ghu_` 令牌；转发前在 `api.github.com/copilot_internal/v2/token` 换一枚约半小时有效的 Copilot 令牌写回库，见 `src/copilot.ts`；PAT 换不出来，因为该端点只认它认得的 App）与客户端身份头（`Copilot-Integration-Id: vscode-chat` + `Editor-Version` + `Editor-Plugin-Version` + `X-GitHub-Api-Version`，缺一个网关就拒）；换令牌应答里的 `endpoints.api` 故意不用，地址永远是协议的常量 |
 
 四种方言都支持流式：同方言直通时上游 SSE 原样透传（仅 `openai-chat` 入口在流末补一条 `norm` 事件与 `data: [DONE]`）；跨方言时由 `src/codecs.ts` 拆成规范事件，再由 `src/dialects.ts` 渲染成入口方言自己的 SSE 帧。
 

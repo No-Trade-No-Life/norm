@@ -21,6 +21,7 @@ describe('协议契约（protocol schema）', () => {
       base_url: 'https://api.deepseek.com',
       fields: ['provider_key'],
       oauth: false,
+      oauth_flow: null,
       stream_only: false,
       audio: [],
       image: false,
@@ -44,6 +45,7 @@ describe('协议契约（protocol schema）', () => {
       base_url: 'https://opencode.ai/inference/go',
       fields: ['provider_key'],
       oauth: false,
+      oauth_flow: null,
       stream_only: false,
       audio: [],
       image: false,
@@ -58,6 +60,7 @@ describe('协议契约（protocol schema）', () => {
       base_url: 'https://chatgpt.com/backend-api/codex',
       fields: ['provider_key'],
       oauth: true,
+      oauth_flow: 'pkce',
       stream_only: true,
       audio: ['transcriptions'],
       image: true,
@@ -109,6 +112,7 @@ describe('协议契约（protocol schema）', () => {
       base_url: 'https://dashscope.aliyuncs.com',
       fields: ['provider_key'],
       oauth: false,
+      oauth_flow: null,
       stream_only: false,
       audio: ['transcriptions', 'speech'],
       image: false,
@@ -127,6 +131,7 @@ describe('协议契约（protocol schema）', () => {
       base_url: null,
       fields: ['base_url', 'provider_key'],
       oauth: false,
+      oauth_flow: null,
       stream_only: false,
       audio: ['transcriptions', 'speech'],
       image: false,
@@ -141,6 +146,7 @@ describe('协议契约（protocol schema）', () => {
       base_url: 'https://api.naive.ai/v1',
       fields: ['provider_key'],
       oauth: false,
+      oauth_flow: null,
       stream_only: false,
       audio: [],
       image: false,
@@ -313,6 +319,7 @@ describe('github-copilot 协议', () => {
       base_url: 'https://api.githubcopilot.com',
       fields: ['provider_key'],
       oauth: false,
+      oauth_flow: 'device',
       stream_only: false,
       audio: [],
       image: false,
@@ -337,6 +344,13 @@ describe('github-copilot 协议', () => {
     expect(headers['Editor-Version']).toBeTruthy();
     expect(headers['Editor-Plugin-Version']).toBeTruthy();
     expect(headers['User-Agent']).toBeTruthy();
+  });
+
+  it('「连接」这一步长什么样是数据：ChatGPT 是授权码，GitHub 是设备码，其余自己贴密钥', () => {
+    expect(PROTOCOL_SCHEMAS.filter((schema) => schema.oauth_flow !== null).map((s: { protocol: string; oauth_flow: unknown }) => [s.protocol, s.oauth_flow])).toEqual([
+      ['openai-oauth', 'pkce'],
+      ['github-copilot', 'device'],
+    ]);
   });
 
   it('「凭据要先换一枚令牌」只落在 github-copilot 一条协议上', () => {
