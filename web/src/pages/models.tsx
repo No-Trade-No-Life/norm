@@ -9,6 +9,7 @@ import { Button } from '../components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../components/ui/dialog';
 import { Input } from '../components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
+import { Switch } from '../components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 import { useI18n } from '../i18n';
 import type { CopyKey, Lang } from '../copy';
@@ -30,7 +31,7 @@ import {
   type CatalogGroupBy,
   type ProviderView,
 } from '../lib/model-catalog';
-import { useModelCatalog } from '../queries';
+import { useAddTrustedHost, useModelCatalog, useRemoveTrustedHost } from '../queries';
 import { PROTOCOLS, type CatalogModel } from '../types';
 
 /** 分组轴的文案键。 */
@@ -595,6 +596,21 @@ function ModelDetailDialog({
   const billing = model?.billing ?? null;
   const facts = model?.facts ?? null;
 
+  // 信任开关就地落在这一列：以前看到「未信任」还得自己走去白名单页把那台主机抄一遍。
+  // 打开就是加入白名单、关掉就是移出，两件事都会让目录重取，同一主机的每一行一起变。
+  // 自有上游默认受信任、也不该被关掉，所以它的开关是「已开且只读」。
+  const addHost = useAddTrustedHost();
+  const removeHost = useRemoveTrustedHost();
+  const mutatingTrust = addHost.isPending || removeHost.isPending;
+  const trustError = addHost.isError ? addHost.error : removeHost.isError ? removeHost.error : null;
+
+  const setTrust = (host: string, trusted: boolean) => {
+    addHost.reset();
+    removeHost.reset();
+    if (trusted) addHost.mutate(host);
+    else removeHost.mutate(host);
+  };
+
   return (
     <Dialog open={model !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-3xl">
@@ -763,9 +779,24 @@ function ModelDetailDialog({
                             </Badge>
                           </TableCell>
                           <TableCell>
-                            <Badge variant={provider.trusted ? 'secondary' : 'outline'} className="font-normal">
-                              {trustLabel(provider.trusted, lang)}
-                            </Badge>
+                            <span className="flex items-center gap-2">
+                              <Switch
+                                checked={provider.trusted}
+                                disabled={provider.mine || mutatingTrust}
+                                onCheckedChange={(checked) => setTrust(provider.host, checked)}
+                                aria-label={`${t('md.up_trust')} ${provider.host}`}
+                                title={
+                                  provider.mine
+                                    ? t('md.up_trust_own_hint')
+                                    : provider.trusted
+                                      ? t('md.up_trust_off_hint', { host: provider.host })
+                                      : t('md.up_trust_on_hint', { host: provider.host })
+                                }
+                              />
+                              <span className="text-[11px] text-muted-foreground">
+                                {trustLabel(provider.trusted, lang)}
+                              </span>
+                            </span>
                           </TableCell>
                           <TableCell>
                             <Badge variant={provider.scope === 'pool' ? 'secondary' : 'outline'} className="font-normal">
@@ -785,6 +816,7 @@ function ModelDetailDialog({
                   </Table>
                 </div>
               )}
+              {trustError ? <ErrorNote title={t('md.up_trust_failed')} message={trustError} /> : null}
             </div>
           </div>
         )}
