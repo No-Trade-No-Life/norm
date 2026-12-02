@@ -4,7 +4,7 @@ import type { Identity } from '../auth';
 import { fail } from '../http';
 import { nowSeconds, uuidv4 } from '../ids';
 import { logError } from '../log';
-import { PROTOCOLS, isProtocol, protocolFor, type ModelInfo } from '../protocols';
+import { PROTOCOLS, isProtocol, protocolFor, type ModelInfo, type Protocol } from '../protocols';
 import { hostOf } from '../base-urls';
 import { parseModalitiesInput, parseModalitiesText, probeErrorText, probeProviderModels } from '../models';
 import { catalogFor, priceNanos } from '../catalog';
@@ -24,6 +24,7 @@ import {
   setProviderModelListing,
   type ProviderModelRow,
 } from '../store';
+import { copilotCredentialOf } from '../copilot';
 import {
   openaiAccountHint,
   openaiAuthorize,
@@ -143,7 +144,7 @@ providerRoutes.post('/', async (c) => {
 
   // 明文只活在这几行里：封装后立刻丢弃，既不进 D1 也不进日志。
   const providerKey = body.provider_key.trim();
-  const oauth = credentialFor(profile.oauth === true, providerKey);
+  const oauth = credentialFor(protocol, providerKey);
   const sealedKey = await sealProviderKey({ env: c.env, address, providerId: id, providerKey });
   // 代理地址和密钥一样进门就封装：里面通常带着 user:pass，明文不该在库里过夜。
   const proxyUrl = (body.proxy_url ?? '').trim();
@@ -489,7 +490,7 @@ providerRoutes.patch('/:id', async (c) => {
   if (!hostOf(baseUrl)) fail(400, 'base_url_invalid', 'base_url 必须是绝对 URL');
 
   const nextKey = body.provider_key?.trim() ?? '';
-  const oauth = credentialFor(nextKey !== '' && protocolFor(protocol).oauth === true, nextKey);
+  const oauth = credentialFor(nextKey === '' ? null : protocol, nextKey);
   const sealedKey = nextKey
     ? await sealProviderKey({ env: c.env, address, providerId: existing.id, providerKey: nextKey })
     : existing.sealed_key;
@@ -545,11 +546,24 @@ function labelOf(input: string | null | undefined): string | null {
 }
 
 /**
- * OAuth 协议的凭据在写入口解析一次：贴错的 JSON、缺 refresh_token、不是 OpenAI 的令牌，
- * 都在这里变成一句 400，而不是等到第一次调用才以上游 401 出现。别的协议原样放行。
+ * 凭据在写入口解析一次：贴错的 JSON、缺 refresh_token、不是 OpenAI 的令牌、不是 GitHub
+ * 令牌……都在这里变成一句 400，而不是等到第一次调用才以上游 401 出现。别的协议原样放行。
+ *
+ * 返回的是 OpenAI OAuth 那一份解析结果——只有它需要从令牌里读出工作区 id 做展示提示；
+ * Copilot 的凭据是一枚 GitHub token（前后四位就够认），别的协议连解析都不必。
  */
-function credentialFor(oauth: boolean, providerKey: string): Extract<CredentialParse, { ok: true }> | null {
-  if (!oauth) return null;
+function credentialFor(
+  protocol: Protocol | null,
+  providerKey: string,
+): Extract<CredentialParse, { ok: true }> | null {
+  if (protocol === null) return null;
+  const profile = protocolFor(protocol);
+  if (profile.copilot === true) {
+    const parsed = copilotCredentialOf(providerKey);
+    if (!parsed.ok) fail(400, 'provider_key_invalid', parsed.message);
+    return null;
+  }
+  if (profile.oauth !== true) return null;
   const parsed = openaiCredentialOf(providerKey);
   if (!parsed.ok) fail(400, 'provider_key_invalid', parsed.message);
   return parsed;

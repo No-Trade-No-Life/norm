@@ -33,6 +33,7 @@ import type { SearchDialect } from './search';
 import type { ImageDialect } from './images';
 import { DEEPSEEK_HOLIDAYS, DEEPSEEK_PEAK_WEEKDAYS, DEEPSEEK_PEAK_WINDOWS_UTC, DEEPSEEK_TARIFFS } from './deepseek';
 import { OAUTH_CLIENT_VERSION, openaiHeaders } from './oauth';
+import { copilotHeaders } from './copilot';
 import { longestMatch, type PriceAnchor, type Tariff } from './pricing';
 import { SESSION_HEADER } from './sessions';
 
@@ -62,7 +63,8 @@ export type Protocol =
   | 'openai-audio'
   | 'openai-search'
   | 'qwen'
-  | 'naive';
+  | 'naive'
+  | 'github-copilot';
 
 export const PROTOCOLS: Protocol[] = [
   ...DIALECTS,
@@ -73,6 +75,7 @@ export const PROTOCOLS: Protocol[] = [
   'openai-search',
   'qwen',
   'naive',
+  'github-copilot',
 ];
 
 export function isProtocol(value: string): value is Protocol {
@@ -172,6 +175,12 @@ export type ProtocolProfile = {
    */
   oauth?: true;
   /**
+   * 凭据是一枚长效令牌，转发前要拿它去换一枚短命令牌（GitHub Copilot：`gho_…` → `tid=…`）。
+   * 与 `oauth` 同一层意思：这是**凭据契约**，不是编解码——换算在 `src/copilot.ts`，
+   * 换完写回库在 `src/credentials.ts`。
+   */
+  copilot?: true;
+  /**
    * 上游只接受流式请求（ChatGPT 的 responses 端点缺 `stream: true` 直接 400）。
    * 声明在这里，转发层就能把注定失败的请求挡在自己这一侧，并说清为什么。
    */
@@ -223,6 +232,7 @@ export type ResolvedProtocol = {
   session_header?: string;
   pricing?: ProtocolPricing;
   oauth?: true;
+  copilot?: true;
   stream_only?: true;
   store_false?: true;
   drop_service_tier?: true;
@@ -377,6 +387,27 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
     base_url: 'https://api.naive.ai/v1',
     drop_service_tier: true,
   },
+
+  /**
+   * github-copilot：把一份 GitHub Copilot 订阅接成一条上游。零翻译复用 `openai-chat`
+   * （Copilot 的推理面就是 OpenAI Chat Completions 的形状），叠加的只有凭据与客户端契约：
+   *   1. 凭据是**两层**（`copilot: true`）：用户交长效 GitHub token，转发前换一枚约半小时
+   *      有效的短命令牌当 Bearer，换完写回库（见 `src/copilot.ts` / `src/credentials.ts`）；
+   *   2. 每个请求都要带客户端身份四件套（`Copilot-Integration-Id` / `Editor-Version` /
+   *      `Editor-Plugin-Version` / `User-Agent`）与 CAPI 版本头——少一个，网关回一句
+   *      `missing required Copilot-Integration-Id header`；
+   *   3. 基址钉死为 `https://api.githubcopilot.com`，清单同在 `/models`。
+   *
+   * 换令牌的应答里可能带 `endpoints.api`（部分账户是 `api.individual.githubcopilot.com`），
+   * 那一个**不用**：只活在令牌里的主机名会绕开 base_url 的钉死与买家的信任主机白名单。
+   * 与 ChatGPT 订阅（`openai-oauth`）一样，出口问题由 `proxy_url` 解决，不由地址解决。
+   */
+  'github-copilot': {
+    dialect: 'openai-chat',
+    base_url: 'https://api.githubcopilot.com',
+    headers: copilotHeaders,
+    copilot: true,
+  },
 };
 
 function resolveProtocol(protocol: Protocol): ResolvedProtocol {
@@ -393,6 +424,7 @@ function resolveProtocol(protocol: Protocol): ResolvedProtocol {
     ...(profile.session_header === undefined ? {} : { session_header: profile.session_header }),
     ...(profile.pricing === undefined ? {} : { pricing: profile.pricing }),
     ...(profile.oauth === undefined ? {} : { oauth: profile.oauth }),
+    ...(profile.copilot === undefined ? {} : { copilot: profile.copilot }),
     ...(profile.stream_only === undefined ? {} : { stream_only: profile.stream_only }),
     ...(profile.store_false === undefined ? {} : { store_false: profile.store_false }),
     ...(profile.drop_service_tier === undefined ? {} : { drop_service_tier: profile.drop_service_tier }),
@@ -414,6 +446,7 @@ const RESOLVED_PROTOCOLS: Record<Protocol, ResolvedProtocol> = {
   'openai-search': resolveProtocol('openai-search'),
   qwen: resolveProtocol('qwen'),
   naive: resolveProtocol('naive'),
+  'github-copilot': resolveProtocol('github-copilot'),
 };
 
 /** 取一条上游协议的传输与计价契约（编解码请按 `.dialect` 调 `dialectCodecFor`）。 */

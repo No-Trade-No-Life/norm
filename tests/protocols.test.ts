@@ -65,9 +65,16 @@ describe('协议契约（protocol schema）', () => {
     });
   });
 
-  it('钉死基址的协议只有 deepseek、opencode-go、openai-oauth、qwen 与 naive：哪条协议不要 base_url 是数据，不是判断', () => {
+  it('钉死基址的协议只有 deepseek、opencode-go、openai-oauth、qwen、naive 与 github-copilot：哪条协议不要 base_url 是数据，不是判断', () => {
     const fixed = PROTOCOL_SCHEMAS.filter((schema) => schema.base_url !== null);
-    expect(fixed.map((schema) => schema.protocol)).toEqual(['deepseek', 'opencode-go', 'openai-oauth', 'qwen', 'naive']);
+    expect(fixed.map((schema) => schema.protocol)).toEqual([
+      'deepseek',
+      'opencode-go',
+      'openai-oauth',
+      'qwen',
+      'naive',
+      'github-copilot',
+    ]);
   });
 
   it('图像能力只落在 openai-oauth 上：订阅上游没有 Images 端点，出图走 image_generation 工具', () => {
@@ -285,6 +292,57 @@ describe('opencode-go 协议', () => {
 
   it('鉴权仍是 Bearer，与 openai-chat 同一套', () => {
     expect(protocolFor('opencode-go').headers('oc_sk_x')).toEqual(protocolFor('openai-chat').headers('oc_sk_x'));
+  });
+});
+
+/**
+ * GitHub Copilot 是一条「基址钉死 + 双层凭据 + 客户端身份头」的厂商协议：零翻译复用
+ * `openai-chat`，多出来的全是「怎么敲开这扇门」。
+ */
+describe('github-copilot 协议', () => {
+  const credentialText = JSON.stringify({
+    github_token: 'gho_abcdefghijklmnop',
+    access_token: 'tid=abc;exp=1;sku=individual',
+    expires_at: 1_900_000_000,
+  });
+
+  it('基址是 CAPI 那一跳，只要密钥；方言仍是 openai-chat', () => {
+    expect(schemaOf('github-copilot')).toEqual({
+      protocol: 'github-copilot',
+      dialect: 'openai-chat',
+      base_url: 'https://api.githubcopilot.com',
+      fields: ['provider_key'],
+      oauth: false,
+      stream_only: false,
+      audio: [],
+      image: false,
+      search: false,
+    });
+  });
+
+  it('路径与清单都是方言默认的那两条：/chat/completions 与 /models', () => {
+    const profile = protocolFor('github-copilot');
+    expect(profile.path('gpt-5.4')).toBe('/chat/completions');
+    expect(streamPathFor('github-copilot', 'gpt-5.4')).toBe('/chat/completions');
+    expect(profile.modelsPath()).toBe('/models');
+    expect(protocolUrlFor('github-copilot', 'https://api.githubcopilot.com/', 'gpt-5.4', true)).toBe(
+      'https://api.githubcopilot.com/chat/completions',
+    );
+  });
+
+  it('鉴权是换出来的短命令牌，并叠上客户端身份四件套（缺一个上游就不收）', () => {
+    const headers = protocolFor('github-copilot').headers(credentialText);
+    expect(headers.Authorization).toBe('Bearer tid=abc;exp=1;sku=individual');
+    expect(headers['Copilot-Integration-Id']).toBe('vscode-chat');
+    expect(headers['Editor-Version']).toBeTruthy();
+    expect(headers['Editor-Plugin-Version']).toBeTruthy();
+    expect(headers['User-Agent']).toBeTruthy();
+  });
+
+  it('「凭据要先换一枚令牌」只落在 github-copilot 一条协议上', () => {
+    expect(PROTOCOLS.filter((protocol) => protocolFor(protocol).copilot === true)).toEqual(['github-copilot']);
+    // Copilot 不是 OAuth 协议：前端要的是一个贴 GitHub token 的输入框，不是「连接」按钮。
+    expect(protocolFor('github-copilot').oauth).toBeUndefined();
   });
 });
 

@@ -418,7 +418,8 @@ export type ChatChunk = {
 };
 
 /**
- * 全部上游协议：四条通用方言协议 + 复用这些方言的厂商契约协议（`deepseek` / `opencode-go`）。
+ * 全部上游协议：四条通用方言协议 + 复用这些方言的厂商契约协议（`deepseek` / `opencode-go` /
+ * `github-copilot` 等）。
  * 表单字段由 `GET /api/v1/protocols` 动态驱动，这里供筛选器与类型标注使用。
  */
 export const PROTOCOLS = [
@@ -432,6 +433,7 @@ export const PROTOCOLS = [
   'openai-audio',
   'qwen',
   'naive',
+  'github-copilot',
 ] as const;
 export type Protocol = (typeof PROTOCOLS)[number];
 

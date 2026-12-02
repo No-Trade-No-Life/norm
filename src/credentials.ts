@@ -15,6 +15,7 @@
 import type { Env } from './env';
 import { protocolFor, type Protocol } from './protocols';
 import { openaiCredentialOf, openaiCredentialText, openaiNeedsRefresh, openaiRefresh } from './oauth';
+import { copilotCredentialOf, copilotCredentialText, copilotMint, copilotNeedsMint } from './copilot';
 import { sealProviderKey, unsealProviderKey } from './seal';
 import { updateProviderSealedKey } from './store';
 
@@ -38,7 +39,11 @@ export async function providerCredential({
   provider: CredentialTarget;
 }): Promise<string> {
   const sealed = await unsealProviderKey({ env, address, providerId: provider.id, sealed: provider.sealed_key });
-  // 分支只有一条：除 OAuth 外的协议，密钥就是密钥，用不着换新。
+  // 只有两种协议解出来的不是「一把能直接用的密钥」：Copilot 要先换一枚短命令牌，
+  // OpenAI OAuth 要先换新一对令牌。其余协议密钥就是密钥，一个字节都不碰。
+  if (protocolFor(provider.protocol).copilot === true) {
+    return copilotBearer({ env, address, provider, sealed });
+  }
   if (protocolFor(provider.protocol).oauth !== true) return sealed;
 
   const parsed = openaiCredentialOf(sealed);
@@ -51,4 +56,36 @@ export async function providerCredential({
     sealed: await sealProviderKey({ env, address, providerId: provider.id, providerKey: refreshed }),
   });
   return refreshed;
+}
+
+/**
+ * Copilot：拿长效 GitHub token 换一枚短命 Copilot 令牌，连同过期时刻一起写回库。
+ *
+ * 与 OAuth 的换新同一个落点、同一条理由：不写回，每个请求都要多打一次 GitHub，速率配额会被
+ * 翻页一样地耗光。副作用的方向却相反——OpenAI 换新会让旧 `refresh_token` 作废（并发换新有
+ * 输赢，输的那次手里那枚已经死了），Copilot 换出来的每一枚都同时有效，并发写库只是重复劳动。
+ *
+ * 换不动就直接抛：调用方（转发层 / 清单探针）把原话交给客户端，比一次 upstream 401 好查。
+ */
+async function copilotBearer({
+  env,
+  address,
+  provider,
+  sealed,
+}: {
+  env: Env;
+  address: string;
+  provider: CredentialTarget;
+  sealed: string;
+}): Promise<string> {
+  const parsed = copilotCredentialOf(sealed);
+  if (!parsed.ok) throw new Error(`这条上游的 Copilot 凭据读不出来：${parsed.message}`);
+  if (!copilotNeedsMint(parsed.credential, CREDENTIAL_REFRESH_MARGIN_SECONDS)) return sealed;
+
+  const minted = copilotCredentialText(await copilotMint(parsed.credential.github_token));
+  await updateProviderSealedKey(env, {
+    providerId: provider.id,
+    sealed: await sealProviderKey({ env, address, providerId: provider.id, providerKey: minted }),
+  });
+  return minted;
 }

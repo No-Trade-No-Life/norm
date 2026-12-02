@@ -109,9 +109,9 @@ curl "https://norm.ntnl.io/v1/models/gemini-2.0-flash:generateContent" \
 Norm 将「线缆方言」与「上游厂商契约」拆为两层，避免成对翻译的 $M \times N$ 膨胀：
 
 1. **线缆方言层（`Dialect`，4 种）**：`openai-chat`、`openai-responses`、`anthropic-messages`、`google-gemini`。所有跨方言转换均经统一规范中间态中转（入站 4 段 + 出站 4 段，复杂度为 $4 + 4$）。
-2. **上游协议层（`Protocol`，11 种）**：仅声明复用哪一种 `dialect` 并叠加厂商传输与计价契约（固定 `base_url`、路径前缀、会话头、OAuth 刷新、分时价目或专用多模态能力），不包含任何翻译代码。
+2. **上游协议层（`Protocol`，12 种）**：仅声明复用哪一种 `dialect` 并叠加厂商传输与计价契约（固定 `base_url`、路径前缀、会话头、OAuth 刷新、分时价目或专用多模态能力），不包含任何翻译代码。
 
-| 入口端点 | 常见客户端 | `openai-chat`<br/>（含 `opencode-go`、`naive`、`qwen`） | `openai-responses`<br/>（含 `deepseek`、`openai-oauth`） | `anthropic-messages` | `google-gemini` |
+| 入口端点 | 常见客户端 | `openai-chat`<br/>（含 `opencode-go`、`naive`、`github-copilot`、`qwen`） | `openai-responses`<br/>（含 `deepseek`、`openai-oauth`） | `anthropic-messages` | `google-gemini` |
 |---|---|---|---|---|---|
 | `POST /v1/chat/completions` | OpenAI SDK / curl | **直通** | 桥接 | 桥接 | 桥接 |
 | `POST /v1/responses` | Codex CLI | 桥接 | **直通** | 桥接 | 桥接 |
@@ -158,6 +158,7 @@ curl https://norm.ntnl.io/v1/web-search \
 - `opencode-go`：固定官方推理基址、复用 `openai-chat` 并自动派生 `x-opencode-session` 头以复用提示词缓存。
 - `naive`：固定基址、复用 `openai-chat`，发往上游前自动剥离上游不回显计费档位的 `service_tier`。
 - `qwen`：文本/视觉走兼容层，转写与合成走原生接口。
+- `github-copilot`：接入 GitHub Copilot 订阅（复用 `openai-chat`，基址固定为 `https://api.githubcopilot.com`；你把长效 GitHub token 交进来，Norm 在过期前拿它换一枚约半小时有效的 Copilot 令牌并写回库，请求一律带上客户端身份头，清单走同一条基址的 `/models`）。
 - `openai-oauth`：接入 ChatGPT 订阅（OAuth 令牌过期前自动刷新写回、强制流式、支持转写与图像生成）。
 - **上游专属代理隧道**（[`src/proxy.ts`](src/proxy.ts) / [`src/tunnel.ts`](src/tunnel.ts)）：每条上游可选配置独立的 `http://` 或 `https://` HTTP CONNECT 代理（支持鉴权），使出站请求经代理出口发出并避开 Cloudflare Worker 自动附加的 `cf-*` 保留头。
 
