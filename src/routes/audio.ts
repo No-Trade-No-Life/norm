@@ -17,7 +17,7 @@ import {
 import { fail } from '../http';
 import { uuidv7 } from '../ids';
 import { logError } from '../log';
-import { audioRateFor, quoteAudio } from '../pricing';
+import { MAX_PRICE_RATE_BPS, audioRateFor, quoteAudio } from '../pricing';
 import { protocolFor } from '../protocols';
 import { affinityKeyOf } from '../routing';
 import { resolveProvider } from '../store';
@@ -148,8 +148,9 @@ async function proxyAudio(c: AudioContext, ask: AudioAsk, wire: AudioWire): Prom
     model: ask.model,
     // 音频价目不分时：档位是文本协议的事（DeepSeek 的高峰 / 低谷）。
     rate: null,
-    // 音频 / 图像 / 搜索不按 token 计价：公开倍率只作用于按 token 的聊天型号。
-    listingRateBps: null,
+    // 公开上架的音频型号同样按倍率成交：单位是秒 / 字符，公式与文本侧同一个
+    // `倍率 × 官方价 / 10000`。没上架（自有上游、公共池）时是 null，按 10000 算。
+    listingRateBps: choice.listingRateBps,
     telemetry: {
       kind: 'audio',
       dialect: `audio-${ask.kind}`,
@@ -206,7 +207,7 @@ async function proxyAudio(c: AudioContext, ask: AudioAsk, wire: AudioWire): Prom
 
   const answer = await codec.read(ask, reply);
   // 自有上游也照真价记账（自转自，余额只减 Gas）：0 会让账本说不出实际花了多少钱。
-  const quote = quoteAudio(ask.model, answer.usage);
+  const quote = quoteAudio(ask.model, answer.usage, accounting.listingRateBps ?? MAX_PRICE_RATE_BPS);
   const meta = await settleBill(accounting, {
     status: 'ok',
     statusCode: reply.status,

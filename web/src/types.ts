@@ -124,14 +124,22 @@ export type Provider = {
   revoked_at: number | null;
 };
 
-/** 模型资料 JSON 里命中的那条：官方价与模态的出处。 */
+/** 模型资料里的官方指导价：按 token 的三档，或一个按单位的单价。 */
+export type ProviderModelPrice =
+  | { input: string; cached: string; output: string }
+  | { unit: 'second' | 'character'; amount: string };
+
+/** 模型资料 JSON 里命中的那条：官方指导价与模态的出处。 */
 export type ProviderModelOfficial = {
   match: string;
   billing: 'token' | 'duration' | 'other';
   input: string[];
   output: string[];
-  /** 美元 / 1M token。只有按 token 计费的条目才有。 */
-  price?: { input: string; cached: string; output: string };
+  /**
+   * 官方指导价，两种形态之一：按 token 的（美元 / 1M token），或按单位卖的
+   * （`unit: second` 是美元 / 秒，`unit: character` 是美元 / 字符）。没有价就是没收录价目。
+   */
+  price?: ProviderModelPrice;
   source: string;
   checked_at: string;
   note?: string;
@@ -150,10 +158,12 @@ export type ProviderModel = {
   price_rate_bps: number;
   /** 模型资料里命中的那条；null = 资料没收录这个型号。 */
   official: ProviderModelOfficial | null;
-  /** 资料里同时有模态与按 token 的官方价 = 可以上架。 */
+  /** 资料里有官方指导价（按 token 或按单位）= 可以上架。 */
   can_list: boolean;
-  /** 正式 Token 价（纳美元 / 1M token）；不能上架时是 null。 */
+  /** 正式 Token 价（纳美元 / 1M token）；按 token 计价的型号才有。 */
   rates: { input: number; cached: number; output: number } | null;
+  /** 正式单位价（纳美元 / 秒或字符）；按秒 / 按字符计价的型号才有。 */
+  unit_rates: { unit: 'second' | 'character'; nanos: number } | null;
 };
 
 /** 一条上游的清单（`GET /api/v1/providers/:id/models`）。没有第二份名单，这就是全部。 */
