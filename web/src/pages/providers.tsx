@@ -1,5 +1,5 @@
 import { PlusIcon } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { Empty, ErrorNote, PageHeader, Section, SkeletonRows } from '../components/page';
@@ -23,12 +23,14 @@ import {
   useAddTrustedHost,
   useCreateProvider,
   useExchangeOAuth,
+  usePollCopilotDevice,
   useProtocols,
   useProviders,
   useRemoveTrustedHost,
   useRevokeProvider,
   useSetEnabled,
   useSetScope,
+  useStartCopilotDevice,
   useStartOAuth,
   useUpdateProvider,
 } from '../queries';
@@ -366,6 +368,110 @@ function OAuthConnect({ onConnected }: { onConnected: (providerKey: string) => v
 }
 
 /**
+ * 「连接 GitHub」：Copilot 的凭据是一次 GitHub 设备码授权的产物（`ghu_…`），不是一把能贴的
+ * API key——换令牌的端点只认它认得的 GitHub App 发的令牌，PAT（`ghp_` / `github_pat_`）一律
+ * 换不出来。所以这条路必须自己走一次 OAuth，而不是让人去别处弄一枚 token 回来贴。
+ *
+ * 手势与 `OAuthConnect` 不同，边界一样：服务端只替浏览器打两次 GitHub（GitHub 不给 CORS），
+ * `device_code` 只活在这个组件的状态里——没有流程表落库，也没有过期清理。
+ */
+function CopilotConnect({ onConnected }: { onConnected: (providerKey: string) => void }) {
+  const { t } = useI18n();
+  const start = useStartCopilotDevice();
+  const poll = usePollCopilotDevice();
+  const [flow, setFlow] = useState<{
+    device_code: string;
+    user_code: string;
+    verification_uri: string;
+    interval: number;
+  } | null>(null);
+  const [login, setLogin] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const openDevice = async () => {
+    setError(null);
+    setLogin(null);
+    try {
+      const started = await start.mutateAsync();
+      setFlow({
+        device_code: started.device_code,
+        user_code: started.user_code,
+        verification_uri: started.verification_uri,
+        interval: started.interval,
+      });
+      // 新标签页打开授权页：device_code 必须留在这个对话框里，不能就地跳转。
+      window.open(started.verification_uri, '_blank', 'noopener');
+    } catch (caught) {
+      setError((caught as Error).message);
+    }
+  };
+
+  // 轮询：码还活着的时候按上游给的节奏问，成了就收工。组件卸载 / 换码时取消。
+  useEffect(() => {
+    if (flow === null) return;
+    let cancelled = false;
+    let timer: number | undefined;
+    const tick = async () => {
+      try {
+        const result = await poll.mutateAsync({ device_code: flow.device_code });
+        if (cancelled) return;
+        if (result.state === 'ok') {
+          setLogin(result.login);
+          setFlow(null);
+          onConnected(result.provider_key);
+          return;
+        }
+        if (result.state === 'pending') {
+          timer = window.setTimeout(() => void tick(), flow.interval * 1000);
+          return;
+        }
+        if (result.state === 'slow_down') {
+          timer = window.setTimeout(() => void tick(), result.retry_after_seconds * 1000);
+          return;
+        }
+        setError(result.message);
+        setFlow(null);
+      } catch (caught) {
+        if (cancelled) return;
+        setError((caught as Error).message);
+        setFlow(null);
+      }
+    };
+    timer = window.setTimeout(() => void tick(), flow.interval * 1000);
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [flow]);
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label>{t('pr.field_key')}</Label>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => void openDevice()}
+          disabled={start.isPending || flow !== null}
+        >
+          {start.isPending ? t('pr.copilot_starting') : flow === null ? t('pr.copilot_connect') : t('pr.copilot_pending')}
+        </Button>
+        {login ? (
+          <span className="text-xs text-muted-foreground">{t('pr.copilot_connected', { account: login })}</span>
+        ) : null}
+      </div>
+      {flow === null ? null : (
+        <p className="text-[11px] leading-relaxed text-muted-foreground">
+          {t('pr.copilot_code_hint', { code: flow.user_code, url: flow.verification_uri })}
+        </p>
+      )}
+      {error ? <ErrorNote message={error} /> : null}
+      <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.copilot_credential_hint')}</p>
+    </div>
+  );
+}
+
+/**
  * 新建上游：**先选协议**，字段跟着协议走，最后才是「是否公开」。
  *
  * 「Base URL + API key」是协议的一部分，不是两个可以自由组合的输入框：通用的四条方言
@@ -502,7 +608,9 @@ function NewProviderDialog({
                 </div>
               )}
 
-              {schema.oauth ? (
+              {schema.oauth_flow === 'device' ? (
+                <CopilotConnect onConnected={setProviderKey} />
+              ) : schema.oauth ? (
                 <OAuthConnect onConnected={setProviderKey} />
               ) : (
                 <div className="flex flex-col gap-1.5">

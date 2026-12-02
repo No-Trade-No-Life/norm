@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  copilotDevicePoll,
+  copilotDeviceStart,
   copilotCredentialOf,
   copilotCredentialText,
   copilotHeaders,
@@ -135,5 +137,81 @@ describe('Copilot 换令牌', () => {
   it('回了 200 却没有 token，也算失败', async () => {
     vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ expires_at: 1 }), { status: 200 }));
     await expect(copilotMint(GITHUB_TOKEN)).rejects.toThrow('没有回 token');
+  });
+});
+
+describe('GitHub 设备码授权', () => {
+  it('第一步：把「一串码 + 一个地址」交给浏览器，客户端 id 是 Copilot 那个 App', async () => {
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      return new Response(
+        JSON.stringify({
+          device_code: 'dc_123',
+          user_code: 'AB12-CD34',
+          verification_uri: 'https://github.com/login/device',
+          expires_in: 900,
+          interval: 5,
+        }),
+        { status: 200 },
+      );
+    });
+
+    expect(await copilotDeviceStart()).toEqual({
+      device_code: 'dc_123',
+      user_code: 'AB12-CD34',
+      verification_uri: 'https://github.com/login/device',
+      interval: 5,
+      expires_in: 900,
+    });
+    expect(calls[0].url).toBe('https://github.com/login/device/code');
+    expect(String(calls[0].init.body)).toContain('client_id=Iv1.b507a08c87ecfe98');
+    // 设备码流程是公共客户端：不传 client_secret。
+    expect(String(calls[0].init.body)).not.toContain('client_secret');
+  });
+
+  it('第二步四种答案各说各的：还在等 / 问太勤 / 过期 / 被拒', async () => {
+    const reply = (body: unknown) => vi.stubGlobal('fetch', async () => new Response(JSON.stringify(body), { status: 200 }));
+
+    reply({ error: 'authorization_pending' });
+    expect(await copilotDevicePoll('dc')).toEqual({ state: 'pending' });
+
+    reply({ error: 'slow_down', interval: 10 });
+    expect(await copilotDevicePoll('dc')).toEqual({ state: 'slow_down', retry_after_seconds: 10 });
+
+    reply({ error: 'expired_token' });
+    expect((await copilotDevicePoll('dc')).state).toBe('expired');
+
+    reply({ error: 'access_denied' });
+    expect((await copilotDevicePoll('dc')).state).toBe('denied');
+  });
+
+  it('拿到了令牌：交回去的就是一份能直接当 provider_key 用的凭据，顺带读出 GitHub 登录名', async () => {
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url === 'https://github.com/login/oauth/access_token') {
+        return new Response(JSON.stringify({ access_token: 'ghu_abcdefghijklmnop', token_type: 'bearer' }), { status: 200 });
+      }
+      expect(url).toBe('https://api.github.com/user');
+      return new Response(JSON.stringify({ login: 'zccz14' }), { status: 200 });
+    });
+
+    const result = await copilotDevicePoll('dc');
+    expect(result).toEqual({
+      state: 'ok',
+      provider_key: JSON.stringify({ github_token: 'ghu_abcdefghijklmnop' }),
+      login: 'zccz14',
+    });
+    // 换回来的那枚能直接进协议：凭据解析认得它。
+    if (result.state === 'ok') expect(copilotCredentialOf(result.provider_key).ok).toBe(true);
+  });
+
+  it('读登录名失败不算授权失败——那只是展示用的一行字', async () => {
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url === 'https://github.com/login/oauth/access_token') {
+        return new Response(JSON.stringify({ access_token: 'ghu_abcdefghijklmnop' }), { status: 200 });
+      }
+      return new Response('{"message":"Bad credentials"}', { status: 401 });
+    });
+    expect(await copilotDevicePoll('dc')).toMatchObject({ state: 'ok', login: null });
   });
 });

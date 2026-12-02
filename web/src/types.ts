@@ -452,6 +452,8 @@ export type ProtocolSchema = {
   fields: Array<'base_url' | 'provider_key'>;
   /** 凭据是一对 OAuth 令牌：这里渲染「连接」这一步，而不是一个密钥输入框。 */
   oauth: boolean;
+  /** `pkce` = 授权码（ChatGPT）；`device` = 设备码（GitHub Copilot）；`null` = 自己贴密钥。 */
+  oauth_flow: 'pkce' | 'device' | null;
   /** 上游只接受流式请求，非流式调用会被服务端挡住。 */
   stream_only: boolean;
   /** 这条协议还能接的音频调用；空数组 = 它没有音频能力。 */

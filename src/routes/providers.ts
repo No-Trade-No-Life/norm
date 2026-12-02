@@ -24,7 +24,7 @@ import {
   setProviderModelListing,
   type ProviderModelRow,
 } from '../store';
-import { copilotCredentialOf } from '../copilot';
+import { copilotCredentialOf, copilotDevicePoll, copilotDeviceStart } from '../copilot';
 import {
   openaiAccountHint,
   openaiAuthorize,
@@ -106,6 +106,29 @@ providerRoutes.post('/oauth/exchange', async (c) => {
     fail(502, 'oauth_exchange_failed', (error as Error).message);
   }
   return c.json({ provider_key: openaiCredentialText(credential), account_id: credential.account_id });
+});
+
+/**
+ * 开始一次 GitHub Copilot 的设备码授权：把「一串码 + 一个地址」交给浏览器。
+ *
+ * 与 OpenAI 那条路的区别只在手势：那边是授权码 + 回调行，这边是把码敲进 github.com；
+ * 共同点是**服务端不存流程状态**——`device_code` 随响应回到浏览器，下一次轮询带回来。
+ * 所以这里不落库、不签名、不占任何存储。
+ */
+providerRoutes.post('/copilot/device/start', async (c) => c.json(await copilotDeviceStart()));
+
+/**
+ * 问一次「人点完了没有」。成了就把那枚 `ghu_…` 当 provider_key 交回去——它走的还是 BYOK
+ * 那条老路：经过浏览器、由浏览器在创建上游时交回来一次，服务端立刻封装。
+ *
+ * GitHub 把「还在等」「问太勤」「码过期」「被拒了」都写成 HTTP 200 + `error`，所以这里
+ * 如实转述那四种状态，而不是把「还没成」当成一次 502。
+ */
+providerRoutes.post('/copilot/device/poll', async (c) => {
+  const body = await c.req.json<{ device_code?: string }>();
+  const deviceCode = (body.device_code ?? '').trim();
+  if (!deviceCode) fail(400, 'device_code_missing', '需要上一次设备码授权拿到的 device_code');
+  return c.json(await copilotDevicePoll(deviceCode));
 });
 
 providerRoutes.post('/', async (c) => {

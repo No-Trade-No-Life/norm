@@ -3,8 +3,11 @@
  *
  * 这条协议跟别处最大的不同是「密钥」是两层，不是一把：
  *
- *   github_token  长效的那一枚，来自 GitHub 授权（`gho_` / `ghu_` / `ghp_` / `github_pat_…`）。
+ *   github_token  长效的那一枚，由 **GitHub 的设备码 OAuth** 发给 Copilot 那个 GitHub App
+ *                 （`Iv1.b507a08c87ecfe98`，VS Code Copilot 用的就是它），形状是 `ghu_…`。
  *                 它**不该被发到推理端点上去**——`api.githubcopilot.com` 不认它。
+ *                 换令牌的端点只认它认得的 App 发的令牌：经典 PAT（`ghp_`）与细粒度 PAT
+ *                 （`github_pat_`）会被 404 拒掉，所以这条协议不能靠「让人手贴一把 key」。
  *   access_token  短命的 Copilot 令牌（约 30 分钟），形状是 `tid=…;exp=…;sku=…`，
  *                 由上面那枚在 `GET https://api.github.com/copilot_internal/v2/token` 换出来，
  *                 原样当 Bearer 用。
@@ -32,6 +35,19 @@ import { nowSeconds } from './ids';
 const TOKEN_URL = 'https://api.github.com/copilot_internal/v2/token';
 
 /**
+ * 设备码授权的两个端点与那个**公共客户端 id**。
+ *
+ * Copilot 只把「认得的那几个 GitHub App」发的令牌换成长命令牌，而 VS Code Copilot 这个 App
+ * 的 client id 是公开的、设备码流程不需要 client_secret——所以第三方可以照着它走一次设备码，
+ * 拿到的 `ghu_…` 就能换。代价是同意页上写的是「GitHub for VS Code」，这就是这条路的全部代价。
+ */
+const DEVICE_CODE_URL = 'https://github.com/login/device/code';
+const ACCESS_TOKEN_URL = 'https://github.com/login/oauth/access_token';
+const OAUTH_CLIENT_ID = 'Iv1.b507a08c87ecfe98';
+const OAUTH_SCOPE = 'read:user';
+const DEVICE_CODE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
+
+/**
  * 客户端身份四件套。Copilot 网关按这几个头认「你是哪一族客户端」，名单在服务端，缺一个
  * 就是一句不好查的 4xx（`missing required Copilot-Integration-Id header`）。声明的是一族
  * 真实存在的客户端，不是伪造版本号：版本抬门槛时跟着抬。
@@ -49,10 +65,14 @@ const USER_AGENT = 'GitHubCopilotChat/0.35.0';
 const API_VERSION = '2024-12-15';
 
 /**
- * GitHub 令牌的已知前缀。认不出前缀就不收：贴错的那一枚应当在写入口变成一句 400，
- * 而不是等到第一次调用才以上游 401 出现。
+ * GitHub 令牌的已知前缀。上面那条设备码给出的是 `ghu_`（GitHub App 的 user-to-server
+ * 令牌），也是唯一被换令牌端点认的那一类。
+ *
+ * 其余几个照收（`gho_` / `ghs_` / `ghr_` / `ghp_` / `github_pat_`）：它们的**形状**是合法的
+ * GitHub 令牌，能不能用只有 GitHub 说了算——写入口不该替它判死，但错误文案要把「多半是
+ * 贴了 PAT」说在前面，别让人对着一次 404 猜。
  */
-const GITHUB_TOKEN_PREFIXES = ['gho_', 'ghu_', 'ghs_', 'ghp_', 'ghr_', 'github_pat_'];
+const GITHUB_TOKEN_PREFIXES = ['ghu_', 'gho_', 'ghs_', 'ghr_', 'ghp_', 'github_pat_'];
 
 /** 一条 Copilot 凭据：长效的 GitHub token + 换出来的那枚短命令牌（还没换过就没有）。 */
 export type CopilotCredential = {
@@ -105,7 +125,9 @@ export function copilotCredentialOf(providerKey: string): CopilotParse {
   if (!hasGithubPrefix(text)) {
     return {
       ok: false,
-      message: '凭据必须是 GitHub 令牌（gho_ / ghu_ / ghp_ / ghs_ / ghr_ / github_pat_ 开头），或 {"github_token":"…"}',
+      message:
+        '凭据必须是 GitHub 令牌（ghu_ / gho_ / ghp_ / github_pat_ 开头），或 {"github_token":"…"}；' +
+        '推荐点「连接 GitHub」走设备码，PAT（ghp_ / github_pat_）换不出 Copilot 令牌',
     };
   }
   return { ok: true, credential: { github_token: text } };
@@ -209,4 +231,114 @@ function expiryOf(json: Record<string, unknown>): number | null {
 
 function hasGithubPrefix(token: string): boolean {
   return GITHUB_TOKEN_PREFIXES.some((prefix) => token.startsWith(prefix) && token.length > prefix.length);
+}
+
+/** 一次设备码授权：给人看的码与地址，加上只该在这个浏览器里流转的 `device_code`。 */
+export type CopilotDeviceStart = {
+  device_code: string;
+  user_code: string;
+  verification_uri: string;
+  /** 建议的轮询间隔（秒）。 */
+  interval: number;
+  /** 这个码还能活多久（秒）。 */
+  expires_in: number;
+};
+
+/** 一次轮询的答案。`ok` 才带凭据；其余三种都是「还没成」，各自有各自的下一步。 */
+export type CopilotDevicePoll =
+  | { state: 'ok'; provider_key: string; login: string | null }
+  /** 还在等人在浏览器里点同意。 */
+  | { state: 'pending' }
+  /** 问得太勤了：按上游说的加长间隔再来。 */
+  | { state: 'slow_down'; retry_after_seconds: number }
+  /** 码过期或被人拒了：重新点一次「连接」。 */
+  | { state: 'expired' | 'denied'; message: string };
+
+/**
+ * 开始一次设备码授权。
+ *
+ * 服务端**不存**这次流程的任何状态：`device_code` 随响应回到发起授权的那只浏览器，下一次
+ * 轮询再带回来。没有服务端流程表，就没有过期清理，也没有多实例一致性问题——与 `oauth.ts`
+ * 的 PKCE 同一条思路（那边存的是 verifier，这边存的是 device_code）。
+ */
+export async function copilotDeviceStart(): Promise<CopilotDeviceStart> {
+  const response = await fetch(DEVICE_CODE_URL, {
+    method: 'POST',
+    headers: { Accept: 'application/json' },
+    body: new URLSearchParams({ client_id: OAUTH_CLIENT_ID, scope: OAUTH_SCOPE }).toString(),
+  });
+  if (!response.ok) {
+    const detail = (await response.text()).replace(/\s+/g, ' ').trim().slice(0, 200);
+    throw new Error(`GitHub 的设备码端点回 ${response.status}${detail ? `：${detail}` : ''}`);
+  }
+  const json = (await response.json()) as Record<string, unknown>;
+  const deviceCode = typeof json.device_code === 'string' ? json.device_code.trim() : '';
+  const userCode = typeof json.user_code === 'string' ? json.user_code.trim() : '';
+  const verificationUri = typeof json.verification_uri === 'string' ? json.verification_uri.trim() : '';
+  if (!deviceCode || !userCode || !verificationUri) throw new Error('GitHub 的设备码端点回的应答不完整');
+  return {
+    device_code: deviceCode,
+    user_code: userCode,
+    verification_uri: verificationUri,
+    interval: numberOr(json.interval, 5),
+    expires_in: numberOr(json.expires_in, 900),
+  };
+}
+
+/**
+ * 问一次「人点完了没有」。
+ *
+ * GitHub 把拒绝也写成 HTTP 200 + `error` 字段，所以判的是那个字段，不是状态码。
+ * 成了就把令牌交给调用方当 `provider_key`（它的形状与 `copilotCredentialOf` 认的一致）；
+ * 顺带读一次登录名（`GET /user`）——它只用来在界面上写「已连接 @某人」，读不到就算了，
+ * 不该因为一次展示用的查询把一次成功的授权判成失败。
+ */
+export async function copilotDevicePoll(deviceCode: string): Promise<CopilotDevicePoll> {
+  const response = await fetch(ACCESS_TOKEN_URL, {
+    method: 'POST',
+    headers: { Accept: 'application/json' },
+    body: new URLSearchParams({
+      client_id: OAUTH_CLIENT_ID,
+      device_code: deviceCode,
+      grant_type: DEVICE_CODE_GRANT,
+    }).toString(),
+  });
+  if (!response.ok) {
+    const detail = (await response.text()).replace(/\s+/g, ' ').trim().slice(0, 200);
+    throw new Error(`GitHub 的令牌端点回 ${response.status}${detail ? `：${detail}` : ''}`);
+  }
+  const json = (await response.json()) as Record<string, unknown>;
+  const token = typeof json.access_token === 'string' ? json.access_token.trim() : '';
+  if (token) {
+    return {
+      state: 'ok',
+      provider_key: copilotCredentialText({ github_token: token }),
+      login: await githubLoginOf(token),
+    };
+  }
+  const error = typeof json.error === 'string' ? json.error : '';
+  if (error === 'authorization_pending') return { state: 'pending' };
+  if (error === 'slow_down') return { state: 'slow_down', retry_after_seconds: numberOr(json.interval, 5) };
+  if (error === 'expired_token') return { state: 'expired', message: '设备码过期了，重新点一次「连接 GitHub」' };
+  if (error === 'access_denied') return { state: 'denied', message: '这台 GitHub 账号拒绝了这次授权' };
+  const description = typeof json.error_description === 'string' ? json.error_description : '';
+  throw new Error(`GitHub 的令牌端点回了一个没见过的答案${error ? `：${error}` : ''}${description ? `（${description}）` : ''}`);
+}
+
+/** 令牌属于哪个 GitHub 账号；读不出来就是 null——这只是展示用的一行字。 */
+async function githubLoginOf(token: string): Promise<string | null> {
+  try {
+    const response = await fetch('https://api.github.com/user', {
+      headers: { Authorization: `token ${token}`, Accept: 'application/vnd.github+json', ...clientHeaders() },
+    });
+    if (!response.ok) return null;
+    const json = (await response.json()) as Record<string, unknown>;
+    return typeof json.login === 'string' && json.login.length > 0 ? json.login : null;
+  } catch {
+    return null;
+  }
+}
+
+function numberOr(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
 }

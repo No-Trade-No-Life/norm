@@ -121,6 +121,12 @@ export type ProtocolSchema = {
   fields: Array<'base_url' | 'provider_key'>;
   /** 凭据是一对 OAuth 令牌：前端要渲染「连接」这一步，而不是一个密钥输入框。 */
   oauth: boolean;
+  /**
+   * 凭据从哪一步来：`null` = 用户自己贴一把密钥（绝大多数协议）；`pkce` = 浏览器里走授权码
+   * （ChatGPT 订阅，把回调那行贴回来）；`device` = 设备码（GitHub Copilot，把一串码敲进
+   * github.com/login/device，页面自己轮询）。前端按它渲染「连接」那一步长什么样。
+   */
+  oauth_flow: 'pkce' | 'device' | null;
   /** 上游只接受流式请求：非流式调用会被转发层挡下并说清原因。 */
   stream_only: boolean;
   /**
@@ -174,6 +180,8 @@ export type ProtocolProfile = {
    * （见 `src/credentials.ts`）。这是**凭据契约**，不是编解码——翻译仍然只在 codecs.ts 里。
    */
   oauth?: true;
+  /** 凭据怎么来：`pkce` = 授权码，`device` = 设备码。不写 = 用户自己贴密钥。 */
+  oauth_flow?: 'pkce' | 'device';
   /**
    * 凭据是一枚长效令牌，转发前要拿它去换一枚短命令牌（GitHub Copilot：`gho_…` → `tid=…`）。
    * 与 `oauth` 同一层意思：这是**凭据契约**，不是编解码——换算在 `src/copilot.ts`，
@@ -232,6 +240,7 @@ export type ResolvedProtocol = {
   session_header?: string;
   pricing?: ProtocolPricing;
   oauth?: true;
+  oauth_flow?: 'pkce' | 'device';
   copilot?: true;
   stream_only?: true;
   store_false?: true;
@@ -318,6 +327,7 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
     headers: openaiHeaders,
     modelsPath: () => `/models?client_version=${OAUTH_CLIENT_VERSION}`,
     oauth: true,
+    oauth_flow: 'pkce',
     stream_only: true,
     store_false: true,
     image: 'openai-image-tool',
@@ -407,6 +417,7 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
     base_url: 'https://api.githubcopilot.com',
     headers: copilotHeaders,
     copilot: true,
+    oauth_flow: 'device',
   },
 };
 
@@ -424,6 +435,7 @@ function resolveProtocol(protocol: Protocol): ResolvedProtocol {
     ...(profile.session_header === undefined ? {} : { session_header: profile.session_header }),
     ...(profile.pricing === undefined ? {} : { pricing: profile.pricing }),
     ...(profile.oauth === undefined ? {} : { oauth: profile.oauth }),
+    ...(profile.oauth_flow === undefined ? {} : { oauth_flow: profile.oauth_flow }),
     ...(profile.copilot === undefined ? {} : { copilot: profile.copilot }),
     ...(profile.stream_only === undefined ? {} : { stream_only: profile.stream_only }),
     ...(profile.store_false === undefined ? {} : { store_false: profile.store_false }),
@@ -464,6 +476,7 @@ export function schemaOf(protocol: Protocol): ProtocolSchema {
     base_url: fixed,
     fields: fixed === null ? ['base_url', 'provider_key'] : ['provider_key'],
     oauth: profile.oauth === true,
+    oauth_flow: profile.oauth_flow ?? null,
     stream_only: profile.stream_only === true,
     // 音频能力是方言的事实：`openai-oauth` 只接转写，这里不另写一份「哪条协议能合成」。
     audio: profile.audio === undefined ? [] : audioCodecFor(profile.audio).kinds,
