@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { CATALOG, CATALOG_SHA256, priceNanos, type CatalogPrice } from '../catalog';
+import { CATALOG, CATALOG_SHA256, isUnitPrice, priceNanos, unitPriceNanos } from '../catalog';
 import type { Env } from '../env';
 import { groupByBaseUrl } from '../base-urls';
 import { nowSeconds } from '../ids';
@@ -14,14 +14,17 @@ export const publicRoutes = new Hono<{ Bindings: Env }>();
  * 拿页面上的数字去猜我们的口径。响应带 `version` 与 `sha256`（对规范化 JSON 求的
  * 摘要），客户端缓存 5 分钟；内容没变时按 ETag 回 304，不重复传几万字节。
  *
- * `nanos` 是同一份价目的账本单位（纳美元 / 1M token），让对账的人不必自己乘。
+ * `nanos` 是同一份价目的账本单位：按 token 的条目是纳美元 / 1M token，按秒 / 按字符的
+ * 条目是纳美元 / 单位（`price.unit`），让对账的人不必自己乘。
  */
 publicRoutes.get('/model-catalog', (c) => {
   const etag = `"${CATALOG_SHA256}"`;
   if (c.req.header('If-None-Match') === etag) return c.body(null, 304);
   const models = CATALOG.models.map((entry) => ({
     ...entry,
-    ...(entry.price === undefined ? {} : { nanos: priceNanos(entry.price as CatalogPrice) }),
+    ...(entry.price === undefined
+      ? {}
+      : { nanos: isUnitPrice(entry.price) ? unitPriceNanos(entry.price) : priceNanos(entry.price) }),
   }));
   return c.json(
     {

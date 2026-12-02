@@ -14,9 +14,10 @@
  *   3. 把美元 / 1M 换成账本用的纳美元 / 1M（`CATALOG_NANOS`）：账本与模型目录读
  *      同一份价目，不维护第二张表。
  *
- * 价格只收**按 token 计费**的型号。按张、按秒、按分钟计费的（图像、视频、转写、合成）
- * 只收模态与**计费方式**，价格留空——把它们硬塞进 token 单价会造出一个用户无法核对
- * 「官方价」，而只说「未收录」又会让人误以为它免费。
+ * 价格有两种形态，都必须是**官方指导价**：按 token 的（美元 / 1M token），以及按单位
+ * 卖的（美元 / 秒、美元 / 字符）。按时长卖不等于没有官方价——转写的官方价目就是「每秒
+ * 多少钱」，把它硬折成 token 单价才是造一个没人能核对的数。两者都不收的（按张、按次）
+ * 只收模态与**计费方式**，价格留空，列表上写「其他」而不是一个误导性的「未收录」。
  */
 import { sha256 } from '@noble/hashes/sha2.js';
 import rawCatalog from '../catalog/models.json';
@@ -35,13 +36,41 @@ export type Modality = (typeof MODALITY_TOKENS)[number];
 export const BILLING_KINDS = ['token', 'duration', 'other'] as const;
 export type Billing = (typeof BILLING_KINDS)[number];
 
-/** 官方价：美元 / 1M token。用字符串写，避免二进制小数把 $0.075 变成 0.074999…。 */
-export type CatalogPrice = { input: string; cached: string; output: string };
+/** 允许的计价单位。`second` 属于按时长（转写），`character` 属于其他（合成）。 */
+export const UNIT_KINDS = ['second', 'character'] as const;
+export type UnitKind = (typeof UNIT_KINDS)[number];
+
+/** 官方价，按 token 计：美元 / 1M token。用字符串写，避免二进制小数把 $0.075 变成 0.074999…。 */
+export type CatalogTokenPrice = { input: string; cached: string; output: string };
+
+/**
+ * 官方指导价的另一种形态：按单位卖（美元 / 秒、美元 / 字符）。
+ *
+ * 上架的锚点是「有可核对的官方指导价」，不是「有 token 单价」：转写的官方价目本来
+ * 就是每秒多少钱。单位必须与计费方式对得上（`second` 只给 `duration`、`character`
+ * 只给 `other`）——配错了让构建失败，而不是留一条读不出单位的价。
+ */
+export type CatalogUnitPrice = { unit: UnitKind; amount: string };
+
+export type CatalogPrice = CatalogTokenPrice | CatalogUnitPrice;
+
+/** 这条价是按 token 的那一种。 */
+export function isTokenPrice(price: CatalogPrice): price is CatalogTokenPrice {
+  return !('unit' in price);
+}
+
+/** 这条价是按单位（秒 / 字符）的那一种。 */
+export function isUnitPrice(price: CatalogPrice): price is CatalogUnitPrice {
+  return 'unit' in price;
+}
 
 export type CatalogEntry = {
   /** 模型名前缀（小写）。最长匹配优先；条目按它排序。 */
   match: string;
-  /** 计费方式。`price` 只允许出现在 `token` 上；另外两种只收模态，不硬换算。 */
+  /**
+   * 计费方式。价目必须与它对得上：`token` ↔ 按 token 的价，`duration` ↔ 按秒的价，
+   * `other` ↔ 按字符的价。没有官方指导价的条目只收模态与计费方式。
+   */
   billing: Billing;
   input: Modality[];
   output: Modality[];
@@ -107,14 +136,23 @@ export function toNanos(usd: string): number {
   return Number(whole) * 1_000_000_000 + Number(fraction.padEnd(6, '0')) * 1_000;
 }
 
-export function priceNanos(price: CatalogPrice) {
+export function priceNanos(price: CatalogTokenPrice) {
   return { input: toNanos(price.input), cached: toNanos(price.cached), output: toNanos(price.output) };
 }
 
-function readPrice(where: string, value: unknown, output: Modality[]): CatalogPrice {
+/**
+ * 一个单位的价折成纳美元：`second` → 每秒，`character` → 每字符。
+ *
+ * 与 token 价同一个精度纪律：六位小数恰好落在整数纳美元上（`0.00003` → 30000）。
+ */
+export function unitPriceNanos(price: CatalogUnitPrice): number {
+  return toNanos(price.amount);
+}
+
+function readTokenPrice(where: string, value: unknown, output: Modality[]): CatalogTokenPrice {
   const record = isRecord(value) ? value : fail(where, '价目必须是对象');
   onlyKeys(where, record, ['input', 'cached', 'output']);
-  const price = {} as CatalogPrice;
+  const price = {} as CatalogTokenPrice;
   for (const key of ['input', 'cached', 'output'] as const) {
     const raw = record[key];
     if (typeof raw !== 'string' || !USD.test(raw)) fail(`${where}.${key}`, '价格要写成非负小数字符串，最多六位小数');
@@ -125,6 +163,22 @@ function readPrice(where: string, value: unknown, output: Modality[]): CatalogPr
   // 只有输出是向量（嵌入模型）时，输出价才允许为 0：它没有按 token 计费的输出。
   if (toNanos(price.output) <= 0 && !output.includes('embedding')) fail(where, '输出价必须大于 0');
   return price;
+}
+
+/** 按单位的官方价：单位必须与计费方式一致，单价必须大于 0。 */
+function readUnitPrice(where: string, value: unknown, billing: Billing): CatalogUnitPrice {
+  const record = isRecord(value) ? value : fail(where, '价目必须是对象');
+  onlyKeys(where, record, ['unit', 'amount']);
+  const unit = record.unit;
+  if (typeof unit !== 'string' || !(UNIT_KINDS as readonly string[]).includes(unit)) {
+    fail(`${where}.unit`, '单位必须是 second / character');
+  }
+  if (unit === 'second' && billing !== 'duration') fail(`${where}.unit`, '按秒的价只能挂在按时长计费的条目上');
+  if (unit === 'character' && billing !== 'other') fail(`${where}.unit`, '按字符的价只能挂在其他计费的条目上');
+  const amount = record.amount;
+  if (typeof amount !== 'string' || !USD.test(amount)) fail(`${where}.amount`, '价格要写成非负小数字符串，最多六位小数');
+  if (toNanos(amount as string) <= 0) fail(`${where}.amount`, '单价必须大于 0');
+  return { unit: unit as UnitKind, amount: amount as string };
 }
 
 /** 逐条校验整份资料。抛 `CatalogError` 就是「这份资源不合规」，不要自行修正。 */
@@ -169,9 +223,16 @@ export function parseCatalog(value: unknown): Catalog {
     }
     const checked = readDate(`${where}.checked_at`, record.checked_at);
     if (checked > updatedAt) fail(`${where}.checked_at`, '核对日期不能晚于资料更新时间');
-    const price = record.price === undefined ? undefined : readPrice(`${where}.price`, record.price, output);
-    // 价格是「每百万 token」的价：挂在按时长 / 按张计费的条目上，单位就对不上。
-    if (price !== undefined && billing !== 'token') fail(where, '价格只能挂在按 token 计费的条目上');
+    const price =
+      record.price === undefined
+        ? undefined
+        : isRecord(record.price) && 'unit' in record.price
+          ? readUnitPrice(`${where}.price`, record.price, billing)
+          : readTokenPrice(`${where}.price`, record.price, output);
+    // 按 token 的价是「每百万 token」：挂在按时长 / 按张计费的条目上，单位就对不上。
+    if (price !== undefined && isTokenPrice(price) && billing !== 'token') {
+      fail(where, '按 token 的价只能挂在按 token 计费的条目上');
+    }
     const rawNote = record.note;
     let note: string | undefined;
     if (rawNote !== undefined) {
@@ -200,10 +261,22 @@ export const CATALOG_SHA256 = Array.from(sha256(new TextEncoder().encode(JSON.st
   .map((byte) => byte.toString(16).padStart(2, '0'))
   .join('');
 
-/** 账本用的价目：只有写了价格的条目。顺序无关，`longestMatch` 按前缀长度取胜。 */
+/** 账本用的 token 价目：只有写了按 token 官方价的条目。顺序无关，`longestMatch` 按前缀长度取胜。 */
 export const CATALOG_NANOS = CATALOG.models
-  .filter((entry): entry is CatalogEntry & { price: CatalogPrice } => entry.price !== undefined)
+  .filter((entry): entry is CatalogEntry & { price: CatalogTokenPrice } =>
+    entry.price !== undefined && isTokenPrice(entry.price),
+  )
   .map((entry) => ({ match: entry.match, ...priceNanos(entry.price) }));
+
+/**
+ * 资料里按单位卖的官方价（秒 / 字符）。账本与模型目录读同一份：页面上写的价与账本收的
+ * 价不可能各说各话。顺序无关，`longestMatch` 按前缀长度取胜。
+ */
+export const CATALOG_UNIT_NANOS = CATALOG.models
+  .filter((entry): entry is CatalogEntry & { price: CatalogUnitPrice } =>
+    entry.price !== undefined && isUnitPrice(entry.price),
+  )
+  .map((entry) => ({ match: entry.match, unit: entry.price.unit, nanos: unitPriceNanos(entry.price) }));
 
 /**
  * 按模型名取一条资料。与价目表同一套匹配：整名或去掉 `vendor/` 的名字，最长前缀赢。

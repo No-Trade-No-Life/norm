@@ -7,8 +7,8 @@ import { logError } from '../log';
 import { PROTOCOLS, isProtocol, protocolFor, type ModelInfo, type Protocol } from '../protocols';
 import { hostOf } from '../base-urls';
 import { parseModalitiesInput, parseModalitiesText, probeErrorText, probeProviderModels } from '../models';
-import { catalogFor, priceNanos } from '../catalog';
-import { MAX_PRICE_RATE_BPS, rateBps } from '../pricing';
+import { catalogFor, isUnitPrice, priceNanos, toNanos } from '../catalog';
+import { MAX_PRICE_RATE_BPS, applyBps, rateBps } from '../pricing';
 import { normalizeModelName } from '../model-names';
 import { keyHintOf, sealProviderKey } from '../seal';
 import { parseProxyUrl, proxyHintOf } from '../proxy';
@@ -258,16 +258,21 @@ providerRoutes.post('/:id/enabled', async (c) => {
  * 「拉取」是什么时候，不参与「这行算不算数」——算不算数只看行在不在。
  */
 /**
- * 一行清单的读法：上游的事实（模态）、模型资料里的事实（官方价与模态）、以及这一行自己
- * 的公开状态。
+ * 一行清单的读法：上游的事实（模态）、模型资料里的事实（官方指导价与模态）、以及这一行
+ * 自己的公开状态。
  *
  * `official` 直接来自 `catalog/models.json`——那是**引用**，不是在这里重新判断一遍：
- * 资料里没有价，`can_list` 就是 false，页面据此把上架开关置灰。`rates` 是正式 Token 价
- * （纳美元 / 1M token = 倍率 × 官方价 / 10000），只有能上架时才有。
+ * 资料里没有官方指导价，`can_list` 就是 false，页面据此把上架开关置灰。上架的锚点是
+ * 「有可核对的官方指导价」，不是「有 token 单价」：按 token 卖的换算成 `rates`（纳美元 /
+ * 1M token），按秒 / 按字符卖的换算成 `unit_rates`（纳美元 / 单位），两者都是
+ * 倍率 × 官方价 / 10000，且只有能上架时才有。
  */
 function providerModelView(row: ProviderModelRow) {
   const official = catalogFor(row.model);
-  const canList = official !== null && official.billing === 'token' && official.price !== undefined;
+  const price = official?.price;
+  const canList = price !== undefined;
+  const tokenPrice = price !== undefined && !isUnitPrice(price) ? price : null;
+  const unitPrice = price !== undefined && isUnitPrice(price) ? price : null;
   return {
     model: row.model,
     modalities: parseModalitiesText(row.modalities) ?? null,
@@ -288,7 +293,11 @@ function providerModelView(row: ProviderModelRow) {
             ...(official.note === undefined ? {} : { note: official.note }),
           },
     can_list: canList,
-    rates: canList ? rateBps(priceNanos(official.price!), row.price_rate_bps) : null,
+    rates: tokenPrice === null ? null : rateBps(priceNanos(tokenPrice), row.price_rate_bps),
+    unit_rates:
+      unitPrice === null
+        ? null
+        : { unit: unitPrice.unit, nanos: applyBps(toNanos(unitPrice.amount), row.price_rate_bps) },
   };
 }
 
@@ -326,8 +335,9 @@ providerRoutes.post('/:id/models', async (c) => {
  * 单个型号的公开上架 / 下架与倍率：`PATCH /api/v1/providers/:id/models/:model`。
  *
  * 上架是一行的事，不是整条上游的事：请求体只带 `is_public` / `price_rate_bps`，别的列
- * （名字、模态、确认时刻）一个不动。打开公开之前先查模型资料：没有**按 token 的官方价**
- * 或没有模态，就拒绝——没有官方价就没有可核对的成交锚点，正式 Token 费算不出来。
+ * （名字、模态、确认时刻）一个不动。打开公开之前先查模型资料：没有**任何形态的官方
+ * 指导价**（按 token、按秒、按字符都算）就拒绝——没有指导价就没有可核对的成交锚点，
+ * 正式费用算不出来。倍率对三种单位是同一个公式：`倍率 × 官方价 / 10000`。
  *
  * 倍率上限是 `MAX_PRICE_RATE_BPS`（10000 = 官方价）。公开报价只允许不高于官方零售价：
  * 买家不必再维护一份价格上限，卖家也不可能在一条已有会话里把价格抬到官方价以上。
@@ -358,11 +368,13 @@ providerRoutes.patch('/:id/models/:model{.+}', async (c) => {
 
   if (isPublic) {
     const official = catalogFor(model);
-    if (official === null || official.billing !== 'token' || official.price === undefined) {
+    // 任何形态的官方指导价都能上架：按 token 的，或按秒 / 按字符的。没有价就没有可核对
+    // 的成交锚点——正式费用算不出来，卖家用什么倍率报价都无从核对。
+    if (official === null || official.price === undefined) {
       fail(
         400,
         'model_not_listable',
-        `模型资料里没有 ${model} 的官方 token 价与模态，不能上架：先在 catalog/models.json 收录它`,
+        `模型资料里没有 ${model} 的官方指导价，不能上架：先在 catalog/models.json 收录它的价目`,
       );
     }
   }

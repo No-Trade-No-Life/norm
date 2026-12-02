@@ -208,9 +208,19 @@ describe('上游音频方言', () => {
 });
 
 describe('音频计价：秒 / 字符 / token 三种单位', () => {
-  it('转写按秒：毫秒 × 每秒单价', () => {
+  it('转写按秒：毫秒 × 每秒单价（单价来自模型资料里的官方指导价）', () => {
+    expect(audioRateFor('qwen-audio-3.0-asr-flash')).toEqual({
+      match: 'qwen-audio-3.0-asr-flash',
+      unit: 'second',
+      nanos: 30_000,
+    });
     const quote = quoteAudio('qwen-audio-3.0-asr-flash', { ...ZERO_AUDIO_USAGE, milliseconds: 2500 });
-    expect(quote).toEqual({ match: 'qwen-audio-3.0-asr-flash', unit: 'second', nanos: 76_390 });
+    expect(quote).toEqual({ match: 'qwen-audio-3.0-asr-flash', unit: 'second', nanos: 75_000 });
+  });
+
+  it('公开上架的音频型号按挂牌倍率成交：倍率 × 官方指导价', () => {
+    const quote = quoteAudio('qwen-audio-3.0-asr-flash', { ...ZERO_AUDIO_USAGE, milliseconds: 2500 }, 8_000);
+    expect(quote).toEqual({ match: 'qwen-audio-3.0-asr-flash', unit: 'second', nanos: 60_000 });
   });
 
   it('合成按字符：字符数 × 每字单价', () => {

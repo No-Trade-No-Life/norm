@@ -588,7 +588,10 @@ export const COPY = {
   // 逐型号公开上架：官方价与模态都来自 catalog/models.json，页面只引用，不另算一遍。
   'mp.official': { zh: '官方资料', en: 'Official facts' },
   'mp.official_price': { zh: '官方价 {input} / {cached} / {output} 美元每百万 token', en: 'Official {input} / {cached} / {output} USD per 1M tokens' },
-  'mp.official_no_price': { zh: '官方资料没有按 token 的价目', en: 'The official facts have no token price' },
+  'mp.official_no_price': { zh: '官方资料没有价目', en: 'The official facts carry no price' },
+  'mp.official_unit_price': { zh: '官方价 {price} / {unit}', en: 'Official {price} per {unit}' },
+  'mp.unit_second': { zh: '秒', en: 'second' },
+  'mp.unit_character': { zh: '字符', en: 'character' },
   'mp.official_missing': { zh: '模型资料未收录', en: 'Not in the model catalog' },
   'mp.official_source': { zh: '来源', en: 'Source' },
   'mp.upstream_modalities': { zh: '上游模态', en: 'Upstream modalities' },

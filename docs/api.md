@@ -121,7 +121,7 @@ tps = Σoutput_tokens / Σlatency_ms   // 含首字，算上全部真正产出�
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/v1/pricing` | 公开价目表：`{unit, default, models, protocols, gas_fee}`，单位是**纳美元 / 每百万 token** |
-| GET | `/api/v1/model-catalog` | 公开的模型资料（模态 + 官方价）：`{version, updated_at, sha256, count, models:[{match, billing, input, output, price?, nanos?, source, checked_at, note?}]}`；`billing` 是 `token` / `duration` / `other`（价格只挂在 `token` 上）；价格单位是美元 / 1M token，`nanos` 是同一价目的账本单位；带 `ETag`，内容没变回 `304` |
+| GET | `/api/v1/model-catalog` | 公开的模型资料（模态 + 官方价）：`{version, updated_at, sha256, count, models:[{match, billing, input, output, price?, nanos?, source, checked_at, note?}]}`；`billing` 是 `token` / `duration` / `other`（价目按计费方式分两种形态：按 token 的 `{input, cached, output}` 只挂在 `token` 上，按单位的 `{unit, amount}` 只挂在 `duration`（`second`）/ `other`（`character`）上）；`nanos` 是同一价目的账本单位（纳美元 / 1M token 或纳美元 / 单位）；带 `ETag`，内容没变回 `304` |
 | GET | `/api/v1/protocols` | 协议契约：`{items:[{protocol, dialect, base_url, fields}]}`，前端据此「先选协议、再渲染字段」 |
 
 `models` 是通用平表（一个型号一个价）；`protocols` 是协议自带的定价模式——目前只有
@@ -247,14 +247,16 @@ tps = Σoutput_tokens / Σlatency_ms   // 含首字，算上全部真正产出�
 公开的粒度是**一行**，不是整条上游：同一条上游里愿意让出来的型号标公开，其余的仍然只给
 自己用。一行能不能上架，只看模型资料 JSON（`catalog/models.json`）里有没有它：
 
-- `official` 引用的就是资料里命中的那条——**模态**与**按 token 的官方价**（美元 / 1M token）；
+- `official` 引用的就是资料里命中的那条——**模态**与**官方指导价**（按 token 的美元 / 1M token，
+  或按秒 / 按字符的美元单位价）；
 - 两者缺一，`can_list` 就是 `false`，上架请求会被 `400 model_not_listable` 拒绝；
-- 官方价是成交锚点，没有它就算不出正式 Token 费。
+- 官方指导价是成交锚点，没有它就算不出正式费用。按时长卖不等于没有官方价：转写的官方价目
+  本来就是「每秒多少钱」，所以 `duration` 的条目也能上架。
 
-正式 Token 费只由两个数决定：
+正式费用只由两个数决定（按 token、按秒、按字符同一个公式）：
 
 ```
-token_fee = price_rate_bps × official_price / 10000
+fee = price_rate_bps × official_price / 10000        # 按秒时再乘音频秒数
 ```
 
 `100 bps = 1%`，`10000 bps = 100% = 官方零售价`。倍率上限就是 10000：公开报价只允许
@@ -288,7 +290,27 @@ token_fee = price_rate_bps × official_price / 10000
         "checked_at": "2026-11-30"
       },
       "can_list": true,
-      "rates": { "input": 640000000, "cached": 64000000, "output": 3200000000 }
+      "rates": { "input": 640000000, "cached": 64000000, "output": 3200000000 },
+      "unit_rates": null
+    },
+    {
+      "model": "qwen-audio-3.0-asr-flash",
+      "modalities": null,
+      "fetched_at": 1730000000,
+      "is_public": true,
+      "price_rate_bps": 8000,
+      "official": {
+        "match": "qwen-audio-3.0-asr-flash",
+        "billing": "duration",
+        "input": ["audio"],
+        "output": ["text"],
+        "price": { "unit": "second", "amount": "0.00003" },
+        "source": "https://www.alibabacloud.com/help/en/model-studio/qwen-audio-3-0-asr-flash",
+        "checked_at": "2026-12-02"
+      },
+      "can_list": true,
+      "rates": null,
+      "unit_rates": { "unit": "second", "nanos": 24000 }
     },
     {
       "model": "my-private-model",
@@ -298,15 +320,17 @@ token_fee = price_rate_bps × official_price / 10000
       "price_rate_bps": 10000,
       "official": null,
       "can_list": false,
-      "rates": null
+      "rates": null,
+      "unit_rates": null
     }
   ],
   "models_fetched_at": 1730000000
 }
 ```
 
-`rates` 是当前倍率下的正式 Token 价（纳美元 / 1M token），等于
-`price_rate_bps × 官方价 / 10000`；不能上架时是 `null`。
+`rates` 是当前倍率下的正式 Token 价（纳美元 / 1M token），`unit_rates` 是正式单位价
+（纳美元 / 秒或 / 字符），都等于 `price_rate_bps × 官方指导价 / 10000`；按 token 计价的型号
+只有 `rates`，按秒 / 按字符计价的只有 `unit_rates`，不能上架时两者都是 `null`。
 
 模态只抄上游清单里的原话（NULL = 没说，不是「只能文本」）；将来上游报价也挂在这张表的行上。
 它与凭证配置是两条独立的接口：改清单不用重新提交密钥，`PATCH /api/v1/providers/:id` 也不接受

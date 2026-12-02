@@ -1,6 +1,6 @@
 {
-  "version": 3,
-  "updated_at": "2026-11-30",
+  "version": 4,
+  "updated_at": "2026-12-02",
   "models": [
     {
       "match": "chat-latest",
@@ -1740,6 +1740,23 @@
       ],
       "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
       "checked_at": "2026-11-30"
+    },
+    {
+      "match": "qwen-audio-3.0-asr-flash",
+      "billing": "duration",
+      "input": [
+        "audio"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "unit": "second",
+        "amount": "0.00003"
+      },
+      "source": "https://www.alibabacloud.com/help/en/model-studio/qwen-audio-3-0-asr-flash",
+      "checked_at": "2026-12-02",
+      "note": "按输入音频秒数计费，输出不计费。取华北2（北京）的美元价；国际（新加坡）为 0.000035 美元/秒。"
     },
     {
       "match": "qwen3-asr",

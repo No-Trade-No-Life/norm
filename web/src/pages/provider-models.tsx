@@ -395,11 +395,20 @@ export function ProviderModelsPage() {
                               <span>
                                 {row.official.price === undefined
                                   ? t('mp.official_no_price')
-                                  : t('mp.official_price', {
-                                      input: `$${row.official.price.input}`,
-                                      cached: `$${row.official.price.cached}`,
-                                      output: `$${row.official.price.output}`,
-                                    })}
+                                  : 'unit' in row.official.price
+                                    ? t('mp.official_unit_price', {
+                                        price: `$${row.official.price.amount}`,
+                                        unit: t(
+                                          row.official.price.unit === 'second'
+                                            ? 'mp.unit_second'
+                                            : 'mp.unit_character',
+                                        ),
+                                      })
+                                    : t('mp.official_price', {
+                                        input: `$${row.official.price.input}`,
+                                        cached: `$${row.official.price.cached}`,
+                                        output: `$${row.official.price.output}`,
+                                      })}
                               </span>
                               <span>
                                 {row.official.input.join('+') || '—'} → {row.official.output.join('+') || '—'}

@@ -18,7 +18,7 @@
  * 通用定价，而是某条上游协议自带的定价模式，写在 `src/deepseek.ts` 与 `protocols.ts` 的
  * `pricing` 里；表里的 DeepSeek 条目只取它的高峰价——上界，宁高估不漏收。
  */
-import { CATALOG_NANOS, catalogFor, priceNanos } from './catalog';
+import { CATALOG_NANOS, CATALOG_UNIT_NANOS, catalogFor, isUnitPrice, priceNanos } from './catalog';
 import { DEEPSEEK_TARIFFS } from './deepseek';
 
 export type Rates = {
@@ -84,10 +84,18 @@ export const MODEL_RATES: PriceEntry[] = [
  */
 export const MAX_PRICE_RATE_BPS = 10_000;
 
+/** 一个价 × 挂牌倍率（基点，10000 = 官方价），四舍五入到纳美元。 */
+export function applyBps(nanos: number, bps: number): number {
+  return Math.round((nanos * bps) / MAX_PRICE_RATE_BPS);
+}
+
 /** 官方价 × 倍率，仍是纳美元 / 1M token：`price_rate_bps × rates / 10000`。 */
 export function rateBps(rates: Rates, bps: number): Rates {
-  const scale = (value: number): number => Math.round((value * bps) / MAX_PRICE_RATE_BPS);
-  return { input: scale(rates.input), cached: scale(rates.cached), output: scale(rates.output) };
+  return {
+    input: applyBps(rates.input, bps),
+    cached: applyBps(rates.cached, bps),
+    output: applyBps(rates.output, bps),
+  };
 }
 
 /**
@@ -99,7 +107,8 @@ export function rateBps(rates: Rates, bps: number): Rates {
  */
 export function listingAnchor(model: string, bps: number): PriceAnchor | null {
   const entry = catalogFor(model);
-  if (entry === null || entry.billing !== 'token' || entry.price === undefined) return null;
+  // 按秒 / 按字符的型号走 `quoteAudio`：它们没有 token 价，倍率在那边乘。
+  if (entry === null || entry.price === undefined || isUnitPrice(entry.price)) return null;
   return { match: `${entry.match}@${bps}bps`, rates: rateBps(priceNanos(entry.price), bps) };
 }
 
@@ -220,12 +229,21 @@ export type AudioRate =
   | { match: string; unit: 'token'; input: number; output: number };
 
 /**
- * 音频价目表。数值与 Qwen LB 的「语音计价」页同一组（人民币价目按 7.2 折成纳美元），
- * OpenAI 的几行取官网公开价（$0.006/min 转写、$15/1M 字符合成）。
+ * 音频价目表。**先读模型资料**：`catalog/models.json` 里带「按秒 / 按字符」官方价的条目
+ * 直接变成这里的一行——同一个数既喂账本又喂页面，改价 = 改那份可审查的 JSON。
+ *
+ * 还没进资料的几行留在这张表里（Qwen 合成按字符 / 按 token、OpenAI 官网价），数值与
+ * Qwen LB 的「语音计价」页同一组（人民币按 7.2 折成纳美元）。一行进资料后就该从这里删掉。
  */
 export const AUDIO_RATES: AudioRate[] = [
-  // Qwen：转写按秒，合成按字符或按 token。
-  { match: 'qwen-audio-3.0-asr-flash', unit: 'second', nanos: 30_556 },
+  // 资料里的官方指导价：按秒（转写）/ 按字符（合成）。
+  ...CATALOG_UNIT_NANOS.map(
+    (entry): AudioRate =>
+      entry.unit === 'second'
+        ? { match: entry.match, unit: 'second', nanos: entry.nanos }
+        : { match: entry.match, unit: 'character', nanos: entry.nanos },
+  ),
+  // 还没进资料的几行。
   { match: 'qwen3-tts-flash', unit: 'character', nanos: 11_111 },
   { match: 'qwen-audio-3.1-tts-flash', unit: 'token', input: 208_333_333, output: 1_666_666_667 },
   { match: 'cosyvoice-v3.5-flash', unit: 'character', nanos: 11_111 },
@@ -254,20 +272,31 @@ export type AudioQuote = {
 /**
  * 把一次音频调用的用量折成钱。型号没有音频价目就是 null——调用方在转发之前就该拒掉，
  * 这里再回一次 null 是让「先拒后算」这条路各自独立成立。
+ *
+ * `priceRateBps` 是这一单的挂牌倍率（基点，10000 = 官方指导价）：公开上架的型号按
+ * 倍率结算，与文本侧 `listingAnchor` 同一个公式。自有上游 / 没上架的一律 10000。
  */
-export function quoteAudio(model: string, usage: AudioUsage): AudioQuote | null {
+export function quoteAudio(
+  model: string,
+  usage: AudioUsage,
+  priceRateBps: number = MAX_PRICE_RATE_BPS,
+): AudioQuote | null {
   const rate = audioRateFor(model);
   if (rate === null) return null;
   if (rate.unit === 'second') {
-    return { match: rate.match, unit: rate.unit, nanos: Math.round((Math.max(usage.milliseconds, 0) * rate.nanos) / 1000) };
+    const raw = Math.round((Math.max(usage.milliseconds, 0) * rate.nanos) / 1000);
+    return { match: rate.match, unit: rate.unit, nanos: applyBps(raw, priceRateBps) };
   }
   if (rate.unit === 'character') {
-    return { match: rate.match, unit: rate.unit, nanos: Math.max(usage.characters, 0) * rate.nanos };
+    return { match: rate.match, unit: rate.unit, nanos: applyBps(Math.max(usage.characters, 0) * rate.nanos, priceRateBps) };
   }
   return {
     match: rate.match,
     unit: rate.unit,
-    nanos: nanos(Math.max(usage.input, 0), rate.input) + nanos(Math.max(usage.output, 0), rate.output),
+    nanos: applyBps(
+      nanos(Math.max(usage.input, 0), rate.input) + nanos(Math.max(usage.output, 0), rate.output),
+      priceRateBps,
+    ),
   };
 }
 

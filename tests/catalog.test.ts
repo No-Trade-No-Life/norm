@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
-import { CATALOG, CATALOG_NANOS, CatalogError, catalogFor, parseCatalog, toNanos } from '../src/catalog';
+import {
+  CATALOG,
+  CATALOG_NANOS,
+  CATALOG_UNIT_NANOS,
+  CatalogError,
+  catalogFor,
+  isTokenPrice,
+  isUnitPrice,
+  parseCatalog,
+  toNanos,
+  unitPriceNanos,
+} from '../src/catalog';
 import { ratesFor } from '../src/pricing';
 
 /** 一条最小合规卡片；每个反例只破坏一处，断言它真的被拦住。 */
@@ -34,12 +45,20 @@ describe('catalog/models.json', () => {
 
   it('所有价格都能精确换成纳美元，且缓存不高于输入', () => {
     for (const entry of CATALOG.models) {
-      if (entry.price === undefined) continue;
-      expect(toNanos(entry.price.input)).toBeGreaterThan(0);
-      expect(toNanos(entry.price.cached)).toBeLessThanOrEqual(toNanos(entry.price.input));
-      expect(Number.isSafeInteger(toNanos(entry.price.output))).toBe(true);
+      const price = entry.price;
+      if (price === undefined) continue;
+      if (isUnitPrice(price)) {
+        expect(toNanos(price.amount)).toBeGreaterThan(0);
+        expect(Number.isSafeInteger(unitPriceNanos(price))).toBe(true);
+        continue;
+      }
+      expect(toNanos(price.input)).toBeGreaterThan(0);
+      expect(toNanos(price.cached)).toBeLessThanOrEqual(toNanos(price.input));
+      expect(Number.isSafeInteger(toNanos(price.output))).toBe(true);
     }
-    expect(CATALOG_NANOS.length).toBe(CATALOG.models.filter((entry) => entry.price !== undefined).length);
+    const priced = CATALOG.models.filter((entry) => entry.price !== undefined);
+    expect(CATALOG_NANOS.length).toBe(priced.filter((entry) => isTokenPrice(entry.price!)).length);
+    expect(CATALOG_NANOS.length + CATALOG_UNIT_NANOS.length).toBe(priced.length);
   });
 
   it('条目必须按前缀严格升序，重复与乱序都拒绝', () => {
@@ -73,24 +92,70 @@ describe('catalog/models.json', () => {
     ).toThrow(/https/);
   });
 
-  it('计费方式必须认识，价格只能挂在按 token 计费的条目上', () => {
+  it('计费方式必须认识，价目必须与计费方式对得上', () => {
     expect(
       broken((value) => {
         (value.models[0] as Record<string, unknown>).billing = 'per-smile';
       }),
     ).toThrow(/计费方式/);
+    // 按 token 的价挂在按时长计费的条目上：单位不对，拒绝。
     expect(
       broken((value) => {
         (value.models[0] as { billing: string }).billing = 'duration';
       }),
-    ).toThrow(/价格/);
-    // 按时长 / 其他计费的条目必须没有价格：有价就必须是 token 价，单位不能混。
+    ).toThrow(/按 token 的价/);
+    // 按秒的价挂在按 token 计费的条目上：同样拒绝。
+    expect(
+      broken((value) => {
+        (value.models[0] as Record<string, unknown>).price = { unit: 'second', amount: '0.00003' };
+      }),
+    ).toThrow(/按秒的价/);
+    // 单位必须是认识的词，单价必须大于 0。
+    expect(
+      broken((value) => {
+        (value.models[0] as Record<string, unknown>).price = { unit: 'hour', amount: '0.1' };
+      }),
+    ).toThrow(/单位/);
+    expect(
+      broken((value) => {
+        // 计费方式先对上，才轮得到单价本身：0 价的「官方指导价」不是价。
+        (value.models[0] as Record<string, unknown>).billing = 'duration';
+        (value.models[0] as Record<string, unknown>).price = { unit: 'second', amount: '0.000000' };
+      }),
+    ).toThrow(/单价/);
+    // 按时长 / 其他计费的条目也可以没有价：只收模态与计费方式。
     expect(
       parseCatalog({
         ...base(),
         models: [{ ...base().models[0], billing: 'duration', price: undefined }],
       }).models[0].billing,
     ).toBe('duration');
+    // 按秒的价挂在按时长计费的条目上：转写的正常形态，收下。
+    const asr = parseCatalog({
+      ...base(),
+      models: [
+        {
+          ...base().models[0],
+          billing: 'duration',
+          input: ['audio'],
+          output: ['text'],
+          price: { unit: 'second', amount: '0.00003' },
+        },
+      ],
+    }).models[0];
+    expect(asr.billing).toBe('duration');
+    expect(isUnitPrice(asr.price!) ? unitPriceNanos(asr.price) : null).toBe(30_000);
+  });
+
+  it('转写型号的按秒官方价就写在资料里：它也能上架', () => {
+    const asr = catalogFor('qwen-audio-3.0-asr-flash');
+    expect(asr?.match).toBe('qwen-audio-3.0-asr-flash');
+    expect(asr?.billing).toBe('duration');
+    expect(asr?.input).toEqual(['audio']);
+    expect(asr?.output).toEqual(['text']);
+    expect(asr === null || asr.price === undefined || !isUnitPrice(asr.price) ? null : unitPriceNanos(asr.price)).toBe(30_000);
+    // 前缀条目 `qwen-audio` 还在，更具体的这一条赢过它。
+    expect(catalogFor('qwen-audio-3.1-tts-flash')?.match).toBe('qwen-audio');
   });
 
   it('价格写法与「缓存比输入贵」都拒绝', () => {
