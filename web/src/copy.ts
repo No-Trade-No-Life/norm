@@ -883,6 +883,19 @@ export const COPY = {
   'md.up_never_pulled': { zh: '还没拉取过', en: 'Never pulled' },
   'md.up_pulled_at': { zh: '拉取于 {time}', en: 'Pulled {time}' },
   'md.up_disabled': { zh: '已禁用', en: 'Disabled' },
+  'md.up_trust_own_hint': {
+    zh: '自有上游默认受信任，这个开关只读。',
+    en: 'Your own providers are trusted by default; this switch is read-only.',
+  },
+  'md.up_trust_on_hint': {
+    zh: '打开：把 {host} 加入信任白名单，它在公共池里上架的型号从此可以调用。',
+    en: 'On: trust {host}, so the models it lists in the pool can be called.',
+  },
+  'md.up_trust_off_hint': {
+    zh: '关闭：把 {host} 移出信任白名单，公共池里它的上游不再参与选址。',
+    en: 'Off: untrust {host}, so its pooled providers stop being selected.',
+  },
+  'md.up_trust_failed': { zh: '信任开关没有生效', en: 'The trust switch did not take effect' },
   'md.pull': { zh: '拉取', en: 'Pull' },
   'md.scope_mine': { zh: '自有', en: 'Yours' },
   'md.pool': { zh: '公共池', en: 'Pool' },
