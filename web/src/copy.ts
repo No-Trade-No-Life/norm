@@ -593,6 +593,14 @@ export const COPY = {
   'mp.unit_second': { zh: '秒', en: 'second' },
   'mp.unit_character': { zh: '字符', en: 'character' },
   'mp.official_missing': { zh: '模型资料未收录', en: 'Not in the model catalog' },
+  'mp.search_call': {
+    zh: '搜索型号：按成功调用 {price} / 次结算，倍率作用在这个价上',
+    en: 'Search model: charged per successful call ({price}); the rate applies to that price',
+  },
+  'mp.search_tokens': {
+    zh: '搜索型号：按上游报的 token 与通用价目表结算，倍率作用在这个价上',
+    en: 'Search model: charged by the tokens the upstream reports, at the general price table; the rate applies to that price',
+  },
   'mp.official_source': { zh: '来源', en: 'Source' },
   'mp.upstream_modalities': { zh: '上游模态', en: 'Upstream modalities' },
   'mp.list_action': { zh: '上架', en: 'List publicly' },

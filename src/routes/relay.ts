@@ -33,6 +33,7 @@ import { HttpError, fail } from '../http';
 import { nowSeconds, uuidv7 } from '../ids';
 import { logError } from '../log';
 import { isModelNotServed } from '../models';
+import { isSearchModel } from '../search';
 import { quote, ZERO_AUDIO_USAGE, listingAnchor } from '../pricing';
 import { providerCredential } from '../credentials';
 import { forgetAffinity, resolveProvider, type ProviderChoice } from '../store';
@@ -178,6 +179,11 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
   }
 
   const model = entry.model ?? (typeof raw.model === 'string' ? raw.model : '');
+  // 搜索是一种型号，但不在这条路上：它有自己的一次调用（`POST /v1/web-search`）。
+  // 按聊天调它只会把 `deepseek-search` 当一个聊天型号发给上游，换来一句不相关的 400。
+  if (isSearchModel(model)) {
+    fail(400, 'model_is_search', `${model} 是搜索型号：走 POST /v1/web-search，别按聊天调它`);
+  }
   const stream = entry.stream ?? raw.stream === true;
   // 客户端有没有要求用量：OpenAI 兼容的流默认**不**回 usage，要它得显式 include_usage。
   const wantsUsage = obj(raw.stream_options).include_usage === true;

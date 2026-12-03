@@ -4,7 +4,15 @@ import { HttpError } from '../src/http';
 import { quote } from '../src/pricing';
 import { protocolFor } from '../src/protocols';
 import type { Protocol } from '../src/protocols';
-import { readSearchAsk, searchCodecForProtocol, searchDialectFor } from '../src/search';
+import {
+  isSearchModel,
+  readSearchAsk,
+  searchCodecForProtocol,
+  searchDialectForModel,
+  searchModelFor,
+  searchModelOf,
+  type SearchModel,
+} from '../src/search';
 
 /** 按上游协议取编解码：null 在这里是测试里的一份错声明，直接炸掉。 */
 const codecOf = (protocol: Protocol) => {
@@ -43,28 +51,55 @@ async function asyncRejection(run: () => Promise<unknown>) {
   throw new Error('这一步本应失败，却成功了');
 }
 
+/** 旧写法（`source`）读一遍：它必须与 `model` 落到同一个型号上，这条路径不能悄悄漂移。 */
 const ask = (body: Record<string, unknown>, source: 'deepseek' | 'openai' = 'deepseek') =>
   readSearchAsk(JSON.stringify({ source, ...body }));
 
-describe('下游只选搜索协议，不选模型', () => {
-  it('source 说 deepseek 还是 openai，query 是公共的那一句', () => {
-    expect(ask({ query: ' rust 1.93 ' })).toEqual({
+/** 正写法：型号就是搜索型号。 */
+const askModel = (body: Record<string, unknown>, model: SearchModel = 'deepseek-search') =>
+  readSearchAsk(JSON.stringify({ model, ...body }));
+
+describe('搜索是一种型号：下游按型号调用，旧写法 source 落回同一个型号', () => {
+  it('model 说 deepseek-search 还是 openai-search，query 是公共的那一句', () => {
+    expect(askModel({ query: ' rust 1.93 ' })).toEqual({
+      model: 'deepseek-search',
       protocol: 'deepseek',
       query: 'rust 1.93',
       params: {},
     });
-    expect(ask({ query: 'rust', search_context_size: 'high' }, 'openai')).toEqual({
+    expect(askModel({ query: 'rust', search_context_size: 'high' }, 'openai-search')).toEqual({
+      model: 'openai-search',
       protocol: 'openai',
       query: 'rust',
       params: { search_context_size: 'high' },
     });
   });
 
-  it('没有 source、或 source 写了别的（比如一个模型名），直接说清这两条协议', () => {
-    const missing = rejection(() => readSearchAsk(JSON.stringify({ query: 'rust' })));
-    expect(missing).toMatchObject({ status: 400, code: 'source_invalid' });
-    expect(missing.message).toContain('deepseek 或 openai');
+  it('旧写法 source（deepseek / openai）落到同一个型号上', () => {
+    expect(ask({ query: 'rust' })).toMatchObject({ model: 'deepseek-search', protocol: 'deepseek' });
+    expect(ask({ query: 'rust' }, 'openai')).toMatchObject({
+      model: 'openai-search',
+      protocol: 'openai',
+    });
+  });
 
+  it('两个都写又对不上，就是两次自相矛盾的声明', () => {
+    const conflict = rejection(() =>
+      readSearchAsk(JSON.stringify({ model: 'openai-search', source: 'deepseek', query: 'rust' })),
+    );
+    expect(conflict).toMatchObject({ status: 400, code: 'source_conflict' });
+  });
+
+  it('没有型号、或型号不是这两个，直接说清有哪些', () => {
+    const missing = rejection(() => readSearchAsk(JSON.stringify({ query: 'rust' })));
+    expect(missing).toMatchObject({ status: 400, code: 'model_required' });
+    expect(missing.message).toContain('deepseek-search');
+
+    const bogus = rejection(() => readSearchAsk(JSON.stringify({ model: 'deepseek-chat', query: 'rust' })));
+    expect(bogus).toMatchObject({ status: 400, code: 'model_invalid' });
+  });
+
+  it('source 写了模型名或别的东西，也说得清旧写法收什么', () => {
     const asModel = rejection(() => ask({ query: 'rust' }, 'deepseek-chat' as never));
     expect(asModel).toMatchObject({ status: 400, code: 'source_invalid' });
   });
@@ -294,9 +329,19 @@ describe('方言挂在协议上，不挂在模型上', () => {
     expect(protocolFor('openai-oauth').search).toBe('openai-search');
   });
 
-  it('下游选的 source 落到方言上，路由不必认识任何一家搜索引擎', () => {
-    expect(searchDialectFor('deepseek')).toBe('deepseek-search');
-    expect(searchDialectFor('openai')).toBe('openai-search');
+  it('下游的型号落到方言上，路由不必认识任何一家搜索引擎', () => {
+    expect(searchDialectForModel('deepseek-search')).toBe('deepseek-search');
+    expect(searchDialectForModel('openai-search')).toBe('openai-search');
+  });
+
+  it('每条会搜索的协议都说得出自己的搜索型号，别的协议一个都没有', () => {
+    expect(searchModelFor('deepseek')).toBe('deepseek-search');
+    expect(searchModelFor('openai-search')).toBe('openai-search');
+    expect(searchModelFor('openai-oauth')).toBe('openai-search');
+    expect(searchModelFor('openai-responses')).toBeNull();
+    expect(isSearchModel('deepseek-search')).toBe(true);
+    expect(isSearchModel('deepseek-chat')).toBe(false);
+    expect(searchModelOf('openai')).toBe('openai-search');
   });
 
   it('同一条方言可以有不止一条上游：编解码按**协议**取，不是按方言名取', () => {

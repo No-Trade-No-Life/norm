@@ -7,7 +7,10 @@
  * 等于让一个模型去替一次确定的 API 调用做决定：多一次推理、多一份不确定性，而且同一次搜索
  * 还要按 token 再付一遍钱。
  *
- * 下游只选**搜索协议**，不选模型：`source` 说 `deepseek` 还是 `openai`。两条协议的区别在
+ * 搜索在 Norm 里是一种**型号**（`deepseek-search` / `openai-search`）：与聊天型号同一张
+ * 清单、同一道选址、同一条上架。谁能不能调它、按什么价成交，都写在型号那一行上，而不是
+ * 写在「这条上游公不公开」上。旧写法 `source`（`deepseek` / `openai`）仍然收——它本来
+ * 就在说「哪条搜索协议」，而协议与型号一对一，两种写法落同一个型号。两条方言的区别在
  * 上游怎么把搜索做出来，而不在「用哪个型号」——
  *
  *   deepseek-search  DeepSeek 的 Search API：搜索引擎直连，没有模型，按成功的调用计费。
@@ -30,9 +33,19 @@ import { DEEPSEEK_SEARCH_CALL_NANOS } from './deepseek';
 import { HOST_MODELS } from './hosts';
 import { fail } from './http';
 import { quote, type Usage } from './pricing';
-import type { Protocol } from './protocols';
+import { protocolFor, type Protocol } from './protocols';
 
-/** 下游能选的搜索协议。 */
+/** 搜索在 Norm 里是一种**型号**：名字就是上游方言名，与聊天型号同一张清单、同一条上架。 */
+export type SearchModel = 'deepseek-search' | 'openai-search';
+
+/** 全部搜索型号，按文档顺序。 */
+export const SEARCH_MODELS: readonly SearchModel[] = ['deepseek-search', 'openai-search'];
+
+/** `true` = 这个名字是搜索型号，不是聊天型号。 */
+export const isSearchModel = (value: string): value is SearchModel =>
+  (SEARCH_MODELS as readonly string[]).includes(value);
+
+/** 下游能选的搜索协议（旧写法 `source` 的取值）。它由型号推出，不再是请求里的主字段。 */
 export type SearchProtocol = 'deepseek' | 'openai';
 
 /** 全部搜索协议，按文档顺序。 */
@@ -44,16 +57,50 @@ const isSearchProtocol = (value: string): value is SearchProtocol =>
 /** 上游说哪一种搜索方言。 */
 export type SearchDialect = 'deepseek-search' | 'openai-search';
 
+/** 型号 → 下游的搜索协议：`deepseek-search` 说成 `deepseek`，`openai-search` 说成 `openai`。 */
+const PROTOCOL_OF_MODEL: Record<SearchModel, SearchProtocol> = {
+  'deepseek-search': 'deepseek',
+  'openai-search': 'openai',
+};
+
+/** 型号 → 下游的搜索协议（回应里的 `source` 与它同一个值）。 */
+export function searchProtocolOf(model: SearchModel): SearchProtocol {
+  return PROTOCOL_OF_MODEL[model];
+}
+
 /**
- * 下游的一次搜索：选哪条**协议**、问什么，其余参数是那条协议自己的语言。
+ * 型号 → 上游方言。两者同名，但不合并：型号是**下游挑的东西**，方言是**上游说的话**，
+ * 换一条上游照样是同一个型号。
+ */
+export function searchDialectOf(model: SearchModel): SearchDialect {
+  return model;
+}
+
+/**
+ * 一条上游协议自带的搜索型号：`null` = 这条协议不会搜索。
  *
- * 没有 `model` 这个字段，也不该有：搜索不挑型号——`deepseek-search` 根本不跑模型，
- * `openai-search` 的宿主模型由上游部署时定下。调用方能选的是「走哪条搜索协议」。
+ * 事实只有一份，仍是协议自己的 `search`（见 `PROTOCOLS`）：这里只是把那条方言名当成
+ * **型号名**说出来。搜索之所以能「做成一种型号」，靠的就是这个名字本来就是下游看得懂的
+ * 那一个，不必另起一套命名。
+ */
+export function searchModelFor(protocol: Protocol): SearchModel | null {
+  const dialect = protocolFor(protocol).search;
+  return dialect === undefined ? null : dialect;
+}
+
+/**
+ * 下游的一次搜索：选哪个**型号**、问什么，其余参数是那条协议自己的语言。
+ *
+ * `deepseek-search` 根本不跑宿主模型，`openai-search` 的宿主模型由上游部署时定下——但这两件事
+ * 都不影响「这是一次按型号的调用」：型号说的是**这次要哪种搜索能力**，宿主是谁由上游决定。
  */
 export type SearchAsk = {
+  /** 这一次搜索的型号（`deepseek-search` / `openai-search`）。 */
+  model: SearchModel;
+  /** 下游的搜索协议，由型号推出——回应里的 `source` 仍然是它。 */
   protocol: SearchProtocol;
   query: string;
-  /** `source` 与 `query` 之外的参数，交给方言去解释（每一条只认自己的那几种）。 */
+  /** `model` / `source` / `query` 之外的参数，交给方言去解释（每一条只认自己的那几种）。 */
   params: Record<string, unknown>;
 };
 
@@ -113,25 +160,62 @@ export function readSearchAsk(raw: string): SearchAsk {
   const body = recordOf(parsed);
   if (body === null) fail(400, 'body_invalid', '搜索请求必须是一个 JSON 对象');
 
-  const source = typeof body.source === 'string' ? body.source.trim() : '';
-  if (!isSearchProtocol(source)) {
-    fail(400, 'source_invalid', `source 必须是 ${SEARCH_PROTOCOLS.join(' 或 ')}：这两条是搜索协议，不是模型`);
-  }
+  const model = readSearchModel(body);
 
   const query = typeof body.query === 'string' ? body.query.trim() : '';
   if (query === '') fail(400, 'query_required', '搜索请求缺少 query（一个非空字符串）');
 
   const params: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(body)) {
-    if (key === 'source' || key === 'query') continue;
+    if (key === 'model' || key === 'source' || key === 'query') continue;
     params[key] = value;
   }
-  return { protocol: source, query, params };
+  return { model, protocol: searchProtocolOf(model), query, params };
 }
 
-/** 下游选的搜索协议 → 上游的方言名（选址按它筛）。 */
-export function searchDialectFor(protocol: SearchProtocol): SearchDialect {
-  return SEARCH_PROTOCOLS_TO_DIALECT[protocol];
+/**
+ * 读这次搜索要哪个型号。
+ *
+ * `model` 是正写法；`source` 留着，是这条端点早先的写法：它本来就在说「哪条搜索协议」，
+ * 而协议与型号一对一，所以两种写法落到同一个型号上，不是两件事。两个都写又对不上，就是
+ * 两次自相矛盾的声明——拒掉，别替调用方挑一个。
+ */
+function readSearchModel(body: Record<string, unknown>): SearchModel {
+  const rawModel = typeof body.model === 'string' ? body.model.trim() : '';
+  const rawSource = typeof body.source === 'string' ? body.source.trim() : '';
+  if (rawSource !== '' && !isSearchProtocol(rawSource)) {
+    fail(
+      400,
+      'source_invalid',
+      `source 是旧写法，只能是 ${SEARCH_PROTOCOLS.join(' 或 ')}；正写法是 model：${SEARCH_MODELS.join(' / ')}`,
+    );
+  }
+  if (rawModel === '' && rawSource === '') {
+    fail(400, 'model_required', `搜索请求要给出 model：${SEARCH_MODELS.join(' / ')}`);
+  }
+  let model: SearchModel;
+  if (rawModel !== '') {
+    if (!isSearchModel(rawModel)) {
+      fail(400, 'model_invalid', `model 只能是 ${SEARCH_MODELS.join(' 或 ')}：这两个之外没有别的搜索型号`);
+    }
+    model = rawModel;
+  } else {
+    model = SEARCH_MODELS[SEARCH_PROTOCOLS.indexOf(rawSource as SearchProtocol)];
+  }
+  if (rawSource !== '' && searchProtocolOf(model) !== rawSource) {
+    fail(400, 'source_conflict', `model ${model} 与 source ${rawSource} 说的不是同一条搜索：只留一个`);
+  }
+  return model;
+}
+
+/** 型号 → 上游方言（选址按它筛）。 */
+export function searchDialectForModel(model: SearchModel): SearchDialect {
+  return searchDialectOf(model);
+}
+
+/** 下游的搜索协议 → 型号。回应只带 `source` 时，用它把话说回型号。 */
+export function searchModelOf(protocol: SearchProtocol): SearchModel {
+  return SEARCH_MODELS[SEARCH_PROTOCOLS.indexOf(protocol)];
 }
 
 /**
@@ -212,7 +296,8 @@ const OPENAI_PARAMS = ['search_context_size', 'filters', 'user_location'];
  *
  * 请求参数是 OpenAI 的三个：`search_context_size`（搜多深）、`filters.allowed_domains`
  * （来源域名）、`user_location`（人在哪）。宿主模型由那条上游部署时定下（OpenAI LB 的
- * `web_search_host_model`），这里既不传也不认——调用方选的是搜索协议，不是型号。
+ * `web_search_host_model`），这里既不传也不认——调用方选的是 `openai-search` 这个型号，
+ * 宿主是谁是上游的部署事实。
  *
  * 计价按上游报的 **token**：一次搜索在那边就是一次模型回合，Norm 看不到那条上游用的是哪个
  * 宿主模型，所以按通用价目表折价（`pricing.ts` 的 `DEFAULT_RATES`）——这是这条方言唯一
@@ -430,10 +515,6 @@ const SEARCH_CODECS: Partial<Record<Protocol, SearchCodec>> = {
   'openai-oauth': OPENAI_OAUTH_SEARCH,
 };
 
-const SEARCH_PROTOCOLS_TO_DIALECT: Record<SearchProtocol, SearchDialect> = {
-  deepseek: 'deepseek-search',
-  openai: 'openai-search',
-};
 
 // ─────────────────────────── 共用的小工具 ───────────────────────────
 

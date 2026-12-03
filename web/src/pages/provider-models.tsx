@@ -9,7 +9,7 @@ import { Button } from '../components/ui/button';
 import { Checkbox } from '../components/ui/checkbox';
 import { Input } from '../components/ui/input';
 import { useI18n } from '../i18n';
-import { providerName, safeHost, when } from '../lib/format';
+import { providerName, safeHost, usd, when } from '../lib/format';
 import { protocolLabel } from '../lib/labels';
 import {
   useAddProviderModel,
@@ -388,7 +388,13 @@ export function ProviderModelsPage() {
                           {row.model}
                         </div>
                         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-muted-foreground">
-                          {row.official === null ? (
+                          {row.search !== null ? (
+                            <span>
+                              {row.search.priced_by === 'call'
+                                ? t('mp.search_call', { price: usd(row.search.call_nanos) })
+                                : t('mp.search_tokens')}
+                            </span>
+                          ) : row.official === null ? (
                             <span>{t('mp.official_missing')}</span>
                           ) : (
                             <>

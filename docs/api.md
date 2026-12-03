@@ -637,33 +637,40 @@ curl https://norm.ntnl.io/v1/images/generations \
 ## 联网搜索（只认 Bearer 消费者密钥）
 
 搜索是一条**独立端点**，不是 `/v1/responses` 上的 `tools`：它一次请求一次应答，没有 tool
-循环。下游只选**搜索协议**（`source`），不选模型——搜索不挑型号：`deepseek` 那条根本不跑
-模型，`openai` 那条的宿主模型由上游部署时定下。
+循环。**搜索在 Norm 里是一种型号**（`deepseek-search` / `openai-search`）：与聊天型号同一张
+清单（`provider_models`）、同一道选址、同一条上架——谁能调它、按什么价成交，都写在那一行上。
+`source` 是旧写法，仍收：它说的就是这两条搜索协议，与型号一对一。
 
 ```bash
 curl https://norm.ntnl.io/v1/web-search \
   -H "Authorization: Bearer sk-norm-…" \
   -H "Content-Type: application/json" \
-  -d '{"source":"deepseek","query":"rust 1.93 release notes","max_results":5}'
+  -d '{"model":"deepseek-search","query":"rust 1.93 release notes","max_results":5}'
 
 # → 200 {"created":1780000000,
+#        "model":"deepseek-search",
 #        "source":"deepseek",
 #        "sources":[{"url":"https://…","title":"…","snippet":"…","published_at":"…"}],
 #        "cost_usd_nanos":754000,
 #        "norm":{…}}
 ```
 
-**两条协议**：
+**两个型号**：
 
-| `source` | 上游 | 这条协议认的参数 | 计价 |
-|---|---|---|---|
-| `deepseek` | DeepSeek Search API（`/v1/tools/search`） | `max_results`、`need_content`、`allowed_domains`、`blocked_domains` | 按成功的调用：一次 `750,000` 纳美元 |
-| `openai` | 一条把宿主模型 + `web_search` 工具包成搜索信封的上游（`openai-search` 协议），或一条 ChatGPT 订阅（`openai-oauth`，由 Norm 自己包同样的工具） | `search_context_size`、`filters`、`user_location` | 按上游报的 token，通用价目表折价 |
+| `model` | 旧写法 `source` | 上游 | 这个型号认的参数 | 计价 |
+|---|---|---|---|---|
+| `deepseek-search` | `deepseek` | DeepSeek Search API（`/v1/tools/search`） | `max_results`、`need_content`、`allowed_domains`、`blocked_domains` | 按成功的调用：一次 `750,000` 纳美元 |
+| `openai-search` | `openai` | 一条把宿主模型 + `web_search` 工具包成搜索信封的上游（`openai-search` 协议），或一条 ChatGPT 订阅（`openai-oauth`，由 Norm 自己包同样的工具） | `search_context_size`、`filters`、`user_location` | 按上游报的 token，通用价目表折价 |
 
 | 公共字段 | 说明 |
 |---|---|
-| `source` | 必填，`deepseek` 或 `openai`；写别的（比如一个模型名）回 `400 source_invalid` |
-| `query` | 必填，非空字符串；`deepseek` 那条带上域名过滤之后不超过 128 个字符 |
+| `model` | 必填，`deepseek-search` 或 `openai-search`；写别的回 `400 model_invalid` |
+| `source` | 旧写法，`deepseek` 或 `openai`（= 两个型号各自的搜索协议）。只写它也行；与 `model` 同时写又对不上回 `400 source_conflict` |
+| `query` | 必填，非空字符串；`deepseek-search` 带上域名过滤之后不超过 128 个字符 |
+
+两个都不写回 `400 model_required`。搜索型号是**协议自带**的：一条上游会不会搜索由它的协议
+决定，建上游时那一行就已经在清单里了（手加这个型号名回 `400 model_is_search`，按聊天调它
+回 `400 model_is_search`——它有自己的入口）。
 
 `deepseek` 的参数：`max_results` 1–50（缺省 8，上游管它叫 `count`）、`need_content`（缺省
 false）、`allowed_domains` / `blocked_domains`（裸域名数组、互斥，转发前折成 `site:` /
@@ -681,11 +688,15 @@ false）、`allowed_domains` / `blocked_domains`（裸域名数组、互斥，�
 `published_at` / `site_name` / `authority` / `rerank_score`）上游给什么带什么；没有 `url` 的
 条目直接丢掉。信封两条协议同一个形状。
 
-**计费**：`deepseek` 按成功的调用（外部价目每 1,000 次 0.75 美元，即一次 `750,000` 纳美元）；
-`openai` 按上游报的 token 折价（宿主模型是那条上游的部署设置，Norm 看不到型号）。失败、
-超时与「一条结果都没有」的那次都不收 Token 费，只收 Gas（`X-Norm-Gas-Fee-Nanos`）。调用
-自有上游时按真价记成**自转自**（`token_self_nanos`，余额只减 Gas），不记 0——与文本、音频
-同一口径。
+**计费**：`deepseek-search` 按成功的调用（外部价目每 1,000 次 0.75 美元，即一次 `750,000`
+纳美元）；`openai-search` 按上游报的 token 折价（宿主模型是那条上游的部署设置，Norm 看不到
+型号）。失败、超时与「一条结果都没有」的那次都不收 Token 费，只收 Gas
+（`X-Norm-Gas-Fee-Nanos`）。调用自有上游时按真价记成**自转自**（`token_self_nanos`，余额只减
+Gas），不记 0——与文本、音频同一口径。
+
+上架了那一行就是另一件事：成交价 = **挂牌倍率 × 上面这个报价 / 10000**（与聊天型号「倍率 ×
+官方价」同一条规矩，上限 10000 = 不打折）。锚点在方言自己的报价里（`src/search.ts` 与
+`GET /api/v1/pricing`），所以搜索型号不需要 `catalog/models.json` 里有条目也能上架。
 
 ## 模型清单（只认 Bearer 消费者密钥）
 
