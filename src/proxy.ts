@@ -62,6 +62,28 @@ export function proxyHintOf(raw: string): string {
     : `${scheme}://***@${target.host}:${target.port}`;
 }
 
+/**
+ * 隧道的 CONNECT 目标：**URL 里写着的端口**优先，没写才按协议取默认（https 443 / http 80）。
+ *
+ * 只交主机名是不行的：`:41443` 这种非默认端口会被隧道悄悄连到 443，握手到的是同一台机器上
+ * 的另一套服务。现场表现还不是「端口没对上」，而是 subtls 在隧道里拿到一张链不到公共根的
+ * 证书（那台机器 443 上挂的是 CloudFlare Origin CA 的证书），报一句
+ * 「Ran out of certificates without reaching a trusted root」——一句和端口毫无关系的错。
+ */
+export function connectTargetOf(url: string | URL): { host: string; port: number } | null {
+  let target: URL;
+  try {
+    target = typeof url === 'string' ? new URL(url) : url;
+  } catch {
+    return null;
+  }
+  if (target.hostname === '') return null;
+  if (target.port !== '') return { host: target.hostname, port: Number(target.port) };
+  if (target.protocol === 'https:') return { host: target.hostname, port: 443 };
+  if (target.protocol === 'http:') return { host: target.hostname, port: 80 };
+  return null;
+}
+
 /** 隧道那一层的读写：只有这两个动词，够 HTTP/1.1 用了。 */
 export type Tunnel = {
   read: () => Promise<Uint8Array | undefined>;
