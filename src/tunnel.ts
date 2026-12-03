@@ -10,7 +10,7 @@ import { LazyReadFunctionReadQueue, startTls } from 'subtls';
 import { CA_ROOTS } from './ca-roots';
 import type { Env } from './env';
 import { unsealProviderKey } from './seal';
-import { indexOfHeadEnd, parseProxyUrl, readResponse, type ProxyTarget, type Tunnel } from './proxy';
+import { connectTargetOf, indexOfHeadEnd, parseProxyUrl, readResponse, type ProxyTarget, type Tunnel } from './proxy';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('latin1');
@@ -80,13 +80,13 @@ function chainedSink(sink: { write: (data: Uint8Array) => Promise<unknown> }) {
   };
 }
 
-async function openTunnel(proxy: ProxyTarget, host: string): Promise<Tunnel> {
+async function openTunnel(proxy: ProxyTarget, target: { host: string; port: number }): Promise<Tunnel> {
   const transport = await proxyTransport(proxy);
   await transport.write(
     encoder.encode(
       [
-        `CONNECT ${host}:443 HTTP/1.1`,
-        `Host: ${host}:443`,
+        `CONNECT ${target.host}:${target.port} HTTP/1.1`,
+        `Host: ${target.host}:${target.port}`,
         ...(proxy.authorization === '' ? [] : [`Proxy-Authorization: ${proxy.authorization}`]),
         '',
         '',
@@ -130,7 +130,7 @@ async function openTunnel(proxy: ProxyTarget, host: string): Promise<Tunnel> {
     return transport.read();
   });
   const sink = chainedSink({ write: (bytes) => transport.write(bytes) });
-  const tls = await startTls(host, CA_ROOTS, queue.read.bind(queue), (data) => sink.enqueue(data));
+  const tls = await startTls(target.host, CA_ROOTS, queue.read.bind(queue), (data) => sink.enqueue(data));
   return { read: () => tls.read(), write: (data) => sink.writeThrough(tls, data) };
 }
 
@@ -187,7 +187,10 @@ export async function fetchViaProxy({
   init: { method: string; headers: Record<string, string>; body?: BodyInit };
 }): Promise<Response> {
   const target = new URL(url);
-  const tunnel = await openTunnel(proxy, target.hostname);
+  const connectTarget = connectTargetOf(target);
+  // INVARIANT: `url` 是 `protocolUrlFor` 从 base_url 拼出来的；读不出目标说明库里的地址已经坏了。
+  if (connectTarget === null) throw new Error(`隧道目标读不出来：${url}`);
+  const tunnel = await openTunnel(proxy, connectTarget);
 
   const body = (await bodyBytes(init.body)) ?? null;
   const lines = [

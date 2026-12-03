@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createByteSource, chunkedBody, parseProxyUrl, proxyHintOf, untilEnd } from '../src/proxy';
+import { connectTargetOf, createByteSource, chunkedBody, parseProxyUrl, proxyHintOf, untilEnd } from '../src/proxy';
 
 const encoder = new TextEncoder();
 
@@ -47,6 +47,26 @@ describe('parseProxyUrl', () => {
     expect(parseProxyUrl('')).toBeNull();
     expect(parseProxyUrl('proxy.example.com:8888')).toBeNull();
     expect(parseProxyUrl('socks5://proxy.example.com:1080')).toBeNull();
+  });
+});
+
+describe('connectTargetOf', () => {
+  it('URL 上写了端口就照它的来：非默认端口不能被悄悄换成 443', () => {
+    expect(connectTargetOf('https://copilot.moumou.moe:41443/v1/responses')).toEqual({
+      host: 'copilot.moumou.moe',
+      port: 41443,
+    });
+  });
+
+  it('没写端口才按协议取默认', () => {
+    expect(connectTargetOf('https://api.openai.com/v1')).toEqual({ host: 'api.openai.com', port: 443 });
+    expect(connectTargetOf('http://example.com/v1')).toEqual({ host: 'example.com', port: 80 });
+    expect(connectTargetOf('http://127.0.0.1:8787/v1')).toEqual({ host: '127.0.0.1', port: 8787 });
+  });
+
+  it('读不出目标就不猜', () => {
+    expect(connectTargetOf('不是地址')).toBeNull();
+    expect(connectTargetOf('ftp://example.com/x')).toBeNull();
   });
 });
 
