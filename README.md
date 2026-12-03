@@ -58,7 +58,7 @@ Norm 不做黑盒转售，也不把上游与下游隔绝在平台定价背后。
    ```text
    正式费用 = price_rate_bps × official_price / 10000    （按 token、按秒、按字符同一个公式）
    ```
-   有官方指导价（按 token、按秒或按字符）的型号才允许公开上架；按秒 / 按字符计费的型号倍率乘在单位价上（转写按音频秒数）；每笔请求的成交倍率写入账本，双方均可逐笔复核；未上架型号仍仅归提供方本人使用。
+   有可核对锚点的型号才允许公开上架：官方指导价（按 token、按秒或按字符），或搜索型号自带的报价（按成功调用一口价 / 按上游报的 token）；按秒 / 按字符计费的型号倍率乘在单位价上（转写按音频秒数）；每笔请求的成交倍率写入账本，双方均可逐笔复核；未上架型号仍仅归提供方本人使用。
 3. **买家个人信任主机白名单（只管调用，不管看见）**：全站上游主机聚合视图公开在 `GET /api/v1/base-urls`，模型总表（`GET /api/v1/models`）按全站公开片与个人片返回，新账户未配白名单也能先浏览全站可交易模型。用户通过 `/api/v1/trusted-hosts` 维护精确主机名白名单（例如 `api.openai.com`）：自有上游默认受信任，他人公开上架或公共池中的上游只有在主机名命中买家白名单时才允许被实际调用。
 4. **选址顺序与点对点结算**：
    - **按模型与白名单筛选**：根据 `provider_models` 排除已拉取清单但不含该型号的上游（尚未拉取清单的保留）；全站无上游提供返回 `404 model_not_served`，全站有上游提供但主机均未加入白名单且名下无自有上游时返回 `403 model_untrusted`（指名需加白名单的主机）。若上游仍回 `400`/`404` 称无该型号，自动清除错误快照与亲和并换候选重试一次。
@@ -131,7 +131,7 @@ Norm 将「线缆方言」与「上游厂商契约」拆为两层，避免成对
 | **图像生成与编辑** | `POST /v1/images/generations`<br/>`POST /v1/models/{model}:generateContent` | `openai-oauth`（将图像请求转为 Responses 的 `image_generation` 工具调用并返回图片）与 `google-gemini`（支持文生图及最多 4 张参考图编辑），一次往返、不落库 |
 | **语音转写（ASR）** | `POST /v1/audio/transcriptions` | `openai-audio`（兼容直通）、`qwen`（走 Qwen 原生多模态接口）、`openai-oauth`（走桌面端 `/backend-api/transcribe`）；按秒计价，价目表未收录型号直接拒单 |
 | **语音合成（TTS）** | `POST /v1/audio/speech` | `openai-audio`、`qwen`；返回 WAV 字节流，账单通过响应头返回；按字符或 token 计价，不猜单位 |
-| **联网搜索** | `POST /v1/web-search` | 独立端点，调用方选搜索协议 `source`（`deepseek` 直连搜索引擎按次计费；`openai` 由上游宿主模型 + `web_search` 按 token 计费），统一返回 `sources[]` |
+| **联网搜索** | `POST /v1/web-search` | 独立端点，**搜索是一种型号**：`deepseek-search`（直连搜索引擎，按次计费）与 `openai-search`（上游宿主模型 + `web_search`，按 token 计费），与聊天型号同一张清单、同一条上架；旧写法 `source` 仍收。统一返回 `sources[]` |
 
 ```bash
 # 图像生成

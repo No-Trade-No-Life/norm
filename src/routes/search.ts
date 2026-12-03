@@ -17,10 +17,10 @@ import { HttpError, fail } from '../http';
 import { uuidv7 } from '../ids';
 import { logError } from '../log';
 import { isModelNotServed } from '../models';
-import { ZERO_AUDIO_USAGE } from '../pricing';
+import { applyBps, ZERO_AUDIO_USAGE } from '../pricing';
 import { protocolFor } from '../protocols';
 import { affinityKeyOf } from '../routing';
-import { readSearchAsk, searchCodecForProtocol, searchDialectFor, type SearchAnswer } from '../search';
+import { readSearchAsk, searchCodecForProtocol, searchDialectForModel, type SearchAnswer } from '../search';
 import { resolveProvider } from '../store';
 import { failureHeaders, receiptHeaders, recordFailure, settleBill, type Accounting } from './billing';
 
@@ -53,11 +53,11 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
 
   // 解析在任何记账之前：坏请求 0 次 D1 写、0 次上游请求、0 笔记账。
   const ask = readSearchAsk(await c.req.text());
-  // 下游选的是**搜索协议**（deepseek / openai），不是模型：两条协议的区别在上游怎么把搜索
-  // 做出来（直连搜索引擎，或把宿主模型 + `web_search` 工具包成同一条信封），而不在型号。
-  // 协议只决定「要哪条方言」；具体跟谁说、怎么说，要等选出上游之后按**协议**取编解码
-  // （`openai-search` 这条方言有两条上游：做好信封的服务，与 Norm 自己包工具的订阅）。
-  const dialect = searchDialectFor(ask.protocol);
+  // 下游选的是**型号**（`deepseek-search` / `openai-search`）：搜索在 Norm 里就是一种型号，
+  // 与聊天型号同一张清单、同一道选址、同一条上架。型号决定「要哪条方言」；具体跟谁说、
+  // 怎么说，要等选出上游之后按**协议**取编解码（`openai-search` 这条方言有两条上游：
+  // 做好信封的服务，与 Norm 自己包工具的订阅）。
+  const dialect = searchDialectForModel(ask.model);
 
   const requestId = uuidv7();
   const startedAt = Date.now();
@@ -81,6 +81,8 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
   // 走哪条上游是 Norm 自己的决定：会搜索是前提，自己的上游优先、公共池兜底。
   const choice = await resolveProvider(c.env, address, affinityKeyOf(c.req.raw.headers), {
     origin: new URL(c.req.url).origin,
+    // 型号进选址：别人的上游要接这一单，它的这一行必须标了公开——与聊天型号同一条门。
+    model: ask.model,
     search: dialect,
     gas,
     pendingRequiredNanos: pendingTouch + GAS_SETTLE_NANOS,
@@ -92,7 +94,7 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
   // 选址按方言筛过，这里再按协议取编解码：取不到、或它说的不是同一条方言，就是一份与
   // 选址规则不一致的协议声明——当场说清，别拿着别的方言的请求体打出去。
   if (codec === null || codec.dialect !== dialect) {
-    fail(404, 'search_not_served', `${provider.protocol} 不做 ${ask.protocol} 这条搜索协议`);
+    fail(404, 'search_not_served', `${provider.protocol} 不做 ${ask.model} 这个搜索型号`);
   }
 
   // 闸门 B（发往上游前预算检查）：余额要够覆盖「记一笔消费者 + 跨用户转账 + 结算」这几次写库。
@@ -146,13 +148,12 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
     startedAt,
     gas,
     host: hostOf(provider.base_url),
-    // 搜索不跑模型：这一列在这条路上留空，路径（`/v1/web-search`）已经说清了这是什么调用。
-    // 拿一个型号名填进去，只会让「这个模型花了多少钱」这个问题多出一条假答案。
-    model: '',
+    // 搜索型号也是一种型号：这一列记的是它，于是「这个型号花了多少钱」在账本里有真答案。
+    model: ask.model,
     // 搜索按次计价，不分时：档位是文本协议的事（DeepSeek 的高峰 / 低谷）。
     rate: null,
-    // 图像 / 搜索不按 token 计价：公开倍率只作用于按 token 的聊天型号。
-    listingRateBps: null,
+    // 搜索按次或按上游报的 token 计价；上架了那一行，成交价就按挂牌倍率折一次（见下方结算）。
+    listingRateBps: choice.listingRateBps,
     telemetry,
   };
 
@@ -251,10 +252,13 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
   // 自有上游也按真价记（自转自，余额只减 Gas）：报价由方言自己算——直连搜索按次
   // （一次 750,000 纳美元），宿主模型那条按上游报的 token。折成 0 会让账本说不出这次
   // 搜索实际值多少钱（`billing.ts` 与 `store.settle` 的同一句话）。
+  // 挂牌倍率作用在这一笔报价上：按次（750,000 纳美元）或按上游报的 token 算出来的那个数，
+  // 与聊天型号「倍率 × 官方价」是同一条规矩——卖家只能打折，不能加价。
+  const quoted = codec.quote(answer);
   const meta = await settleBill(accounting, {
     status: 'ok',
     statusCode: upstreamStatus,
-    tokenNanos: codec.quote(answer),
+    tokenNanos: choice.listingRateBps === null ? quoted : applyBps(quoted, choice.listingRateBps),
     usage: answer.usage,
     audio: ZERO_AUDIO_USAGE,
   });
@@ -264,6 +268,8 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
   return c.json(
     {
       created: Math.floor(startedAt / 1000),
+      // `model` 是正写法，`source` 留着：调用方早先按协议说话，两者一对一无损映射。
+      model: ask.model,
       source: ask.protocol,
       sources: answer.sources,
       cost_usd_nanos: meta.fee_nanos,

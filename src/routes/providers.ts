@@ -10,11 +10,14 @@ import { parseModalitiesInput, parseModalitiesText, probeErrorText, probeProvide
 import { catalogFor, isUnitPrice, priceNanos, toNanos } from '../catalog';
 import { MAX_PRICE_RATE_BPS, applyBps, rateBps } from '../pricing';
 import { normalizeModelName } from '../model-names';
+import { isSearchModel, searchModelFor } from '../search';
+import { DEEPSEEK_SEARCH_CALL_NANOS } from '../deepseek';
 import { keyHintOf, sealProviderKey } from '../seal';
 import { parseProxyUrl, proxyHintOf } from '../proxy';
 import {
   applyProviderModels,
   dropProviderModel,
+  ensureProviderSearchModel,
   dropProviderModels,
   findProvider,
   findProviderModel,
@@ -214,6 +217,10 @@ providerRoutes.post('/', async (c) => {
   // 清单不在这里抓：`provider_models` 只在人按下「拉取」并勾选之后更新（见 `POST /:id/models/apply`），
   // 新建一条上游不该偷偷打一次它、更不该因为打不通就写下一份空快照。没有清单的上游
   // 仍然按「未知」参与兜底。
+  //
+  // 唯一在这里落地的一行是**搜索型号**：它不在任何一家的 `/models` 里（协议自带的能力），
+  // 不主动写一行，就永远没人能上架它、也没人能按型号单独调它。
+  await ensureProviderSearchModel(c.env, id, protocol, now);
 
   return c.json({ id, scope }, 201);
 });
@@ -267,10 +274,14 @@ providerRoutes.post('/:id/enabled', async (c) => {
  * 1M token），按秒 / 按字符卖的换算成 `unit_rates`（纳美元 / 单位），两者都是
  * 倍率 × 官方价 / 10000，且只有能上架时才有。
  */
-function providerModelView(row: ProviderModelRow) {
+function providerModelView(row: ProviderModelRow, protocol: Protocol) {
   const official = catalogFor(row.model);
   const price = official?.price;
-  const canList = price !== undefined;
+  // 搜索型号的自有事实：它不靠 catalog 里的官方价锚定，报价由方言自己算（按成功调用一口价，
+  // 或按上游报的 token 与通用价目表）。还要这条上游**真的**带这个搜索型号，否则那一行只是
+  // 一个与型号同名的字符串。
+  const search = isSearchModel(row.model) && searchModelFor(protocol) === row.model ? row.model : null;
+  const canList = price !== undefined || search !== null;
   const tokenPrice = price !== undefined && !isUnitPrice(price) ? price : null;
   const unitPrice = price !== undefined && isUnitPrice(price) ? price : null;
   return {
@@ -279,6 +290,15 @@ function providerModelView(row: ProviderModelRow) {
     fetched_at: row.fetched_at,
     is_public: row.is_public === 1,
     price_rate_bps: row.price_rate_bps,
+    // `search` 非空 = 这一行是一次搜索能力：`priced_by` 说它怎么算钱，前端据此显示。
+    search:
+      search === null
+        ? null
+        : {
+            dialect: search,
+            priced_by: search === 'deepseek-search' ? 'call' : 'tokens',
+            call_nanos: search === 'deepseek-search' ? DEEPSEEK_SEARCH_CALL_NANOS : null,
+          },
     official:
       official === null
         ? null
@@ -308,7 +328,7 @@ providerRoutes.get('/:id/models', async (c) => {
   const rows = await listProviderModels(c.env, provider.id);
   return c.json({
     id: provider.id,
-    models: rows.map(providerModelView),
+    models: rows.map((row) => providerModelView(row, provider.protocol)),
     models_fetched_at: provider.models_fetched_at,
   });
 });
@@ -326,6 +346,18 @@ providerRoutes.post('/:id/models', async (c) => {
   const address = c.get('principal').address;
   const provider = await findProvider(c.env, address, c.req.param('id'));
   if (!provider) fail(404, 'provider_not_found', '上游提供商不存在或已撤销');
+  // 搜索型号是协议自带的能力：这条协议不带它，写了也只是一行与型号同名的字符串。
+  if (isSearchModel(parsed.name)) {
+    fail(
+      400,
+      'model_is_search',
+      `${parsed.name} 是搜索型号，由协议自带：${
+        searchModelFor(provider.protocol) === parsed.name
+          ? '这条上游已经有它那一行了'
+          : `这条上游是 ${provider.protocol}，不带它`
+      }`,
+    );
+  }
   const inserted = await insertProviderModel(c.env, provider.id, parsed.name, nowSeconds());
   if (!inserted) fail(409, 'model_exists', `这条上游已经有 ${parsed.name} 了`);
   return c.json({ id: provider.id, model: parsed.name }, 201);
@@ -370,7 +402,12 @@ providerRoutes.patch('/:id/models/:model{.+}', async (c) => {
     const official = catalogFor(model);
     // 任何形态的官方指导价都能上架：按 token 的，或按秒 / 按字符的。没有价就没有可核对
     // 的成交锚点——正式费用算不出来，卖家用什么倍率报价都无从核对。
-    if (official === null || official.price === undefined) {
+    //
+    // 搜索型号是这条的唯一例外，而且只是「锚点在别处」：它的锚点就是方言自己的报价
+    // （按成功调用一口价，或上游报的 token 与通用价目表），写在 `search.ts` 与
+    // `GET /api/v1/pricing` 里，一样可核对。
+    const search = isSearchModel(model) && searchModelFor(provider.protocol) === model;
+    if (!search && (official === null || official.price === undefined)) {
       fail(
         400,
         'model_not_listable',
@@ -382,7 +419,7 @@ providerRoutes.patch('/:id/models/:model{.+}', async (c) => {
   await setProviderModelListing(c.env, provider.id, model, { isPublic, priceRateBps });
   const fresh = await findProviderModel(c.env, provider.id, model);
   if (fresh === null) fail(404, 'model_not_found', `这条上游没有 ${model}`);
-  return c.json({ id: provider.id, ...providerModelView(fresh) });
+  return c.json({ id: provider.id, ...providerModelView(fresh, provider.protocol) });
 });
 
 /** 手动删一行。名字里可能带斜杠（`meta-llama/Llama-3`），所以这里不能用单段参数。 */
@@ -449,12 +486,15 @@ providerRoutes.post('/:id/models/apply', async (c) => {
 
   const at = nowSeconds();
   const { added } = await applyProviderModels(c.env, provider.id, picked, at);
+  // 搜索型号可能被手删过，这条上游也可能早于「搜索是一种型号」：拉一次清单就补回来，
+  // 否则这条上游的搜索能力再也上不了架。
+  await ensureProviderSearchModel(c.env, provider.id, provider.protocol, at);
   const rows = await listProviderModels(c.env, provider.id);
   const fresh = await findProvider(c.env, address, provider.id);
   return c.json({
     id: provider.id,
     added,
-    models: rows.map(providerModelView),
+    models: rows.map((row) => providerModelView(row, provider.protocol)),
     models_fetched_at: fresh?.models_fetched_at ?? provider.models_fetched_at,
   });
 });

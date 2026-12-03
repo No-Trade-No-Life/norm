@@ -156,6 +156,13 @@ export type ProviderModel = {
   is_public: boolean;
   /** 公开成交倍率（基点，10000 = 官方价）。 */
   price_rate_bps: number;
+  /**
+   * 搜索型号的自有事实（`deepseek-search` / `openai-search`）；null = 这一行不是搜索。
+   *
+   * `priced_by` 说它怎么算钱：`call` = 按成功调用一口价（`call_nanos` 就是那一个价），
+   * `tokens` = 按上游报的 token 与通用价目表。搜索的锚点在这里，不在 `official` 里。
+   */
+  search: { dialect: string; priced_by: 'call' | 'tokens'; call_nanos: number | null } | null;
   /** 模型资料里命中的那条；null = 资料没收录这个型号。 */
   official: ProviderModelOfficial | null;
   /** 资料里有官方指导价（按 token 或按单位）= 可以上架。 */

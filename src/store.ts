@@ -3,7 +3,7 @@ import type { Env } from './env';
 import { audioCodecFor, type AudioAsk } from './audio';
 import { imageCodecFor, type ImageAsk } from './images';
 import { type Modalities, type ModelInfo, protocolFor, type Protocol } from './protocols';
-import type { SearchDialect } from './search';
+import { searchModelFor, type SearchDialect } from './search';
 import { hostOf } from './base-urls';
 import { affinityTtlSeconds } from './env';
 import { fail } from './http';
@@ -565,6 +565,41 @@ export async function applyProviderModels(
 
   await env.DB.prepare('UPDATE providers SET models_fetched_at = ? WHERE id = ?').bind(at, providerId).run();
   return { added };
+}
+
+/**
+ * 搜索型号那一行的模态：一次查询进去，一页带 `url` 的来源出来。
+ *
+ * 搜索没有「上游报的模态」可抄——它不在任何一家的 `/models` 清单里，属于协议自带的能力
+ * （`PROTOCOLS` 的 `search`）。这一行必须存在，它才能被单独上架、单独计价、被选址看见。
+ */
+const SEARCH_MODALITIES = JSON.stringify({ input: ['text'], output: ['text'] });
+
+/**
+ * 把一条上游自带的搜索型号落成 `provider_models` 的一行：`deepseek` → `deepseek-search`，
+ * `openai-search` / `openai-oauth` → `openai-search`。不会搜索的协议什么都不做。
+ *
+ * 为什么必须是一行：搜索在 Norm 里是一种型号，而「这条上游承认哪些型号」只有一个来源——
+ * 这张表。不上这张表，它就只能靠「整条上游进公共池」被调用，那是正在退场的旧机制。
+ *
+ * 幂等：`ON CONFLICT DO NOTHING`。建上游、拉清单、迁移都叫它，重复调用不多写一行。
+ */
+export async function ensureProviderSearchModel(
+  env: Env,
+  providerId: string,
+  protocol: Protocol,
+  at: number,
+): Promise<boolean> {
+  const model = searchModelFor(protocol);
+  if (model === null) return false;
+  const inserted = await env.DB.prepare(
+    `INSERT INTO provider_models (provider_id, model, fetched_at, modalities)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(provider_id, model) DO NOTHING`,
+  )
+    .bind(providerId, model, at, SEARCH_MODALITIES)
+    .run();
+  return (inserted.meta.changes ?? 0) > 0;
 }
 
 /** 一条上游的清单行：名字、模态（JSON 文本，NULL = 上游没说）、这一行最后确认的时刻。 */
