@@ -359,8 +359,8 @@ export const COPY = {
   'pr.field_label': { zh: '标签（可选）', en: 'Label (optional)' },
   'pr.field_label_placeholder': { zh: '例如 OpenAI 个人', en: 'e.g. OpenAI personal' },
   'pr.field_label_hint': {
-    zh: '留空 = 没有标签，列表里改用主机名认这条上游。它不参与选址，也不进账本。',
-    en: 'Leave it empty to have no label — the list then names this provider by its host. It plays no part in routing or billing.',
+    zh: '仅你自己可见，不会向其他用户或公开市场暴露；留空则改用主机名显示。不参与选址与计费。',
+    en: 'Private to your account — never shown to other users or on the public market. Leave empty to fall back to the host.',
   },
   'pr.field_key': { zh: '上游提供商密钥', en: 'provider key' },
   'pr.field_key_hint': {

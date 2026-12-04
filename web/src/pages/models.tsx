@@ -256,7 +256,10 @@ export function ModelsPage() {
             label={t('md.filter_provider')}
             value={filters.provider}
             allLabel={t('md.filter_all_providers')}
-            options={providers.map((provider) => ({ value: provider.id, label: provider.label ?? provider.host }))}
+            options={providers.map((provider) => ({
+              value: provider.id,
+              label: provider.mine && provider.label ? provider.label : provider.host,
+            }))}
             onChange={(provider) => set({ provider })}
           />
           <FilterSelect
@@ -767,9 +770,9 @@ function ModelDetailDialog({
                         <TableRow key={provider.id}>
                           <TableCell
                             className="max-w-40 truncate text-xs font-medium"
-                            title={provider.label ?? undefined}
+                            title={provider.mine ? (provider.label ?? provider.host) : provider.host}
                           >
-                            {provider.label ?? '—'}
+                            {provider.mine && provider.label ? provider.label : provider.host}
                           </TableCell>
                           <TableCell className="hidden font-mono text-[11px] text-muted-foreground sm:table-cell">
                             {provider.host}

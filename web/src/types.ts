@@ -561,8 +561,6 @@ export type CatalogModel = {
  */
 export type SiteProvider = {
   id: string;
-  /** `null` = 没填标签；这一行还有 `host` 可以认人。 */
-  label: string | null;
   base_url: string;
   host: string;
   protocol: Protocol;
@@ -578,6 +576,8 @@ export type SiteProvider = {
 
 /** 「我的」那片切片里的一条上游：自己名下的（含已禁用的）。 */
 export type OwnedProvider = Omit<SiteProvider, 'count'> & {
+  /** 仅自己可见的备注名；第三方/公开视角不会下发。 */
+  label: string | null;
   /** 1 = 启用中；0 = 禁用（照列一行，但不贡献任何模型行）。 */
   enabled: number;
   count: number;

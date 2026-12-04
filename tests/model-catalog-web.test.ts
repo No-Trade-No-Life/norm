@@ -5,6 +5,7 @@ import {
   EMPTY_CATALOG_FILTERS,
   MODALITY_NONE,
   catalogFacets,
+  catalogProviders,
   catalogProviderCount,
   catalogVendorCount,
   filterCatalog,
@@ -155,5 +156,58 @@ describe('计数与筛选态', () => {
     expect(filtered({ ...EMPTY_CATALOG_FILTERS, search: '  ' })).toBe(false);
     expect(filtered({ ...EMPTY_CATALOG_FILTERS, vendor: ALL })).toBe(false);
     expect(filtered({ ...EMPTY_CATALOG_FILTERS, input: MODALITY_NONE })).toBe(true);
+  });
+
+  it('catalogProviders 仅对自有上游合并 mine.label，他人与公共池 label 恒为 null', () => {
+    const views = catalogProviders({
+      fetched_at: 1,
+      site: {
+        providers: [
+          {
+            id: 'p_own',
+            base_url: 'https://own.example/v1',
+            host: 'own.example',
+            protocol: 'openai-chat',
+            scope: 'private',
+            count: 1,
+            public_models: 1,
+            models_fetched_at: 0,
+          },
+          {
+            id: 'p_other',
+            base_url: 'https://other.example/v1',
+            host: 'other.example',
+            protocol: 'openai-chat',
+            scope: 'private',
+            count: 1,
+            public_models: 1,
+            models_fetched_at: 0,
+          },
+        ],
+        models: [],
+      },
+      mine: {
+        providers: [
+          {
+            id: 'p_own',
+            label: '我的私密备注',
+            base_url: 'https://own.example/v1',
+            host: 'own.example',
+            protocol: 'openai-chat',
+            scope: 'private',
+            enabled: 1,
+            count: 1,
+            public_models: 1,
+            models_fetched_at: 0,
+          },
+        ],
+        models: [],
+        trusted_hosts: [],
+        buy_limits: [],
+      },
+    });
+    const byId = new Map(views.map((v) => [v.id, v]));
+    expect(byId.get('p_own')).toMatchObject({ mine: true, label: '我的私密备注' });
+    expect(byId.get('p_other')).toMatchObject({ mine: false, label: null });
   });
 });

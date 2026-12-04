@@ -13,7 +13,6 @@ import type { ModelCatalog } from '../web/src/types';
  * 读错了形状会把上游明明给了的图 / 出处说成没有。都在这里钉住，页面只负责画。
  */
 const siteProvider = (over: Partial<ModelCatalog['site']['providers'][number]> & { id: string }) => ({
-  label: over.id,
   base_url: `https://${over.id}.example/v1`,
   host: `${over.id}.example`,
   protocol: 'openai-chat' as const,
@@ -26,6 +25,7 @@ const siteProvider = (over: Partial<ModelCatalog['site']['providers'][number]> &
 
 const ownedProvider = (over: Partial<ModelCatalog['mine']['providers'][number]> & { id: string }) => ({
   ...siteProvider(over),
+  label: over.id,
   enabled: 1,
   ...over,
 });

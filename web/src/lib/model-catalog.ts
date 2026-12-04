@@ -38,9 +38,11 @@ export function catalogProviders(catalog: ModelCatalog | undefined): ProviderVie
   const own = new Map(catalog.mine.providers.map((provider) => [provider.id, provider]));
   const views = new Map<string, ProviderView>();
   for (const provider of catalog.site.providers) {
+    const owned = own.get(provider.id);
     views.set(provider.id, {
       id: provider.id,
-      label: provider.label,
+      // 上游备注名仅对持有者可见：全站切片不含 label，自己的上游从 mine 补回。
+      label: owned?.label ?? null,
       host: provider.host,
       protocol: provider.protocol,
       scope: provider.scope,
@@ -48,8 +50,8 @@ export function catalogProviders(catalog: ModelCatalog | undefined): ProviderVie
       enabled: 1,
       count: provider.count,
       models_fetched_at: provider.models_fetched_at,
-      mine: own.has(provider.id),
-      trusted: own.has(provider.id) || trusted.has(provider.host),
+      mine: owned !== undefined,
+      trusted: owned !== undefined || trusted.has(provider.host),
     });
   }
   for (const provider of catalog.mine.providers) {
@@ -180,7 +182,11 @@ export function filterCatalog(
     if (!needle) return true;
     return (
       model.id.toLowerCase().includes(needle) ||
-      serving.some((provider) => (provider.label ?? '').toLowerCase().includes(needle))
+      serving.some(
+        (provider) =>
+          (provider.label ?? '').toLowerCase().includes(needle) ||
+          provider.host.toLowerCase().includes(needle),
+      )
     );
   });
 }
