@@ -9,40 +9,36 @@ import {
   mergeCatalog,
   parseModalitiesText,
   type CatalogEntry,
+  type CatalogItem,
   type CatalogModelRow,
 } from '../models';
-import type { ModelInfo, Protocol } from '../protocols';
+import { MAX_PRICE_RATE_BPS } from '../pricing';
+import type { Protocol } from '../protocols';
 import {
+  listBuyLimits,
   listModelsOfProviders,
   listOwnedProviders,
   listTrustedHosts,
   siteProviders,
+  type BuyLimitRow,
   type ProviderModelRow,
   type ProviderRow,
   type ProviderScope,
 } from '../store';
 
 /**
- * 模型目录：`GET /api/v1/models`（签名）。响应切成两片。
+ * 模型目录与市场行情：`GET /api/v1/models`（签名）与 `GET /api/v1/market`（公开）。
  *
- *   - `site`：**全站一致**。站点现在能替任何人跑哪些型号——池子里的上游，加上别家公开
- *     上架了的型号。查询里没有调用者地址，谁读都是这一份，所以它可以被缓存、被对比、
- *     被截图：两个人看到的不一样才是 bug。
- *   - `mine`：**这个账户独有**。自己名下的每条上游、它们各自的清单、以及自己的信任主机
- *     白名单。只有这一片随账户变化。
+ * 响应切成两片：
+ *   - `site`：**全站一致**。站点现在能替任何人跑哪些型号、每条卖单的挂牌倍率（`asks`）与
+ *     最低卖价（`best_ask_bps`）——查询里没有调用者地址，谁读都是同一份，可以公开缓存、
+ *     在首页与市场盘口页匿名预览。
+ *   - `mine`：**这个账户独有**。自己名下的每条上游、它们的清单、自己的信任主机白名单，
+ *     以及每个型号的买方限价（`buy_limits`）。
  *
- * 为什么这么切：以前整份响应按「受信任的上游」过滤，新账户还没配白名单时整页是空的——
- * 于是「先信任，才看得见有什么」成了入场门槛。信任管的是**调用**，不是**看见**：
- * 先让人把全站目录看全、挑好，真的调不通时再告诉他「这个型号在信任范围外，去加白名单」
- * （见 `store.resolveProvider` 的 `model_untrusted`）。
- *
- * **纯读**：`provider_models` 里有什么就是什么。上游清单只在人按下「拉取」并勾选后
- * 才更新（`POST /api/v1/providers/:id/models/apply`），这条路径不去问上游、也不写库——
- * 「看一眼总表」不该顺手改变路由用的事实，更不该把一次页面刷新变成 N 次上游请求。
- *
- * 不扣费：读表不是一次生成（与数据面同一套理由）。
+ * **纯读**：只读 `provider_models` 与 `user_buy_limits`，不探测上游、不写库、不扣费。
  */
-type SiteProvider = {
+export type SiteProvider = {
   id: string;
   /** `null` = 这条上游没有标签；页面用 `host` 顶上。 */
   label: string | null;
@@ -59,7 +55,7 @@ type SiteProvider = {
   models_fetched_at: number;
 };
 
-type OwnedProvider = Omit<SiteProvider, 'count'> & {
+export type OwnedProvider = Omit<SiteProvider, 'count'> & {
   /** 1 = 启用中。0 的那条不贡献任何模型行——禁用意味着「不参与选址」。 */
   enabled: number;
   /** 它的清单里几个型号（表里的行 + 协议自带的型号表）。 */
@@ -70,6 +66,15 @@ type CatalogContext = Context<{ Bindings: Env; Variables: { principal: Principal
 
 export const modelCatalogRoutes = new Hono<{ Bindings: Env; Variables: { principal: Principal } }>();
 
+export function catalogMeta() {
+  return {
+    version: CATALOG.version,
+    updated_at: CATALOG.updated_at,
+    sha256: CATALOG_SHA256,
+    count: CATALOG.models.length,
+  };
+}
+
 modelCatalogRoutes.get('/', async (c: CatalogContext) => {
   const address = c.get('principal').address;
   const site = await siteCatalog(c.env);
@@ -77,24 +82,20 @@ modelCatalogRoutes.get('/', async (c: CatalogContext) => {
   return c.json({
     fetched_at: nowSeconds(),
     // 模态可能是资料补的、价格来自资料：版本与摘要一起回，页面才说得清「这行字是哪一版」。
-    catalog: {
-      version: CATALOG.version,
-      updated_at: CATALOG.updated_at,
-      sha256: CATALOG_SHA256,
-      count: CATALOG.models.length,
-    },
+    catalog: catalogMeta(),
     site,
     mine,
   });
 });
 
 /**
- * 全站那片切片：站点能替任何人跑的型号。
+ * 全站那片切片：站点能替任何人跑的型号与逐条卖单报价。
  *
- * 别家的上游只露它标了公开的那几行，也不替它补协议自带的型号表——那几行没有公开开关，
- * 摆出来就是承诺一个调不动的型号。公开是**逐型号**的承诺，不是整条上游的承诺。
+ * 别家的上游只露它标了公开的那几行（带卖家设定的 `price_rate_bps`），也不替它补协议自带的
+ * 型号表——公开是**逐型号**的承诺。池子上游默认按官方价（10000 bps）兜底，若某行单独标了
+ * 公开折扣倍率，则按该行的倍率挂牌。
  */
-async function siteCatalog(
+export async function siteCatalog(
   env: Env,
 ): Promise<{ providers: SiteProvider[]; models: CatalogModelRow[] }> {
   const providers = await siteProviders(env);
@@ -113,15 +114,17 @@ async function siteCatalog(
 }
 
 /**
- * 「我的」那片切片：自己名下的每条上游与它们合起来的那张表，外加自己的白名单。
- *
- * 禁用的那条照样列一行（`enabled: 0`），但它不贡献型号行——一个调不动的名字不该出现在
- * 「可用」里。白名单一起回，是因为「全站里哪些能调」要由它来判：主机名命中就是能调。
+ * 「我的」那片切片：自己名下的每条上游与它们合起来的那张表，外加自己的白名单与 BUY LIMIT。
  */
 async function ownedCatalog(
   env: Env,
   address: string,
-): Promise<{ providers: OwnedProvider[]; models: CatalogModelRow[]; trusted_hosts: string[] }> {
+): Promise<{
+  providers: OwnedProvider[];
+  models: CatalogModelRow[];
+  trusted_hosts: string[];
+  buy_limits: BuyLimitRow[];
+}> {
   const providers = await listOwnedProviders(env, address);
   const rows = await listModelsOfProviders(
     env,
@@ -131,27 +134,64 @@ async function ownedCatalog(
   const entries: CatalogEntry[] = [];
   for (const provider of providers) {
     // 自己的上游全部型号都露：私有型号也是自己的，没有「公开」这一说。
-    const items = [...itemsOf(rows.get(provider.id) ?? []), ...declaredModelsFor(provider.protocol)];
+    const items: CatalogItem[] = [
+      ...itemsOf(rows.get(provider.id) ?? [], () => ({
+        price_rate_bps: MAX_PRICE_RATE_BPS,
+        source: 'owned' as const,
+      })),
+      ...declaredModelsFor(provider.protocol).map((item) => ({
+        ...item,
+        price_rate_bps: MAX_PRICE_RATE_BPS,
+        source: 'owned' as const,
+      })),
+    ];
     catalogs.push({ ...siteProviderRow(provider, items.length), enabled: provider.enabled });
     if (provider.enabled === 1 && items.length > 0) {
       entries.push({ provider_id: provider.id, protocol: provider.protocol, items });
     }
   }
-  const trustedHosts = await listTrustedHosts(env, address);
-  return { providers: catalogs, models: mergeCatalog(entries), trusted_hosts: trustedHosts.map((row) => row.host) };
+  const [trustedHosts, buyLimits] = await Promise.all([
+    listTrustedHosts(env, address),
+    listBuyLimits(env, address),
+  ]);
+  return {
+    providers: catalogs,
+    models: mergeCatalog(entries),
+    trusted_hosts: trustedHosts.map((row) => row.host),
+    buy_limits: buyLimits,
+  };
 }
 
-/** 站点切片里一条上游贡献的型号：池子是站点自己的产能，全部露；别人上架的那条只露公开行。 */
-function siteItemsOf(provider: ProviderRow, rows: readonly ProviderModelRow[]): ModelInfo[] {
-  if (provider.scope === 'pool') return [...itemsOf(rows), ...declaredModelsFor(provider.protocol)];
-  return itemsOf(rows.filter((row) => row.is_public === 1));
+/** 站点切片里一条上游贡献的型号与卖单报价：池子全部露，别家上架只露公开行。 */
+function siteItemsOf(provider: ProviderRow, rows: readonly ProviderModelRow[]): CatalogItem[] {
+  if (provider.scope === 'pool') {
+    return [
+      ...itemsOf(rows, (row) => ({
+        price_rate_bps: row.is_public === 1 ? row.price_rate_bps : MAX_PRICE_RATE_BPS,
+        source: row.is_public === 1 ? ('listed' as const) : ('pool' as const),
+      })),
+      ...declaredModelsFor(provider.protocol).map((item) => ({
+        ...item,
+        price_rate_bps: MAX_PRICE_RATE_BPS,
+        source: 'pool' as const,
+      })),
+    ];
+  }
+  return itemsOf(
+    rows.filter((row) => row.is_public === 1),
+    (row) => ({ price_rate_bps: row.price_rate_bps, source: 'listed' as const }),
+  );
 }
 
-/** 清单里的行 → 型号（上游说过模态就带上，没说就不编）。 */
-function itemsOf(rows: readonly ProviderModelRow[]): ModelInfo[] {
+/** 清单里的行 → 型号项（带上模态与报价）。 */
+function itemsOf(
+  rows: readonly ProviderModelRow[],
+  askOf: (row: ProviderModelRow) => { price_rate_bps: number; source: 'listed' | 'pool' | 'owned' },
+): CatalogItem[] {
   return rows.map((row) => {
     const modalities = parseModalitiesText(row.modalities);
-    return modalities === undefined ? { id: row.model } : { id: row.model, modalities };
+    const ask = askOf(row);
+    return modalities === undefined ? { id: row.model, ...ask } : { id: row.model, modalities, ...ask };
   });
 }
 

@@ -4,6 +4,7 @@ import type { Env } from '../env';
 import { groupByBaseUrl } from '../base-urls';
 import { nowSeconds } from '../ids';
 import { PROTOCOL_SCHEMAS } from '../protocols';
+import { catalogMeta, siteCatalog } from './model-catalog';
 
 export const publicRoutes = new Hono<{ Bindings: Env }>();
 
@@ -111,6 +112,26 @@ publicRoutes.get('/base-urls', async (c) =>
  * 前端的表单「先选协议、再按协议渲染字段」读的就是这张表，服务端创建时也按同一份判定；
  * 没有秘密，所以公开。加一条协议 = 这里多一行，前后端都不用改。
  */
+/**
+ * 公开 P2P 市场盘口：`GET /api/v1/market`（匿名可读，缓存 60 秒）。
+ *
+ * 与 `GET /api/v1/models` 的 `site` 切片同源——不带任何账户私密信息，
+ * 返回全站可成交的模型报价榜、每条卖单的挂牌倍率与上游主机，供首页实时行情条与
+ * 未开户访客直接浏览市场深度。
+ */
+publicRoutes.get('/market', async (c) => {
+  const site = await siteCatalog(c.env);
+  return c.json(
+    {
+      fetched_at: nowSeconds(),
+      catalog: catalogMeta(),
+      ...site,
+    },
+    200,
+    { 'Cache-Control': 'public, max-age=60' },
+  );
+});
+
 publicRoutes.get('/protocols', (c) =>
   c.json({ items: PROTOCOL_SCHEMAS }, 200, {
     // 编译期常量表，随部署更新，允许浏览器/代理缓存 5 分钟压缩免费读流量。

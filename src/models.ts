@@ -217,7 +217,22 @@ export function probeErrorText(probe: ModelProbe): string | null {
  * 带着 `protocol`：官方价锚点要按「提供它的这条协议」取——同一批型号挂在不同协议上，
  * 定价模式可能不一样（`deepseek` 分时，通用协议不分时）。
  */
-export type CatalogEntry = { provider_id: string; protocol: Protocol; items: ModelInfo[] };
+/** 一条挂牌卖单：来自哪条上游、挂牌倍率（基点，10000 = 100% 官方价）与公开方式。 */
+export type CatalogAsk = {
+  provider_id: string;
+  /** 卖方挂牌倍率（基点，100 bps = 1%，10000 = 100% 官方指导价）。 */
+  price_rate_bps: number;
+  /** listed = 逐型号公开挂牌；pool = 公共池兜底（按 100% 官方价成交）；owned = 自己的私有上游。 */
+  source: 'listed' | 'pool' | 'owned';
+};
+
+/** 合并目录时的单个型号项：在 ModelInfo 基础上可选携带这条上游的报价倍率与来源。 */
+export type CatalogItem = ModelInfo & {
+  price_rate_bps?: number;
+  source?: 'listed' | 'pool' | 'owned';
+};
+
+export type CatalogEntry = { provider_id: string; protocol: Protocol; items: CatalogItem[] };
 
 /**
  * 一条模型行：名字、谁有它、以及官方按量付费价这个锚点。
@@ -234,6 +249,10 @@ export type CatalogModelRow = Omit<ModelInfo, 'modalities'> & {
    */
   vendor: string;
   providers: string[];
+  /** 逐条上游的报价盘口，按 price_rate_bps 升序（最低卖价在前）。 */
+  asks?: CatalogAsk[];
+  /** 当前最低卖价倍率（基点）；无报价时为 null。 */
+  best_ask_bps?: number | null;
   official: (Rates & { match: string; off_peak?: Rates }) | null;
   /**
    * 计费方式，以及它是按哪一条资料算的。
@@ -316,18 +335,30 @@ function anchorOf(protocol: Protocol, model: string): CatalogModelRow['official'
  */
 export function mergeCatalog(entries: CatalogEntry[]): CatalogModelRow[] {
   // billing / facts 是整行合并完才说得出的（要用最终价目与资料），草稿阶段先不算。
-  type Draft = Omit<CatalogModelRow, 'modalities' | 'billing' | 'facts'> & {
+  type Draft = Omit<CatalogModelRow, 'modalities' | 'billing' | 'facts' | 'asks' | 'best_ask_bps'> & {
     input: Set<string>;
     output: Set<string>;
     /** 真的声明了模态的那几条上游 id：同一个名字被几家提供时，只算「有人说过」。 */
     declaring: Set<string>;
+    /** 按 provider_id 去重记录卖单报价（同上游重复列出只保留更低报价）。 */
+    asksByProvider: Map<string, CatalogAsk>;
   };
   const byId = new Map<string, Draft>();
 
   for (const entry of entries) {
     for (const item of entry.items) {
       const existing = byId.get(item.id);
+      const ask: CatalogAsk | null =
+        item.price_rate_bps === undefined
+          ? null
+          : {
+              provider_id: entry.provider_id,
+              price_rate_bps: item.price_rate_bps,
+              source: item.source ?? 'pool',
+            };
       if (!existing) {
+        const asksByProvider = new Map<string, CatalogAsk>();
+        if (ask !== null) asksByProvider.set(entry.provider_id, ask);
         byId.set(item.id, {
           id: item.id,
           vendor: vendorOf(item.id),
@@ -336,12 +367,19 @@ export function mergeCatalog(entries: CatalogEntry[]): CatalogModelRow[] {
           input: new Set(item.modalities?.input ?? []),
           output: new Set(item.modalities?.output ?? []),
           declaring: new Set(item.modalities === undefined ? [] : [entry.provider_id]),
+          asksByProvider,
           ...(item.created === undefined ? {} : { created: item.created }),
           ...(item.owned_by === undefined ? {} : { owned_by: item.owned_by }),
         });
         continue;
       }
       existing.providers.push(entry.provider_id);
+      if (ask !== null) {
+        const prev = existing.asksByProvider.get(entry.provider_id);
+        if (prev === undefined || ask.price_rate_bps < prev.price_rate_bps || (ask.price_rate_bps === prev.price_rate_bps && ask.source === 'listed')) {
+          existing.asksByProvider.set(entry.provider_id, ask);
+        }
+      }
       // 同一个型号被几家上游提供时，锚点以「带分时价的那一条」为准：官方价是型号的事实，
       // 不该因为先答话的那条上游恰好挂在通用协议上，就把低谷价藏起来。
       if (!existing.official?.off_peak) {
@@ -359,8 +397,13 @@ export function mergeCatalog(entries: CatalogEntry[]): CatalogModelRow[] {
   }
 
   return [...byId.values()]
-    .map(({ input, output, declaring, ...row }) => {
+    .map(({ input, output, declaring, asksByProvider, ...row }) => {
       const providers = [...new Set(row.providers)];
+      const asks = [...asksByProvider.values()].sort(
+        (a, b) => a.price_rate_bps - b.price_rate_bps || a.provider_id.localeCompare(b.provider_id),
+      );
+      const askFields =
+        asks.length === 0 ? {} : { asks, best_ask_bps: asks[0].price_rate_bps };
       const entry = catalogFor(row.id);
       // 资料出处：即使模态用的是上游答话，这一行仍要说清 Norm 资料怎么描述这个型号
       // （计费方式、价格来源），所以不跟着模态的来源走。
@@ -387,6 +430,7 @@ export function mergeCatalog(entries: CatalogEntry[]): CatalogModelRow[] {
         return {
           ...row,
           providers,
+          ...askFields,
           billing,
           facts,
           modalities: {
@@ -400,6 +444,7 @@ export function mergeCatalog(entries: CatalogEntry[]): CatalogModelRow[] {
       return {
         ...row,
         providers,
+        ...askFields,
         billing,
         facts,
         modalities:
