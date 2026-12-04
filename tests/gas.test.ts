@@ -18,7 +18,6 @@ import {
   GAS_SCHEDULE,
   GAS_SETTLE_NANOS,
   GAS_TOKEN_TRANSFER_NANOS,
-  SELF_HOSTED_GAS_CREDIT_NANOS,
   GasMeter,
   applyGasMargin,
 } from '../src/gas';
@@ -187,30 +186,21 @@ describe('GasMeter 动态累加与四条硬约束', () => {
     expect(settleGauge(overdraft)).toBe(3_040);
   });
 
-  it('自有上游 Gas 垫付：额度内放行自转自，他人上游仍按真实余额判定', () => {
-    // 余额为 0、部署开了垫付额度：选址之前不知道这一单走谁的上游，闸门先放行让选址去问。
+  it('自有上游 Gas 垫付不设额度：自转自免余额条件，他人上游仍按真实余额判定', () => {
+    // 余额为 0：选址之前不知道这一单走谁的上游，闸门先放行让选址去问。
     const unknown = new GasMeter({ availableNanos: 0 });
     expect(unknown.canStart()).toBe(true);
     // 选址钉住「他人/公共池」：一分不垫，入口阈值立刻回到 402。
     unknown.pinSelfHosted(false);
     expect(unknown.canStart()).toBe(false);
 
-    // 钉住「自有上游」：垫付额度当临时余额用，余额为 0 也能跑自转自。
-    const own = new GasMeter({ availableNanos: 0 });
-    own.pinSelfHosted(true);
-    expect(own.canStart()).toBe(true);
-    expect(own.canAfford(GAS_FORWARD_BASE_NANOS + GAS_SETTLE_NANOS)).toBe(true);
-
-    // 额度是每账户上限：余额已经跌到 −额度，就重新 402。
-    const maxed = new GasMeter({ availableNanos: -SELF_HOSTED_GAS_CREDIT_NANOS });
-    maxed.pinSelfHosted(true);
-    expect(maxed.canStart()).toBe(false);
-
-    // 额度为 0（关掉垫付）时回到「余额不足就 402」，不因为钉住自有上游而放行。
-    const off = new GasMeter({ availableNanos: 0, selfHostedCreditNanos: 0 });
-    expect(off.canStart()).toBe(false);
-    off.pinSelfHosted(true);
-    expect(off.canStart()).toBe(false);
+    // 钉住「自有上游」：Gas 由站点垫付，没有额度这回事——余额为 0、甚至已经很负，照样放行。
+    for (const availableNanos of [0, -1_000_000, -1_000_000_000_000]) {
+      const own = new GasMeter({ availableNanos });
+      own.pinSelfHosted(true);
+      expect(own.canStart()).toBe(true);
+      expect(own.canAfford(GAS_FORWARD_BASE_NANOS + GAS_SETTLE_NANOS)).toBe(true);
+    }
   });
 
   it('约束 1：结算冻结后禁止再追加计费或重复结算，未冻结前禁止读最终值', () => {
@@ -400,19 +390,20 @@ describe('D1 WITHOUT ROWID、零额外 Overhead 与集合 diff 验证', () => {
       1_700_000_000,
       3_000,
     );
+    // 这条上游必须是「别人的」：自转自的 Gas 由站点垫付、不设额度，永远不会在这道闸门被拦下。
+    db.prepare('INSERT INTO principals (address, created_at) VALUES (?, ?)').run('gas-pool-owner', 1_700_000_000);
     db.prepare(
       `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'private', 1, ?)`,
-    ).run('prv_1', address, 'p1', 'https://api.openai.com/v1', 'sk-a…z', 'sealed', 'aes-256-gcm', 'openai-chat', 1_700_000_000);
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pool', 1, ?)`,
+    ).run('prv_1', 'gas-pool-owner', 'p1', 'https://pool.example.com/v1', 'sk-a…z', 'sealed', 'aes-256-gcm', 'openai-chat', 1_700_000_000);
+    db.prepare('INSERT INTO user_trusted_hosts (address, host, created_at) VALUES (?, ?, ?)').run(
+      address,
+      'pool.example.com',
+      1_700_000_000,
+    );
 
     // 余额 3,000：虽大于稳态最低 Gas 3,015，但写亲和(1,000) + touch(1,000) + settle(2,000) = 4,420 > 3,000
-    // 这条用例验证的是闸门本身，所以显式把垫付额度设成 0：别让自转自的垫付把这笔 402 顶开。
-    const gas = new GasMeter({
-      availableNanos: 3_000,
-      minBalanceNanos: GAS_FLOOR_NANOS,
-      allowOverdraft: false,
-      selfHostedCreditNanos: 0,
-    });
+    const gas = new GasMeter({ availableNanos: 3_000, minBalanceNanos: GAS_FLOOR_NANOS, allowOverdraft: false });
     spy.resetCounts();
     let caught: unknown;
     try {

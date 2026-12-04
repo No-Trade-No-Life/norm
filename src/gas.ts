@@ -138,16 +138,16 @@ export const D1_ROW_WRITES = {
 export const ALLOW_OVERDRAFT = false;
 
 /**
- * 自有上游（自转自）请求的 Gas 垫付额度（纳美元）。`0` = 关闭。
+ * 自有上游（自转自）的 Gas 由站点垫付，**不设额度**。
  *
  * 自转自的 Token 费在同一个账户里自收自付、净额恒为 0——站点为这一单真实付出的只有 Gas。
- * 所以余额耗尽时站点愿意先垫这笔 Gas，让 BYOK 用户在自己的余额见底之后仍然能调自己的上游，
- * 而不是被迫先充值；他人/公共池上游一分不垫（那会变成让站点垫别人的 Token 钱）。
+ * 所以「余额够不够」只对「花别人的 Token」有意义：调用自己名下的上游时，余额耗尽（甚至
+ * 已经是负数）照样放行，Gas 照实记账、余额可以一直为负；他人 / 公共池上游一分不垫。
  *
- * 额度是**每账户**的垫付上限：可用余额跌到 `−额度` 就重新 402。它是部署级常量，改它 =
- * 改代码 = 一次可审查的合并 + 一次部署，和 `ALLOW_OVERDRAFT`、改价走同一条路。
+ * 为什么不做「每账户额度」：账户是免费的，额度挡不住任何人，只会让真正在用的人去换号，
+ * 而换号对站点毫无意义——被垫付的 Gas 本来就是站点真实付给 Cloudflare 的那几分钱，且
+ * 每一单都要调用方自己掏上游的 Token 钱。所以这里宁可没有阈值。
  */
-export const SELF_HOSTED_GAS_CREDIT_NANOS = 10_000_000; // $0.01
 
 /**
  * 毛利率（基点，10,000 bps = 100%）。
@@ -223,12 +223,6 @@ export type GasMeterOptions = {
    * 生产路径永不传它；只有单测会显式传值，分别验证闸门在两种取值下的行为。
    */
   allowOverdraft?: boolean;
-  /**
-   * 自有上游（自转自）请求的 Gas 垫付额度，默认取部署常量 `SELF_HOSTED_GAS_CREDIT_NANOS`。
-   *
-   * 生产路径永不传它；单测显式传值，分别验证「垫付开着」与「额度为 0 就退回 402」两种接线。
-   */
-  selfHostedCreditNanos?: number;
 };
 
 /**
@@ -242,8 +236,6 @@ export class GasMeter {
   readonly minBalanceNanos: number;
   private readonly marginBps: number;
   private readonly overdraft: boolean;
-  /** 自有上游的 Gas 垫付额度（部署常量，可以是 0 = 关闭）。 */
-  private readonly creditNanos: number;
   /** 这一单的归属是否已经钉住：选上游之前不知道，钉住之后才谈得上垫付。 */
   private routePinned = false;
   /** 这一单是不是自转自（调用自己名下的上游）。 */
@@ -256,7 +248,6 @@ export class GasMeter {
     this.availableNanos = options.availableNanos;
     this.marginBps = options.marginBps ?? GAS_MARGIN_BPS;
     this.overdraft = options.allowOverdraft ?? ALLOW_OVERDRAFT;
-    this.creditNanos = Math.max(options.selfHostedCreditNanos ?? SELF_HOSTED_GAS_CREDIT_NANOS, 0);
     const floor = applyGasMargin(GAS_ENTRY_BASE_NANOS + GAS_SETTLE_NANOS, this.marginBps);
     this.minBalanceNanos = Math.max(options.minBalanceNanos ?? DEFAULT_MIN_BALANCE_NANOS, floor);
   }
@@ -267,34 +258,29 @@ export class GasMeter {
   }
 
   /**
-   * 钉住这一单的归属：自有上游（自转自）可动用 Gas 垫付额度，他人/公共池一律按真实余额。
+   * 钉住这一单的归属：自有上游（自转自）的 Gas 由站点垫付、免余额条件；他人/公共池一律按真实余额。
    *
    * 由选址在「候选已定、写亲和之前」调用——只有到那一刻才知道这次走的是不是自己的上游，
    * 而闸门必须在花掉任何一次写库之前就按真实归属判定。重复钉住以最后一次为准：换候选
-   * 换到了别人的上游，垫付额度就必须退回去。
+   * 换到了别人的上游，免余额的条件就必须退回去。
    */
   pinSelfHosted(owned: boolean): void {
     this.routePinned = true;
     this.selfHosted = owned;
   }
 
-  /** 这一单眼下的垫付额度：只有钉住为自有上游、且部署确实开了额度时才作数。 */
-  private get creditNanosInForce(): number {
-    return this.selfHosted ? this.creditNanos : 0;
-  }
-
   /**
    * 入口安全阈值检查：不达标即提前拒绝，避免发生任何 D1 写入与上游调用。
    *
-   * 归属还没钉住时（选址之前）不能断言「这单不垫付」：开了垫付额度就先放行，让选址去问
-   * 这一单走谁的上游；钉住之后（`pinSelfHosted`）的判定才是权威的，路由必须在选址后再判一次。
+   * 归属还没钉住时（选址之前）不能断言「这一单不垫付」：先放行让选址去问这一单走谁的上游；
+   * 钉住之后（`pinSelfHosted`）的判定才是权威的，路由必须在选址后再判一次。
    */
   canStart(): boolean {
-    // 允许欠费时闸门整体旁路（见 ALLOW_OVERDRAFT）；正式计费下余额不足即在此拒绝。
-    if (this.overdraft) return true;
-    if (!this.routePinned && this.creditNanos > 0) return true;
-    // 垫付额度当临时余额用：余额可以是负的，跌到 −额度 才重新 402。
-    return this.availableNanos + this.creditNanosInForce >= this.minBalanceNanos;
+    // 允许欠费、或这一单走自有上游（Gas 由站点垫付）时，闸门不设余额条件。
+    if (this.overdraft || this.selfHosted) return true;
+    if (!this.routePinned) return true;
+    // 正式计费：余额低于安全阈值即在此拒绝。
+    return this.availableNanos >= this.minBalanceNanos;
   }
 
   /** 累加一项真实发生的原始成本（纳美元整数）。冻结后调用直接抛错。 */
@@ -362,7 +348,8 @@ export class GasMeter {
 
   /** 判断余额快照是否足以覆盖当前已累计 + 后续必经/待执行成本（用于中途中止省费）。 */
   canAfford(additionalRawNanos = 0): boolean {
-    return this.overdraft || this.availableNanos + this.creditNanosInForce >= this.projectedTotal(additionalRawNanos);
+    // 自有上游的 Gas 由站点垫付（不设额度），所以自转自这条路上不设余额条件。
+    return this.overdraft || this.selfHosted || this.availableNanos >= this.projectedTotal(additionalRawNanos);
   }
 
   /**

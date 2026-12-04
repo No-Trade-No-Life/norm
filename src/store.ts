@@ -13,7 +13,6 @@ import {
   D1_ROW_WRITES,
   D1_SETTLE_WRITES,
   GAS_AFFINITY_UPSERT_NANOS,
-  SELF_HOSTED_GAS_CREDIT_NANOS,
   type GasMeter,
 } from './gas';
 import { logError } from './log';
@@ -1244,8 +1243,8 @@ export type SettlementCharge = {
  * 分开结算 Gas 费（付给 Norm）与 Token 费（转给上游提供方）：
  *
  *   - 扣费优先级：先扣 Gas（基础设施成本已发生），余下余额再扣 Token；余额不会变成负数，
- *     唯一例外是自转自的 Gas 垫付（见 `SELF_HOSTED_GAS_CREDIT_NANOS`）：Token 净额为 0，
- *     站点为这一单真实付出的只有 Gas，所以额度内允许扣成负数，超出额度的部分记 `unbilled_nanos`。
+ *     唯一例外是自转自的 Gas 垫付：Token 净额为 0，站点为这一单真实付出的只有 Gas，
+ *     所以调用自己名下的上游时 Gas 全额记账、余额可以为负（不设额度，见 `src/gas.ts`）。
  *   - 价值守恒：只有「调用他人/公共池上游」时才产生 Token 费用；实际从消费方扣到的
  *     `tokenBilled` 会等额加到上游提供方的 `earn_nanos` 上，绝不凭空增发未扣到的钱。
  *   - 调用自己的上游（`providerUser === address`）不产生跨用户价值转移：`tokenDue = 0`，
@@ -1262,8 +1261,6 @@ export async function chargeSettlement(
   row: RequestRecord,
   // 生产路径永不传第三个参数：默认取部署常量。单测显式传值验证开关两态。
   allowOverdraft: boolean = ALLOW_OVERDRAFT,
-  // 自有上游的 Gas 垫付额度：生产路径永不传它，默认取部署常量。单测显式传值验证额度边界。
-  selfHostedCreditNanos: number = SELF_HOSTED_GAS_CREDIT_NANOS,
 ): Promise<SettlementCharge> {
   const isExternal = Boolean(row.providerUser && row.providerUser !== row.address);
   /** 自转自：Token 净额为 0，站点真实付出的只有 Gas，所以这一单的 Gas 允许垫付到额度上限。 */
@@ -1283,12 +1280,10 @@ export async function chargeSettlement(
     // 先扣 Gas（给 Norm），余额有剩再扣 Token（转给上游提供方）；差额由第二段记成 unbilled。
     // 允许欠费时不做截断：该扣多少扣多少，余额可以是负数，
     // `unbilled` 恒为 0——和入口的余额闸门是同一条开关。
-    const availRaw = availableNanos(current);
-    const avail = Math.max(availRaw, 0);
-    // 可收的 Gas 预算：他人/公共池把余额截到 0（扣不满就少扣），自有上游的余额可以是负的
-    // ——站点垫付，额度内全额记账，超出额度的部分照旧记成 unbilled。
-    const gasBudget = Math.max(availRaw + (selfHosted ? selfHostedCreditNanos : 0), 0);
-    const gasBilled = allowOverdraft ? gasDue : Math.min(gasDue, gasBudget);
+    const avail = Math.max(availableNanos(current), 0);
+    // 他人/公共池：余额截到 0，扣不满就少扣（差额记 unbilled）。
+    // 自有上游：Gas 由站点垫付、不设额度，照实全额记账，余额可以是负的。
+    const gasBilled = allowOverdraft || selfHosted ? gasDue : Math.min(gasDue, avail);
     // 自转自不需要余额：同一账户扣多少就加回多少，净额恒为 0，所以按真价全额记；
     // 跨账户转移只能转出真正扣得到的钱（欠费账户例外）。
     const tokenBilled = allowOverdraft || !isExternal ? tokenDue : Math.min(tokenDue, Math.max(avail - gasBilled, 0));

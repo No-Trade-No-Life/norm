@@ -1035,8 +1035,8 @@ export const COPY = {
   'ab.not_1': { zh: '不做多租户运营后台：没有管理员、没有用户列表、没有封禁。', en: 'No multi-tenant admin console: no admins, no user list, no bans.' },
   'ab.not_2': { zh: '不做运营限速与黑盒倍率：所有计价与 Gas 规则随代码公开审查。', en: 'No arbitrary rate throttling or opaque markups: all pricing and gas rules ship in reviewable code.' },
   'ab.not_3': {
-    zh: '不做法币出入金：没有信用卡或法币通道，充提只走 Base / CCTP 上的原生 USDC；余额不足直接 402（调用自己名下上游的 Gas 由站点垫付到每账户 $0.01）。',
-    en: 'No fiat rails: top-ups and withdrawals run on native USDC over Base / CCTP; insufficient balance gets 402 (Gas for your own upstreams is fronted up to $0.01 per account).',
+    zh: '不做法币出入金：没有信用卡或法币通道，充提只走 Base / CCTP 上的原生 USDC；余额不足直接 402（调用自己名下上游的 Gas 由站点垫付，不设额度）。',
+    en: 'No fiat rails: top-ups and withdrawals run on native USDC over Base / CCTP; insufficient balance gets 402 (Gas for your own upstreams is fronted, no cap).',
   },
   'ab.fee_title': { zh: '计费', en: 'Billing' },
   'ab.fee_body': {
@@ -1177,7 +1177,7 @@ export const COPY = {
   'ld.fee_affinity': { zh: '新会话写入亲和记录', en: 'new session affinity write' },
   'ld.fee_transfer': { zh: '跨用户 Token 价值转移入账', en: 'cross-user token transfer credit' },
   'ld.fee_fail': { zh: '失败收 Gas，不收 Token', en: 'failures pay gas, never tokens' },
-  'ld.fee_floor': { zh: '余额低于 10,000 纳美元直接 402（0 写库、0 上游调用）；调用自己名下的上游时 Gas 由站点垫付，每账户上限 $0.01。', en: 'Below 10,000 nano-USD we return 402 (zero writes, zero upstream calls); Gas for your own upstreams is fronted up to $0.01 per account.' },
+  'ld.fee_floor': { zh: '余额低于 10,000 纳美元直接 402（0 写库、0 上游调用）；调用自己名下的上游时 Gas 由站点垫付，不设额度。', en: 'Below 10,000 nano-USD we return 402 (zero writes, zero upstream calls); Gas for your own upstreams is fronted with no cap.' },
   'ld.fee_sum': { zh: 'fee = gas + token。Token 费在用户间严格守恒，Gas 按 1.0× 成本覆盖平台执行。', en: 'fee = gas + token. Token value is conserved strictly between users; Gas covers execution at 1.0× cost.' },
   'ld.at_title': { zh: '眼见为实：自己复算线上代码', en: 'Don’t trust — recompute the live build' },
   'ld.at_lead': {
