@@ -1035,8 +1035,8 @@ export const COPY = {
   'ab.not_1': { zh: '不做多租户运营后台：没有管理员、没有用户列表、没有封禁。', en: 'No multi-tenant admin console: no admins, no user list, no bans.' },
   'ab.not_2': { zh: '不做运营限速与黑盒倍率：所有计价与 Gas 规则随代码公开审查。', en: 'No arbitrary rate throttling or opaque markups: all pricing and gas rules ship in reviewable code.' },
   'ab.not_3': {
-    zh: '不做真实支付：没有充值入口，测试期按实际用量记账，余额可以为负；链上出入金见路线图。',
-    en: 'No real payments yet: no top-up entry during the trial (balances may go negative); on-chain deposits and withdrawals are on the roadmap.',
+    zh: '不做法币出入金：没有信用卡或法币通道，充提只走 Base / CCTP 上的原生 USDC；余额不足直接 402，不会把余额扣成负数。',
+    en: 'No fiat rails: top-ups and withdrawals run on native USDC over Base / CCTP; insufficient balance gets 402 instead of a negative balance.',
   },
   'ab.fee_title': { zh: '计费', en: 'Billing' },
   'ab.fee_body': {
@@ -1177,7 +1177,7 @@ export const COPY = {
   'ld.fee_affinity': { zh: '新会话写入亲和记录', en: 'new session affinity write' },
   'ld.fee_transfer': { zh: '跨用户 Token 价值转移入账', en: 'cross-user token transfer credit' },
   'ld.fee_fail': { zh: '失败收 Gas，不收 Token', en: 'failures pay gas, never tokens' },
-  'ld.fee_floor': { zh: '正式计费模式余额低于 10,000 纳美元直接 402（0 写库、0 上游调用）；测试期允许欠费。', en: 'Production refuses requests below 10,000 nano-USD with 402 (zero writes, zero upstream calls); overdraft is enabled during the trial.' },
+  'ld.fee_floor': { zh: '余额低于 10,000 纳美元直接 402（0 写库、0 上游调用），推理余额永不为负。', en: 'Below 10,000 nano-USD we return 402 (zero writes, zero upstream calls); the inference balance never goes negative.' },
   'ld.fee_sum': { zh: 'fee = gas + token。Token 费在用户间严格守恒，Gas 按 1.0× 成本覆盖平台执行。', en: 'fee = gas + token. Token value is conserved strictly between users; Gas covers execution at 1.0× cost.' },
   'ld.at_title': { zh: '眼见为实：自己复算线上代码', en: 'Don’t trust — recompute the live build' },
   'ld.at_lead': {
@@ -1292,8 +1292,8 @@ export const COPY = {
   'fn.load_failed': { zh: '读取资金信息失败', en: 'Failed to load funds overview' },
   'fn.card_balance': { zh: '可用余额', en: 'Available balance' },
   'fn.card_balance_overdraft': {
-    zh: '包含测试期欠费，新充值将优先抵扣欠费',
-    en: 'Includes testnet overdraft; new deposits offset deficit first',
+    zh: '包含历史测试期欠费，新充值将优先抵扣欠费',
+    en: 'Includes legacy trial overdraft; new deposits offset the deficit first',
   },
   'fn.card_deposited': { zh: '累计充值', en: 'Total deposited' },
   'fn.card_withdrawn': { zh: '累计提现', en: 'Total withdrawn' },
@@ -1411,13 +1411,13 @@ export const COPY = {
   'fn.voucher_copy_cast': { zh: '复制 cast 命令', en: 'Copy cast command' },
   'fn.reserve_title': { zh: '公开验资与站点 Gas 守恒', en: 'Public Reserve Audit & Gas Conservation' },
   'fn.reserve_desc': {
-    zh: '全站资金账本匿名公开：站点可提实收 Gas = (累计充值 − 用户提现) − 用户正余额合计 − 站点已提 Gas，自动扣除测试期透支，绝不挪用任何用户正余额。注：提现支票签名公钥（SIGNER）为显式信任例外，与主密钥同级，建议按需小额充值以降低敞口。',
-    en: 'All reserve counters are public: Withdrawable Gas = (Deposits − User Withdrawals) − Positive User Balances − Withdrawn Gas. Testnet overdrafts are automatically excluded. Note: the withdrawal voucher SIGNER is an explicit trust exception (same tier as master key); keeping balances small limits exposure.',
+    zh: '全站资金账本匿名公开：站点可提实收 Gas = (累计充值 − 用户提现) − 用户正余额合计 − 站点已提 Gas，自动扣除历史测试期透支，绝不挪用任何用户正余额。注：提现支票签名公钥（SIGNER）为显式信任例外，与主密钥同级，建议按需小额充值以降低敞口。',
+    en: 'All reserve counters are public: Withdrawable Gas = (Deposits − User Withdrawals) − Positive User Balances − Withdrawn Gas. Legacy trial overdrafts are automatically excluded. Note: the withdrawal voucher SIGNER is an explicit trust exception (same tier as master key); keeping balances small limits exposure.',
   },
   'fn.res_total_recharge': { zh: '全站累计充值', en: 'Site total deposits' },
   'fn.res_total_withdraw': { zh: '用户累计提现', en: 'User withdrawals' },
   'fn.res_positive_bal': { zh: '用户正余额合计', en: 'Positive user balances' },
-  'fn.res_overdraft': { zh: '测试期欠费缺口', en: 'Overdraft deficit' },
+  'fn.res_overdraft': { zh: '历史测试期欠费缺口', en: 'Legacy overdraft deficit' },
   'fn.res_gas_withdrawn': { zh: '站点已提 Gas', en: 'Gas withdrawn' },
   'fn.res_gas_withdrawable': { zh: '当前可提实收 Gas', en: 'Withdrawable gas' },
   'fn.res_expected_onchain': { zh: '应有链上 USDC', en: 'Expected on-chain USDC' },

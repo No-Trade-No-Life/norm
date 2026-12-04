@@ -171,16 +171,17 @@ describe('GasMeter 动态累加与四条硬约束', () => {
     expect(settleGauge(fullFirst)).toBe(5_200);
   });
 
-  it('测试期允许欠费：余额为 0 也放行，价格不变', () => {
-    // 部署常量 ALLOW_OVERDRAFT = true：一个余额为 0 的新账户照样能进转发面。
+  it('正式计费：余额为 0 被入口闸门拒绝；欠费路径只在显式打开时放行，价格不变', () => {
+    // 部署常量 ALLOW_OVERDRAFT = false：一个余额为 0 的账户进不了转发面（0 写库、0 上游调用）。
     const broke = new GasMeter({ availableNanos: 0 });
-    expect(broke.canStart()).toBe(true);
-    expect(broke.canAfford(1_000_000)).toBe(true);
-    broke.charge(GAS_FORWARD_BASE_NANOS);
-    expect(settleGauge(broke)).toBe(3_040);
+    expect(broke.canStart()).toBe(false);
 
-    // 关掉欠费时，同一个账户会被闸门挡在门外。
-    expect(new GasMeter({ availableNanos: 0, allowOverdraft: false }).canStart()).toBe(false);
+    // 欠费策略仍可显式打开（测试期曾用它跑通冷启动链路），扣费口径不变。
+    const overdraft = new GasMeter({ availableNanos: 0, allowOverdraft: true });
+    expect(overdraft.canStart()).toBe(true);
+    expect(overdraft.canAfford(1_000_000)).toBe(true);
+    overdraft.charge(GAS_FORWARD_BASE_NANOS);
+    expect(settleGauge(overdraft)).toBe(3_040);
   });
 
   it('约束 1：结算冻结后禁止再追加计费或重复结算，未冻结前禁止读最终值', () => {
@@ -205,8 +206,8 @@ describe('GasMeter 动态累加与四条硬约束', () => {
   });
 
   it('约束 3：入口安全阈值（闸门 A）与预算检查（闸门 B/C）提前拒绝省费', () => {
-    // 这几条验证的是「关掉欠费时闸门仍然拦得住」：测试期 ALLOW_OVERDRAFT = true，
-    // 所以这里显式传 false，闸门逻辑本身不许因为部署常量的取值而失效。
+    // 这几条验证的是闸门本身：显式传 allowOverdraft = false（与部署常量一致），
+    // 闸门逻辑不许因为部署常量的取值而失效。
     const low = new GasMeter({ availableNanos: 9_999, allowOverdraft: false });
     expect(low.canStart()).toBe(false);
 

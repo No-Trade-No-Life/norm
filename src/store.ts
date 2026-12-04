@@ -115,8 +115,8 @@ export type ProviderRow = {
 /**
  * 地址第一次出现就开户。重复调用安全（主键是地址）。
  *
- * 新地址余额从 0 开始，没有管理员也没有抵扣券；测试期由部署常量 `ALLOW_OVERDRAFT`
- * 统一允许欠费跑通链路，上线前改回 false。
+ * 新地址余额从 0 开始，没有管理员也没有抵扣券；欠费由部署常量 `ALLOW_OVERDRAFT` 统一控制，
+ * 现为 false（正式计费）：余额不足的新账户会被入口闸门直接 402，先充值再调用。
  */
 export async function ensurePrincipal(env: Env, address: string, at: number): Promise<boolean> {
   const opened = await env.DB.prepare('INSERT OR IGNORE INTO principals (address, created_at) VALUES (?, ?)')
@@ -1254,7 +1254,7 @@ export type SettlementCharge = {
 export async function chargeSettlement(
   env: Env,
   row: RequestRecord,
-  // 生产路径永不传第三个参数：默认取部署常量。单测传 false 验证「不欠费时会截断」。
+  // 生产路径永不传第三个参数：默认取部署常量。单测显式传值验证开关两态。
   allowOverdraft: boolean = ALLOW_OVERDRAFT,
 ): Promise<SettlementCharge> {
   const isExternal = Boolean(row.providerUser && row.providerUser !== row.address);
@@ -1271,7 +1271,7 @@ export async function chargeSettlement(
     if (!current) throw new Error(`账户不存在：${row.address}`);
 
     // 先扣 Gas（给 Norm），余额有剩再扣 Token（转给上游提供方）；差额由第二段记成 unbilled。
-    // 测试期允许欠费时不做截断：该扣多少扣多少，余额可以是负数，
+    // 允许欠费时不做截断：该扣多少扣多少，余额可以是负数，
     // `unbilled` 恒为 0——和入口的余额闸门是同一条开关。
     const avail = Math.max(availableNanos(current), 0);
     const gasBilled = allowOverdraft ? gasDue : Math.min(gasDue, avail);

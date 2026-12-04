@@ -74,7 +74,7 @@ function d1(db: DatabaseSync): Env['DB'] {
  * 结算两段连起来：先扣钱（这一段的行数由 meta 给出），再写请求行。
  *
  * 默认按「不欠费」结算（`allowOverdraft = false`）：下面这些用例验证的是「扣不满就少扣、
- * 绝不凭空增发」这条不变量。测试期线上跑的是 `ALLOW_OVERDRAFT = true`，那条路的用例单列。
+ * 绝不凭空增发」这条不变量。线上跑的是 `ALLOW_OVERDRAFT = false`，欠费那条路的用例单列。
  */
 async function settle(env: Env, row: RequestRecord, allowOverdraft = false): Promise<Settled> {
   const charge = await chargeSettlement(env, row, allowOverdraft);
@@ -314,7 +314,7 @@ describe('Gas 与 Token 分开结算及价值守恒不变量', () => {
     );
   });
 
-  it('测试期允许欠费：余额不足也全额扣，余额变负、上游照收全额', async () => {
+  it('显式允许欠费：余额不足也全额扣，余额变负、上游照收全额', async () => {
     const db = new DatabaseSync(':memory:');
     migrate(db);
     db.prepare('INSERT INTO principals (address, created_at, recharge_nanos) VALUES (?, ?, ?)').run(
