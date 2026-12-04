@@ -128,13 +128,14 @@ export const D1_ROW_WRITES = {
 } as const;
 
 /**
- * 测试期：允许欠费（余额可以为负）。
+ * 是否允许欠费（余额可以为负）。当前为 `false`：正式计费。
  *
  * **部署级别的常量，不是运维开关**：改它 = 改代码 = 一次可审查的合并 + 一次部署，和改价
- * 走同一条路。打开时，入口的余额闸门（`canStart` / `canAfford`）与结算时的「扣不满就少扣」
- * 都不生效——账户可以透支使用上游（测试期策略；新账户余额从 0 开始）。上线前改回 false。
+ * 走同一条路。为 `true` 时，入口的余额闸门（`canStart` / `canAfford`）与结算时的「扣不满就
+ * 少扣」都不生效——账户可以透支使用上游（测试期策略，新账户余额从 0 开始）。为 `false` 时，
+ * 余额低于安全阈值在入口直接 402，推理余额永不为负，结算差额记入 `unbilled_nanos`。
  */
-export const ALLOW_OVERDRAFT = true;
+export const ALLOW_OVERDRAFT = false;
 
 /**
  * 毛利率（基点，10,000 bps = 100%）。
@@ -207,7 +208,7 @@ export type GasMeterOptions = {
   /**
    * 是否允许欠费，默认取部署常量 `ALLOW_OVERDRAFT`。
    *
-   * 生产路径永不传它；只有单测会传 `false` 来验证「闸门在关掉欠费时仍然拦得住」。
+   * 生产路径永不传它；只有单测会显式传值，分别验证闸门在两种取值下的行为。
    */
   allowOverdraft?: boolean;
 };
@@ -242,7 +243,7 @@ export class GasMeter {
 
   /** 入口安全阈值检查：不达标即提前拒绝，避免发生任何 D1 写入与上游调用。 */
   canStart(): boolean {
-    // 测试期允许欠费：闸门整体旁路（见 ALLOW_OVERDRAFT）。
+    // 允许欠费时闸门整体旁路（见 ALLOW_OVERDRAFT）；正式计费下余额不足即在此拒绝。
     return this.overdraft || this.availableNanos >= this.minBalanceNanos;
   }
 

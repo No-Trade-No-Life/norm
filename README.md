@@ -178,8 +178,8 @@ curl https://norm.ntnl.io/v1/web-search \
   - 调用**他人公开上架或公共池上游**时，实扣的 Token 费直接转入该上游提供方的 `earn_nanos`。
 - **供给 / 消费 / 净值**：同一把尺子衡量双边——`累计供给`（`earn_nanos`）记录名下上游被调用的 Token 价值，`累计消费`（`token_spend_nanos`）记录名下下游消耗的 Token 价值，`净值 = 供给 − 消费` 即账户向其他用户提供的净价值；Gas 单独记账，不计入该式。
 - **失败规则与余额熔断**：请求已打到上游但返回 4xx/5xx 或超时时，照收 Gas、免收 Token 费；未打到上游的校验失败不记账不扣费。
-  - **正式计费模式**（`ALLOW_OVERDRAFT = false`）：余额低于安全阈值 `MIN_BALANCE_NANOS = 10,000`（`$0.00001`）在入口直接返回 `402 insufficient_balance`（0 次 D1 写、0 次上游调用），推理余额永不为负；
-  - **当前测试期**（[`src/gas.ts`](src/gas.ts) 中 `ALLOW_OVERDRAFT = true`）：新账户从 `0` 起步，允许推理按实计账欠费（余额可为负），**但提现永远严格校验 `available_nanos >= amount_nanos`，绝不允许透支提现**。
+  - **正式计费（当前，[`src/gas.ts`](src/gas.ts) 中 `ALLOW_OVERDRAFT = false`）**：余额低于安全阈值 `MIN_BALANCE_NANOS = 10,000`（`$0.00001`）在入口直接返回 `402 insufficient_balance`（0 次 D1 写、0 次上游调用），推理余额永不为负，扣不满的差额记入 `unbilled_nanos` 而不是把余额扣成负数；
+  - **提现永远不允许透支**：无论 `ALLOW_OVERDRAFT` 取值，提现都严格校验 `available_nanos >= amount_nanos`；测试期历史欠费账户在下一次充值前会被入口闸门拒绝。
 - **纯读零写库**：`GET /v1/models` 与管理面读接口不计费、不产生写库副作用。
 
 > Norm 坚持 1.0× 成本价计费与工程降本直接反哺用户（减少 D1 写库、关闭逐请求 invocation logs、精简索引都会自动体现在单价表里），不做烧钱补贴，也不做黑盒倍率。详细拆解见 [`docs/economics.md`](docs/economics.md)。
@@ -192,7 +192,7 @@ Norm 已在 Base 主网（Chain ID `8453`）部署不可升级资金金库 [`con
 - **两种提现模式**：每次提现均签发一张无过期时间的 EIP-712 永久支票：
   - **代发直提（`relay`）**：固定代发费 `$0.01`（最低 `$0.10`），由同 Worker 内的单实例 `BaseRelayerDO` 无权限代付 Base ETH Gas 广播上链（现金不足时自动原子执行 `sweepAndWithdraw`），可直接提回交易所；
   - **钱包自领（`self`）**：`$0` 手续费（最低 `$0.01`），用户可随时用自有钱包在链上直接调用 `NormVault.withdraw(...)` 无许可自领逃生。
-- **全站匿名公开验资**：`GET /api/v1/funds/reserve` 实时公开全站累计充值、用户提现、用户正余额合计、测试期欠费缺口、站点可提/已提 Gas 与链上 `NormVault` 实时 USDC 余额。站点提取实收 Gas 与用户共用同一条支票路径，上限由守恒式在 D1 单句原子限制，绝不挪用用户正余额。详见 [`docs/vault.md`](docs/vault.md)。
+- **全站匿名公开验资**：`GET /api/v1/funds/reserve` 实时公开全站累计充值、用户提现、用户正余额合计、历史测试期欠费缺口、站点可提/已提 Gas 与链上 `NormVault` 实时 USDC 余额。站点提取实收 Gas 与用户共用同一条支票路径，上限由守恒式在 D1 单句原子限制，绝不挪用用户正余额。详见 [`docs/vault.md`](docs/vault.md)。
 
 ## 安全边界与可复现构建
 

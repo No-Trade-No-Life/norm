@@ -69,7 +69,7 @@ Norm 整体坚持「无特权用户 / 无管理员」立场，但在链上资金
 
 ## 4. 出金：无权限代发中继 + 永久支票自领逃生
 
-提现永远不允许透支（即使测试期 `ALLOW_OVERDRAFT = true`，提现仍严格校验 `available_nanos >= amount_nanos`）。
+提现永远不允许透支（无论 `ALLOW_OVERDRAFT` 取值，提现仍严格校验 `available_nanos >= amount_nanos`）。
 
 每次提现先在 D1 通过乐观锁扣除余额，再由 `WITHDRAW_SIGNER_KEY` 签发一张 **不设过期时间（无 `deadline`）** 的 EIP-712 支票并持久化至 `withdrawals`：
 
@@ -195,4 +195,4 @@ withdrawable_gas = (Σrecharge - Σuser_withdraw) - Σmax(available, 0) - Σgas_
    done
    ```
    将确定性地址写入 `wrangler.jsonc` 中的 `DEPOSIT_ROUTER_ADDRESS`（并确保 `RELAYER_ETH_KEY` 对应地址在 Arbitrum / OP / Polygon 备有少量原生 Gas 币用于攒批归集，如各 \$1–\$2），合并发布即自动激活。
-6. **实测闭环后关闭测试期欠费**：在主网验证一笔小额充值 + 代发提现 + 自领提现无误后，再将 `src/gas.ts` 中的 `ALLOW_OVERDRAFT` 切换为 `false`。
+6. **测试期欠费已关闭**：在主网验证一笔小额充值 + 代发提现 + 自领提现无误后，`src/gas.ts` 中的 `ALLOW_OVERDRAFT` 已切为 `false`（正式计费）；测试期留下的负余额账户在下一次充值前会被入口闸门拒绝。

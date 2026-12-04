@@ -278,7 +278,7 @@ describe('链上资金金库路由与账本不变量（SQLite 真库）', () => 
     db.prepare(
       'INSERT INTO principals (address, created_at, recharge_nanos, gas_spend_nanos) VALUES (?, ?, ?, ?)',
     ).run(alice.address, 1_700_000_000, 10_000_000_000, 2_000_000_000);
-    // Bob 测试期欠费 -$0.50（无充值，消费 $0.50 Gas）
+    // Bob 历史欠费 -$0.50（无充值，消费 $0.50 Gas）
     db.prepare(
       'INSERT INTO principals (address, created_at, recharge_nanos, gas_spend_nanos) VALUES (?, ?, ?, ?)',
     ).run(bobOverdraft.address, 1_700_000_000, 0, 500_000_000);
@@ -286,7 +286,7 @@ describe('链上资金金库路由与账本不变量（SQLite 真库）', () => 
 
     const env = baseEnv(db, { GAS_TREASURY_ADDRESSES: treasury.address });
 
-    // Bob 欠费不能提现（无视 ALLOW_OVERDRAFT=true）
+    // Bob 欠费不能提现（与 ALLOW_OVERDRAFT 取值无关）
     await expect(
       createUserWithdrawal(env, bobOverdraft.address, {
         recipient: EXCHANGE_RECIPIENT,

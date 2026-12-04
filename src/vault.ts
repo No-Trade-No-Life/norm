@@ -4,7 +4,7 @@
  * 账本不变量：
  *   1. 入金：水表 `cumulative = totalDeposited[pk] + USDC.balanceOf(depositAddress(pk))` 在同一区块快照内单调不减。
  *      通过 `deposit_watermarks(address, rail)` 上的乐观锁 `WHERE synced_usdc_raw = ?` 保证每笔增量只入账一次。
- *   2. 出金：永远不允许透支（无视测试期 `ALLOW_OVERDRAFT`）。
+ *   2. 出金：永远不允许透支（与 `ALLOW_OVERDRAFT` 的取值无关）。
  *      代发提现收固定代发费（$0.01）记入 `gas_spend_nanos`，净额记入 `withdraw_nanos` 并签发永久 EIP-712 支票；
  *      用户随时可取回原始支票在链上自领逃生，Norm 无法冻结或撤回已签发支票。
  *   3. 站点实收 Gas 提取守恒式：
@@ -738,7 +738,7 @@ export async function dispatchRelayerSweep(env: Env, rail?: string): Promise<voi
 
 /**
  * 发起用户提现：
- *   - 永远不允许透支（即使测试期 `ALLOW_OVERDRAFT = true`，提现仍严格校验 `available >= amount_nanos`）；
+ *   - 永远不允许透支（无论 `ALLOW_OVERDRAFT` 取值，提现仍严格校验 `available >= amount_nanos`）；
  *   - 支持 Base 原生直提（`base-usdc`）与 CCTP v2 跨链提现（Arbitrum / OP / Polygon / Ethereum / Avalanche）；
  *   - `relay` 模式扣 `$0.01` Base 代发费计入 `gas_spend_nanos`，净额计入 `withdraw_nanos` 并自动代发；
  *   - `self` 模式 0 Base 代发费，直接返回永久 EIP-712 支票由用户钱包自领。
