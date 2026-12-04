@@ -4,7 +4,6 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Env } from '../src/env';
-import { SELF_HOSTED_GAS_CREDIT_NANOS } from '../src/gas';
 import { accountRoutes } from '../src/routes/account';
 import {
   availableNanos,
@@ -77,13 +76,8 @@ function d1(db: DatabaseSync): Env['DB'] {
  * 默认按「不欠费」结算（`allowOverdraft = false`）：下面这些用例验证的是「扣不满就少扣、
  * 绝不凭空增发」这条不变量。线上跑的是 `ALLOW_OVERDRAFT = false`，欠费那条路的用例单列。
  */
-async function settle(
-  env: Env,
-  row: RequestRecord,
-  allowOverdraft = false,
-  selfHostedCreditNanos: number = SELF_HOSTED_GAS_CREDIT_NANOS,
-): Promise<Settled> {
-  const charge = await chargeSettlement(env, row, allowOverdraft, selfHostedCreditNanos);
+async function settle(env: Env, row: RequestRecord, allowOverdraft = false): Promise<Settled> {
+  const charge = await chargeSettlement(env, row, allowOverdraft);
   return writeSettlement(env, row, charge);
 }
 
@@ -185,29 +179,24 @@ describe('Gas 与 Token 分开结算及价值守恒不变量', () => {
   it('自有上游的 Token 费不占用余额：余额为 0 也照样按真价记满', async () => {
     const db = new DatabaseSync(':memory:');
     migrate(db);
-    // 一个一分钱都没有的账户：Gas 收不上来（如实记 unbilled），但自转自的 Token 价值照记。
-    // 这条用例只看 Token 口径，所以显式把垫付额度设成 0，让 Gas 维持「扣不满就少扣」。
+    // 一个一分钱都没有的账户：Gas 由站点垫付全额记账（余额为负），自转自的 Token 价值照记全额。
     db.prepare('INSERT INTO principals (address, created_at) VALUES (?, ?)').run(ALICE, 1_700_000_000);
 
     const env = { DB: d1(db) } as unknown as Env;
-    const settled = await settle(
-      env,
-      record(ALICE, { gasFeeNanos: 2_420, tokenNanos: 30_000, providerUser: ALICE }),
-      false,
-      0,
-    );
+    const settled = await settle(env, record(ALICE, { gasFeeNanos: 2_420, tokenNanos: 30_000, providerUser: ALICE }));
     expect(settled).toEqual({
-      billedNanos: 30_000,
-      gasBilledNanos: 0,
+      billedNanos: 32_420,
+      gasBilledNanos: 2_420,
       tokenBilledNanos: 30_000,
-      unbilledNanos: 2_420,
-      balanceNanos: 0,
+      unbilledNanos: 0,
+      balanceNanos: -2_420,
     });
 
     const alice = countersOf(db, ALICE);
     expect(alice.token_spend_nanos).toBe(30_000);
     expect(alice.earn_nanos).toBe(30_000);
-    expect(availableNanos(alice)).toBe(0);
+    // Token 自转自净额为 0，欠下的正好是那一笔 Gas。
+    expect(availableNanos(alice)).toBe(-2_420);
   });
 
   it('调用他人上游：Gas 付给 Norm，Token 等额转入上游提供方的 earn_nanos', async () => {
@@ -354,7 +343,7 @@ describe('Gas 与 Token 分开结算及价值守恒不变量', () => {
     expect(bob.earn_nanos).toBe(10_000);
   });
 
-  it('自有上游 Gas 由站点垫付：额度内全额记账，余额可以是负的', async () => {
+  it('自有上游 Gas 由站点垫付，不设额度：余额可以是负的', async () => {
     const db = new DatabaseSync(':memory:');
     migrate(db);
     // 充值 5,000 里已经花掉 4,000 Gas：余额只剩 1,000，早已低于安全阈值。
@@ -380,22 +369,17 @@ describe('Gas 与 Token 分开结算及价值守恒不变量', () => {
     expect(alice.token_spend_nanos).toBe(1_000);
   });
 
-  it('垫付额度是上限：超出额度的 Gas 照旧记成 unbilled，绝不无限透支', async () => {
+  it('自有上游有多负都照实记账：欠到 −$1.00 也不记 unbilled', async () => {
     const db = new DatabaseSync(':memory:');
     migrate(db);
     db.prepare(
       'INSERT INTO principals (address, created_at, recharge_nanos, gas_spend_nanos) VALUES (?, ?, ?, ?)',
-    ).run(ALICE, 1_700_000_000, 5_000, 4_000);
+    ).run(ALICE, 1_700_000_000, 0, 1_000_000_000);
 
     const env = { DB: d1(db) } as unknown as Env;
-    // 余额 1,000 + 额度 2,000 = 3,000：Gas 5,000 只收得到 3,000，剩下 2,000 记 unbilled。
-    const capped = await settle(
-      env,
-      record(ALICE, { gasFeeNanos: 5_000, providerUser: ALICE }),
-      false,
-      2_000,
-    );
-    expect(capped).toMatchObject({ gasBilledNanos: 3_000, unbilledNanos: 2_000, balanceNanos: -2_000 });
+    // 已经欠着 $1.00，Gas 照样全额记 5,000：自转自这条路上没有额度这回事。
+    const fronted = await settle(env, record(ALICE, { gasFeeNanos: 5_000, providerUser: ALICE }));
+    expect(fronted).toMatchObject({ gasBilledNanos: 5_000, unbilledNanos: 0, balanceNanos: -1_000_005_000 });
   });
 
   it('他人/公共池上游不垫付：余额为负时 Gas 一分不收，全部记 unbilled', async () => {
@@ -407,7 +391,7 @@ describe('Gas 与 Token 分开结算及价值守恒不变量', () => {
     db.prepare('INSERT INTO principals (address, created_at) VALUES (?, ?)').run(BOB, 1_700_000_000);
 
     const env = { DB: d1(db) } as unknown as Env;
-    // 同样欠着 5,000、同样有 10,000 的垫付额度，但这一单走别人的上游：一分不垫。
+    // 同样欠着 5,000，但这一单走别人的上游：一分不垫，Gas 与 Token 都收不到。
     const external = await settle(env, record(ALICE, { gasFeeNanos: 3_000, tokenNanos: 1_000, providerUser: BOB }));
     expect(external).toMatchObject({ gasBilledNanos: 0, tokenBilledNanos: 0, unbilledNanos: 4_000, balanceNanos: -5_000 });
     expect(countersOf(db, BOB).earn_nanos).toBe(0);

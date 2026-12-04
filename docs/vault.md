@@ -195,4 +195,4 @@ withdrawable_gas = (Σrecharge - Σuser_withdraw) - Σmax(available, 0) - Σgas_
    done
    ```
    将确定性地址写入 `wrangler.jsonc` 中的 `DEPOSIT_ROUTER_ADDRESS`（并确保 `RELAYER_ETH_KEY` 对应地址在 Arbitrum / OP / Polygon 备有少量原生 Gas 币用于攒批归集，如各 \$1–\$2），合并发布即自动激活。
-6. **测试期欠费已关闭**：在主网验证一笔小额充值 + 代发提现 + 自领提现无误后，`src/gas.ts` 中的 `ALLOW_OVERDRAFT` 已切为 `false`（正式计费）；测试期留下的负余额账户在下一次充值前会在他人上游上被入口闸门拒绝。唯一保留的垫付是自转自的 Gas（`SELF_HOSTED_GAS_CREDIT_NANOS`，每账户 `$0.01`），它由调用自有上游的 Token 净额为 0 决定，不会替代真实的 Token 消费。
+6. **测试期欠费已关闭**：在主网验证一笔小额充值 + 代发提现 + 自领提现无误后，`src/gas.ts` 中的 `ALLOW_OVERDRAFT` 已切为 `false`（正式计费）；测试期留下的负余额账户在下一次充值前会在他人上游上被入口闸门拒绝。唯一保留的垫付是自转自的 Gas（不设额度），它由调用自有上游的 Token 净额为 0 决定，不会替代真实的 Token 消费。
