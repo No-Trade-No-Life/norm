@@ -94,6 +94,17 @@ async function proxyAudio(c: AudioContext, ask: AudioAsk, wire: AudioWire): Prom
     abortOnInsufficientBalance: true,
   });
   const provider = choice.provider;
+  // 闸门 A′（选址之后复核）：归属已钉住，按真实归属再判一次入口阈值——自有上游（自转自）
+  // 可动用 Gas 垫付额度，他人/公共池一律按真实余额；闸门 B 比闸门 A 松，少了这一道就会
+  // 把「余额低于安全阈值」的请求放进他人上游。
+  if (!gas.canStart()) {
+    fail(
+      402,
+      'insufficient_balance',
+      `余额不足：至少需要 ${gas.minBalanceNanos} 纳美元安全余额，当前 ${principal.balanceNanos}`,
+    );
+  }
+
   const profile = protocolFor(provider.protocol);
   // 选址已经按音频能力筛过，走到了这里说明它确实有音频方言。
   if (profile.audio === undefined) fail(404, 'audio_not_served', `${provider.protocol} 没有音频能力`);
