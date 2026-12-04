@@ -15,6 +15,7 @@ import {
   ReceiptTextIcon,
   SearchIcon,
   ShieldCheckIcon,
+  StoreIcon,
   SunIcon,
   WalletIcon,
 } from 'lucide-react';
@@ -81,6 +82,14 @@ function SidebarBody({ collapsed, onNavigate }: { collapsed: boolean; onNavigate
   // 三组：工具是「拿 Norm 干一件事」，控制台是「配好 Norm」，可信是「核一遍 Norm」。
   const nav: NavGroup[] = [
     {
+      labelKey: 'nav.group_market',
+      items: [
+        { to: '/market', labelKey: 'nav.market', icon: <StoreIcon /> },
+        { to: '/models', labelKey: 'nav.models', icon: <BoxesIcon /> },
+        { to: '/provenance', labelKey: 'nav.provenance', icon: <ShieldCheckIcon /> },
+      ],
+    },
+    {
       labelKey: 'nav.group_tools',
       items: [
         { to: '/chat', labelKey: 'nav.chat', icon: <MessagesSquareIcon /> },
@@ -94,8 +103,6 @@ function SidebarBody({ collapsed, onNavigate }: { collapsed: boolean; onNavigate
       labelKey: 'nav.group_main',
       items: [
         { to: '/providers', labelKey: 'nav.providers', icon: <KeyRoundIcon /> },
-        { to: '/provenance', labelKey: 'nav.provenance', icon: <ShieldCheckIcon /> },
-        { to: '/models', labelKey: 'nav.models', icon: <BoxesIcon /> },
         { to: '/consumers', labelKey: 'nav.consumers', icon: <PlugZapIcon /> },
         { to: '/funds', labelKey: 'nav.funds', icon: <WalletIcon /> },
         { to: '/usage', labelKey: 'nav.usage', icon: <ReceiptTextIcon /> },

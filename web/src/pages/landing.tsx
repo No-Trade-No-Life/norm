@@ -24,9 +24,12 @@ import {
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu';
 import { useI18n } from '../i18n';
-import { shortHash } from '../lib/format';
+import { perMillion, shortHash, usd } from '../lib/format';
+import { applyRateBps, buildPublicHighlights, formatBpsPercent, formatDiscount } from '../lib/market';
+import { vendorLabel } from '../lib/labels';
+import { VendorLogo } from '../components/vendor-logo';
 import { cn } from '../lib/utils';
-import { useAttestation } from '../queries';
+import { useAttestation, usePublicMarket, usePublicStats } from '../queries';
 import { useTheme } from '../theme';
 
 const REPO = 'https://github.com/No-Trade-No-Life/norm';
@@ -43,6 +46,7 @@ export function LandingPage() {
       <main>
         <Hero />
         <Stats />
+        <LiveMarketBand />
         <Block id="who" index="01" labelKey="ld.who_label" titleKey="ld.who_title" leadKey="ld.who_lead">
           <WhoPays />
         </Block>
@@ -70,6 +74,7 @@ export function LandingPage() {
 /* ────────────────────────────── 导航 ────────────────────────────── */
 
 const NAV: Array<{ id: string; labelKey: CopyKey }> = [
+  { id: 'market', labelKey: 'ld.nav_market' },
   { id: 'who', labelKey: 'ld.nav_who' },
   { id: 'promises', labelKey: 'ld.nav_promises' },
   { id: 'identity', labelKey: 'ld.nav_identity' },
@@ -178,7 +183,7 @@ function LandingNav() {
               {t('ld.cta_source')}
             </a>
           </span>
-          <button type="button" onClick={() => navigate('/chat')} className={buttonVariants({ size: 'sm' })}>
+          <button type="button" onClick={() => navigate('/market')} className={buttonVariants({ size: 'sm' })}>
             {t('ld.cta_console')}
             <ArrowRightIcon className="size-3.5" />
           </button>
@@ -208,7 +213,7 @@ function Hero() {
           </p>
 
           <div className="lp-rise mt-8 flex flex-wrap items-center gap-2.5" style={{ animationDelay: '180ms' }}>
-            <button type="button" onClick={() => navigate('/chat')} className={cn(buttonVariants({ size: 'lg' }), 'h-11 rounded-xl px-5 text-[15px]')}>
+            <button type="button" onClick={() => navigate('/market')} className={cn(buttonVariants({ size: 'lg' }), 'h-11 rounded-xl px-5 text-[15px]')}>
               {t('ld.cta_console')}
               <ArrowRightIcon className="size-4" />
             </button>
@@ -364,6 +369,163 @@ function Stats() {
           </div>
         ))}
       </dl>
+    </section>
+  );
+}
+
+/* ────────────────────────────── 实时市场盘口条 ────────────────────────────── */
+
+function LiveMarketBand() {
+  const { t, lang } = useI18n();
+  const market = usePublicMarket();
+  const stats = usePublicStats();
+  const navigate = useNavigate();
+
+  const highlights = buildPublicHighlights(market.data, 8);
+  const totalModels = market.data?.models.length ?? 0;
+  const totalSellers = market.data?.providers.length ?? 0;
+  const totalAsks =
+    market.data?.models.reduce((sum, m) => sum + (m.asks?.length ?? m.providers.length), 0) ?? 0;
+
+  return (
+    <section id="market" className="scroll-mt-16 border-b border-border bg-muted/25">
+      <div className="mx-auto w-full max-w-6xl px-4 py-12 sm:px-6 lg:py-16">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="mono text-[10px] tracking-[0.22em] text-muted-foreground uppercase">
+              {t('ld.mk_kicker')}
+            </p>
+            <h2 className="mt-2 text-[clamp(1.5rem,3vw,2.15rem)] leading-[1.12] font-semibold tracking-[-0.035em]">
+              {t('ld.mk_title')}
+            </h2>
+            <p className="mt-2 max-w-2xl text-[13px] leading-relaxed text-muted-foreground">
+              {t('ld.mk_lead')}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => navigate('/market')}
+              className={buttonVariants({ size: 'sm' })}
+            >
+              {t('ld.mk_open')}
+              <ArrowRightIcon className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/providers')}
+              className={buttonVariants({ variant: 'outline', size: 'sm' })}
+            >
+              {t('ld.mk_sell')}
+            </button>
+          </div>
+        </div>
+
+        {/* 公开盘口摘要 */}
+        <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-2 text-[11px] text-muted-foreground tabular-nums">
+          <span>
+            <strong className="font-mono text-foreground">{totalModels || '—'}</strong> {t('ld.mk_metric_models')}
+          </span>
+          <span>
+            <strong className="font-mono text-foreground">{totalAsks || '—'}</strong> {t('ld.mk_metric_asks')}
+          </span>
+          <span>
+            <strong className="font-mono text-foreground">{totalSellers || '—'}</strong> {t('ld.mk_metric_sellers')}
+          </span>
+          {stats.data ? (
+            <span>
+              <strong className="font-mono text-foreground">{usd(stats.data.token_spend_nanos)}</strong>{' '}
+              {t('ld.mk_metric_volume')}
+            </span>
+          ) : null}
+        </div>
+
+        {/* 实时模型报价表 */}
+        <div className="mt-4 overflow-hidden rounded-xl border border-border bg-card">
+          {market.isPending ? (
+            <div className="grid divide-y divide-border">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <div key={i} className="flex items-center justify-between px-4 py-3">
+                  <span className="h-3.5 w-44 animate-pulse rounded bg-muted" />
+                  <span className="h-3.5 w-24 animate-pulse rounded bg-muted" />
+                </div>
+              ))}
+            </div>
+          ) : highlights.length === 0 ? (
+            <p className="px-4 py-8 text-center text-xs text-muted-foreground">{t('ld.mk_empty')}</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px] border-collapse text-left">
+                <thead>
+                  <tr className="border-b border-border text-[10px] tracking-[0.14em] text-muted-foreground uppercase">
+                    <th className="px-4 py-2.5 font-medium">{t('mk.col_model')}</th>
+                    <th className="px-4 py-2.5 text-right font-medium">{t('mk.col_best_ask')}</th>
+                    <th className="px-4 py-2.5 text-right font-medium">{t('mk.col_official')}</th>
+                    <th className="px-4 py-2.5 text-right font-medium">{t('mk.col_depth')}</th>
+                    <th className="px-4 py-2.5 text-right font-medium">{t('ld.mk_col_action')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {highlights.map((item) => {
+                    const official = item.model.official;
+                    const effIn = official ? applyRateBps(official.input, item.bestAskBps) : null;
+                    const effOut = official ? applyRateBps(official.output, item.bestAskBps) : null;
+                    return (
+                      <tr
+                        key={item.model.id}
+                        onClick={() => navigate('/market')}
+                        className="cursor-pointer transition-colors hover:bg-muted/40"
+                      >
+                        <td className="px-4 py-2.5">
+                          <div className="flex items-center gap-2">
+                            <VendorLogo vendor={item.model.vendor} className="size-4 shrink-0" />
+                            <div className="min-w-0">
+                              <div className="truncate font-mono text-xs font-medium">{item.model.id}</div>
+                              <div className="text-[10px] text-muted-foreground">
+                                {vendorLabel(item.model.vendor, lang)}
+                                {item.hosts.length > 0 ? ` · ${item.hosts.slice(0, 2).join(', ')}` : ''}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-4 py-2.5 text-right">
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <span className="font-mono text-xs font-semibold tabular-nums">
+                              {formatBpsPercent(item.bestAskBps)}
+                            </span>
+                            {item.discountPct > 0 ? (
+                              <span className="mono rounded bg-primary px-1.5 py-0.5 text-[10px] font-medium text-primary-foreground tabular-nums">
+                                {formatDiscount(item.bestAskBps)}
+                              </span>
+                            ) : null}
+                          </div>
+                          {effIn !== null && effOut !== null ? (
+                            <div className="font-mono text-[10px] text-muted-foreground tabular-nums">
+                              {perMillion(effIn)} / {perMillion(effOut)}
+                            </div>
+                          ) : null}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono text-[11px] text-muted-foreground tabular-nums">
+                          {official ? `${perMillion(official.input)} / ${perMillion(official.output)}` : '—'}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono text-xs tabular-nums">
+                          {item.askCount} <span className="text-[10px] text-muted-foreground">{t('mk.asks_unit')}</span>
+                        </td>
+                        <td className="px-4 py-2.5 text-right">
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium underline-offset-4 hover:underline">
+                            {t('ld.mk_set_limit')}
+                            <ArrowUpRightIcon className="size-3" />
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
     </section>
   );
 }
@@ -909,6 +1071,7 @@ const FOOTER_LINKS: Array<{ titleKey: CopyKey; items: Array<{ labelKey: CopyKey;
   {
     titleKey: 'ld.footer_console',
     items: [
+      { labelKey: 'nav.market', to: '/market' },
       { labelKey: 'nav.chat', to: '/chat' },
       { labelKey: 'nav.images', to: '/images' },
       { labelKey: 'nav.web_search', to: '/web-search' },

@@ -12,6 +12,7 @@ import { AboutPage } from './pages/about';
 import { AttestationPage } from './pages/attestation';
 import { ConsumersPage } from './pages/consumers';
 import { FundsPage } from './pages/funds';
+import { MarketPage } from './pages/market';
 import { ModelsPage } from './pages/models';
 import { ProviderModelsPage } from './pages/provider-models';
 import { ProvidersPage } from './pages/providers';
@@ -103,7 +104,7 @@ function ConsoleApp() {
           />
         ))}
         {/* 认不出的地址落回控制台的默认页，而不是弹回「介绍页」——人在应用里，别把人送回门口。 */}
-        <Route path="*" element={<Navigate replace to="/chat" />} />
+        <Route path="*" element={<Navigate replace to="/market" />} />
       </Routes>
     </AppShell>
   );
@@ -116,6 +117,7 @@ function ConsoleApp() {
  * 增一条路由时不可能忘记挂边界。
  */
 const ROUTES: Array<{ path: string; element: ReactNode }> = [
+  { path: '/market', element: <MarketPage /> },
   { path: '/chat', element: <ChatPage /> },
   { path: '/images', element: <ImagesPage /> },
   { path: '/web-search', element: <WebSearchPage /> },

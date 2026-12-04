@@ -91,6 +91,33 @@ export type TrustedHost = {
   created_at: number;
 };
 
+/** 买方限价单（BUY LIMIT）：某型号愿意成交的最高挂牌倍率（基点，10000 = 100% 官方价）。 */
+export type BuyLimit = {
+  model: string;
+  max_rate_bps: number;
+  updated_at: number;
+};
+
+/** 市场里的一条卖单报价：来自哪条上游、挂牌倍率（基点）与来源类型。 */
+export type CatalogAsk = {
+  provider_id: string;
+  price_rate_bps: number;
+  source: 'listed' | 'pool' | 'owned';
+};
+
+/** 公开市场行情（GET /api/v1/market）：全站一致、匿名可读。 */
+export type PublicMarket = {
+  fetched_at: number;
+  catalog?: {
+    version: number;
+    updated_at: string;
+    sha256: string;
+    count: number;
+  };
+  providers: SiteProvider[];
+  models: CatalogModel[];
+};
+
 /** 一条上游属于谁：私有只给主人用，公共池是全站兜底。 */
 export type ProviderScope = 'private' | 'pool';
 
@@ -486,6 +513,10 @@ export type CatalogModel = {
    */
   vendor: string;
   providers: string[];
+  /** 卖单盘口（按 price_rate_bps 升序，最低卖价在前）。 */
+  asks?: CatalogAsk[];
+  /** 最低卖价倍率（基点）；无挂牌时为 null。 */
+  best_ask_bps?: number | null;
   created?: number;
   owned_by?: string;
   /**
@@ -577,6 +608,8 @@ export type ModelCatalog = {
     models: CatalogModel[];
     /** 信任主机白名单：命中它的「全站」上游才参与选址。 */
     trusted_hosts: string[];
+    /** 我的买方限价单（BUY LIMIT）：按型号设定最高成交倍率。 */
+    buy_limits?: BuyLimit[];
   };
 };
 
