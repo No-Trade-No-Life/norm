@@ -243,6 +243,17 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
     const provider = choice.provider;
     tried.push(provider.id);
 
+    // 闸门 A′（选址之后复核）：归属已钉住，按真实归属再判一次入口阈值——自有上游（自转自）
+    // 可动用 Gas 垫付额度，他人/公共池一律按真实余额。换候选换到了别人的上游，这一道会把
+    // 已经靠垫付进来的请求按住。
+    if (!gas.canStart()) {
+      fail(
+        402,
+        'insufficient_balance',
+        `余额不足：至少需要 ${gas.minBalanceNanos} 纳美元安全余额，当前 ${principal.balanceNanos}`,
+      );
+    }
+
     const profile = protocolFor(provider.protocol);
     const codec = dialectCodecFor(profile.dialect);
     // 「同格式直通」比的是**线缆上的方言**，不是协议值的字面：`deepseek` 说 Responses，

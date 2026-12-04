@@ -42,7 +42,8 @@ function safeWaitUntil(c: { executionCtx: { waitUntil(p: Promise<unknown>): void
 
 /**
  * 公开验资接口（无需签名）：
- *   把链上合约地址、账本总充值、总用户提现、用户正余额合计、历史测试期欠费缺口、
+ *   把链上合约地址、账本总充值、总用户提现、用户正余额合计、欠费缺口（测试期历史透支 +
+ *   自转自 Gas 垫付）、
  *   站点实收可提 Gas、站点已提 Gas 明细，以及实时链上 Vault USDC 余额全部公开，供任何人独立核验。
  */
 vaultPublicRoutes.get('/reserve', async (c) => {

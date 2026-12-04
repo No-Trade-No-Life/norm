@@ -18,6 +18,7 @@ import {
   GAS_SCHEDULE,
   GAS_SETTLE_NANOS,
   GAS_TOKEN_TRANSFER_NANOS,
+  SELF_HOSTED_GAS_CREDIT_NANOS,
   GasMeter,
   applyGasMargin,
 } from '../src/gas';
@@ -171,9 +172,11 @@ describe('GasMeter 动态累加与四条硬约束', () => {
     expect(settleGauge(fullFirst)).toBe(5_200);
   });
 
-  it('正式计费：余额为 0 被入口闸门拒绝；欠费路径只在显式打开时放行，价格不变', () => {
-    // 部署常量 ALLOW_OVERDRAFT = false：一个余额为 0 的账户进不了转发面（0 写库、0 上游调用）。
+  it('正式计费：余额为 0 在他人上游面前被闸门拒绝；欠费路径只在显式打开时放行，价格不变', () => {
+    // 部署常量 ALLOW_OVERDRAFT = false：余额为 0 的账户进不了他人/公共池上游的转发面。
+    // 归属钉住之后才是权威判定（选址前不知道这一单走谁的上游，见垫付额度那条用例）。
     const broke = new GasMeter({ availableNanos: 0 });
+    broke.pinSelfHosted(false);
     expect(broke.canStart()).toBe(false);
 
     // 欠费策略仍可显式打开（测试期曾用它跑通冷启动链路），扣费口径不变。
@@ -182,6 +185,32 @@ describe('GasMeter 动态累加与四条硬约束', () => {
     expect(overdraft.canAfford(1_000_000)).toBe(true);
     overdraft.charge(GAS_FORWARD_BASE_NANOS);
     expect(settleGauge(overdraft)).toBe(3_040);
+  });
+
+  it('自有上游 Gas 垫付：额度内放行自转自，他人上游仍按真实余额判定', () => {
+    // 余额为 0、部署开了垫付额度：选址之前不知道这一单走谁的上游，闸门先放行让选址去问。
+    const unknown = new GasMeter({ availableNanos: 0 });
+    expect(unknown.canStart()).toBe(true);
+    // 选址钉住「他人/公共池」：一分不垫，入口阈值立刻回到 402。
+    unknown.pinSelfHosted(false);
+    expect(unknown.canStart()).toBe(false);
+
+    // 钉住「自有上游」：垫付额度当临时余额用，余额为 0 也能跑自转自。
+    const own = new GasMeter({ availableNanos: 0 });
+    own.pinSelfHosted(true);
+    expect(own.canStart()).toBe(true);
+    expect(own.canAfford(GAS_FORWARD_BASE_NANOS + GAS_SETTLE_NANOS)).toBe(true);
+
+    // 额度是每账户上限：余额已经跌到 −额度，就重新 402。
+    const maxed = new GasMeter({ availableNanos: -SELF_HOSTED_GAS_CREDIT_NANOS });
+    maxed.pinSelfHosted(true);
+    expect(maxed.canStart()).toBe(false);
+
+    // 额度为 0（关掉垫付）时回到「余额不足就 402」，不因为钉住自有上游而放行。
+    const off = new GasMeter({ availableNanos: 0, selfHostedCreditNanos: 0 });
+    expect(off.canStart()).toBe(false);
+    off.pinSelfHosted(true);
+    expect(off.canStart()).toBe(false);
   });
 
   it('约束 1：结算冻结后禁止再追加计费或重复结算，未冻结前禁止读最终值', () => {
@@ -209,6 +238,7 @@ describe('GasMeter 动态累加与四条硬约束', () => {
     // 这几条验证的是闸门本身：显式传 allowOverdraft = false（与部署常量一致），
     // 闸门逻辑不许因为部署常量的取值而失效。
     const low = new GasMeter({ availableNanos: 9_999, allowOverdraft: false });
+    low.pinSelfHosted(false);
     expect(low.canStart()).toBe(false);
 
     // 即使部署变量把 MIN_BALANCE_NANOS 设得比最低执行 Gas 还低，也会被抬到 GAS_FLOOR_NANOS
@@ -218,6 +248,7 @@ describe('GasMeter 动态累加与四条硬约束', () => {
 
     // 闸门 C：余额不够覆盖「删模型(3行) + 删亲和(1行) + 二次 CPU + 结算(D1 2行 + AE 1点)」时放弃重试
     const tight = new GasMeter({ availableNanos: 6_000, allowOverdraft: false });
+    tight.pinSelfHosted(false);
     tight.chargeD1Writes(D1_ROW_WRITES.consumer_touch); // 315 + 1,000 = 1,315
     const retryEstimate =
       (D1_ROW_WRITES.provider_model_delete + D1_ROW_WRITES.affinity_delete) * GAS_SCHEDULE.d1_row_write +
@@ -302,6 +333,61 @@ describe('D1 WITHOUT ROWID、零额外 Overhead 与集合 diff 验证', () => {
     expect(typeof after.consumerLastUsedAt).toBe('number');
   });
 
+  it('选址按真实归属判定：余额为 0 时自转自照常选址，他人上游 402 且 0 写库', async () => {
+    const db = new DatabaseSync(':memory:');
+    migrate(db);
+    const spy = spyD1(db);
+    const env = { DB: spy.DB, AFFINITY_TTL_SECONDS: '3600' } as unknown as Env;
+
+    const me = 'gas-owned-route';
+    const other = 'gas-external-route';
+    db.prepare('INSERT INTO principals (address, created_at) VALUES (?, ?)').run(me, 1_700_000_000);
+    db.prepare('INSERT INTO principals (address, created_at) VALUES (?, ?)').run(other, 1_700_000_000);
+    db.prepare('INSERT INTO principals (address, created_at) VALUES (?, ?)').run('site-pool-owner', 1_700_000_000);
+    db.prepare(
+      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+    ).run('prv_own_route', me, 'own', 'https://api.openai.com/v1', 'sk-a…z', 'sealed', 'aes-256-gcm', 'openai-chat', 'private', 1_700_000_000);
+    db.prepare(
+      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+    ).run('prv_pool_route', 'site-pool-owner', 'pool', 'https://pool.example.com/v1', 'sk-b…y', 'sealed', 'aes-256-gcm', 'openai-chat', 'pool', 1_700_000_000);
+    // 公共池里的他人上游要主机名命中白名单才参与选址。
+    db.prepare('INSERT INTO user_trusted_hosts (address, host, created_at) VALUES (?, ?, ?)').run(
+      other,
+      'pool.example.com',
+      1_700_000_000,
+    );
+
+    // 自转自：余额为 0，但垫付额度顶得住，选址必须给出自己那条上游。
+    const ownMeter = new GasMeter({ availableNanos: 0 });
+    const owned = await resolveProvider(env, me, { source: 'thread-id', value: 'thread-own' }, {
+      gas: ownMeter,
+      pendingRequiredNanos: GAS_CONSUMER_TOUCH_NANOS + GAS_SETTLE_NANOS,
+      abortOnInsufficientBalance: true,
+    });
+    expect(owned.via).toBe('owned');
+    expect(owned.provider.id).toBe('prv_own_route');
+
+    // 同一个余额水平、同样开着垫付额度，但这一单只能走别人的上游：402，且一行都不写。
+    const externalMeter = new GasMeter({ availableNanos: 0 });
+    spy.resetCounts();
+    let caught: unknown;
+    try {
+      await resolveProvider(env, other, { source: 'thread-id', value: 'thread-pool' }, {
+        gas: externalMeter,
+        pendingRequiredNanos: GAS_CONSUMER_TOUCH_NANOS + GAS_SETTLE_NANOS,
+        abortOnInsufficientBalance: true,
+      });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(HttpError);
+    expect((caught as HttpError).status).toBe(402);
+    expect((caught as HttpError).code).toBe('insufficient_balance');
+    expect(spy.counts().writes).toBe(0);
+  });
+
   it('闸门 B：余额不够写亲和 + 后续必经成本时直接 402 中止且 0 行写入 affinities', async () => {
     const db = new DatabaseSync(':memory:');
     migrate(db);
@@ -320,7 +406,13 @@ describe('D1 WITHOUT ROWID、零额外 Overhead 与集合 diff 验证', () => {
     ).run('prv_1', address, 'p1', 'https://api.openai.com/v1', 'sk-a…z', 'sealed', 'aes-256-gcm', 'openai-chat', 1_700_000_000);
 
     // 余额 3,000：虽大于稳态最低 Gas 3,015，但写亲和(1,000) + touch(1,000) + settle(2,000) = 4,420 > 3,000
-    const gas = new GasMeter({ availableNanos: 3_000, minBalanceNanos: GAS_FLOOR_NANOS, allowOverdraft: false });
+    // 这条用例验证的是闸门本身，所以显式把垫付额度设成 0：别让自转自的垫付把这笔 402 顶开。
+    const gas = new GasMeter({
+      availableNanos: 3_000,
+      minBalanceNanos: GAS_FLOOR_NANOS,
+      allowOverdraft: false,
+      selfHostedCreditNanos: 0,
+    });
     spy.resetCounts();
     let caught: unknown;
     try {
