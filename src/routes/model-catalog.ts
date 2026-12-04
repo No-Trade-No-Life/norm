@@ -40,8 +40,6 @@ import {
  */
 export type SiteProvider = {
   id: string;
-  /** `null` = 这条上游没有标签；页面用 `host` 顶上。 */
-  label: string | null;
   base_url: string;
   host: string;
   protocol: Protocol;
@@ -56,6 +54,8 @@ export type SiteProvider = {
 };
 
 export type OwnedProvider = Omit<SiteProvider, 'count'> & {
+  /** 上游备注名仅对持有者本人可见（隐私字段，不出现在全站切片与公开盘口中）。 */
+  label: string | null;
   /** 1 = 启用中。0 的那条不贡献任何模型行——禁用意味着「不参与选址」。 */
   enabled: number;
   /** 它的清单里几个型号（表里的行 + 协议自带的型号表）。 */
@@ -145,7 +145,7 @@ async function ownedCatalog(
         source: 'owned' as const,
       })),
     ];
-    catalogs.push({ ...siteProviderRow(provider, items.length), enabled: provider.enabled });
+    catalogs.push({ ...siteProviderRow(provider, items.length), label: provider.label, enabled: provider.enabled });
     if (provider.enabled === 1 && items.length > 0) {
       entries.push({ provider_id: provider.id, protocol: provider.protocol, items });
     }
@@ -198,7 +198,6 @@ function itemsOf(
 function siteProviderRow(provider: ProviderRow & { public_models: number }, count: number): SiteProvider {
   return {
     id: provider.id,
-    label: provider.label,
     base_url: provider.base_url,
     host: hostOf(provider.base_url),
     protocol: provider.protocol,

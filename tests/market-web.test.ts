@@ -14,7 +14,6 @@ import type { ModelCatalog, PublicMarket } from '../web/src/types';
 
 const siteProvider = (id: string, host: string, scope: 'private' | 'pool' = 'private') => ({
   id,
-  label: id,
   base_url: `https://${host}/v1`,
   host,
   protocol: 'openai-chat' as const,

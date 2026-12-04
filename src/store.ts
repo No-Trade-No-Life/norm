@@ -140,9 +140,9 @@ export async function findPrincipal(env: Env, address: string): Promise<Principa
 /**
  * 账户看得见的上游：自己名下的 + 公共池里的。
  *
- * 池子那条对调用方是只读的，而且只回「是什么」：label / host / protocol / 启用状态。
- * 「拿什么去打」不回——key_hint 是持有者的信息，摆到所有人面前等于把站点的上游账户
- * 挂出来示众；sealed_key 更是能解出密钥的密文，一个字都不该离开持有者的账户。
+ * 池子那条对调用方是只读的，而且只回「是什么」：host / protocol / 启用状态。
+ * 「拿什么去打」与持有者私密备注不回——label、key_hint、proxy_hint 都是持有者隐私，
+ * 摆到第三方前等于暴露上游备注与账户线索；sealed_key / sealed_proxy 更是密文，绝不离开持有者账户。
  */
 export type TrustedHostRow = {
   host: string;
@@ -312,7 +312,7 @@ export async function listProviders(
       ...row,
       trusted: mine || (trustedHosts?.has(hostOf(row.base_url)) ?? false),
       mine,
-      ...(mine ? {} : { key_hint: '', sealed_key: '', sealed_proxy: '', proxy_hint: '' }),
+      ...(mine ? {} : { label: null, key_hint: '', sealed_key: '', sealed_proxy: '', proxy_hint: '' }),
     };
   });
 }

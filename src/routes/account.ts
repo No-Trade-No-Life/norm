@@ -151,7 +151,8 @@ accountRoutes.get('/usage', async (c) => {
 
   const where = before ? 'r.address = ? AND r.id < ?' : 'r.address = ?';
   const statement = c.env.DB.prepare(
-    `SELECT r.*, p.label AS provider_label
+    `SELECT r.*,
+            CASE WHEN p.address = r.address THEN p.label ELSE NULL END AS provider_label
        FROM requests r
        LEFT JOIN providers p ON p.id = r.provider_id
       WHERE ${where}
@@ -277,7 +278,7 @@ accountRoutes.get('/usage/by-provider', async (c) => {
   const start = windowStartId(Number(c.req.query('days') ?? '0'));
   const { results } = await c.env.DB.prepare(
     `SELECT requests.provider_id AS provider_id,
-            providers.label AS provider_label,
+            MAX(CASE WHEN providers.address = requests.address THEN providers.label ELSE NULL END) AS provider_label,
             MAX(CASE WHEN requests.provider_user = requests.address THEN 1 ELSE 0 END) AS is_own,
             COUNT(*) AS requests,
             COALESCE(SUM(requests.input_tokens), 0) AS input_tokens,

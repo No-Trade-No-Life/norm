@@ -513,11 +513,21 @@ describe('Gas 与 Token 分开结算及价值守恒不变量', () => {
     };
     expect(aliceByProvider.items[0]).toMatchObject({
       provider_id: 'prv_bob_pool',
+      provider_label: null,
       is_own: 0,
       gas_fee_nanos: 4_840,
       token_nanos: 12_580,
       fee_nanos: 17_420,
     });
+
+    // 隐私：Alice 消费了 Bob 的上游，账本明细也不得泄露 Bob 的上游备注名
+    const aliceUsage = await (await makeApp(ALICE).request('https://norm.test/account/usage?limit=10', {}, env)).json() as {
+      items: Array<Record<string, unknown>>;
+    };
+    expect(aliceUsage.items).toHaveLength(2);
+    for (const row of aliceUsage.items) {
+      expect(row.provider_label).toBeNull();
+    }
   });
 
   it('迁移 0033 清除抵扣券列与历史 voucher 流水，并收紧 ledger.kind 约束', async () => {

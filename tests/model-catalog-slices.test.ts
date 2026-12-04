@@ -16,7 +16,8 @@ import { Hono } from 'hono';
 import type { Env } from '../src/env';
 import { HttpError } from '../src/http';
 import { modelCatalogRoutes } from '../src/routes/model-catalog';
-import { addTrustedHost, resolveProvider } from '../src/store';
+import { publicRoutes } from '../src/routes/public';
+import { addTrustedHost, listProviders, resolveProvider } from '../src/store';
 
 const MIGRATIONS = fileURLToPath(new URL('../migrations', import.meta.url));
 const ALICE = 'alice-model-catalog';
@@ -147,6 +148,49 @@ describe('GET /api/v1/models 的两片切片', () => {
       'prv_bob',
       'prv_pool',
     ]);
+    // 隐私：上游备注名 label 是持有者私密字段，全站切片绝不下发。
+    for (const provider of alice.site.providers as Array<Record<string, unknown>>) {
+      expect('label' in provider).toBe(false);
+    }
+  });
+
+  it('上游备注名(label)对第三方严格隐藏：公开盘口、他人目录与他人列表均不暴露，本人切片保留', async () => {
+    const db = new DatabaseSync(':memory:');
+    migrate(db);
+    seedSite(db);
+    db.prepare('UPDATE providers SET label = ? WHERE id = ?').run('Alice 私密备注', 'prv_alice');
+    db.prepare('UPDATE providers SET label = ? WHERE id = ?').run('Bob 个人账号名', 'prv_bob');
+    db.prepare('UPDATE providers SET label = ? WHERE id = ?').run('站点内部池子备注', 'prv_pool');
+    const env = makeEnv(db);
+
+    // 1. 匿名公开盘口 GET /api/v1/market 不包含任何上游 label
+    const pubApp = new Hono<{ Bindings: Env }>();
+    pubApp.route('/api/v1', publicRoutes);
+    const marketRes = await pubApp.request('https://norm.test/api/v1/market', {}, env);
+    expect(marketRes.status).toBe(200);
+    const marketBody = (await marketRes.json()) as { providers: Array<Record<string, unknown>> };
+    expect(marketBody.providers.length).toBe(3);
+    for (const provider of marketBody.providers) {
+      expect('label' in provider).toBe(false);
+    }
+    expect(JSON.stringify(marketBody)).not.toContain('Alice 私密备注');
+    expect(JSON.stringify(marketBody)).not.toContain('Bob 个人账号名');
+    expect(JSON.stringify(marketBody)).not.toContain('站点内部池子备注');
+
+    // 2. Alice 调 GET /api/v1/models：mine 保留自己的 label，site 与任何地方不漏 Bob / Pool 的 label
+    const aliceCatalog = await readCatalog(env, ALICE);
+    expect(aliceCatalog.mine.providers).toEqual([
+      expect.objectContaining({ id: 'prv_alice', label: 'Alice 私密备注' }),
+    ]);
+    expect(JSON.stringify(aliceCatalog)).not.toContain('Bob 个人账号名');
+    expect(JSON.stringify(aliceCatalog)).not.toContain('站点内部池子备注');
+
+    // 3. listProviders（/api/v1/providers）：他人/公共池上游的 label 被清空为 null，自有上游保留
+    const aliceProviders = await listProviders(env, ALICE, { includePublic: true });
+    const byId = new Map(aliceProviders.map((p) => [p.id, p]));
+    expect(byId.get('prv_alice')?.label).toBe('Alice 私密备注');
+    expect(byId.get('prv_bob')?.label).toBeNull();
+    expect(byId.get('prv_pool')?.label).toBeNull();
   });
 
   it('mine 只装自己的：自己的私有型号在内，别人的一行都没有', async () => {

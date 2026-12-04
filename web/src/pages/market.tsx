@@ -869,7 +869,7 @@ function AskDepthRow({
               #{String(rank).padStart(2, '0')}
             </span>
             <span className="truncate text-xs font-medium">
-              {providerName(entry.provider.label, entry.provider.host)}
+              {entry.provider.mine ? providerName(entry.provider.label, entry.provider.host) : entry.provider.host}
             </span>
             <Badge
               variant={entry.provider.mine ? 'secondary' : entry.source === 'listed' ? 'default' : 'outline'}
@@ -883,8 +883,10 @@ function AskDepthRow({
             </Badge>
           </div>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
-            <span className="font-mono">{entry.provider.host}</span>
-            <span>· {protocolLabel(entry.provider.protocol, lang)}</span>
+            {entry.provider.mine && entry.provider.label ? (
+              <span className="font-mono">{entry.provider.host} ·</span>
+            ) : null}
+            <span>{protocolLabel(entry.provider.protocol, lang)}</span>
           </div>
           {entry.blocked_by === 'buy_limit' ? (
             <p className="mt-1 inline-flex items-center gap-1 text-[10px] text-destructive">
