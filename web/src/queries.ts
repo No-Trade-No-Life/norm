@@ -7,6 +7,8 @@ import type {
   ApplyModel,
   Attestation,
   BaseUrlGroup,
+  BuyLimit,
+  PublicMarket,
   Consumer,
   ConsumerUsage,
   EarningRow,
@@ -229,6 +231,76 @@ export function useRevokeConsumer() {
     mutationFn: (id: string) =>
       requestJson<{ id: string; revoked: boolean }>({ path: `/api/v1/consumers/${id}`, method: 'DELETE' }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['consumers'] }),
+  });
+}
+
+/** 公开 P2P 市场行情（匿名可读，缓存 60 秒）：首页行情条与盘口预览用。 */
+export function usePublicMarket() {
+  return useQuery({
+    queryKey: ['public-market'],
+    staleTime: 60_000,
+    queryFn: () => publicJson<PublicMarket>('/api/v1/market'),
+  });
+}
+
+export type PublicStats = {
+  principals: number;
+  providers: number;
+  requests: number;
+  gas_spend_nanos: number;
+  token_spend_nanos: number;
+  earn_nanos: number;
+  spend_nanos: number;
+};
+
+/** 公开全站成交统计（匿名可读，缓存 60 秒）。 */
+export function usePublicStats() {
+  return useQuery({
+    queryKey: ['public-stats'],
+    staleTime: 60_000,
+    queryFn: () => publicJson<PublicStats>('/api/v1/stats'),
+  });
+}
+
+export function useBuyLimits(enabled = true) {
+  const { identity } = useIdentity();
+  return useQuery({
+    queryKey: ['buy-limits', identity.address],
+    enabled,
+    retry: false,
+    queryFn: () => requestJson<{ items: BuyLimit[] }>({ path: '/api/v1/buy-limits' }),
+    select: (data) => data.items,
+  });
+}
+
+export function useSetBuyLimit() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ model, maxRateBps }: { model: string; maxRateBps: number }) =>
+      requestJson<BuyLimit>({
+        path: `/api/v1/buy-limits/${encodeURIComponent(model)}`,
+        method: 'PUT',
+        body: JSON.stringify({ max_rate_bps: maxRateBps }),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['buy-limits'] });
+      void queryClient.invalidateQueries({ queryKey: ['model-catalog'] });
+    },
+  });
+}
+
+export function useDeleteBuyLimit() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (model: string) =>
+      requestJson<{ model: string; deleted: boolean }>({
+        path: `/api/v1/buy-limits/${encodeURIComponent(model)}`,
+        method: 'DELETE',
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['buy-limits'] });
+      void queryClient.invalidateQueries({ queryKey: ['model-catalog'] });
+    },
   });
 }
 
@@ -580,6 +652,7 @@ function invalidateModels(queryClient: ReturnType<typeof useQueryClient>, id?: s
   if (id !== undefined) void queryClient.invalidateQueries({ queryKey: ['provider-models', id] });
   void queryClient.invalidateQueries({ queryKey: ['providers'] });
   void queryClient.invalidateQueries({ queryKey: ['model-catalog'] });
+  void queryClient.invalidateQueries({ queryKey: ['public-market'] });
   void queryClient.invalidateQueries({ queryKey: ['models'] });
 }
 

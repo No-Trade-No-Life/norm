@@ -90,6 +90,40 @@ export function narrowToServingModel<T extends { id: string }>(
 }
 
 /**
+ * 按卖单报价筛掉超出 BUY LIMIT 的候选，并在可成交候选中优先撮合最低价：
+ *   - 仅作用于他人/公共池候选（自有上游在进入前已由 narrowToOwned 独占）；
+ *   - 公共池未单独标倍率的行按 10000 bps（100% 官方价）计；
+ *   - 若所有候选都高于 buyLimitBps，返回空数组和全量最低报价 minBps，交由调用方报 409 buy_limit_exceeded；
+ *   - 同价多条候选全部保留，交给会话粘性与 rendezvous 稳定分摊。
+ */
+export function narrowToLowestPrice<T extends { id: string }>(
+  candidates: readonly T[],
+  rateOf: (candidate: T) => number,
+  buyLimitBps: number | null,
+): { matched: T[]; minBps: number | null } {
+  if (candidates.length === 0) return { matched: [], minBps: null };
+  let overallMin = Infinity;
+  const priced = candidates.map((candidate) => {
+    const bps = rateOf(candidate);
+    if (bps < overallMin) overallMin = bps;
+    return { candidate, bps };
+  });
+  const affordable =
+    buyLimitBps === null ? priced : priced.filter((entry) => entry.bps <= buyLimitBps);
+  if (affordable.length === 0) {
+    return { matched: [], minBps: Number.isFinite(overallMin) ? overallMin : null };
+  }
+  let bestBps = Infinity;
+  for (const entry of affordable) {
+    if (entry.bps < bestBps) bestBps = entry.bps;
+  }
+  return {
+    matched: affordable.filter((entry) => entry.bps === bestBps).map((entry) => entry.candidate),
+    minBps: Number.isFinite(overallMin) ? overallMin : null,
+  };
+}
+
+/**
  * rendezvous（最高随机权重）：同一个 seed 在候选不变时永远选中同一条，
  * 候选变化时只有落在被移除那条上的会话会搬家。
  *

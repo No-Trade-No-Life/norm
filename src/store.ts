@@ -19,6 +19,7 @@ import { logError } from './log';
 import {
   affinityFresh,
   affinityHash,
+  narrowToLowestPrice,
   narrowToOwned,
   narrowToServingModel,
   narrowToTrusted,
@@ -208,6 +209,69 @@ export async function removeTrustedHost(env: Env, address: string, host: string)
     'DELETE FROM user_trusted_hosts WHERE address = ? AND host = ?',
   )
     .bind(address, host)
+    .run();
+  return (result.meta.changes ?? 0) > 0;
+}
+
+export type BuyLimitRow = {
+  model: string;
+  max_rate_bps: number;
+  updated_at: number;
+};
+
+/** 列出当前账户全部已设置的 BUY LIMIT（仅作用于他人/公共池上游）。 */
+export async function listBuyLimits(env: Env, address: string): Promise<BuyLimitRow[]> {
+  const { results } = await env.DB.prepare(
+    'SELECT model, max_rate_bps, updated_at FROM user_buy_limits WHERE address = ? ORDER BY model ASC',
+  )
+    .bind(address)
+    .all<BuyLimitRow>();
+  return results;
+}
+
+/** 按 (address, model) 主键点查买方限价（1 次聚簇主键检索）；未设置返回 null。 */
+export async function getBuyLimit(
+  env: Env,
+  address: string,
+  model: string,
+  gas?: GasMeter,
+): Promise<number | null> {
+  if (!model) return null;
+  const { results, meta } = await env.DB.prepare(
+    'SELECT max_rate_bps FROM user_buy_limits WHERE address = ? AND model = ? LIMIT 1',
+  )
+    .bind(address, model)
+    .all<{ max_rate_bps: number }>();
+  gas?.report(meta);
+  return results[0]?.max_rate_bps ?? null;
+}
+
+/** 设定或更新某个型号的 BUY LIMIT（UPSERT WITHOUT ROWID 主键 1 行写）。 */
+export async function setBuyLimit(
+  env: Env,
+  address: string,
+  model: string,
+  maxRateBps: number,
+  at: number,
+): Promise<BuyLimitRow> {
+  await env.DB.prepare(
+    `INSERT INTO user_buy_limits (address, model, max_rate_bps, updated_at)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(address, model) DO UPDATE SET
+       max_rate_bps = excluded.max_rate_bps,
+       updated_at = excluded.updated_at`,
+  )
+    .bind(address, model, maxRateBps, at)
+    .run();
+  return { model, max_rate_bps: maxRateBps, updated_at: at };
+}
+
+/** 取消某个型号的 BUY LIMIT（恢复为接受任意 ≤100% 卖单）。 */
+export async function deleteBuyLimit(env: Env, address: string, model: string): Promise<boolean> {
+  const result = await env.DB.prepare(
+    'DELETE FROM user_buy_limits WHERE address = ? AND model = ?',
+  )
+    .bind(address, model)
     .run();
   return (result.meta.changes ?? 0) > 0;
 }
@@ -765,12 +829,35 @@ export async function forgetAffinity(env: Env, address: string, hash: string): P
   return result.meta?.rows_written ?? 0;
 }
 
-/** 白名单页（「可信上游」）在站点里的相对地址：错误话要把人送到能改配置的那一页。 */
+/** 白名单页（「可信上游」）与市场盘口页在站点里的相对地址：错误话要把人送到能改配置的那一页。 */
 const WHITELIST_PAGE = '/#/provenance';
+const MARKET_PAGE = '/#/market';
 
 /** 白名单页的完整地址。没有请求源（单测、内部调用）时退回相对地址，不编一个域名出来。 */
 function whitelistPageUrl(origin: string | undefined): string {
   return origin === undefined ? WHITELIST_PAGE : `${origin}${WHITELIST_PAGE}`;
+}
+
+function marketPageUrl(origin: string | undefined): string {
+  return origin === undefined ? MARKET_PAGE : `${origin}${MARKET_PAGE}`;
+}
+
+function formatRatePercent(bps: number): string {
+  const pct = bps / 100;
+  return Number.isInteger(pct) ? `${pct}%` : `${pct.toFixed(2).replace(/\.?0+$/, '')}%`;
+}
+
+function failBuyLimitExceeded(
+  model: string,
+  limitBps: number,
+  minAskBps: number,
+  origin: string | undefined,
+): never {
+  fail(
+    409,
+    'buy_limit_exceeded',
+    `${model} 当前最低可信卖价为官方价 ${formatRatePercent(minAskBps)}，高于你设定的 BUY LIMIT（${formatRatePercent(limitBps)}）。可到「市场」页（${marketPageUrl(origin)}）调高或取消限价，或信任更低价的卖方主机`,
+  );
 }
 
 /**
@@ -930,6 +1017,11 @@ async function pinnedProvider(
   if (provider.address !== address) {
     const trusted = await isHostTrustedByUser(env, address, hostOf(provider.base_url), request.gas);
     if (!trusted) return null;
+    if (model.length > 0) {
+      const buyLimit = await getBuyLimit(env, address, model, request.gas);
+      const effectiveBps = listed === 1 ? (listedBps ?? 10_000) : 10_000;
+      if (buyLimit !== null && effectiveBps > buyLimit) return null;
+    }
     const own = await env.DB.prepare(
       'SELECT 1 AS found FROM providers WHERE address = ? AND revoked_at IS NULL AND enabled = 1 LIMIT 1',
     )
@@ -1078,7 +1170,20 @@ export async function resolveProvider(
   }
 
   // 自有优先：别人上架得再便宜，也只在自己名下没有能跑这个型号的上游时才接这一单。
-  const candidates = narrowToOwned(pool, address);
+  let candidates = narrowToOwned(pool, address);
+  // 市场撮合（仅在走他人/公共池上游且有明确型号时生效）：
+  //   1. 读取买方为该型号设定的 BUY LIMIT（未设则接受任意 ≤100% 卖单）；
+  //   2. 过滤超出 BUY LIMIT 的卖单，并在可成交卖单里优先撮合最低价；
+  //   3. 没有任何卖单 ≤ BUY LIMIT 时返回 409 buy_limit_exceeded 并附带当前最低卖价。
+  if (candidates.length > 0 && candidates[0].address !== address && model.length > 0) {
+    const buyLimitBps = await getBuyLimit(env, address, model, request.gas);
+    const rateOf = (provider: ProviderRow): number => coverage?.publicRateBps.get(provider.id) ?? 10_000;
+    const { matched, minBps } = narrowToLowestPrice(candidates, rateOf, buyLimitBps);
+    if (matched.length === 0 && buyLimitBps !== null && minBps !== null) {
+      failBuyLimitExceeded(model, buyLimitBps, minBps, request.origin);
+    }
+    if (matched.length > 0) candidates = matched;
+  }
   // 归属一确定就把「这一单能不能垫付 Gas」钉下来：窄化之后候选要么全是自己的、要么全不是，
   // 所以在闸门与写亲和之前就能给出权威判定——余额不足的他人上游请求仍然 0 写库。
   request.gas?.pinSelfHosted(candidates[0].address === address);
