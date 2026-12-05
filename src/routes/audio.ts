@@ -92,6 +92,8 @@ async function proxyAudio(c: AudioContext, ask: AudioAsk, wire: AudioWire): Prom
     gas,
     pendingRequiredNanos: pendingTouch + GAS_SETTLE_NANOS,
     abortOnInsufficientBalance: true,
+    // 余额低于安全阈值：只许走自己名下的上游（Gas 由站点垫付），别溢出到别人的上游。
+    ownedOnly: gas.requiresOwnedRoute(),
   });
   const provider = choice.provider;
   // 闸门 A′（选址之后复核）：归属已钉住，按真实归属再判一次入口阈值——自有上游（自转自）

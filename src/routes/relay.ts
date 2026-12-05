@@ -231,6 +231,9 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
         gas,
         pendingRequiredNanos: pendingTouch + GAS_SETTLE_NANOS,
         abortOnInsufficientBalance: attempt === 0,
+        // 余额低于安全阈值：只许走自己名下的上游（Gas 由站点垫付）。重试换候选时也守住
+        // 这一条，免得换到别人的上游之后被闸门拦住，把真正的上游报错换掉。
+        ownedOnly: gas.requiresOwnedRoute(),
       });
     } catch (error) {
       // 换候选时发现没有下一条了：这不是新错误，把上一条上游的原话交回去。

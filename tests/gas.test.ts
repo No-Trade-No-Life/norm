@@ -203,7 +203,17 @@ describe('GasMeter 动态累加与四条硬约束', () => {
     }
   });
 
-  it('约束 1：结算冻结后禁止再追加计费或重复结算，未冻结前禁止读最终值', () => {
+  it('余额低于安全阈值时只许走自有上游（requiresOwnedRoute）', () => {
+    // 余额够：别人的上游照常可以接。
+    expect(new GasMeter({ availableNanos: 50_000 }).requiresOwnedRoute()).toBe(false);
+    // 余额低于安全阈值：只能走自己的上游（Gas 由站点垫付）。
+    expect(new GasMeter({ availableNanos: 9_999 }).requiresOwnedRoute()).toBe(true);
+    expect(new GasMeter({ availableNanos: -1_000_000 }).requiresOwnedRoute()).toBe(true);
+    // 全局允许欠费时不收窄。
+    expect(new GasMeter({ availableNanos: 0, allowOverdraft: true }).requiresOwnedRoute()).toBe(false);
+  });
+
+  it('约束 1：结算冻结后禁止再追加计费或重复结算，未冻结前禁止读取最终值', () => {
     const gas = new GasMeter({ availableNanos: 50_000 });
     expect(() => gas.finalTotal()).toThrow();
 
@@ -376,6 +386,52 @@ describe('D1 WITHOUT ROWID、零额外 Overhead 与集合 diff 验证', () => {
     expect((caught as HttpError).status).toBe(402);
     expect((caught as HttpError).code).toBe('insufficient_balance');
     expect(spy.counts().writes).toBe(0);
+  });
+
+  it('ownedOnly：余额不够时不许换到别人的上游，没有自有上游就直接 402', async () => {
+    const db = new DatabaseSync(':memory:');
+    migrate(db);
+    const env = { DB: spyD1(db).DB, AFFINITY_TTL_SECONDS: '3600' } as unknown as Env;
+
+    const me = 'owned-only-me';
+    const poolOwner = 'owned-only-pool-owner';
+    const noOwn = 'owned-only-no-provider';
+    for (const address of [me, poolOwner, noOwn]) {
+      db.prepare('INSERT INTO principals (address, created_at) VALUES (?, ?)').run(address, 1_700_000_000);
+    }
+    db.prepare(
+      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+    ).run('prv_stay_own', me, 'own', 'https://api.openai.com/v1', 'sk-a…z', 'sealed', 'aes-256-gcm', 'openai-chat', 'private', 1_700_000_000);
+    db.prepare(
+      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+    ).run('prv_stay_pool', poolOwner, 'pool', 'https://pool.example.com/v1', 'sk-b…y', 'sealed', 'aes-256-gcm', 'openai-chat', 'pool', 1_700_000_000);
+    db.prepare('INSERT INTO user_trusted_hosts (address, host, created_at) VALUES (?, ?, ?)').run(noOwn, 'pool.example.com', 1_700_000_000);
+
+    // 有自己的上游：收窄到它，哪怕公共池里也有一条能跑的。
+    const owned = await resolveProvider(env, me, { source: 'thread-id', value: 'thread-own' }, {
+      gas: new GasMeter({ availableNanos: 0 }),
+      ownedOnly: true,
+      abortOnInsufficientBalance: true,
+    });
+    expect(owned.provider.id).toBe('prv_stay_own');
+    expect(owned.via).toBe('owned');
+
+    // 没有自己的上游：公共池那条不许接（那会替用户垫别人的 Token），直接 402。
+    let caught: unknown;
+    try {
+      await resolveProvider(env, noOwn, { source: 'thread-id', value: 'thread-pool' }, {
+        gas: new GasMeter({ availableNanos: 0 }),
+        ownedOnly: true,
+        abortOnInsufficientBalance: true,
+      });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(HttpError);
+    expect((caught as HttpError).status).toBe(402);
+    expect((caught as HttpError).code).toBe('insufficient_balance');
   });
 
   it('闸门 B：余额不够写亲和 + 后续必经成本时直接 402 中止且 0 行写入 affinities', async () => {

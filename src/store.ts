@@ -929,6 +929,14 @@ export type ResolveRequest = {
   /** 余额不足以支付写亲和 + 后续必经成本时：true 直接 402 中止（首次尝试），false 跳过写亲和。 */
   abortOnInsufficientBalance?: boolean;
   /**
+   * 只许走自己名下的上游（余额低于安全阈值时为 true）。
+   *
+   * 自转自的 Gas 由站点垫付、Token 自收自付；公共池 / 别人的上游是别人的钱，不能替用户垫。
+   * 收窄后一条自有上游都没有就直接 402 —— 那才是「余额不足」，也避免重试时溢出到别人的上游
+   * 之后又被闸门拦住，把真正的上游报错换掉。
+   */
+  ownedOnly?: boolean;
+  /**
    * 这一次是一次音频调用：只有「音频方言做得了它」的上游才进候选（`audio.ts` 的 `serves`）。
    * 传的是解析后的规范请求，因为「做不做得了」既看转写还是合成，也看跑不跑得了这个型号。
    */
@@ -1170,7 +1178,19 @@ export async function resolveProvider(
   }
 
   // 自有优先：别人上架得再便宜，也只在自己名下没有能跑这个型号的上游时才接这一单。
-  let candidates = narrowToOwned(pool, address);
+  //
+  // 余额低于安全阈值的账户（`ownedOnly`）只留自己名下的上游：Gas 由站点垫付、Token 自收
+  // 自付；公共池 / 别人的上游一分都不替用户垫。一条都没有就直接 402——那才是「余额不足」。
+  let candidates = request.ownedOnly
+    ? pool.filter((row) => row.address === address)
+    : narrowToOwned(pool, address);
+  if (request.ownedOnly && candidates.length === 0) {
+    fail(
+      402,
+      'insufficient_balance',
+      `余额不足：${model.length > 0 ? `型号 ${model} ` : '这次调用'}没有你自己名下的上游可走。余额低于安全阈值时只允许调用自己的上游（Gas 由站点垫付），先充值，或者给${model.length > 0 ? ` ${model} ` : '它'}加一条自己的上游`,
+    );
+  }
   // 市场撮合（仅在走他人/公共池上游且有明确型号时生效）：
   //   1. 读取买方为该型号设定的 BUY LIMIT（未设则接受任意 ≤100% 卖单）；
   //   2. 过滤超出 BUY LIMIT 的卖单，并在可成交卖单里优先撮合最低价；
