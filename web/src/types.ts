@@ -167,6 +167,11 @@ export type ProviderModelOfficial = {
    * （`unit: second` 是美元 / 秒，`unit: character` 是美元 / 字符）。没有价就是没收录价目。
    */
   price?: ProviderModelPrice;
+  /**
+   * 官方每张价（美元 / 张，低 / 中 / 高三个质量档）。只有按张计费的图像型号才有：
+   * 每张多少钱不在模型资料里，在图像价目表（`pricing.ts` 的 `IMAGE_RATES`）里。
+   */
+  image_price?: { low: string; medium: string; high: string };
   source: string;
   checked_at: string;
   note?: string;
@@ -192,12 +197,14 @@ export type ProviderModel = {
   search: { dialect: string; priced_by: 'call' | 'tokens'; call_nanos: number | null } | null;
   /** 模型资料里命中的那条；null = 资料没收录这个型号。 */
   official: ProviderModelOfficial | null;
-  /** 资料里有官方指导价（按 token 或按单位）= 可以上架。 */
+  /** 资料里有官方指导价（按 token、按单位或按张）= 可以上架。 */
   can_list: boolean;
   /** 正式 Token 价（纳美元 / 1M token）；按 token 计价的型号才有。 */
   rates: { input: number; cached: number; output: number } | null;
   /** 正式单位价（纳美元 / 秒或字符）；按秒 / 按字符计价的型号才有。 */
   unit_rates: { unit: 'second' | 'character'; nanos: number } | null;
+  /** 正式挂单价（纳美元 / 张，低 / 中 / 高）；按张计费的图像型号才有。 */
+  image_rates: { low: number; medium: number; high: number } | null;
 };
 
 /** 一条上游的清单（`GET /api/v1/providers/:id/models`）。没有第二份名单，这就是全部。 */

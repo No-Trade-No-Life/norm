@@ -245,18 +245,20 @@ tps = Σoutput_tokens / Σlatency_ms   // 含首字，算上全部真正产出�
 ### 逐型号公开上架：引用官方资料，按倍率成交
 
 公开的粒度是**一行**，不是整条上游：同一条上游里愿意让出来的型号标公开，其余的仍然只给
-自己用。一行能不能上架，只看模型资料 JSON（`catalog/models.json`）里有没有它：
+自己用。一行能不能上架，看它有没有**可核对的官方指导价**——按计费方式分三个家：
 
-- `official` 引用的就是资料里命中的那条——**模态**与**官方指导价**（按 token 的美元 / 1M token，
-  或按秒 / 按字符的美元单位价）；
-- 两者缺一，`can_list` 就是 `false`，上架请求会被 `400 model_not_listable` 拒绝；
-- 官方指导价是成交锚点，没有它就算不出正式费用。按时长卖不等于没有官方价：转写的官方价目
-  本来就是「每秒多少钱」，所以 `duration` 的条目也能上架。
+- **按 token**：模型资料 JSON（`catalog/models.json`）里那条的 `price`（美元 / 1M token）；
+- **按秒 / 按字符**：资料里那条的单位价（`{ unit, amount }`）；
+- **按张（图像）**：图像价目表（`pricing.ts` 的 `IMAGE_RATES`），回在 `official.image_price`
+  （美元 / 张，低 / 中 / 高三个质量档）——每张多少钱不写在模型资料里；
+- 三个家都没有，`can_list` 就是 `false`，上架请求会被 `400 model_not_listable` 拒绝；
+- 官方指导价是成交锚点，没有它就算不出正式费用。按时长、按张卖不等于没有官方价：转写的
+  官方价目本来就是「每秒多少钱」、图像的本来就是「每张多少钱」，所以它们也能上架。
 
-正式费用只由两个数决定（按 token、按秒、按字符同一个公式）：
+正式费用只由两个数决定（按 token、按秒、按字符、按张同一个公式）：
 
 ```
-fee = price_rate_bps × official_price / 10000        # 按秒时再乘音频秒数
+fee = price_rate_bps × official_price / 10000        # 按秒时再乘音频秒数，按张时再乘张数
 ```
 
 `100 bps = 1%`，`10000 bps = 100% = 官方零售价`。倍率上限就是 10000：公开报价只允许
@@ -329,8 +331,33 @@ fee = price_rate_bps × official_price / 10000        # 按秒时再乘音频秒
 ```
 
 `rates` 是当前倍率下的正式 Token 价（纳美元 / 1M token），`unit_rates` 是正式单位价
-（纳美元 / 秒或 / 字符），都等于 `price_rate_bps × 官方指导价 / 10000`；按 token 计价的型号
-只有 `rates`，按秒 / 按字符计价的只有 `unit_rates`，不能上架时两者都是 `null`。
+（纳美元 / 秒或 / 字符），`image_rates` 是正式挂单价（纳美元 / 张，低 / 中 / 高），都等于
+`price_rate_bps × 官方指导价 / 10000`；按 token 计价的型号只有 `rates`，按秒 / 按字符计价的
+只有 `unit_rates`，按张计费的图像型号只有 `image_rates`，不能上架时三者都是 `null`。
+
+按张计费的那一行（例如 `gpt-image-2`）长这样：
+
+```jsonc
+{
+  "model": "gpt-image-2",
+  "is_public": true,
+  "price_rate_bps": 8000,
+  "official": {
+    "match": "gpt-image",
+    "billing": "other",
+    "input": ["text", "image"],
+    "output": ["image"],
+    "image_price": { "low": "0.006", "medium": "0.053", "high": "0.211" },
+    "source": "https://developers.openai.com/api/docs/pricing",
+    "checked_at": "2026-11-30"
+  },
+  "search": null,
+  "can_list": true,
+  "rates": null,
+  "unit_rates": null,
+  "image_rates": { "low": 4800000, "medium": 42400000, "high": 168800000 }
+}
+```
 
 模态只抄上游清单里的原话（NULL = 没说，不是「只能文本」）；将来上游报价也挂在这张表的行上。
 它与凭证配置是两条独立的接口：改清单不用重新提交密钥，`PATCH /api/v1/providers/:id` 也不接受

@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_RATES, MAX_PRICE_RATE_BPS, listingAnchor, quote, rateBps, ratesFor } from '../src/pricing';
+import { OPENAI_IMAGE_MODELS } from '../src/images';
+import {
+  DEFAULT_RATES,
+  MAX_PRICE_RATE_BPS,
+  imageRatesAtBps,
+  listingAnchor,
+  quote,
+  quoteImage,
+  rateBps,
+  ratesFor,
+} from '../src/pricing';
 
 /**
  * 通用价目表只有平档价：一个型号一个价。DeepSeek 的高峰 / 低谷属于那条协议自己的
@@ -99,5 +109,83 @@ describe('listingAnchor（公开上架倍率）', () => {
       cached: 50,
       output: 1_000,
     });
+  });
+});
+
+/**
+ * 「能上架」在两条路上是同一个问题：有没有一个对得上厂商账单的官方价。
+ *
+ * 2026-12-05 线上那次「ChatGPT 订阅里图片和一些型号不能上架」，就是这两处各缺一半：
+ * gpt-6 家族的价目没进资料（`listingAnchor` 回 null），图像型号的按张价目没被当成锚点。
+ */
+describe('gpt-6 家族的官方价（每个型号各挂各的）', () => {
+  it('Astra / Sol / Terra / Luna 各按自己的标准价，不会被通配条目吃成同一个数', () => {
+    expect(listingAnchor('gpt-6.2-astra', MAX_PRICE_RATE_BPS)!.rates).toEqual({
+      input: 8_000_000_000,
+      cached: 400_000_000,
+      output: 40_000_000_000,
+    });
+    expect(listingAnchor('gpt-6.2-sol', MAX_PRICE_RATE_BPS)!.rates).toEqual({
+      input: 2_000_000_000,
+      cached: 100_000_000,
+      output: 10_000_000_000,
+    });
+    expect(listingAnchor('gpt-6.1-sol', MAX_PRICE_RATE_BPS)!.rates).toEqual({
+      input: 2_000_000_000,
+      cached: 100_000_000,
+      output: 10_000_000_000,
+    });
+    expect(listingAnchor('gpt-6.1-terra', MAX_PRICE_RATE_BPS)!.rates).toEqual({
+      input: 1_000_000_000,
+      cached: 50_000_000,
+      output: 5_000_000_000,
+    });
+    expect(listingAnchor('gpt-6-sol', MAX_PRICE_RATE_BPS)!.rates).toEqual({
+      input: 2_000_000_000,
+      cached: 200_000_000,
+      output: 10_000_000_000,
+    });
+    expect(listingAnchor('gpt-6-luna', MAX_PRICE_RATE_BPS)!.rates).toEqual({
+      input: 100_000_000,
+      cached: 10_000_000,
+      output: 500_000_000,
+    });
+  });
+
+  it('官方价目页没有的型号仍然没有锚点，不编一个价', () => {
+    // codex-auto-review 是内部 slug，第三方报价彼此差几十倍。
+    expect(listingAnchor('codex-auto-review', MAX_PRICE_RATE_BPS)).toBeNull();
+  });
+});
+
+describe('图像型号的挂单价（按张 × 倍率）', () => {
+  it('八个型号都有官方每张价，倍率乘在每张价上', () => {
+    for (const model of OPENAI_IMAGE_MODELS) {
+      expect(imageRatesAtBps(model, MAX_PRICE_RATE_BPS)).not.toBeNull();
+    }
+    expect(imageRatesAtBps('gpt-image-2', MAX_PRICE_RATE_BPS)).toEqual({
+      low: 6_000_000,
+      medium: 53_000_000,
+      high: 211_000_000,
+    });
+    expect(imageRatesAtBps('gpt-image-2', 8_000)).toEqual({
+      low: 4_800_000,
+      medium: 42_400_000,
+      high: 168_800_000,
+    });
+    // 聊天型号没有「每张」这个单位。
+    expect(imageRatesAtBps('gpt-6-luna', 8_000)).toBeNull();
+  });
+
+  it('成交价带上倍率，`match` 说清按哪一档算的', () => {
+    const half = quoteImage('gpt-image-2', { count: 1, pixels: 1024 * 1024, quality: 'low' }, 5_000);
+    expect(half).toEqual({
+      match: 'gpt-image-2@5000bps',
+      unit: 'image',
+      per_image_nanos: 3_000_000,
+      nanos: 3_000_000,
+    });
+    // 不传倍率 = 官方价原价。
+    expect(quoteImage('gpt-image-2', { count: 1, pixels: 0, quality: 'low' })?.match).toBe('gpt-image-2');
   });
 });

@@ -18,7 +18,7 @@ import { logError } from '../log';
 import { MAX_HOST_ATTEMPTS } from '../hosts';
 import { imageCodecFor, readImageAsk, type ImageAsk } from '../images';
 import { isModelNotServed } from '../models';
-import { quoteImage, ZERO_AUDIO_USAGE } from '../pricing';
+import { MAX_PRICE_RATE_BPS, quoteImage, ZERO_AUDIO_USAGE } from '../pricing';
 import { protocolFor } from '../protocols';
 import { affinityKeyOf } from '../routing';
 import { resolveProvider } from '../store';
@@ -161,8 +161,8 @@ imageRoutes.post('/images/generations', async (c: ImageContext) => {
     model: ask.model,
     // 图像价目不分时：档位是文本协议的事（DeepSeek 的高峰 / 低谷）。
     rate: null,
-    // 图像 / 搜索不按 token 计价：公开倍率只作用于按 token 的聊天型号。
-    listingRateBps: null,
+    // 公开上架的图像型号按它的挂牌倍率成交：一张图的价一样要能被复核，账本记这一档。
+    listingRateBps: choice.listingRateBps,
     telemetry,
   };
 
@@ -250,11 +250,17 @@ imageRoutes.post('/images/generations', async (c: ImageContext) => {
   const pixels = pixelsOf(answer.size) ?? pixelsOf(ask.size) ?? 0;
   // 自有上游也按真价记（自转自，余额只减 Gas）：一张图的价与上游归谁无关，折成 0 会让
   // 账本说不出这次生成实际花了多少钱。
-  const quote = quoteImage(ask.model, {
-    count: answer.images.length,
-    pixels,
-    quality: quality as 'low' | 'medium' | 'high',
-  });
+  // 公开上架的型号按「倍率 × 官方每张价 / 10000」算，与文本那条路同一个公式：图像只是
+  // 单位从 token 换成了张。
+  const quote = quoteImage(
+    ask.model,
+    {
+      count: answer.images.length,
+      pixels,
+      quality: quality as 'low' | 'medium' | 'high',
+    },
+    choice.listingRateBps ?? MAX_PRICE_RATE_BPS,
+  );
 
   const meta = await settleBill(accounting, {
     status: 'ok',
