@@ -270,6 +270,16 @@ export class GasMeter {
   }
 
   /**
+   * 这一单还能不能碰别人的上游：余额低于安全阈值时只能走自己名下的上游。
+   *
+   * 自转自的 Gas 由站点垫付、Token 自收自付；公共池 / 别人的上游那是别人的钱，一分都不替
+   * 用户垫。所以选址要把候选收窄到自有上游，收窄后一个都没有就直接 402——那才是「余额不足」。
+   */
+  requiresOwnedRoute(): boolean {
+    return !this.overdraft && this.availableNanos < this.minBalanceNanos;
+  }
+
+  /**
    * 入口安全阈值检查：不达标即提前拒绝，避免发生任何 D1 写入与上游调用。
    *
    * 归属还没钉住时（选址之前）不能断言「这一单不垫付」：先放行让选址去问这一单走谁的上游；
