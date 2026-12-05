@@ -388,6 +388,43 @@ describe('D1 WITHOUT ROWID、零额外 Overhead 与集合 diff 验证', () => {
     expect(spy.counts().writes).toBe(0);
   });
 
+  it('亲和不能把余额不足的账户粘在别人的上游上', async () => {
+    const db = new DatabaseSync(':memory:');
+    migrate(db);
+    const env = { DB: spyD1(db).DB, AFFINITY_TTL_SECONDS: '3600' } as unknown as Env;
+
+    const me = 'affinity-owned-me';
+    const poolOwner = 'affinity-owned-pool';
+    for (const address of [me, poolOwner]) {
+      db.prepare('INSERT INTO principals (address, created_at) VALUES (?, ?)').run(address, 1_700_000_000);
+    }
+    db.prepare(
+      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+    ).run('prv_aff_pool', poolOwner, 'pool', 'https://pool.example.com/v1', 'sk-b…y', 'sealed', 'aes-256-gcm', 'openai-chat', 'pool', 1_700_000_000);
+    db.prepare('INSERT INTO user_trusted_hosts (address, host, created_at) VALUES (?, ?, ?)').run(me, 'pool.example.com', 1_700_000_000);
+
+    const affinity = { source: 'thread-id', value: 'sticky-thread' } as const;
+    // 1. 余额正常、自己还没有上游：这一单落在别人的上游上，并把亲和写回。
+    const first = await resolveProvider(env, me, affinity, { gas: new GasMeter({ availableNanos: 50_000 }) });
+    expect(first.provider.id).toBe('prv_aff_pool');
+    expect(first.sticky).toBe(false);
+
+    // 2. 现在给它加一条自己的上游，并把余额降到 0：这一刻它只许走自己的上游，
+    //    已经写下的亲和不许再把它粘在池子那条上（那会替用户垫别人的 Token）。
+    db.prepare(
+      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+    ).run('prv_aff_own', me, 'own', 'https://api.openai.com/v1', 'sk-a…z', 'sealed', 'aes-256-gcm', 'openai-chat', 'private', 1_700_000_000);
+
+    const broke = new GasMeter({ availableNanos: 0 });
+    const second = await resolveProvider(env, me, affinity, { gas: broke });
+    expect(second.provider.id).toBe('prv_aff_own');
+    expect(second.via).toBe('owned');
+    // 归属钉住了：后面的闸门看得到「自转自」这一次，不会再拿余额把它挡回去。
+    expect(broke.canAfford(0)).toBe(true);
+  });
+
   it('ownedOnly：余额不够时不许换到别人的上游，没有自有上游就直接 402', async () => {
     const db = new DatabaseSync(':memory:');
     migrate(db);

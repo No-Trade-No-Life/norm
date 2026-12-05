@@ -1065,7 +1065,11 @@ export async function resolveProvider(
       .first<{ provider_id: string; expires_at: number }>();
     if (pinned && affinityFresh(pinned.expires_at, now) && !fastExcluded.has(pinned.provider_id)) {
       const chosen = await pinnedProvider(env, address, pinned.provider_id, request);
-      if (chosen) {
+      // 亲和命中也得服从余额边界：余额低于安全阈值的人不许粘在别人的上游上——那会替用户垫
+      // 别人的 Token。这种命中直接丢掉，落到下面的完整选址去挑自己的上游（或按余额 402）。
+      if (chosen && (!request.ownedOnly || chosen.provider.address === address)) {
+        // 归属一确定就钉下来：后面的闸门（B / C）按它判定这一单要不要垫付 Gas。
+        request.gas?.pinSelfHosted(chosen.provider.address === address);
         return {
           provider: chosen.provider,
           via:
