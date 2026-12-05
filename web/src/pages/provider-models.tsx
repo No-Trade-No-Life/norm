@@ -399,9 +399,8 @@ export function ProviderModelsPage() {
                           ) : (
                             <>
                               <span>
-                                {row.official.price === undefined
-                                  ? t('mp.official_no_price')
-                                  : 'unit' in row.official.price
+                                {row.official.price !== undefined
+                                  ? 'unit' in row.official.price
                                     ? t('mp.official_unit_price', {
                                         price: `$${row.official.price.amount}`,
                                         unit: t(
@@ -414,7 +413,14 @@ export function ProviderModelsPage() {
                                         input: `$${row.official.price.input}`,
                                         cached: `$${row.official.price.cached}`,
                                         output: `$${row.official.price.output}`,
-                                      })}
+                                      })
+                                  : row.official.image_price !== undefined
+                                    ? t('mp.official_image_price', {
+                                        low: `$${row.official.image_price.low}`,
+                                        medium: `$${row.official.image_price.medium}`,
+                                        high: `$${row.official.image_price.high}`,
+                                      })
+                                    : t('mp.official_no_price')}
                               </span>
                               <span>
                                 {row.official.input.join('+') || '—'} → {row.official.output.join('+') || '—'}

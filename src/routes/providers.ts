@@ -8,7 +8,7 @@ import { PROTOCOLS, isProtocol, protocolFor, type ModelInfo, type Protocol } fro
 import { hostOf } from '../base-urls';
 import { parseModalitiesInput, parseModalitiesText, probeErrorText, probeProviderModels } from '../models';
 import { catalogFor, isUnitPrice, priceNanos, toNanos } from '../catalog';
-import { MAX_PRICE_RATE_BPS, applyBps, rateBps } from '../pricing';
+import { MAX_PRICE_RATE_BPS, applyBps, imageRateFor, imageRatesAtBps, rateBps } from '../pricing';
 import { normalizeModelName } from '../model-names';
 import { isSearchModel, searchModelFor } from '../search';
 import { DEEPSEEK_SEARCH_CALL_NANOS } from '../deepseek';
@@ -264,15 +264,28 @@ providerRoutes.post('/:id/enabled', async (c) => {
  * 没有第二份名单：上游说的、人加的，都在这张表里。`models_fetched_at` 只说明上一次
  * 「拉取」是什么时候，不参与「这行算不算数」——算不算数只看行在不在。
  */
+/** 纳美元 → 美元字符串：`6_000_000` → `0.006`。页面照着它显示「一张图多少钱」。 */
+function usdOf(nanos: number): string {
+  const whole = Math.floor(nanos / 1_000_000_000);
+  const rest = nanos - whole * 1_000_000_000;
+  if (rest === 0) return String(whole);
+  return `${whole}.${String(rest).padStart(9, '0').replace(/0+$/, '')}`;
+}
+
 /**
  * 一行清单的读法：上游的事实（模态）、模型资料里的事实（官方指导价与模态）、以及这一行
  * 自己的公开状态。
  *
  * `official` 直接来自 `catalog/models.json`——那是**引用**，不是在这里重新判断一遍：
  * 资料里没有官方指导价，`can_list` 就是 false，页面据此把上架开关置灰。上架的锚点是
- * 「有可核对的官方指导价」，不是「有 token 单价」：按 token 卖的换算成 `rates`（纳美元 /
- * 1M token），按秒 / 按字符卖的换算成 `unit_rates`（纳美元 / 单位），两者都是
- * 倍率 × 官方价 / 10000，且只有能上架时才有。
+ * 「有可核对的官方指导价」，不是「有 token 单价」，而且锚点有三个家：
+ *
+ *   - 按 token 卖的换算成 `rates`（纳美元 / 1M token）；
+ *   - 按秒 / 按字符卖的换算成 `unit_rates`（纳美元 / 单位）；
+ *   - 按张卖的图像型号在 `official.image_price`（美元 / 张，低 / 中 / 高）里，换算成
+ *     `image_rates`（纳美元 / 张）——每张多少钱不在模型资料里，在图像价目表里。
+ *
+ * 三者都是 倍率 × 官方价 / 10000，且只有能上架时才有。
  */
 function providerModelView(row: ProviderModelRow, protocol: Protocol) {
   const official = catalogFor(row.model);
@@ -281,7 +294,9 @@ function providerModelView(row: ProviderModelRow, protocol: Protocol) {
   // 或按上游报的 token 与通用价目表）。还要这条上游**真的**带这个搜索型号，否则那一行只是
   // 一个与型号同名的字符串。
   const search = isSearchModel(row.model) && searchModelFor(protocol) === row.model ? row.model : null;
-  const canList = price !== undefined || search !== null;
+  // 图像型号的官方价在价目表里：命中的那条资料只说了 `billing: other`，每张多少钱不在那里。
+  const imageRate = imageRateFor(row.model);
+  const canList = price !== undefined || search !== null || imageRate !== null;
   const tokenPrice = price !== undefined && !isUnitPrice(price) ? price : null;
   const unitPrice = price !== undefined && isUnitPrice(price) ? price : null;
   return {
@@ -308,6 +323,15 @@ function providerModelView(row: ProviderModelRow, protocol: Protocol) {
             input: official.input,
             output: official.output,
             ...(official.price === undefined ? {} : { price: official.price }),
+            ...(imageRate === null
+              ? {}
+              : {
+                  image_price: {
+                    low: usdOf(imageRate.nanos.low),
+                    medium: usdOf(imageRate.nanos.medium),
+                    high: usdOf(imageRate.nanos.high),
+                  },
+                }),
             source: official.source,
             checked_at: official.checked_at,
             ...(official.note === undefined ? {} : { note: official.note }),
@@ -318,6 +342,7 @@ function providerModelView(row: ProviderModelRow, protocol: Protocol) {
       unitPrice === null
         ? null
         : { unit: unitPrice.unit, nanos: applyBps(toNanos(unitPrice.amount), row.price_rate_bps) },
+    image_rates: imageRate === null ? null : imageRatesAtBps(row.model, row.price_rate_bps),
   };
 }
 
@@ -407,11 +432,13 @@ providerRoutes.patch('/:id/models/:model{.+}', async (c) => {
     // （按成功调用一口价，或上游报的 token 与通用价目表），写在 `search.ts` 与
     // `GET /api/v1/pricing` 里，一样可核对。
     const search = isSearchModel(model) && searchModelFor(provider.protocol) === model;
-    if (!search && (official === null || official.price === undefined)) {
+    // 图像型号的锚点在图像价目表里（每张多少钱），不在 `catalog/models.json` 的 `price` 上。
+    const image = imageRateFor(model) !== null;
+    if (!search && !image && (official === null || official.price === undefined)) {
       fail(
         400,
         'model_not_listable',
-        `模型资料里没有 ${model} 的官方指导价，不能上架：先在 catalog/models.json 收录它的价目`,
+        `模型资料里没有 ${model} 的官方指导价，不能上架：先在 catalog/models.json（或图像价目表 pricing.ts）收录它的价目`,
       );
     }
   }

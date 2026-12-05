@@ -1,6 +1,6 @@
 {
-  "version": 4,
-  "updated_at": "2026-12-02",
+  "version": 5,
+  "updated_at": "2026-12-05",
   "models": [
     {
       "match": "chat-latest",
@@ -361,7 +361,8 @@
         "text"
       ],
       "source": "https://developers.openai.com/api/docs/pricing",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-12-05",
+      "note": "OpenAI 价目页没有 codex-auto-review 这个内部 slug 的价目，第三方报价彼此差几十倍，不挂一个对不上的价。"
     },
     {
       "match": "deepseek-flash",
@@ -1272,7 +1273,13 @@
         "text"
       ],
       "source": "https://developers.openai.com/api/docs/pricing",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-12-05",
+      "price": {
+        "input": "0.10",
+        "cached": "0.01",
+        "output": "0.50"
+      },
+      "note": "标准档 $0.10 / $0.50 / 缓存 $0.01；长上下文档 $0.20 / $0.75 / 缓存 $0.02，Flex 半价。"
     },
     {
       "match": "gpt-6-sol",
@@ -1285,7 +1292,13 @@
         "text"
       ],
       "source": "https://developers.openai.com/api/docs/pricing",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-12-05",
+      "price": {
+        "input": "2.00",
+        "cached": "0.20",
+        "output": "10.00"
+      },
+      "note": "标准档 $2.00 / $10.00 / 缓存 $0.20；长上下文档 $4.00 / $15.00 / 缓存 $0.40。"
     },
     {
       "match": "gpt-6.1",
@@ -1298,7 +1311,46 @@
         "text"
       ],
       "source": "https://developers.openai.com/api/docs/pricing",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-12-05",
+      "note": "通配条目只补模态，不挂价：同一代里 Astra / Sol / Terra 价差大（$1–$8 输入），逐个型号收录。"
+    },
+    {
+      "match": "gpt-6.1-sol",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "2.00",
+        "cached": "0.10",
+        "output": "10.00"
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-05",
+      "note": "标准档 $2.00 / $10.00 / 缓存 $0.10；长上下文档 $4.00 / $15.00 / 缓存 $0.20。"
+    },
+    {
+      "match": "gpt-6.1-terra",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "1.00",
+        "cached": "0.05",
+        "output": "5.00"
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-05",
+      "note": "标准档 $1.00 / $5.00 / 缓存 $0.05；Flex $0.50 / $2.50 / 缓存 $0.025。"
     },
     {
       "match": "gpt-6.2",
@@ -1311,7 +1363,46 @@
         "text"
       ],
       "source": "https://developers.openai.com/api/docs/pricing",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-12-05",
+      "note": "通配条目只补模态，不挂价：同一代里 Astra / Sol / Terra 价差大（$1–$8 输入），逐个型号收录。"
+    },
+    {
+      "match": "gpt-6.2-astra",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "8.00",
+        "cached": "0.40",
+        "output": "40.00"
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-05",
+      "note": "标准档 $8.00 / $40.00 / 缓存 $0.40；长上下文档 $16.00 / $60.00 / 缓存 $0.80。"
+    },
+    {
+      "match": "gpt-6.2-sol",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "2.00",
+        "cached": "0.10",
+        "output": "10.00"
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-05",
+      "note": "标准档 $2.00 / $10.00 / 缓存 $0.10；长上下文档 $4.00 / $15.00 / 缓存 $0.20。"
     },
     {
       "match": "gpt-image",

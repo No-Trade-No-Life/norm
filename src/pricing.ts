@@ -363,20 +363,48 @@ const IMAGE_BASE_PIXELS = 1024 * 1024;
  * 把一次图像调用的用量折成钱。型号没有图像价目就是 null——入口已经拒过一次，这里再回一次
  * null 是让「先拒后算」这条路各自独立成立。
  *
+ * `priceRateBps` 是这一单的挂牌倍率（基点，10000 = 官方每张价）：公开上架的图像型号按倍率
+ * 结算，与 `listingAnchor`（token）、`quoteAudio`（按秒 / 按字符）同一个公式；自有上游与
+ * 没上架的一律 10000。
+ *
  * 尺寸按像素数等比折算：上游的图片 token 与像素成正比，所以 1536×1024 不会被当成 1024×1024
  * 的价。像素数只收在上限的 1/4 到 4 倍之间——再离谱的尺寸不是价格问题，是上游回了坏数据。
  */
-export function quoteImage(model: string, usage: ImageUsage): ImageQuote | null {
+export function quoteImage(
+  model: string,
+  usage: ImageUsage,
+  priceRateBps: number = MAX_PRICE_RATE_BPS,
+): ImageQuote | null {
   const rate = imageRateFor(model);
   if (rate === null) return null;
-  const perImage = rate.nanos[usage.quality];
+  const perImage = applyBps(rate.nanos[usage.quality], priceRateBps);
   const pixels = usage.pixels > 0 ? usage.pixels : IMAGE_BASE_PIXELS;
   const clamped = Math.min(Math.max(pixels, IMAGE_BASE_PIXELS / 4), IMAGE_BASE_PIXELS * 4);
   const scaled = Math.round((perImage * clamped) / IMAGE_BASE_PIXELS);
   return {
-    match: rate.match,
+    match: priceRateBps === MAX_PRICE_RATE_BPS ? rate.match : `${rate.match}@${priceRateBps}bps`,
     unit: 'image',
     per_image_nanos: scaled,
     nanos: scaled * Math.max(usage.count, 0),
+  };
+}
+
+/**
+ * 上架后的挂单价：一张图在各质量档要多少纳美元（`priceRateBps` = 官方价的百分之多少）。
+ *
+ * 与 `rateBps` / 音频那条的分工一样：`rateBps` 回「纳美元 / 1M token」，`quoteAudio` 回
+ * 「纳美元 / 秒或字符」，这里回「纳美元 / 张」——三种单位不可能折成同一个数，所以各回各的。
+ * 页面拿它显示「上架后这张图卖多少钱」，账本走 `quoteImage` 的倍率参数算同一件事。
+ */
+export function imageRatesAtBps(
+  model: string,
+  priceRateBps: number,
+): { low: number; medium: number; high: number } | null {
+  const rate = imageRateFor(model);
+  if (rate === null) return null;
+  return {
+    low: applyBps(rate.nanos.low, priceRateBps),
+    medium: applyBps(rate.nanos.medium, priceRateBps),
+    high: applyBps(rate.nanos.high, priceRateBps),
   };
 }

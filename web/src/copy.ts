@@ -592,6 +592,10 @@ export const COPY = {
   'mp.official_price': { zh: '官方价 {input} / {cached} / {output} 美元每百万 token', en: 'Official {input} / {cached} / {output} USD per 1M tokens' },
   'mp.official_no_price': { zh: '官方资料没有价目', en: 'The official facts carry no price' },
   'mp.official_unit_price': { zh: '官方价 {price} / {unit}', en: 'Official {price} per {unit}' },
+  'mp.official_image_price': {
+    zh: '官方价 {low} / {medium} / {high} 美元每张（低 / 中 / 高质量）',
+    en: 'Official {low} / {medium} / {high} USD per image (low / medium / high)',
+  },
   'mp.unit_second': { zh: '秒', en: 'second' },
   'mp.unit_character': { zh: '字符', en: 'character' },
   'mp.official_missing': { zh: '模型资料未收录', en: 'Not in the model catalog' },
