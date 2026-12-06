@@ -429,18 +429,86 @@ fee = price_rate_bps × official_price / 10000        # 按秒时再乘音频秒
 
 ## 下游消费者 Token（签名）
 
-给下游程序用的 `sk-norm-…`。**只要一个名字**：Token 说明「这段代码是谁在调用」，
-不绑定任何上游提供商。明文只在创建与轮换的响应里出现一次，之后只有 `key_hint`。
+给下游程序用的 `sk-norm-…`。**只要一个名字**就能开工：Token 说明「这段代码是谁在调用」，
+不绑定任何上游提供商（走哪条上游是转发时自己的决定）。明文只在创建与轮换的响应里出现一次，
+之后只有 `key_hint`。
+
+建钥时给的其余字段全部是**策略**，缺省一律「宽松」——与存量密钥的行为一字不变：启用、
+永不过期、无预算上限、自有与市场都放开、不限倍率、全部型号。
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/v1/consumers` | `{items: [{id, name, key_hint, created_at, last_used_at}]}`（不含哈希） |
-| POST | `/api/v1/consumers` | `{name}` → `201 {id, name, key, key_hint}`，`key` 只此一次 |
-| POST | `/api/v1/consumers/:id/rotate` | → `{id, key, key_hint}`，旧钥立刻失效，名字不变 |
-| POST | `/api/v1/consumers/:id/name` | `{name}` |
-| DELETE | `/api/v1/consumers/:id` | 撤销 |
+| GET | `/api/v1/consumers` | `{items: [ConsumerView]}`，按 `created_at DESC` 排；白名单型号一次批量查完（不做 N+1） |
+| POST | `/api/v1/consumers` | `{name, …策略}` → `201 ConsumerView + {key}`，`key` 只此一次 |
+| GET | `/api/v1/consumers/:id` | 单条 `ConsumerView`；不存在或已撤销 → `404 consumer_not_found` |
+| PATCH | `/api/v1/consumers/:id` | 局部更新策略（只改传了的字段）→ `ConsumerView` |
+| POST | `/api/v1/consumers/:id/rotate` | → `{id, key, key_hint}`，旧钥立刻失效，名字与策略不变 |
+| POST | `/api/v1/consumers/:id/name` | `{name}` → `{id, name}` |
+| DELETE | `/api/v1/consumers/:id` | 撤销 → `{id, revoked: true}` |
 
-`name` 必填：缺少 → `400 name_missing`。请求体里若还带着旧的 `provider_id`，直接忽略。
+`ConsumerView` 是列表项、单条、创建与 PATCH 响应共用的那一个形状（`key_sha256` 绝不出现在
+任何响应里——它虽然不是明文，却是「哪把钥匙属于这一行」的可下载指纹）：
+
+```jsonc
+{
+  "id": "cons_…",
+  "name": "prod-gateway",
+  "key_hint": "sk-norm-abcd…wxyz",   // 明文只在创建 / 轮换那一次出现
+  "enabled": true,
+  "expires_at": null,                 // 正整数 unix 秒；null = 永不过期
+  "budget_nanos": null,               // 纳美元；null = 无预算上限
+  "spent_nanos": 0,                   // 累计已用 = Gas + Token（按实收累加）
+  "allow_own_providers": true,
+  "allow_market": true,
+  "max_rate_bps": null,               // 基点；null = 继承主账户 BUY LIMIT
+  "models_mode": "all",               // 'all' | 'allowlist'
+  "models": [],                       // 只在 allowlist 时有内容，按字典序
+  "created_at": 1764…,
+  "last_used_at": null                // 按 UTC 自然日节流写入，同日后续调用 0 写
+}
+```
+
+`enabled` / `allow_own_providers` / `allow_market` 出口一律是布尔（库里存 `0` / `1`）：策略是给
+人配的，不该让每个调用方自己记得「1 是真」。
+
+### 策略字段与校验错误码
+
+| 字段 | 类型 | 缺省 | 校验失败 |
+|---|---|---|---|
+| `name` | 字符串，trim 后非空 | 必填 | `400 name_missing` |
+| `enabled` | 布尔 | `true` | `400 enabled_invalid` |
+| `expires_at` | 正整数 unix 秒，或 `null` | `null` | `400 expires_at_invalid` |
+| `budget_nanos` | 非负安全整数（纳美元），或 `null` | `null` | `400 budget_invalid` |
+| `budget_delta_nanos` | **非零**安全整数，正数加、负数减（仅 PATCH） | 不传 | `400 budget_delta_invalid` |
+| `reset_spent` | 布尔；`true` 时把 `spent_nanos` 清零（仅 PATCH） | `false` | `400 reset_spent_invalid` |
+| `allow_own_providers` | 布尔 | `true` | `400 allow_own_providers_invalid` |
+| `allow_market` | 布尔 | `true` | `400 allow_market_invalid` |
+| `max_rate_bps` | `1..10000` 的整数，或 `null` | `null` | `400 max_rate_bps_invalid` |
+| `models_mode` | `'all'` / `'allowlist'` | `'all'` | `400 models_mode_invalid` |
+| `models` | 字符串数组（自动去重、trim、丢空串） | `[]` | `400 models_invalid` |
+
+三条跨字段规则，全部在写库之前判：
+
+- **两个上游开关不能同时关掉**：`allow_own_providers` 与 `allow_market` 同时为 `false` →
+  `400 policy_invalid`（那把钥匙一条上游都走不了，只会在调用时撞 `403`）。PATCH 只改一边时，
+  另一边取库里的现值，按**最终生效值**判。
+- **`budget_nanos` 与 `budget_delta_nanos` 不能同传** → `400 budget_conflict`：一个是设定值、
+  一个是原子增减，同时给就说不清要哪个。
+- **预算不能被减成负数** → `400 budget_negative`。这条不是「先读后判」：
+  `budget_nanos = COALESCE(budget_nanos, 0) + ?` 与 `… + ? >= 0` 的守卫写在**同一条 UPDATE** 里，
+  并发加减不会互相覆盖，也不会先扣成负数再回滚（守卫不命中 → 0 行写）。
+- 白名单落库按**集合 diff** 同步：清单没变就 0 次写库，`models` 只在 `models_mode = 'allowlist'`
+  时有意义（`all` 时出口恒回 `[]`，别让人误以为它只允许这几个）。
+
+请求体里若还带着旧的 `provider_id`，直接忽略。
+
+### 周期预算：定时增发 `budget_delta_nanos`
+
+`budget_delta_nanos` 做的是原子的 `budget_nanos = COALESCE(budget_nanos, 0) + delta`。周期预算
+（例如「每月 $50」）因此不需要新机制：一个定时任务每月对同一把钥匙 PATCH 一次
+`{"reset_spent": true, "budget_delta_nanos": 50000000000}`，就把额度与累计用量一起归零重开
+（`reset_spent` 清 `spent_nanos`，与预算本身是两件事）。没有预算帽的钥匙（`budget_nanos` 为
+`null`）加 `delta` 时按 0 起算。
 
 ## 转发（只认 Bearer 消费者密钥）
 
@@ -500,6 +568,80 @@ Anthropic 在 `message_start` + `message_delta`、Gemini 每帧累计、Response
 
 三个 api key 头里只有带 `sk-norm-` 前缀的值会被当成消费者密钥；一个都没有（或放的是别家的 key）时
 不会退回去验签，而是 `401 consumer_key_required`——转发面只有 Token 这一条路。
+
+### 一把钥匙自己的策略：五个拒绝码
+
+一把钥匙可能被**账户之外**的东西挡住：它自己被暂停、已过期、预算用完、型号不在白名单，或者它被
+禁止走这次唯一能走的那条上游。这五种都不是鉴权失败（密钥无效或已撤销才是 `401 consumer_key_invalid`，
+见下一节自查），所以各有独立的状态码与错误码，逐条告诉人该去改什么：
+
+| 状态码 | `error` | 触发条件 |
+|---|---|---|
+| `403` | `consumer_disabled` | 这把钥匙 `enabled = false` |
+| `403` | `consumer_expired` | 有 `expires_at` 且 `now >= expires_at`（秒级） |
+| `402` | `consumer_budget_exceeded` | 设了 `budget_nanos`，且 `budget_nanos - spent_nanos` 已低于余额安全阈值（默认 10,000 纳） |
+| `403` | `model_not_allowed` | `models_mode = 'allowlist'`，而这次请求的型号不在白名单 |
+| `403` | `consumer_route_forbidden` | `allow_market = false` 而自己没有能跑它的上游；或 `allow_own_providers = false` 而市场上没有可用上游 |
+
+暂停 / 过期 / 超预算这三条用的是鉴权那一次 `consumers JOIN principals` 已经读到的字段，所以被挡下的
+请求**连一笔 D1 都不产生**：判定排在读请求体之前，0 次 D1 读、0 次写、0 次上游。型号白名单在
+`models_mode = 'all'` 时 **0 查询**，`allowlist` 时按 `(consumer_id, model)` 主键点查 1 行，那一行
+读按实测计入 Gas；拒绝发生在选址之前，不打上游。
+
+**预算是这把钥匙的硬顶，与「Gas 由谁垫付」是两件事。** 余额低于安全阈值时站点只垫付自有上游的
+Gas，但预算检查刻意**不享受自转自垫付豁免**——否则一把针对自有上游的预算帽会被「自转自走」
+绕过，预算就名存实亡。反过来，余额只够走自有上游而 `allow_own_providers = false` 时回的是
+`402 insufficient_balance`：那不是选址失败，是真的没有钱可走。
+
+`max_rate_bps` 与账户的 BUY LIMIT **取严**（取更小的那个）：连会话亲和命中的候选也过同一道门，
+穿过限价的上游在选址时就被丢掉。`allow_own_providers` / `allow_market` 是纯内存过滤：
+0 额外 D1 读、0 写库，放在白名单与型号筛之前。
+
+### 自查：`GET /v1/consumer`（只认 Bearer 消费者密钥）
+
+拿自己的钥匙问「我是哪把钥匙、我为什么调不动」。这个端点存在的理由很具体：暂停、过期、预算
+耗尽都**不是**鉴权失败，不能让用户拿着一把被停用的钥匙去猜自己错在哪。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/v1/consumer` | 回这把钥匙自己的名字、策略、预算与用量；**纯读**：0 次 D1 写、0 Gas、不更新 `last_used_at` |
+
+三条硬约束：
+
+- **认证方式与转发面其余端点完全一致**：`Authorization: Bearer` / `x-api-key` / `x-goog-api-key`
+  三头之一，值必须是 `sk-norm-…`。无效或已撤销仍是 `401 consumer_key_invalid`。
+- **已停用 / 已过期 / 超预算照样回 `200`**：那三种状态正是它要回答的问题，不是拒绝的理由。
+- **不泄露主账户**：只回答这把钥匙自己的事，绝不带出主账户余额（`principals`）或任何主账户的
+  其他资源。钥匙是发给程序用的，程序不该因为拿到钥匙就看到账户全貌。
+
+```jsonc
+{
+  "id": "cons_…",
+  "name": "prod-gateway",
+  "key_hint": "sk-norm-abcd…wxyz",
+  "enabled": true,
+  "expires_at": null,
+  "expired": false,                 // 服务端按当前秒算好，省得调用方自己比时间
+  "budget_nanos": null,
+  "spent_nanos": 0,                 // 累计已用 = Gas + Token（按实收）
+  "remaining_nanos": null,          // 未设预算时 null；设了则 max(budget - spent, 0)
+  "budget_exhausted": false,        // 剩余低于余额安全阈值（默认 10,000 纳）即为 true
+  "allow_own_providers": true,
+  "allow_market": true,
+  "max_rate_bps": null,
+  "models_mode": "all",
+  "models": [],                     // allowlist 时按字典序；all 时恒为空数组
+  "created_at": 1764…,
+  "last_used_at": null
+}
+```
+
+`expired` 与 `budget_exhausted` 是**服务端的判定**，与上面那三个拒绝码用的是同一套阈值与比较：
+它们都为 `false` 而请求仍然调不通，问题就不在这把钥匙上（余额、型号、上游范围，或上游自己的错）。
+
+```bash
+curl https://norm.ntnl.io/v1/consumer -H "Authorization: Bearer sk-norm-…"
+```
 
 ```bash
 # 一条 api key 就是完整的一次调用：没有签名头，也没有 Norm 专有的头
@@ -729,10 +871,18 @@ Gas），不记 0——与文本、音频同一口径。
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/v1/models` | 这个账户能调哪些模型：账户里启用中的每条上游各读一次 `provider_models`，同名的合成一行；问不出来、只能由协议声明的型号（图像工具、音频原生）也一并报出。`{object:"list", data:[{id, object:"model", created?, owned_by?}], norm:{hosts:[…]}}`。**不联网**：清单只在人按下「拉取」时更新，下游网关据它同步模型行 |
+| GET | `/v1/models` | 这个账户能调哪些模型：账户里启用中的每条上游各读一次 `provider_models`，同名的合成一行；问不出来、只能由协议声明的型号（图像工具、音频原生）也一并报出。**遵循这把钥匙的策略**（上游范围 + 型号白名单）。`{object:"list", data:[{id, object:"model", created?, owned_by?}], norm:{hosts:[…]}}`。**不联网**：清单只在人按下「拉取」时更新，下游网关据它同步模型行 |
 | GET | `/v1/models/{model}` | 单个模型；哪条上游的清单里都没有它 → `404 model_not_found` |
 
 它读的是表，不选区、不打上游——列清单本来就是一次纯读。
+
+清单也服从**这把钥匙的策略**（转发面只认消费者钥匙，策略在鉴权时已一并读出，不额外读库）：
+
+- `allow_own_providers = false` 不报自有来源的型号，`allow_market = false` 不报公共池 / 市场来源
+  的型号——「能调什么」与「允许走哪条上游」必须是同一个答案，否则清单会推荐一条注定 403 的路。
+- `models_mode = 'allowlist'` 时只报白名单里的型号（一次取完再按集合过滤；`all` 时 0 查询）。
+- `GET /v1/models/{model}` **先判白名单**：不在名单里是 `403 model_not_allowed`，而不是 `404`——
+  这把钥匙确实不许用它，那与「没人提供」是两件事。都没提供才是 `404 model_not_found`。
 上游的清单在「拉取」时被归一成 OpenAI 形状，所以一个客户端不必知道自己接的是哪家：
 
 | `upstream_protocol` | 问的上游路径 | 上游回什么 |
