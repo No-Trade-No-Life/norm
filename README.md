@@ -2,13 +2,45 @@
 
 # Norm
 
-**可验证的 P2P AI 算力市场与个人订阅托管网关。**
+**A verifiable P2P AI model exchange &amp; private BYOK API gateway.**
+可验证的 P2P AI 算力市场与个人订阅托管网关 · Open-source, zero-data-retention (ZDR), single Cloudflare Worker + D1.
 
-开源、零留存、运行在 Cloudflare 边缘基础设施上的 AI 转发与结算协议。
+[**Live App · norm.ntnl.io**](https://norm.ntnl.io/) · [**Model Catalog**](https://norm.ntnl.io/models/) · [**Pricing &amp; Gas**](https://norm.ntnl.io/pricing/) · [**API &amp; SDK Docs**](https://norm.ntnl.io/docs/) · [**Security &amp; Vault**](https://norm.ntnl.io/security/) · [**llms.txt**](https://norm.ntnl.io/llms.txt) · [**中文说明 ↓**](#这是什么)
 
-[在线使用 norm.ntnl.io](https://norm.ntnl.io) · [产品规格](docs/spec.md) · [接口契约](docs/api.md) · [经济学](docs/economics.md) · [链上金库](docs/vault.md)
+[产品规格](docs/spec.md) · [接口契约](docs/api.md) · [经济学](docs/economics.md) · [链上金库](docs/vault.md)
 
 </div>
+
+## Overview (English)
+
+**Norm** (`https://norm.ntnl.io`) runs on a single Cloudflare Worker (Hono + same-origin static assets), one D1 SQLite database, one Durable Object (`BaseRelayerDO`), Analytics Engine, and immutable Base mainnet USDC contracts (`NormVault`, `NormDepositRouter`, `NormCctpRouter`).
+
+It serves **two cleanly separated modes** under one browser-local Ed25519 identity and one `sk-norm-…` consumer API key:
+
+1. **Mode A — Open P2P AI Model Exchange (0% Token Markup)**: Sellers list spare API quota or subscriptions per model at any discount up to 100% of official retail prices anchored in [`catalog/models.json`](catalog/models.json) (`price_rate_bps <= 10000`). Buyers set personal trusted-host whitelists and per-model `BUY LIMIT` caps — routing fills the cheapest trusted ask automatically, and **100% of token fees go directly to sellers**.
+2. **Mode B — Private Hosted BYOK Gateway (Unlisted by Default)**: Connect personal ChatGPT subscriptions (OAuth PKCE), GitHub Copilot (Device Flow), OpenAI, Anthropic, Google Gemini, DeepSeek, Qwen, or custom endpoints. Private and unlisted by default; owned upstreams always route first, with self-call Gas fronted uncapped.
+
+### Key Guarantees
+
+- **Zero Data Retention (ZDR) &amp; Reproducible Builds**: Prompts, responses, and unsealed upstream keys stay strictly in Worker memory. Upstream keys are sealed at rest with AES-256-GCM; consumer tokens are stored only as SHA-256 hashes. Verify live code anytime with `pnpm install && pnpm build && pnpm attest` against [`/api/v1/attestation`](https://norm.ntnl.io/api/v1/attestation).
+- **4 Native Dialects → 12 Upstream Protocols**: Drop-in compatibility with OpenAI Chat Completions (`/v1/chat/completions`), OpenAI Responses (`/v1/responses`), Anthropic Messages (`/v1/messages`, incl. Claude Code), and Google Gemini (`/v1/models/{model}:generateContent`), plus images, audio transcription/TTS, and web search.
+- **1.0× Cost Dynamic Gas**: Metered in integer nano-USD starting at 300 nUSD (Worker invocation) plus actual Cloudflare CPU, D1, and Analytics Engine costs (`GAS_MARGIN_BPS = 0`) — live schedule in [`src/gas.ts`](src/gas.ts) and [`/api/v1/pricing`](https://norm.ntnl.io/api/v1/pricing).
+- **Multi-Chain Native USDC &amp; Public Reserve Audit**: One deterministic `0x` deposit address shared across Base, Arbitrum, Optimism, and Polygon (`NormDepositRouter`), sweeping at 0% fee via Circle CCTP v2 into the immutable Base `NormVault`. Live reserve audit at [`/api/v1/funds/reserve`](https://norm.ntnl.io/api/v1/funds/reserve).
+
+```bash
+# OpenAI SDK / Codex CLI / curl
+curl https://norm.ntnl.io/v1/chat/completions \
+  -H "Authorization: Bearer sk-norm-…" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"Hello Norm"}]}'
+
+# Anthropic SDK / Claude Code
+export ANTHROPIC_BASE_URL=https://norm.ntnl.io
+export ANTHROPIC_API_KEY=sk-norm-…
+claude
+```
+
+---
 
 ## 这是什么
 
