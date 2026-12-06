@@ -233,6 +233,13 @@ export type GasMeterOptions = {
    * 生产路径永不传它；只有单测会显式传值，分别验证闸门在两种取值下的行为。
    */
   allowOverdraft?: boolean;
+  /**
+   * 这一单还允不允许动用「站点免费垫付 Gas」，默认 `true`（兼容全部现有单测）。
+   *
+   * 生产路径按全站垫付限速（`GAS_FRONT_LIMITER`）逐单判定：零余额账户被限速后传
+   * `false`，`GasMeter` 就退回「余额必须覆盖 Gas」的普通规则，闸门 A 直接 402。
+   */
+  allowSelfFronting?: boolean;
 };
 
 /**
@@ -244,8 +251,12 @@ export type GasMeterOptions = {
 export class GasMeter {
   readonly availableNanos: number;
   readonly minBalanceNanos: number;
+  /** 这一单是否还允许动用站点免费垫付的 Gas（供错误提示区分「普通余额不足」与「垫付达速率上限」）。 */
+  readonly selfFrontingAllowed: boolean;
   private readonly marginBps: number;
   private readonly overdraft: boolean;
+  /** 免费垫付闸门：零余额账户被全站垫付限速后为 false，自有上游也要先有余额。 */
+  private readonly allowSelfFronting: boolean;
   /** 这一单的归属是否已经钉住：选上游之前不知道，钉住之后才谈得上垫付。 */
   private routePinned = false;
   /** 这一单是不是自转自（调用自己名下的上游）。 */
@@ -258,6 +269,8 @@ export class GasMeter {
     this.availableNanos = options.availableNanos;
     this.marginBps = options.marginBps ?? GAS_MARGIN_BPS;
     this.overdraft = options.allowOverdraft ?? ALLOW_OVERDRAFT;
+    this.allowSelfFronting = options.allowSelfFronting ?? true;
+    this.selfFrontingAllowed = this.allowSelfFronting;
     const floor = applyGasMargin(GAS_ENTRY_BASE_NANOS + GAS_SETTLE_NANOS, this.marginBps);
     this.minBalanceNanos = Math.max(options.minBalanceNanos ?? DEFAULT_MIN_BALANCE_NANOS, floor);
   }
@@ -286,7 +299,7 @@ export class GasMeter {
    * 用户垫。所以选址要把候选收窄到自有上游，收窄后一个都没有就直接 402——那才是「余额不足」。
    */
   requiresOwnedRoute(): boolean {
-    return !this.overdraft && this.availableNanos < this.minBalanceNanos;
+    return !this.overdraft && this.allowSelfFronting && this.availableNanos < this.minBalanceNanos;
   }
 
   /**
@@ -296,10 +309,12 @@ export class GasMeter {
    * 钉住之后（`pinSelfHosted`）的判定才是权威的，路由必须在选址后再判一次。
    */
   canStart(): boolean {
-    // 允许欠费、或这一单走自有上游（Gas 由站点垫付）时，闸门不设余额条件。
-    if (this.overdraft || this.selfHosted) return true;
-    if (!this.routePinned) return true;
-    // 正式计费：余额低于安全阈值即在此拒绝。
+    // 允许欠费时闸门不设余额条件。
+    if (this.overdraft) return true;
+    // 仍允许免费垫付时，自有上游（或尚未选址、无法断言垫付与否）先放行：
+    // 真正的判定等 `pinSelfHosted` 之后再做。
+    if (this.allowSelfFronting && (this.selfHosted || !this.routePinned)) return true;
+    // 正式计费：余额低于安全阈值即在此拒绝（垫付达到全站速率上限后，自有上游也一样）。
     return this.availableNanos >= this.minBalanceNanos;
   }
 
@@ -368,8 +383,12 @@ export class GasMeter {
 
   /** 判断余额快照是否足以覆盖当前已累计 + 后续必经/待执行成本（用于中途中止省费）。 */
   canAfford(additionalRawNanos = 0): boolean {
-    // 自有上游的 Gas 由站点垫付（不设额度），所以自转自这条路上不设余额条件。
-    return this.overdraft || this.selfHosted || this.availableNanos >= this.projectedTotal(additionalRawNanos);
+    // 自有上游的 Gas 由站点垫付，所以自转自这条路上不设余额条件——但仅限垫付闸门还开着时。
+    return (
+      this.overdraft ||
+      (this.selfHosted && this.allowSelfFronting) ||
+      this.availableNanos >= this.projectedTotal(additionalRawNanos)
+    );
   }
 
   /**

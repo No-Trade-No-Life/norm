@@ -4,6 +4,7 @@ import { hostOf } from '../base-urls';
 import { assertConsumerModel, assertConsumerUsable, needsConsumerTouch, touchConsumer } from '../consumers';
 import { providerCredential } from '../credentials';
 import { minBalanceNanos, type Env } from '../env';
+import { allowGasFronting } from '../rate-limit';
 import {
   D1_ROW_WRITES,
   GAS_CONSUMER_BUDGET_NANOS,
@@ -65,16 +66,23 @@ imageRoutes.post('/images/generations', async (c: ImageContext) => {
   const affinity = affinityKeyOf(c.req.raw.headers);
   const requestId = uuidv7();
   const startedAt = Date.now();
+  // 免费垫付闸门：只有真的需要动用垫付（余额低于安全阈值）才消耗 GAS_FRONT_LIMITER，
+  // 有余额的账户一次都不经过这个桶。策略守卫生效、请求体解析完成之后才判，坏请求不白耗桶。
+  const minBalance = minBalanceNanos(c.env);
+  const allowSelfFronting = await allowGasFronting(c.env, principal.balanceNanos, minBalance);
   const gas = new GasMeter({
     availableNanos: principal.balanceNanos,
-    minBalanceNanos: minBalanceNanos(c.env),
+    minBalanceNanos: minBalance,
+    allowSelfFronting,
   });
   // 闸门 A：低于安全阈值直接 402，0 次 D1 写、0 次上游请求。
   if (!gas.canStart()) {
     fail(
       402,
       'insufficient_balance',
-      `余额不足：至少需要 ${gas.minBalanceNanos} 纳美元安全余额，当前 ${principal.balanceNanos}`,
+      gas.selfFrontingAllowed
+        ? `余额不足：至少需要 ${gas.minBalanceNanos} 纳美元安全余额，当前 ${principal.balanceNanos}`
+        : `余额不足且当前全站免费 Gas 垫付已达速率上限：至少需要 ${gas.minBalanceNanos} 纳美元余额（当前 ${principal.balanceNanos}），充值后可无限制调用`,
     );
   }
 
