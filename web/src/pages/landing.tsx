@@ -49,7 +49,9 @@ export function LandingPage() {
       <main>
         <Hero />
         <StatsBand />
+        <UseCasesBand />
         <LiveMarketBand />
+        <CompareSection />
         <ModesSection />
         <ArchSection />
         <EconSection />
@@ -63,10 +65,10 @@ export function LandingPage() {
 /* ────────────────────────────── 导航 ────────────────────────────── */
 
 const NAV: Array<{ id: string; labelKey: CopyKey }> = [
+  { id: 'use-cases', labelKey: 'ld.nav_cases' },
   { id: 'market', labelKey: 'ld.nav_market' },
+  { id: 'compare', labelKey: 'ld.nav_compare' },
   { id: 'modes', labelKey: 'ld.nav_modes' },
-  { id: 'identity', labelKey: 'ld.nav_identity' },
-  { id: 'dialects', labelKey: 'ld.nav_dialects' },
   { id: 'pricing', labelKey: 'ld.nav_fee' },
   { id: 'trust', labelKey: 'ld.footer_trust' },
 ];
@@ -224,23 +226,31 @@ function Hero() {
           <div className="lp-rise mt-9 flex flex-wrap items-center gap-3" style={{ animationDelay: '180ms' }}>
             <button
               type="button"
-              onClick={() => navigate('/market')}
+              onClick={() => navigate('/providers')}
               className={cn(buttonVariants({ size: 'lg' }), 'h-12 rounded-xl px-6 text-[16px]')}
             >
-              {t('ld.cta_console')}
+              {t('ld.cta_gateway')}
               <ArrowRightIcon className="size-4" />
             </button>
             <button
               type="button"
-              onClick={() => navigate('/providers')}
+              onClick={() => navigate('/market')}
               className={cn(buttonVariants({ variant: 'outline', size: 'lg' }), 'h-12 rounded-xl px-6 text-[16px]')}
             >
-              {t('ld.cta_gateway')}
+              {t('ld.cta_console')}
             </button>
           </div>
-          <p className="lp-rise mt-4 text-[14px] leading-relaxed text-muted-foreground" style={{ animationDelay: '220ms' }}>
-            {t('ld.cta_note')}
-          </p>
+          <div className="lp-rise mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-[14px] leading-relaxed text-muted-foreground" style={{ animationDelay: '220ms' }}>
+            <span>{t('ld.cta_note')}</span>
+            <button
+              type="button"
+              onClick={() => jumpTo('use-cases')}
+              className="inline-flex items-center gap-1 font-medium text-foreground underline-offset-4 hover:underline"
+            >
+              {t('ld.hero_cases_jump')}
+              <ArrowRightIcon className="size-3.5" />
+            </button>
+          </div>
 
           <ProofStrip />
         </div>
@@ -509,6 +519,97 @@ function Section({ children, className }: { children: ReactNode; className?: str
   );
 }
 
+/* ────────────────────────────── Q3 场景入口（60 秒上手） ────────────────────────────── */
+
+const USE_CASES: Array<{
+  tagKey: CopyKey;
+  titleKey: CopyKey;
+  bodyKey: CopyKey;
+  ctaKey: CopyKey;
+  guideKey: CopyKey;
+  to: string;
+  guideHref: string;
+  snippet: string;
+}> = [
+  {
+    tagKey: 'ld.uc1_tag',
+    titleKey: 'ld.uc1_title',
+    bodyKey: 'ld.uc1_body',
+    ctaKey: 'ld.uc1_cta',
+    guideKey: 'ld.uc1_guide',
+    to: '/providers',
+    guideHref: '/use-cases/claude-code-copilot/',
+    snippet: `export ANTHROPIC_BASE_URL=https://norm.ntnl.io
+export ANTHROPIC_API_KEY=sk-norm-…
+claude`,
+  },
+  {
+    tagKey: 'ld.uc2_tag',
+    titleKey: 'ld.uc2_title',
+    bodyKey: 'ld.uc2_body',
+    ctaKey: 'ld.uc2_cta',
+    guideKey: 'ld.uc2_guide',
+    to: '/consumers',
+    guideHref: '/use-cases/agent-spend-cap/',
+    snippet: `curl https://norm.ntnl.io/v1/consumer \\
+  -H "Authorization: Bearer sk-norm-…"
+# -> { enabled, budget_nanos, spent_nanos, models }`,
+  },
+  {
+    tagKey: 'ld.uc3_tag',
+    titleKey: 'ld.uc3_title',
+    bodyKey: 'ld.uc3_body',
+    ctaKey: 'ld.uc3_cta',
+    guideKey: 'ld.uc3_guide',
+    to: '/market',
+    guideHref: '/use-cases/',
+    snippet: `# Own upstream routes first (Gas fronted)
+# Overflow -> cheapest trusted ask <= BUY LIMIT
+# Above cap -> 409 buy_limit_exceeded`,
+  },
+];
+
+function UseCasesBand() {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+
+  return (
+    <Section>
+      <SectionHead id="use-cases" kickerKey="ld.uc_kicker" titleKey="ld.uc_title" leadKey="ld.uc_lead" />
+
+      <div className="mt-12 grid gap-6 lg:grid-cols-3">
+        {USE_CASES.map((item) => (
+          <div key={item.tagKey} className="flex flex-col rounded-3xl border border-border bg-card p-7 lg:p-8">
+            <span className="mono text-[12px] tracking-[0.18em] text-muted-foreground uppercase">{t(item.tagKey)}</span>
+            <h3 className="mt-3.5 text-[20px] leading-snug font-semibold tracking-[-0.02em]">{t(item.titleKey)}</h3>
+            <p className="mt-3 text-[15px] leading-[1.7] text-muted-foreground">{t(item.bodyKey)}</p>
+            <pre className="mono mt-5 overflow-x-auto rounded-xl border border-border bg-muted/50 px-4 py-3 text-[12.5px] leading-[1.75] whitespace-pre text-foreground/85">
+              {item.snippet}
+            </pre>
+            <div className="mt-auto flex flex-wrap items-center justify-between gap-3 pt-6">
+              <button
+                type="button"
+                onClick={() => navigate(item.to)}
+                className={cn(buttonVariants({ size: 'sm' }), 'h-9 rounded-lg px-4 text-[14px]')}
+              >
+                {t(item.ctaKey)}
+                <ArrowRightIcon className="size-3.5" />
+              </button>
+              <a
+                href={item.guideHref}
+                className="inline-flex items-center gap-1 text-[14px] text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+              >
+                {t(item.guideKey)}
+                <ArrowUpRightIcon className="size-3.5" />
+              </a>
+            </div>
+          </div>
+        ))}
+      </div>
+    </Section>
+  );
+}
+
 /* ────────────────────────────── 实时盘口 ────────────────────────────── */
 
 function LiveMarketBand() {
@@ -671,6 +772,68 @@ function LiveMarketBand() {
         </div>
 
         <p className="mt-4 text-[14px] text-muted-foreground">{t('ld.mk_bar_hint')}</p>
+      </div>
+    </Section>
+  );
+}
+
+/* ────────────────────────────── Q1 相对锚点横向对比 ────────────────────────────── */
+
+const COMPARE_ROWS: Array<{
+  dim: CopyKey;
+  norm: CopyKey;
+  agg: CopyKey;
+  reseller: CopyKey;
+  self: CopyKey;
+}> = [
+  { dim: 'ld.cmp_r1_dim', norm: 'ld.cmp_r1_norm', agg: 'ld.cmp_r1_agg', reseller: 'ld.cmp_r1_reseller', self: 'ld.cmp_r1_self' },
+  { dim: 'ld.cmp_r2_dim', norm: 'ld.cmp_r2_norm', agg: 'ld.cmp_r2_agg', reseller: 'ld.cmp_r2_reseller', self: 'ld.cmp_r2_self' },
+  { dim: 'ld.cmp_r3_dim', norm: 'ld.cmp_r3_norm', agg: 'ld.cmp_r3_agg', reseller: 'ld.cmp_r3_reseller', self: 'ld.cmp_r3_self' },
+  { dim: 'ld.cmp_r4_dim', norm: 'ld.cmp_r4_norm', agg: 'ld.cmp_r4_agg', reseller: 'ld.cmp_r4_reseller', self: 'ld.cmp_r4_self' },
+  { dim: 'ld.cmp_r5_dim', norm: 'ld.cmp_r5_norm', agg: 'ld.cmp_r5_agg', reseller: 'ld.cmp_r5_reseller', self: 'ld.cmp_r5_self' },
+  { dim: 'ld.cmp_r6_dim', norm: 'ld.cmp_r6_norm', agg: 'ld.cmp_r6_agg', reseller: 'ld.cmp_r6_reseller', self: 'ld.cmp_r6_self' },
+];
+
+function CompareSection() {
+  const { t } = useI18n();
+  return (
+    <Section>
+      <SectionHead id="compare" kickerKey="ld.cmp_kicker" titleKey="ld.cmp_title" leadKey="ld.cmp_lead" />
+
+      <div className="mt-10 overflow-x-auto rounded-2xl border border-border bg-card">
+        <table className="w-full min-w-[820px] border-collapse text-left">
+          <thead>
+            <tr className="border-b border-border bg-muted/40 text-[12px] tracking-[0.12em] text-muted-foreground uppercase">
+              <th className="w-[15%] px-5 py-4 font-medium">{t('ld.cmp_col_dim')}</th>
+              <th className="w-[26%] bg-primary/5 px-5 py-4 font-semibold text-foreground">{t('ld.cmp_col_norm')}</th>
+              <th className="w-[20%] px-5 py-4 font-medium">{t('ld.cmp_col_agg')}</th>
+              <th className="w-[19%] px-5 py-4 font-medium">{t('ld.cmp_col_reseller')}</th>
+              <th className="w-[20%] px-5 py-4 font-medium">{t('ld.cmp_col_self')}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border text-[14px] leading-[1.65]">
+            {COMPARE_ROWS.map((row) => (
+              <tr key={row.dim}>
+                <td className="px-5 py-4 font-medium text-foreground">{t(row.dim)}</td>
+                <td className="bg-primary/[0.03] px-5 py-4 font-medium text-foreground">{t(row.norm)}</td>
+                <td className="px-5 py-4 text-muted-foreground">{t(row.agg)}</td>
+                <td className="px-5 py-4 text-muted-foreground">{t(row.reseller)}</td>
+                <td className="px-5 py-4 text-muted-foreground">{t(row.self)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-4 text-[14.5px] text-muted-foreground">
+        <p className="max-w-2xl">{t('ld.cmp_note')}</p>
+        <a
+          href="/compare/"
+          className="inline-flex items-center gap-1.5 font-medium text-foreground underline-offset-4 hover:underline"
+        >
+          {t('ld.cmp_cta')}
+          <ArrowUpRightIcon className="size-4" />
+        </a>
       </div>
     </Section>
   );
@@ -1046,7 +1209,7 @@ const ATTEST_COMMANDS = `git clone https://github.com/No-Trade-No-Life/norm && c
 pnpm install && pnpm build && pnpm attest`;
 
 const DEFENDED: CopyKey[] = ['ld.no_d1', 'ld.no_replay', 'ld.no_dest', 'ld.no_code'];
-const NOT_DEFENDED: CopyKey[] = ['ld.no_master', 'ld.no_runtime', 'ld.no_trusted'];
+const NOT_DEFENDED: CopyKey[] = ['ld.no_master', 'ld.no_signer', 'ld.no_runtime', 'ld.no_trusted'];
 
 function TrustSection() {
   const { t } = useI18n();
@@ -1093,6 +1256,34 @@ function TrustSection() {
                 <dd className="text-white/85">{data?.built_at ?? t('ld.proof_pending')}</dd>
               </div>
             </dl>
+          </div>
+        </div>
+
+        <div className="mt-14 rounded-2xl border border-white/12 bg-white/[0.03] p-7 lg:p-8">
+          <div className="flex flex-wrap items-end justify-between gap-6">
+            <div className="max-w-3xl">
+              <p className="mono text-[12px] tracking-[0.2em] text-white/45 uppercase">NO-ADMIN ARCHITECTURE</p>
+              <h3 className="mt-2.5 text-[clamp(1.25rem,2vw,1.6rem)] leading-tight font-semibold tracking-[-0.02em]">
+                {t('ld.stance_title')}
+              </h3>
+              <p className="mt-3 text-[15px] leading-[1.75] text-white/65">{t('ld.stance_body')}</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-4 text-[14.5px]">
+              <Link
+                to="/funds"
+                className="inline-flex items-center gap-1.5 text-white/90 underline-offset-4 hover:text-white hover:underline"
+              >
+                {t('ld.stance_reserve')}
+                <ArrowUpRightIcon className="size-4" />
+              </Link>
+              <a
+                href="/security/"
+                className="inline-flex items-center gap-1.5 text-white/75 underline-offset-4 hover:text-white hover:underline"
+              >
+                {t('ld.stance_security')}
+                <ArrowUpRightIcon className="size-4" />
+              </a>
+            </div>
           </div>
         </div>
 
@@ -1151,6 +1342,8 @@ const FOOTER_LINKS: Array<{
   {
     titleKey: 'ld.footer_specs',
     items: [
+      { labelKey: 'ld.footer_cases', href: '/use-cases/' },
+      { labelKey: 'ld.footer_compare', href: '/compare/' },
       { labelKey: 'ld.footer_models', href: '/models/' },
       { labelKey: 'ld.footer_pricing', href: '/pricing/' },
       { labelKey: 'ld.footer_api', href: '/docs/' },

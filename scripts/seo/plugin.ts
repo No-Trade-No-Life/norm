@@ -37,6 +37,12 @@ import {
   renderZhOverviewPage,
 } from './pages';
 import { transformRootIndexHtml } from './root-index';
+import {
+  renderAgentSpendCapPage,
+  renderClaudeCodeCopilotPage,
+  renderComparePage,
+  renderUseCasesPage,
+} from './use-cases';
 
 export function buildStaticSeoArtifacts(snap: SeoSnapshot): Record<string, string> {
   return {
@@ -47,6 +53,10 @@ export function buildStaticSeoArtifacts(snap: SeoSnapshot): Record<string, strin
     '_headers': renderCfHeaders(),
     [`${snap.indexNowKey}.txt`]: renderIndexNowKeyFile(),
     'zh/index.html': renderZhOverviewPage(snap),
+    'use-cases/index.html': renderUseCasesPage(snap),
+    'use-cases/claude-code-copilot/index.html': renderClaudeCodeCopilotPage(snap),
+    'use-cases/agent-spend-cap/index.html': renderAgentSpendCapPage(snap),
+    'compare/index.html': renderComparePage(snap),
     'models/index.html': renderModelsPage(snap),
     'pricing/index.html': renderPricingPage(snap),
     'docs/index.html': renderDocsPage(snap),

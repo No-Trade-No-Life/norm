@@ -58,6 +58,10 @@ export type PageMeta = {
 export const CANONICAL_PAGES: readonly PageMeta[] = [
   { path: '/', priority: '1.0', changefreq: 'daily', lang: 'en' },
   { path: '/zh/', priority: '0.95', changefreq: 'daily', lang: 'zh-CN' },
+  { path: '/use-cases/', priority: '0.95', changefreq: 'weekly', lang: 'en' },
+  { path: '/use-cases/claude-code-copilot/', priority: '0.9', changefreq: 'weekly', lang: 'en' },
+  { path: '/use-cases/agent-spend-cap/', priority: '0.9', changefreq: 'weekly', lang: 'en' },
+  { path: '/compare/', priority: '0.9', changefreq: 'weekly', lang: 'en' },
   { path: '/models/', priority: '0.9', changefreq: 'daily', lang: 'en' },
   { path: '/pricing/', priority: '0.9', changefreq: 'weekly', lang: 'en' },
   { path: '/docs/', priority: '0.9', changefreq: 'weekly', lang: 'en' },

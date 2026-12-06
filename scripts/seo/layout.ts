@@ -34,7 +34,7 @@ export type StaticPageOptions = {
   ogType?: 'website' | 'article';
   alternates?: readonly AlternateLink[];
   jsonLd: unknown;
-  activeNav: 'home' | 'zh' | 'models' | 'pricing' | 'docs' | 'security';
+  activeNav: 'home' | 'zh' | 'use-cases' | 'compare' | 'models' | 'pricing' | 'docs' | 'security';
   bodyHtml: string;
   inlineScript?: string;
 };
@@ -229,6 +229,8 @@ export function renderNav(active: StaticPageOptions['activeNav'], isZh: boolean)
     ? {
         home: 'English',
         zh: '中文概览',
+        useCases: '场景指南',
+        compare: '横向对比',
         models: '模型与官价',
         pricing: 'Gas 与计费',
         docs: 'API 文档',
@@ -238,6 +240,8 @@ export function renderNav(active: StaticPageOptions['activeNav'], isZh: boolean)
     : {
         home: 'Overview',
         zh: '中文',
+        useCases: 'Use Cases',
+        compare: 'Compare',
         models: 'Models',
         pricing: 'Pricing & Gas',
         docs: 'API Docs',
@@ -253,6 +257,8 @@ export function renderNav(active: StaticPageOptions['activeNav'], isZh: boolean)
     </a>
     <nav class="nav-links" aria-label="Primary">
       <a href="/"${cur('home')}>${labels.home}</a>
+      <a href="/use-cases/"${cur('use-cases')}>${labels.useCases}</a>
+      <a href="/compare/"${cur('compare')}>${labels.compare}</a>
       <a href="/models/"${cur('models')}>${labels.models}</a>
       <a href="/pricing/"${cur('pricing')}>${labels.pricing}</a>
       <a href="/docs/"${cur('docs')}>${labels.docs}</a>
@@ -293,6 +299,8 @@ export function renderFooter(isZh: boolean): string {
       <div class="footer-col">
         <h4>${isZh ? '公开规格与文档' : 'Specifications'}</h4>
         <ul>
+          <li><a href="/use-cases/">${isZh ? '60 秒场景上手指南' : '60-Second Use Cases'}</a></li>
+          <li><a href="/compare/">${isZh ? '横向方案对比' : 'Compare Alternatives'}</a></li>
           <li><a href="/models/">${isZh ? '模型目录与官价表' : 'Model Catalog & Pricing'}</a></li>
           <li><a href="/pricing/">${isZh ? '动态 Gas 与费用拆解' : 'Dynamic Gas & Fees'}</a></li>
           <li><a href="/docs/">${isZh ? 'API 与 SDK 接入指南' : 'API & SDK Quickstart'}</a></li>

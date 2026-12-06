@@ -23,6 +23,12 @@ import {
   renderZhOverviewPage,
 } from '../scripts/seo/pages';
 import { ROOT_TITLE, transformRootIndexHtml } from '../scripts/seo/root-index';
+import {
+  renderAgentSpendCapPage,
+  renderClaudeCodeCopilotPage,
+  renderComparePage,
+  renderUseCasesPage,
+} from '../scripts/seo/use-cases';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 const wranglerText = readFileSync(join(repoRoot, 'wrangler.jsonc'), 'utf8');
@@ -90,6 +96,10 @@ describe('robots.txt、sitemap.xml、llms.txt 与 _headers', () => {
     expect(shortDoc).toContain(`${SITE_URL}/docs/`);
     expect(shortDoc).toContain(`${SITE_URL}/security/`);
     expect(shortDoc).toContain(`${SITE_URL}/zh/`);
+    expect(shortDoc).toContain(`${SITE_URL}/use-cases/`);
+    expect(shortDoc).toContain(`${SITE_URL}/use-cases/claude-code-copilot/`);
+    expect(shortDoc).toContain(`${SITE_URL}/use-cases/agent-spend-cap/`);
+    expect(shortDoc).toContain(`${SITE_URL}/compare/`);
     expect(shortDoc).toContain(`${SITE_URL}/llms-full.txt`);
 
     const fullDoc = renderLlmsFullTxt(snap);
@@ -131,6 +141,10 @@ describe('HTML 元信息、结构化数据、语义首屏与社交卡片', () =>
   const renderedPages: Array<{ path: string; html: string }> = [
     { path: '/', html: transformRootIndexHtml(rootTemplate, snap) },
     { path: '/zh/', html: renderZhOverviewPage(snap) },
+    { path: '/use-cases/', html: renderUseCasesPage(snap) },
+    { path: '/use-cases/claude-code-copilot/', html: renderClaudeCodeCopilotPage(snap) },
+    { path: '/use-cases/agent-spend-cap/', html: renderAgentSpendCapPage(snap) },
+    { path: '/compare/', html: renderComparePage(snap) },
     { path: '/models/', html: renderModelsPage(snap) },
     { path: '/pricing/', html: renderPricingPage(snap) },
     { path: '/docs/', html: renderDocsPage(snap) },
@@ -162,6 +176,8 @@ describe('HTML 元信息、结构化数据、语义首屏与社交卡片', () =>
     expect(rootHtml).toContain('href="/pricing/"');
     expect(rootHtml).toContain('href="/docs/"');
     expect(rootHtml).toContain('href="/security/"');
+    expect(rootHtml).toContain('href="/use-cases/"');
+    expect(rootHtml).toContain('href="/compare/"');
     expect(rootHtml).toContain('href="/zh/"');
   });
 
