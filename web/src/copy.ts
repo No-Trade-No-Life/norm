@@ -1214,6 +1214,16 @@ export const COPY = {
     en: 'One Cloudflare Worker and one D1 database. Open source, zero retention, and publicly verifiable builds and pricing.',
   },
   'ld.footer_source': { zh: '源码', en: 'Source' },
+  'ld.footer_specs': { zh: '公开规格', en: 'Specifications' },
+  'ld.footer_models': { zh: '模型目录与官价', en: 'Model Catalog' },
+  'ld.footer_pricing': { zh: '动态 Gas 与定价', en: 'Pricing & Gas' },
+  'ld.footer_api': { zh: 'API 与 SDK 文档', en: 'API & SDK Docs' },
+  'ld.footer_security': { zh: '安全与链上金库', en: 'Security & Vault' },
+  'ld.footer_zh': { zh: '中文概览', en: '中文概览 (ZH)' },
+  'ld.doc_title': {
+    zh: 'Norm · 可验证的 P2P AI 模型市场与个人托管网关',
+    en: 'Norm · Verifiable P2P AI Model Market & Private BYOK Gateway',
+  },
   'ld.mk_kicker': { zh: 'LIVE ORDER BOOK · 0% 平台抽成', en: 'LIVE ORDER BOOK · 0% MARKUP' },
   'ld.mk_title': { zh: '实时模型报价与卖单盘口', en: 'Live model quotes & ask book' },
   'ld.mk_lead': {

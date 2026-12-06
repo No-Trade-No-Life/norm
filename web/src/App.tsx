@@ -1,12 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, type ReactNode } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 
 import { AppShell } from './components/app-shell';
 import { ErrorBoundary } from './components/error-boundary';
 import { ErrorNote } from './components/page';
 import { useIdentity } from './identity-context';
 import { useLogin } from './queries';
+import type { CopyKey } from './copy';
 import { useI18n } from './i18n';
 import { AboutPage } from './pages/about';
 import { AttestationPage } from './pages/attestation';
@@ -37,7 +38,41 @@ import { UsageRequestsPage } from './pages/usage-requests';
  * 不等登录、不发签名请求（只读一份公开的发布证明）；控制台要求身份就位后才允许发签名请求。
  * 把「等登录」留在控制台一侧，首页才不会先白屏一下再出现。
  */
+const ROUTE_TITLES: Record<string, CopyKey> = {
+  '/market': 'nav.market',
+  '/chat': 'nav.chat',
+  '/images': 'nav.images',
+  '/web-search': 'nav.web_search',
+  '/transcriptions': 'nav.transcriptions',
+  '/speech': 'nav.speech',
+  '/providers': 'nav.providers',
+  '/models': 'nav.models',
+  '/consumers': 'nav.consumers',
+  '/funds': 'nav.funds',
+  '/usage': 'nav.usage',
+  '/provenance': 'nav.provenance',
+  '/attestation': 'nav.attestation',
+  '/about': 'nav.about',
+};
+
 export function App() {
+  const { pathname } = useLocation();
+  const { t } = useI18n();
+
+  useEffect(() => {
+    if (pathname === '/') {
+      document.title = t('ld.doc_title');
+      return;
+    }
+    const base = pathname.startsWith('/usage/')
+      ? '/usage'
+      : pathname.startsWith('/providers/')
+        ? '/providers'
+        : pathname;
+    const key = ROUTE_TITLES[base];
+    document.title = key ? `${t(key)} · Norm` : t('ld.doc_title');
+  }, [pathname, t]);
+
   return (
     <Routes>
       <Route

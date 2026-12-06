@@ -1132,7 +1132,10 @@ function TrustSection() {
 
 /* ────────────────────────────── 页脚 ────────────────────────────── */
 
-const FOOTER_LINKS: Array<{ titleKey: CopyKey; items: Array<{ labelKey: CopyKey; to?: string; href?: string }> }> = [
+const FOOTER_LINKS: Array<{
+  titleKey: CopyKey;
+  items: Array<{ labelKey: CopyKey; to?: string; href?: string; external?: boolean }>;
+}> = [
   {
     titleKey: 'ld.footer_console',
     items: [
@@ -1146,12 +1149,22 @@ const FOOTER_LINKS: Array<{ titleKey: CopyKey; items: Array<{ labelKey: CopyKey;
     ],
   },
   {
+    titleKey: 'ld.footer_specs',
+    items: [
+      { labelKey: 'ld.footer_models', href: '/models/' },
+      { labelKey: 'ld.footer_pricing', href: '/pricing/' },
+      { labelKey: 'ld.footer_api', href: '/docs/' },
+      { labelKey: 'ld.footer_security', href: '/security/' },
+      { labelKey: 'ld.footer_zh', href: '/zh/' },
+    ],
+  },
+  {
     titleKey: 'ld.footer_trust',
     items: [
       { labelKey: 'nav.attestation', to: '/attestation' },
       { labelKey: 'nav.about', to: '/about' },
-      { labelKey: 'ld.footer_source', href: REPO },
-      { labelKey: 'ld.footer_docs', href: `${REPO}#readme` },
+      { labelKey: 'ld.footer_source', href: REPO, external: true },
+      { labelKey: 'ld.footer_docs', href: `${REPO}#readme`, external: true },
     ],
   },
 ];
@@ -1160,7 +1173,7 @@ function Footer() {
   const { t } = useI18n();
   return (
     <footer>
-      <div className="mx-auto grid w-full max-w-7xl gap-12 px-6 py-16 sm:px-8 md:grid-cols-[minmax(0,1.6fr)_repeat(2,minmax(0,1fr))] lg:px-10">
+      <div className="mx-auto grid w-full max-w-7xl gap-12 px-6 py-16 sm:px-8 md:grid-cols-[minmax(0,1.5fr)_repeat(3,minmax(0,1fr))] lg:px-10">
         <div className="flex flex-col gap-4">
           <div className="flex items-center gap-2.5">
             <Logo className="size-7 text-foreground" />
@@ -1180,7 +1193,7 @@ function Footer() {
                       {t(item.labelKey)}
                     </Link>
                   ) : (
-                    <a href={item.href} target="_blank" rel="noreferrer" className="text-foreground/75 underline-offset-4 hover:text-foreground hover:underline">
+                    <a href={item.href} {...(item.external ? { target: "_blank", rel: "noreferrer" } : {})} className="text-foreground/75 underline-offset-4 hover:text-foreground hover:underline">
                       {t(item.labelKey)}
                     </a>
                   )}
@@ -1193,7 +1206,7 @@ function Footer() {
       <div className="border-t border-border">
         <div className="mono mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-3 px-6 py-5 text-[13px] text-muted-foreground sm:px-8 lg:px-10">
           <span>© 2026 Norm · NormAI Next</span>
-          <span>norm.ntnl.io</span>
+          <span className="flex items-center gap-3"><a href="/llms.txt" className="hover:text-foreground hover:underline">llms.txt</a><span>·</span><span>norm.ntnl.io</span></span>
         </div>
       </div>
     </footer>

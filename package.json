@@ -2,7 +2,7 @@
   "name": "norm",
   "private": true,
   "version": "0.1.0",
-  "description": "Norm — serverless AI relay: BYOK, Ed25519 identity, per-request isolation billing, verifiable provider provenance, ZDR by trusted publishing.",
+  "description": "Norm — verifiable P2P AI model exchange & private BYOK API gateway on one Cloudflare Worker + D1: 0% token markup, BUY LIMIT order book, 4 native API dialects, Ed25519 identity, Base USDC vault, and zero data retention (ZDR).",
   "type": "module",
   "packageManager": "pnpm@11.22.0",
   "scripts": {
