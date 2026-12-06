@@ -324,6 +324,18 @@ describe('D1 WITHOUT ROWID、零额外 Overhead 与集合 diff 验证', () => {
       consumerId: 'con_1',
       balanceNanos: 30_000,
       consumerLastUsedAt: null,
+      consumerName: 'bot',
+      consumerKeyHint: 'sk-norm-1…1',
+      consumerCreatedAt: 1_700_000_000,
+      // 迁移 0042 的默认策略：同一行 JOIN 读出来，不额外读库。
+      enabled: true,
+      expiresAt: null,
+      budgetNanos: null,
+      spentNanos: 0,
+      allowOwnProviders: true,
+      allowMarket: true,
+      maxRateBps: null,
+      modelsMode: 'all',
     });
     expect(spy.counts()).toEqual({ reads: 1, writes: 0 });
 

@@ -3,7 +3,7 @@ import type { Env } from '../env';
 import { minBalanceNanos } from '../env';
 import type { Principal } from '../auth';
 import { hostOf } from '../base-urls';
-import { needsConsumerTouch, touchConsumer } from '../consumers';
+import { assertConsumerModel, assertConsumerUsable, needsConsumerTouch, touchConsumer } from '../consumers';
 import { dialectCodecFor } from '../codecs';
 import {
   carriesFinalUsage,
@@ -22,6 +22,7 @@ import {
 } from '../dialects';
 import {
   D1_ROW_WRITES,
+  GAS_CONSUMER_BUDGET_NANOS,
   GAS_CONSUMER_TOUCH_NANOS,
   GAS_FORWARD_BASE_NANOS,
   GAS_SCHEDULE,
@@ -166,6 +167,10 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
   const principal = c.get('principal');
   const address = principal.address;
 
+  // 策略守卫（暂停 / 过期 / 预算耗尽）：入口第一件事，0 次 D1 读、0 次写库、0 次上游。
+  // 放在读请求体之前，被挡下的请求连一次解析都不做。
+  assertConsumerUsable(c.env, principal);
+
   // 原始字节先留住：同格式直通要把它一个字节不改地发出去。模型名也要在选址之前读出来
   // ——路由按模型筛候选，不先知道跑什么，就等于没筛。
   const rawBody = await c.req.text();
@@ -211,6 +216,13 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
     );
   }
 
+  // 型号白名单：解析出 model 之后、选址之前点查一次（models_mode = 'all' 时 0 查询）。
+  await assertConsumerModel(c.env, principal, model, gas);
+
+  // 只有设了预算帽的钥匙才在结算时多写一行 consumers.spent_nanos：没设预算时这笔 Gas 恒为 0。
+  const trackConsumerBudget = principal.budgetNanos !== null;
+  const pendingBudget = trackConsumerBudget ? GAS_CONSUMER_BUDGET_NANOS : 0;
+
   /** 是否已满足本日 consumers.last_used_at 记录：按 UTC 自然日节流，每天最多写 1 行，同日后续 0 写、+0 Gas。 */
   let consumerTouched = !needsConsumerTouch(principal.consumerLastUsedAt, Math.floor(startedAt / 1000));
   /** 这次请求试过的上游：重挑时传给选址，保证换的是另一条。 */
@@ -229,11 +241,15 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
         origin: new URL(c.req.url).origin,
         exclude: tried,
         gas,
-        pendingRequiredNanos: pendingTouch + GAS_SETTLE_NANOS,
+        pendingRequiredNanos: pendingTouch + GAS_SETTLE_NANOS + pendingBudget,
         abortOnInsufficientBalance: attempt === 0,
         // 余额低于安全阈值：只许走自己名下的上游（Gas 由站点垫付）。重试换候选时也守住
         // 这一条，免得换到别人的上游之后被闸门拦住，把真正的上游报错换掉。
         ownedOnly: gas.requiresOwnedRoute(),
+        // 这把钥匙的上游范围与倍率上限：自有/市场两个开关 + 公开市场倍率硬顶。
+        allowOwnProviders: principal.allowOwnProviders,
+        allowMarket: principal.allowMarket,
+        consumerMaxRateBps: principal.maxRateBps,
       });
     } catch (error) {
       // 换候选时发现没有下一条了：这不是新错误，把上一条上游的原话交回去。
@@ -276,7 +292,7 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
     // 调用他人上游（公共池或 P2P 公开上架）时预留 1 行跨用户转账写库 Gas（失败时不会实际发生）。
     // `via === 'owned'` 是自转自（Token 价值在自己名下打转），其余两种都会真的转账。
     const pendingTransfer = choice.via !== 'owned' ? GAS_TOKEN_TRANSFER_NANOS : 0;
-    const gateBNeeded = attemptCpu + pendingTouch + pendingTransfer + GAS_SETTLE_NANOS;
+    const gateBNeeded = attemptCpu + pendingTouch + pendingTransfer + GAS_SETTLE_NANOS + pendingBudget;
     if (attempt === 0 && !gas.canAfford(gateBNeeded)) {
       fail(
         402,
@@ -391,6 +407,7 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
       model,
       rate,
       listingRateBps: choice.listingRateBps,
+      trackConsumerBudget,
       telemetry: {
         kind: 'chat',
         dialect: entry.dialect,

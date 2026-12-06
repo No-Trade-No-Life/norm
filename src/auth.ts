@@ -37,7 +37,29 @@ export type Principal = {
   balanceNanos: number;
   /** 上次记录消费者密钥使用时间的 unix 秒（null = 从未用过），用于按 UTC 自然日节流写入。 */
   consumerLastUsedAt: number | null;
+  /** 钥匙的名字与展示提示：`GET /v1/consumer` 自查要能回答「我是哪一把钥匙」。 */
+  consumerName: string;
+  consumerKeyHint: string;
+  consumerCreatedAt: number;
+  /**
+   * 这把钥匙的策略。同样是鉴权那一次 `consumers JOIN principals` 顺手读出的（零额外 D1 读）：
+   * 暂停 / 过期 / 预算 / 上游范围 / 倍率上限 / 型号白名单，转发面每一单都要判，不能现读。
+   *
+   * 它们**不影响鉴权是否通过**：钥匙无效或已撤销才 401；暂停、过期、超预算都是策略问题，
+   * 要允许 `GET /v1/consumer` 拿着这把钥匙自查为什么调不动。
+   */
+  enabled: boolean;
+  expiresAt: number | null;
+  budgetNanos: number | null;
+  spentNanos: number;
+  allowOwnProviders: boolean;
+  allowMarket: boolean;
+  maxRateBps: number | null;
+  modelsMode: ConsumerModelsMode;
 };
+
+/** 型号白名单的两种形态：`all` = 全部型号；`allowlist` = 只允许 consumer_models 里列出的那些。 */
+export type ConsumerModelsMode = 'all' | 'allowlist';
 
 /**
  * 下游密钥可能出现在三个不同的头里，因为那是各家 SDK 的硬编码习惯，不是我们选的：
