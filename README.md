@@ -145,7 +145,7 @@ Norm 将「线缆方言」与「上游厂商契约」拆为两层：
 - **4 种线缆方言（`Dialect`）**：`openai-chat`、`openai-responses`、`anthropic-messages`、`google-gemini`。同方言按原始字节**直通**（保留厂商扩展字段）；跨方言经统一规范中间态互译（复杂度 $4 + 4$），完整支持流式输出与 Tool Calling 双向转换。
 - **12 种上游协议（`Protocol`）**：声明复用的方言并叠加厂商传输与计价契约（固定基址、OAuth / GitHub 设备码自动续期、分时价目或专用多模态端点），完整清单公开在 `GET /api/v1/protocols`。
 
-| 入口端点 | 常见客户端 | `openai-chat`<br/>（含 `opencode-go`、`naive`、`github-copilot`、`qwen`） | `openai-responses`<br/>（含 `deepseek`、`openai-oauth`） | `anthropic-messages` | `google-gemini` |
+| 入口端点 | 常见客户端 | `openai-chat`<br/>（含 `opencode-go`、`naive`、`qwen`） | `openai-responses`<br/>（含 `deepseek`、`openai-oauth`、`github-copilot`） | `anthropic-messages` | `google-gemini` |
 |---|---|---|---|---|---|
 | `POST /v1/chat/completions` | OpenAI SDK / curl | **直通** | 桥接 | 桥接 | 桥接 |
 | `POST /v1/responses` | Codex CLI | 桥接 | **直通** | 桥接 | 桥接 |

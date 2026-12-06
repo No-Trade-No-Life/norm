@@ -202,7 +202,8 @@ tps = Σoutput_tokens / Σlatency_ms   // 含首字，算上全部真正产出�
                                      //    每个请求自动带 x-opencode-session）
                                      // | naive（说 Chat，基址是 NaiveAI 官方的 /v1，
                                      //    发出去之前剥掉 service_tier）
-                                     // | github-copilot（说 Chat，基址是 api.githubcopilot.com，
+                                     // | github-copilot（对外说 Responses、内部适配 Copilot /chat/completions
+                                     //    保留思考签名，基址是 api.githubcopilot.com，
                                      //    provider_key 是「连接 GitHub」设备码授权发的 ghu_ 令牌，
                                      //    转发前换一枚约半小时有效的 Copilot 令牌；PAT 换不出来）
                                      // | qwen / openai-oauth / openai-search / openai-audio

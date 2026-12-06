@@ -302,8 +302,9 @@ describe('opencode-go 协议', () => {
 });
 
 /**
- * GitHub Copilot 是一条「基址钉死 + 双层凭据 + 客户端身份头」的厂商协议：零翻译复用
- * `openai-chat`，多出来的全是「怎么敲开这扇门」。
+ * GitHub Copilot 是一条「基址钉死 + 双层凭据 + 客户端身份头 + 内部 Responses 适配」的厂商协议：
+ * 对外暴露 `openai-responses`（由 `src/copilot-responses.ts` 与 Copilot `/chat/completions`
+ * 含思考签名方言等价互译），线缆路径仍打到 `/chat/completions`。
  */
 describe('github-copilot 协议', () => {
   const credentialText = JSON.stringify({
@@ -312,10 +313,10 @@ describe('github-copilot 协议', () => {
     expires_at: 1_900_000_000,
   });
 
-  it('基址是 CAPI 那一跳，只要密钥；方言仍是 openai-chat', () => {
+  it('基址是 CAPI 那一跳，只要密钥；对外方言是 openai-responses', () => {
     expect(schemaOf('github-copilot')).toEqual({
       protocol: 'github-copilot',
-      dialect: 'openai-chat',
+      dialect: 'openai-responses',
       base_url: 'https://api.githubcopilot.com',
       fields: ['provider_key'],
       oauth: false,
@@ -327,7 +328,7 @@ describe('github-copilot 协议', () => {
     });
   });
 
-  it('路径与清单都是方言默认的那两条：/chat/completions 与 /models', () => {
+  it('线缆路径显式打向 /chat/completions，清单仍在 /models', () => {
     const profile = protocolFor('github-copilot');
     expect(profile.path('gpt-5.4')).toBe('/chat/completions');
     expect(streamPathFor('github-copilot', 'gpt-5.4')).toBe('/chat/completions');
