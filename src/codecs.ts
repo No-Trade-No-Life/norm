@@ -141,6 +141,19 @@ export type Modalities = {
 };
 
 /**
+ * 系统槽的位置策略。
+ *
+ * `leading-only`（默认）只把**开头连续那一段** system/developer 送进上游的系统槽，
+ * 后面出现的留在原处、降级成带 `<system-note>` 的 user 轮；`hoist-all` 是旧行为，
+ * 把所有 system 文本按顺序折成一段塞进系统槽，调用方自己承担「后段一变，整条前缀
+ * 全冷」的代价。
+ */
+export type SystemSlotPolicy = 'leading-only' | 'hoist-all';
+
+/** 跨方言桥的可选项：目前只有系统槽的位置策略。 */
+export type EncodeOptions = { systemSlot?: SystemSlotPolicy };
+
+/**
  * 一种线缆方言的出站编解码器（全系统恒为 4 份，一一对应 `DIALECTS`）。
  *
  * 非流式响应体不在这里解码：由 `src/dialects.ts` 的 `readAnswer` 直接读四种方言，
@@ -157,7 +170,7 @@ export type DialectCodec = {
   /** 默认列模型路径；厂商协议可按需覆写。 */
   defaultModelsPath: () => string;
   /** 规范形式（ChatBody）→ 这一方言的上游请求体。 */
-  encodeRequest: (body: ChatBody, model: string) => unknown;
+  encodeRequest: (body: ChatBody, model: string, options?: EncodeOptions) => unknown;
   /** 流式：把上游一条 SSE 的 data 拆成规范事件；认不出的帧返回空数组。`toolOffset` 给无序号上游（Gemini）分配不冲突的调用序号。 */
   decodeStreamEvents: (data: string, toolOffset?: number) => StreamEvent[];
   /** 把上游的模型清单翻译成规范形式；形状不认识就当空清单，不猜。 */
@@ -261,6 +274,9 @@ const textOf = (content: unknown): string => {
 
 const isSystemRole = (role?: string): boolean => role === 'system' || role === 'developer';
 
+/** 后段 system 降级成 user 时带的标记：位置留在原处，语义上仍读得出「这是注记」。 */
+const SYSTEM_NOTE_MARKER = '<system-note>';
+
 function systemPrompt(messages: ChatMessage[] = []): string {
   return messages
     .filter((m) => isSystemRole(m.role))
@@ -271,6 +287,36 @@ function systemPrompt(messages: ChatMessage[] = []): string {
 
 function turns(messages: ChatMessage[] = []): ChatMessage[] {
   return messages.filter((m) => !isSystemRole(m.role));
+}
+
+/**
+ * 把一条请求按位置切成「系统槽」与「会话」两半。
+ *
+ * 只有开头连续那一段 system/developer 是系统指令，进上游唯一那个系统槽；
+ * 后面出现的 system/developer 是注记——它写在哪儿就留在哪儿，只是降级成一条
+ * 带 `<system-note>` 的 user 轮。位置不能搬：提示词缓存是前缀匹配，把一段会
+ * 变的文本从尾部搬到最前面，等于让整条请求每轮都是新前缀（Gemini 这条链实测
+ * 命中率从 85% 掉到 0，见 cybion#885）。
+ */
+function systemSplit(
+  messages: ChatMessage[] = [],
+  policy: SystemSlotPolicy = 'leading-only',
+): { system: string; turns: ChatMessage[] } {
+  if (policy === 'hoist-all') return { system: systemPrompt(messages), turns: turns(messages) };
+  let index = 0;
+  const leading: string[] = [];
+  for (; index < messages.length; index += 1) {
+    const message = messages[index];
+    if (!isSystemRole(message.role)) break;
+    const text = textOf(message.content);
+    if (text.length > 0) leading.push(text);
+  }
+  const rest = messages.slice(index).map((message) =>
+    isSystemRole(message.role)
+      ? { ...message, role: 'user' as const, content: `${SYSTEM_NOTE_MARKER}\n${textOf(message.content)}` }
+      : message,
+  );
+  return { system: leading.join('\n\n'), turns: rest };
 }
 
 /* ── 工具调用：规范形式 ↔ 四家线缆形状，唯一的换算处 ────────────────
@@ -417,9 +463,11 @@ const openaiChatCodec: DialectCodec = {
   streamPath: () => '/chat/completions',
   defaultHeaders: (key) => ({ Authorization: `Bearer ${key}` }),
   defaultModelsPath: () => '/models',
-  encodeRequest: (body, model) => ({
+  encodeRequest: (body, model, options) => {
+    const { system, turns: rest } = systemSplit(body.messages, options?.systemSlot);
+    return {
     model,
-    messages: (body.messages ?? []).map(chatWireMessage),
+    messages: [...(system ? [{ role: 'system', content: system } as ChatMessage] : []), ...rest].map(chatWireMessage),
     stream: body.stream === true,
     ...(body.max_tokens === undefined ? {} : { max_tokens: body.max_tokens }),
     ...(body.temperature === undefined ? {} : { temperature: body.temperature }),
@@ -430,7 +478,8 @@ const openaiChatCodec: DialectCodec = {
     ...(body.tools?.length ? { tools: body.tools.map(chatWireTool) } : {}),
     // 没带工具却带 tool_choice 是自相矛盾的：上游会当作 400，这里就不发。
     ...(body.tools?.length && body.tool_choice ? { tool_choice: chatWireChoice(body.tool_choice) } : {}),
-  }),
+    };
+  },
   decodeStreamEvents: chatStreamEvents,
   decodeModels: readOpenAiModels,
 };
@@ -463,12 +512,12 @@ const openaiResponsesCodec: DialectCodec = {
   defaultHeaders: (key) => ({ Authorization: `Bearer ${key}` }),
   // Responses 与 Chat 是同一台机器上的两条路，清单就是同一个 /models。
   defaultModelsPath: () => '/models',
-  encodeRequest: (body, model) => {
-    const system = systemPrompt(body.messages);
+  encodeRequest: (body, model, options) => {
+    const { system, turns: rest } = systemSplit(body.messages, options?.systemSlot);
     return {
       model,
       ...(system ? { instructions: system } : {}),
-      input: turns(body.messages).flatMap(responseItems),
+      input: rest.flatMap(responseItems),
       stream: body.stream === true,
       ...(body.max_tokens === undefined ? {} : { max_output_tokens: body.max_tokens }),
       ...(body.temperature === undefined ? {} : { temperature: body.temperature }),
@@ -505,9 +554,10 @@ const anthropicMessagesCodec: DialectCodec = {
   streamPath: () => '/v1/messages',
   defaultHeaders: (key) => ({ 'x-api-key': key, 'anthropic-version': '2023-06-01' }),
   defaultModelsPath: () => '/v1/models',
-  encodeRequest: (body, model) => {
+  encodeRequest: (body, model, options) => {
+    const split = systemSplit(body.messages, options?.systemSlot);
     const turnsOut: Turn<unknown>[] = [];
-    for (const message of turns(body.messages)) {
+    for (const message of split.turns) {
       if (message.role === 'tool') {
         // 工具结果是一条 user 轮里的 tool_result 块；连着几条结果会被 pushBlocks 并进同一轮。
         pushBlocks(turnsOut, 'user', [
@@ -534,7 +584,7 @@ const anthropicMessagesCodec: DialectCodec = {
       ...(body.temperature === undefined ? {} : { temperature: body.temperature }),
       ...(body.top_p === undefined ? {} : { top_p: body.top_p }),
       ...(body.stop?.length ? { stop_sequences: body.stop } : {}),
-      system: systemPrompt(body.messages) || undefined,
+      system: split.system || undefined,
       messages: turnsOut.map((turn) => ({ role: turn.role, content: turn.blocks })),
       stream: body.stream === true,
       ...(body.tools?.length
@@ -576,12 +626,13 @@ const googleGeminiCodec: DialectCodec = {
   streamPath: (model) => `/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`,
   defaultHeaders: (key) => ({ 'x-goog-api-key': key }),
   defaultModelsPath: () => '/v1beta/models',
-  encodeRequest: (body, _model) => {
+  encodeRequest: (body, _model, options) => {
+    const split = systemSplit(body.messages, options?.systemSlot);
     const turnsOut: Turn<unknown>[] = [];
     // 结果在 Gemini 里只说得出函数名：把 id → name 从前面 assistant 的调用里抄下来，
     // 遇到 role='tool' 时按 id 找回名字。少了这张表，工具结果就会被挂到不存在的函数上。
     const names = new Map<string, string>();
-    for (const message of turns(body.messages)) {
+    for (const message of split.turns) {
       if (message.role === 'tool') {
         pushBlocks(turnsOut, 'user', [
           {
@@ -606,7 +657,7 @@ const googleGeminiCodec: DialectCodec = {
       }
       pushBlocks(turnsOut, 'user', [{ text: textOf(message.content) }]);
     }
-    const system = systemPrompt(body.messages);
+    const system = split.system;
     const tools = body.tools ?? [];
     const generationConfig: Record<string, unknown> = {
       ...(body.max_tokens === undefined ? {} : { maxOutputTokens: body.max_tokens }),

@@ -334,13 +334,27 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
      * 默认不回 token 用量，而账本就靠它算钱。跨方言则整份重说一遍。
      */
     const askForUsage = stream && profile.dialect === 'openai-chat';
+    /**
+     * 系统槽的位置策略：默认只把开头连续那一段 system/developer 送进单槽上游的系统槽，
+     * 后段留在原处降级成 `<system-note>` 的 user 轮（见 `codecs.ts` 的 `systemSplit`）。
+     * 调用方确实需要「这一段压过之后所有内容」时，带 `x-norm-system-slot: hoist-all`
+     * 自报，代价是后段一变整条前缀就重排。
+     */
+    const encodeOptions = {
+      systemSlot: c.req.header('x-norm-system-slot') === 'hoist-all' ? ('hoist-all' as const) : ('leading-only' as const),
+    };
     const outbound = sameShape
       ? askForUsage
         ? withUsage(raw)
         : rawBody
       : askForUsage
-        ? withUsage(codec.encodeRequest(parseInbound(entry.dialect, raw, model, stream), model) as Record<string, unknown>)
-        : JSON.stringify(codec.encodeRequest(parseInbound(entry.dialect, raw, model, stream), model));
+        ? withUsage(
+            codec.encodeRequest(parseInbound(entry.dialect, raw, model, stream), model, encodeOptions) as Record<
+              string,
+              unknown
+            >,
+          )
+        : JSON.stringify(codec.encodeRequest(parseInbound(entry.dialect, raw, model, stream), model, encodeOptions));
 
     // 两处请求契约都作用在「即将发出去的那份字节」上，所以只在这一层写一次：
     //   1. 这条上游不认的档位先剥掉（`naive` 的 `ultrafast` 贵 10 倍且不回显，见 `withoutServiceTier`）；

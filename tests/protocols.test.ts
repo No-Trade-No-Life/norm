@@ -377,3 +377,76 @@ describe('naive 协议', () => {
     expect(profile.session_header).toBeUndefined();
   });
 });
+
+/**
+ * 系统槽的位置：只有**开头连续那一段** system/developer 进上游的系统槽，后段留在
+ * 它写下的位置、降级成带 `<system-note>` 的 user 轮。
+ *
+ * 这条不是审美：提示词缓存是前缀匹配，而单槽上游（Gemini、Anthropic，以及 Copilot
+ * 那种把 system 折进上层系统指令的聚合网关）会把系统槽放在整条请求的最前面。一段
+ * 每轮都变的后段 system 被搬上去，等于让整条请求每轮都是新前缀——cybion#885 实测
+ * 命中率 85% → 0。
+ */
+describe('系统槽的位置（system slot policy）', () => {
+  const leading = [
+    { role: 'developer', content: 'policy A' },
+    { role: 'system', content: 'policy B' },
+  ];
+  const tail = { role: 'developer', content: '[spend] 1 request' };
+  const conversation = [
+    { role: 'user', content: 'hello' },
+    tail,
+    { role: 'user', content: 'again' },
+  ];
+  const body = { model: 'm', messages: [...leading, ...conversation] };
+  const note = '<system-note>\n[spend] 1 request';
+
+  it('gemini：系统槽只收开头那段，后段是带标记的 user', () => {
+    const out = dialectCodecFor('google-gemini').encodeRequest(body, 'gemini-4-neon') as {
+      systemInstruction: { parts: Array<{ text: string }> };
+      contents: Array<{ role: string; parts: Array<{ text?: string }> }>;
+    };
+    expect(out.systemInstruction.parts[0].text).toBe('policy A\n\npolicy B');
+    // 相邻同角色的轮次会被 pushBlocks 并成一轮，这里只看角色与文字的先后。
+    expect(out.contents.every((turn) => turn.role === 'user')).toBe(true);
+    expect(out.contents.flatMap((turn) => turn.parts.map((part) => part.text))).toEqual([
+      'hello',
+      note,
+      'again',
+    ]);
+  });
+
+  it('chat：后段不再是一条 system 消息', () => {
+    const out = dialectCodecFor('openai-chat').encodeRequest(body, 'gemini-4-neon') as {
+      messages: Array<{ role: string; content: string }>;
+    };
+    expect(out.messages.map((message) => message.role)).toEqual(['system', 'user', 'user', 'user']);
+    expect(out.messages[0].content).toBe('policy A\n\npolicy B');
+    expect(out.messages[2].content).toBe(note);
+  });
+
+  it('anthropic 与 responses：系统字段同样只收开头那段', () => {
+    const anthropic = dialectCodecFor('anthropic-messages').encodeRequest(body, 'm') as {
+      system?: string;
+      messages: Array<{ role: string; content: unknown }>;
+    };
+    expect(anthropic.system).toBe('policy A\n\npolicy B');
+    expect(JSON.stringify(anthropic.messages)).toContain('<system-note>');
+
+    const responses = dialectCodecFor('openai-responses').encodeRequest(body, 'm') as {
+      instructions?: string;
+      input: Array<{ role?: string; content?: string }>;
+    };
+    expect(responses.instructions).toBe('policy A\n\npolicy B');
+    expect(responses.input.some((item) => item.content === note)).toBe(true);
+  });
+
+  it('hoist-all：调用方自报后仍能把后段折到最前（代价自付）', () => {
+    const out = dialectCodecFor('google-gemini').encodeRequest(body, 'm', { systemSlot: 'hoist-all' }) as {
+      systemInstruction: { parts: Array<{ text: string }> };
+      contents: unknown[];
+    };
+    expect(out.systemInstruction.parts[0].text).toBe('policy A\n\npolicy B\n\n[spend] 1 request');
+    expect(JSON.stringify(out.contents)).not.toContain('<system-note>');
+  });
+});
