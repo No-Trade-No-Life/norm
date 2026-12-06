@@ -13,10 +13,13 @@
 - ZDR：不留请求体、响应体、上游提供商密钥；`/api/v1/attestation` 公开构建哈希
 - 可信发布：GitHub Actions 构建 → 算哈希 → 部署 → 上线后自校验哈希一致
 
-## 待做：下游 Token 硬预算帽（Spend Cap）
+## 已完成：下游消费者策略与 Token 硬预算帽（Spend Cap，PR #182）
 
-- 现在：所有下游 `sk-norm-…` 消费密钥共享账户总余额，没有单把钥匙的消费上限。
-- 目标：允许为每把消费密钥配置独立的硬预算帽（累计消费触顶即拒绝），作为防止失控 Agent 循环烧穿账户余额的保险丝，且不引入复杂的运营后台。
+- 每把 `sk-norm-…` 有自己的策略：暂停开关（`enabled`）、过期时间（`expires_at`）、**纯累计硬预算帽**（`budget_nanos` / `spent_nanos`，剩余低于余额安全阈值即 `402 consumer_budget_exceeded`）、上游范围（`allow_own_providers` / `allow_market`）、型号白名单（`models_mode` / `models`）与成交倍率上限（`max_rate_bps`）。默认全部宽松，与存量密钥行为一字不变。
+- 预算帽是防止失控 Agent 循环烧穿账户余额的保险丝，但没有引入运营后台：没有管理员、没有配额审批，用户自己 PATCH 自己的钥匙。
+- 结算只在条件成立时才付费：没设预算帽的钥匙一次都不碰 `consumers`（稳态 0 行写、0 Gas 增长）；设了的钥匙每次结算多 1 行 `UPDATE consumers SET spent_nanos = spent_nanos + ?`，按实测收 1,000 纳。
+- `GET /v1/consumer` 让钥匙自查「我是谁、我为什么调不动」：纯读、0 次 D1 写、0 Gas、不更新 `last_used_at`；停用 / 过期 / 超预算也照样回 200，且不泄露主账户余额。
+- **周期预算**（例如「每月 $50」）不需要新机制：后续定时对同一把钥匙 PATCH `{"reset_spent": true, "budget_delta_nanos": N}`，就能把额度与用量一起归零重开（`budget_nanos = COALESCE(budget_nanos, 0) + N` 是原子增发，并发不丢更新）。
 
 ## 已实现（待主网部署激活）：链上出入金（Base 原生 USDC）
 
