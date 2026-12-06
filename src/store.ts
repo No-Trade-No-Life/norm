@@ -1345,11 +1345,16 @@ export async function catalogProviders(env: Env, address: string): Promise<Provi
 
 /** 结算第一段的结果：钱扣了没有、这一段实际写了几行、账怎么记。 */
 export type SettlementCharge = {
-  /** 钱有没有真的扣到：false = 三次都被并发改写，这一笔记成未收（0 行写）。 */
+  /**
+   * 钱有没有真的扣到：false = 这一笔一行都没写成，记成未收（0 行写）。
+   *
+   * 扣款是一条 SQL 算完的，没有「冲突重试三次就放弃」这条路——同一账户的并发只会在
+   * SQLite 的单写者事务上排队，不会把整笔 Gas + Token 静默丢掉。
+   */
   collected: boolean;
   /**
    * 这一段**实际**写入的行数：D1 每条语句返回的 `meta.rows_written` 之和。
-   * 扣款命中 1 行，跨用户转账再 1 行；乐观锁没命中的那几次写 0 行，不计。
+   * 扣款命中 1 行，跨用户转账再 1 行。
    */
   rowsWritten: number;
   gasBilledNanos: number;
@@ -1379,11 +1384,14 @@ export type SettlementCharge = {
  *   - 调用自己的上游（`providerUser === address`）不产生跨用户价值转移：`tokenDue = 0`，
  *     只扣 Gas、不写上游提供方，稳态严格维持 1 行扣款写。
  *
- * 并发控制：
- *   - 消费方用 `(gas_spend_nanos, token_spend_nanos, withdraw_nanos)` 做乐观锁（这三块是
- *     唯三会让余额变小的累计数；收入/充值只增不减，不会导致扣成负数），冲突重试最多 3 次。
- *   - 上游提供方的入账是纯加法 `SET earn_nanos = earn_nanos + ? RETURNING earn_nanos`，
- *     在 SQLite 里天然原子、可交换、无需乐观锁，且直接返回准确的 `earn_after_nanos`。
+ * 并发控制（不再有乐观锁，也就没有「碰撞三次就丢账」）：
+ *
+ *   - 扣款走一次 `env.DB.batch([读计数器, 单条 UPDATE ... RETURNING])`：D1 把整批当作一个
+ *     事务（单写者），读到的余额就是写时的余额。截断、先 Gas 后 Token 的分配、自转自的
+ *     等额回加**全部在那一条 UPDATE 的 SQL 表达式里算完**，实扣额由「批内读到的」与
+ *     「RETURNING 回来的」之差给出。同一个账户的高并发只排队，不会失败。
+ *   - 上游提供方的入账仍是纯加法 `SET earn_nanos = earn_nanos + ? RETURNING earn_nanos`，
+ *     在 SQLite 里天然原子、可交换，且直接返回准确的 `earn_after_nanos`。
  */
 export async function chargeSettlement(
   env: Env,
@@ -1400,106 +1408,106 @@ export async function chargeSettlement(
   const tokenDue = row.providerUser ? row.tokenNanos : 0;
   const countersSql = 'recharge_nanos, earn_nanos, gas_spend_nanos, token_spend_nanos, withdraw_nanos';
 
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const current = await env.DB.prepare(`SELECT ${countersSql} FROM principals WHERE address = ?`)
-      .bind(row.address)
-      .first<PrincipalCounters>();
-    if (!current) throw new Error(`账户不存在：${row.address}`);
+  // 绑定值按 SQL 文本里 `?` 出现的先后压栈：下面两个片段工厂每被调用一次，就把自己那几个
+  // 占位符的绑定值压进去，所以「拼接顺序 = 绑定顺序」，改 SQL 时不会错位。
+  const params: (string | number)[] = [];
+  /** 可用余额（截到 0）：与 `availableNanos` 同一句。它只决定「能扣多少」，不决定「记多少」。 */
+  const availSql = 'MAX(recharge_nanos + earn_nanos - gas_spend_nanos - token_spend_nanos - withdraw_nanos, 0)';
+  /**
+   * 这一单能记多少 Gas：允许欠费（含自有上游的站点垫付）时不截断，
+   * 他人/公共池只记到余额为止。先 Gas 后 Token 的优先级必须是同一行上的一次判断。
+   */
+  const gasBilledSql = () => {
+    params.push(allowOverdraft || selfHosted ? 1 : 0, gasDue, gasDue);
+    return `(CASE WHEN ? = 1 THEN ? ELSE MIN(?, ${availSql}) END)`;
+  };
+  /** 这一单能记多少 Token：跨账户转移只转得出扣掉 Gas 后真正剩的钱；自转自与欠费照实全额记。 */
+  const tokenBilledSql = () => {
+    params.push(allowOverdraft || !isExternal ? 1 : 0, tokenDue, tokenDue);
+    return `(CASE WHEN ? = 1 THEN ? ELSE MIN(?, MAX(${availSql} - ${gasBilledSql()}, 0)) END)`;
+  };
 
-    // 先扣 Gas（给 Norm），余额有剩再扣 Token（转给上游提供方）；差额由第二段记成 unbilled。
-    // 允许欠费时不做截断：该扣多少扣多少，余额可以是负数，
-    // `unbilled` 恒为 0——和入口的余额闸门是同一条开关。
-    const avail = Math.max(availableNanos(current), 0);
-    // 他人/公共池：余额截到 0，扣不满就少扣（差额记 unbilled）。
-    // 自有上游：Gas 由站点垫付、不设额度，照实全额记账，余额可以是负的。
-    const gasBilled = allowOverdraft || selfHosted ? gasDue : Math.min(gasDue, avail);
-    // 自转自不需要余额：同一账户扣多少就加回多少，净额恒为 0，所以按真价全额记；
-    // 跨账户转移只能转出真正扣得到的钱（欠费账户例外）。
-    const tokenBilled = allowOverdraft || !isExternal ? tokenDue : Math.min(tokenDue, Math.max(avail - gasBilled, 0));
+  const gasSetSql = gasBilledSql();
+  const tokenSetSql = tokenBilledSql();
+  // 自转自的那一半 Token 价值在同一条 UPDATE 里加回同一账户：余额只减 Gas，仍然只写 1 行。
+  const earnSetSql = isExternal ? '0' : tokenBilledSql();
+  params.push(row.address);
 
-    // 消费方只增 gas_spend / token_spend；自转自的那笔 earn 在同一条语句里加回同一账户
-    // （仍只算 1 行写，不额外收 Gas）；盯住所有减项计数器防并发透支。
-    //
-    // 用 `.all()` 而不是 `.first()`：只有 `.all()` 会带回 `meta`，而写侧 Gas 就是按
-    // `meta.rows_written` 收的——命中 1 行收 1 行，乐观锁冲突写 0 行就收 0。
-    const updated = await env.DB.prepare(
-      `UPDATE principals
-          SET gas_spend_nanos = gas_spend_nanos + ?,
-              token_spend_nanos = token_spend_nanos + ?,
-              earn_nanos = earn_nanos + ?
-        WHERE address = ?
-          AND gas_spend_nanos = ?
-          AND token_spend_nanos = ?
-          AND withdraw_nanos = ?
-        RETURNING ${countersSql}`,
-    )
-      .bind(
-        gasBilled,
-        tokenBilled,
-        isExternal ? 0 : tokenBilled,
-        row.address,
-        current.gas_spend_nanos,
-        current.token_spend_nanos,
-        current.withdraw_nanos,
-      )
-      .all<PrincipalCounters>();
-    const next = updated.results[0];
-    // 没命中 = 这条语句一行都没写：不扣钱、也不收这行的 Gas，原样重来。
-    if (!next) continue;
-    let rowsWritten = updated.meta?.rows_written ?? 0;
-
-    // 跨用户 Token 价值转移：只有实际从消费方扣到的那部分才转给上游提供方，保证全站价值守恒。
-    // 自转自的那一半已经在上面的 UPDATE 里加回同一账户，这里只读出来记进收入链。
-    let earnBefore = 0;
-    let earnAfter = 0;
-    if (isExternal && tokenBilled > 0 && row.providerUser) {
-      const credited = await env.DB.prepare(
+  // 一个 batch = 一个事务：读与写之间插不进别的写者，所以「读到的余额」就是「写时的余额」。
+  const [beforeResult, updateResult] = await env.DB.batch<PrincipalCounters>([
+    env.DB.prepare(`SELECT ${countersSql} FROM principals WHERE address = ?`).bind(row.address),
+    env.DB
+      .prepare(
         `UPDATE principals
-            SET earn_nanos = earn_nanos + ?
+            SET gas_spend_nanos = gas_spend_nanos + ${gasSetSql},
+                token_spend_nanos = token_spend_nanos + ${tokenSetSql},
+                earn_nanos = earn_nanos + ${earnSetSql}
           WHERE address = ?
-          RETURNING earn_nanos`,
+          RETURNING ${countersSql}`,
       )
-        .bind(tokenBilled, row.providerUser)
-        .all<{ earn_nanos: number }>();
-      rowsWritten += credited.meta?.rows_written ?? 0;
-      const credit = credited.results[0];
-      if (credit) {
-        earnAfter = credit.earn_nanos;
-        earnBefore = credit.earn_nanos - tokenBilled;
-      }
-    } else if (tokenBilled > 0) {
-      earnAfter = next.earn_nanos;
-      earnBefore = next.earn_nanos - tokenBilled;
-    }
+      .bind(...params),
+  ]);
 
+  const before = beforeResult.results[0];
+  if (!before) throw new Error(`账户不存在：${row.address}`);
+
+  const next = updateResult.results[0];
+  // 事务里行还在，UPDATE 必然命中；真没命中就只有「这一行没写成」一种解释：一纳也不记。
+  if (!next) {
+    const spend = totalSpendNanos(before);
     return {
-      collected: true,
-      rowsWritten,
-      gasBilledNanos: gasBilled,
-      tokenBilledNanos: tokenBilled,
-      balanceNanos: availableNanos(next),
-      spendBeforeNanos: totalSpendNanos(current),
-      spendAfterNanos: totalSpendNanos(next),
-      earnBeforeNanos: earnBefore,
-      earnAfterNanos: earnAfter,
+      collected: false,
+      rowsWritten: 0,
+      gasBilledNanos: 0,
+      tokenBilledNanos: 0,
+      balanceNanos: availableNanos(before),
+      spendBeforeNanos: spend,
+      spendAfterNanos: spend,
+      earnBeforeNanos: 0,
+      earnAfterNanos: 0,
     };
   }
 
-  // 三次都被并发改写：宁可不扣不转，也不猜一个数。钱没动（0 行写），账面上标成未收。
-  const latest = await env.DB.prepare(`SELECT ${countersSql} FROM principals WHERE address = ?`)
-    .bind(row.address)
-    .first<PrincipalCounters>();
-  const spend = latest ? totalSpendNanos(latest) : 0;
+  // 实扣额 = 「同事务读到的」与「RETURNING 回来的」之差：截断与先 Gas 后 Token 已经在 SQL 里
+  // 算过一遍，这里只读差额，不在 JS 里再造第二份真值。
+  const gasBilled = next.gas_spend_nanos - before.gas_spend_nanos;
+  const tokenBilled = next.token_spend_nanos - before.token_spend_nanos;
+  let rowsWritten = updateResult.meta?.rows_written ?? 0;
+
+  // 跨用户 Token 价值转移：只有实际从消费方扣到的那部分才转给上游提供方，保证全站价值守恒。
+  // 自转自的那一半已经在上面的 UPDATE 里加回同一账户，这里只读出来记进收入链。
+  let earnBefore = 0;
+  let earnAfter = 0;
+  if (isExternal && tokenBilled > 0 && row.providerUser) {
+    const credited = await env.DB.prepare(
+      `UPDATE principals
+          SET earn_nanos = earn_nanos + ?
+        WHERE address = ?
+        RETURNING earn_nanos`,
+    )
+      .bind(tokenBilled, row.providerUser)
+      .all<{ earn_nanos: number }>();
+    rowsWritten += credited.meta?.rows_written ?? 0;
+    const credit = credited.results[0];
+    if (credit) {
+      earnAfter = credit.earn_nanos;
+      earnBefore = credit.earn_nanos - tokenBilled;
+    }
+  } else if (tokenBilled > 0) {
+    earnAfter = next.earn_nanos;
+    earnBefore = next.earn_nanos - tokenBilled;
+  }
+
   return {
-    collected: false,
-    rowsWritten: 0,
-    gasBilledNanos: 0,
-    tokenBilledNanos: 0,
-    balanceNanos: latest ? availableNanos(latest) : 0,
-    spendBeforeNanos: spend,
-    spendAfterNanos: spend,
-    earnBeforeNanos: 0,
-    earnAfterNanos: 0,
+    collected: true,
+    rowsWritten,
+    gasBilledNanos: gasBilled,
+    tokenBilledNanos: tokenBilled,
+    balanceNanos: availableNanos(next),
+    spendBeforeNanos: totalSpendNanos(before),
+    spendAfterNanos: totalSpendNanos(next),
+    earnBeforeNanos: earnBefore,
+    earnAfterNanos: earnAfter,
   };
 }
 

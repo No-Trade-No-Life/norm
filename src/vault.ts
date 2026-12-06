@@ -782,151 +782,138 @@ export async function createUserWithdrawal(
 
   const countersSql = 'recharge_nanos, earn_nanos, gas_spend_nanos, token_spend_nanos, withdraw_nanos';
 
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  // 扣账是一条原子条件更新：余额够就一次写成（净额 + 代发费），不够就 0 行。
+  // 这里没有「先读余额、再拿旧值回写」的窗口，所以并发的推理扣款不会把提现挤失败；
+  // 并发双提也不可能同时命中——判断余额与写入在同一个语句里，D1 单写者排队执行。
+  const updated = await env.DB.prepare(
+    `UPDATE principals
+        SET withdraw_nanos = withdraw_nanos + ?,
+            gas_spend_nanos = gas_spend_nanos + ?
+      WHERE address = ?
+        AND (recharge_nanos + earn_nanos - gas_spend_nanos - token_spend_nanos - withdraw_nanos) >= ?
+      RETURNING ${countersSql}`,
+  )
+    .bind(netNanos, relayFeeNanos, address, grossNanos)
+    .first<PrincipalCounters>();
+
+  // 没命中只有两种可能：账户不存在，或可用余额不够。只在错误路径读一行来分辨（404 / 402）。
+  if (!updated) {
     const current = await env.DB.prepare(`SELECT ${countersSql} FROM principals WHERE address = ?`)
       .bind(address)
       .first<PrincipalCounters>();
     if (!current) fail(404, 'principal_not_found', '账户不存在');
-
     const avail = availableNanos(current);
-    if (avail < grossNanos) {
-      fail(
-        402,
-        'insufficient_balance',
-        `可用余额不足：本次提现需要 $${(grossNanos / 1e9).toFixed(4)}，当前可用 $${(Math.max(avail, 0) / 1e9).toFixed(4)}`,
-      );
-    }
-
-    // 乐观锁扣账：盯住全部减项累计数，彻底杜绝并发双提。
-    const updated = await env.DB.prepare(
-      `UPDATE principals
-          SET withdraw_nanos = withdraw_nanos + ?,
-              gas_spend_nanos = gas_spend_nanos + ?
-        WHERE address = ?
-          AND gas_spend_nanos = ?
-          AND token_spend_nanos = ?
-          AND withdraw_nanos = ?
-        RETURNING ${countersSql}`,
-    )
-      .bind(
-        netNanos,
-        relayFeeNanos,
-        address,
-        current.gas_spend_nanos,
-        current.token_spend_nanos,
-        current.withdraw_nanos,
-      )
-      .first<PrincipalCounters>();
-
-    if (!updated) continue;
-
-    const now = nowSeconds();
-    const id = uuidv7();
-    const cctpSaltHex = cctpQuote ? keccak256Hex(`norm:cctp-withdraw:${id}`) : null;
-    const cctpDestDomain = cctpQuote ? cctpQuote.destination_domain : null;
-    const cctpMaxFeeRaw = cctpQuote ? cctpQuote.max_fee_usdc_raw : null;
-    const cctpMinFinality = cctpQuote ? cctpQuote.min_finality_threshold : null;
-    const cctpHookData = cctpQuote ? CCTP_FORWARD_HOOK_DATA : null;
-
-    const withdrawIdHex = cctpQuote
-      ? computeCctpWithdrawId({
-          saltHex: cctpSaltHex!,
-          destinationDomain: cctpDestDomain!,
-          mintRecipientBytes32: evmAddressToBytes32(recipient),
-          amountUsdcRaw: BigInt(netUsdcRaw),
-          maxFeeUsdcRaw: BigInt(cctpMaxFeeRaw!),
-          minFinalityThreshold: cctpMinFinality!,
-          hookDataHex: cctpHookData!,
-        })
-      : keccak256Hex(`norm:withdraw:${id}`);
-
-    const vaultRecipient = cctpQuote ? cfg.cctpRouterAddress! : recipient;
-    const voucherSig = signWithdrawalVoucher(signerKey, {
-      chainId: cfg.chainId,
-      vaultAddress: cfg.vaultAddress,
-      withdrawIdHex,
-      recipient: vaultRecipient,
-      amountUsdcRaw: BigInt(netUsdcRaw),
-    });
-    const initialStatus: WithdrawalStatus = mode === 'relay' ? 'pending' : 'self_claim';
-    const nextBalance = availableNanos(updated);
-
-    await env.DB.batch([
-      env.DB.prepare(
-        `INSERT INTO withdrawals
-           (id, withdraw_id_hex, address, rail, mode, recipient, gross_nanos, relay_fee_nanos, net_usdc_raw,
-            voucher_sig, status, tx_hash, last_error, created_at, updated_at,
-            cctp_salt_hex, cctp_dest_domain, cctp_max_fee_raw, cctp_min_finality, cctp_hook_data,
-            cctp_dest_tx_hash, cctp_forward_state)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)`,
-      ).bind(
-        id,
-        withdrawIdHex,
-        address,
-        spec.rail,
-        mode,
-        recipient,
-        grossNanos,
-        relayFeeNanos,
-        netUsdcRaw,
-        voucherSig,
-        initialStatus,
-        now,
-        now,
-        cctpSaltHex,
-        cctpDestDomain,
-        cctpMaxFeeRaw,
-        cctpMinFinality,
-        cctpHookData,
-      ),
-      env.DB.prepare(
-        `INSERT INTO ledger (id, address, kind, amount_nanos, available_after_nanos, created_at)
-         VALUES (?, ?, 'withdraw', ?, ?, ?)`,
-      ).bind(randomToken(), address, netNanos, nextBalance, now),
-    ]);
-
-    const row: WithdrawalRow = {
-      id,
-      withdraw_id_hex: withdrawIdHex,
-      address,
-      rail: spec.rail,
-      mode,
-      recipient,
-      gross_nanos: grossNanos,
-      relay_fee_nanos: relayFeeNanos,
-      net_usdc_raw: netUsdcRaw,
-      voucher_sig: voucherSig,
-      status: initialStatus,
-      tx_hash: null,
-      last_error: null,
-      created_at: now,
-      updated_at: now,
-      cctp_salt_hex: cctpSaltHex,
-      cctp_dest_domain: cctpDestDomain,
-      cctp_max_fee_raw: cctpMaxFeeRaw,
-      cctp_min_finality: cctpMinFinality,
-      cctp_hook_data: cctpHookData,
-      cctp_dest_tx_hash: null,
-      cctp_forward_state: null,
-    };
-
-    if (mode === 'relay') {
-      const relayed = await dispatchRelayerSubmit(env, 'withdrawals', id);
-      if (relayed) {
-        const latest = await env.DB.prepare('SELECT * FROM withdrawals WHERE id = ? AND address = ?')
-          .bind(id, address)
-          .first<WithdrawalRow>();
-        if (latest) return { withdrawal: latest, balance_nanos: nextBalance };
-        row.status = relayed.status;
-        row.tx_hash = relayed.tx_hash;
-        row.last_error = relayed.last_error;
-      }
-    }
-
-    return { withdrawal: row, balance_nanos: nextBalance };
+    fail(
+      402,
+      'insufficient_balance',
+      `可用余额不足：本次提现需要 $${(grossNanos / 1e9).toFixed(4)}，当前可用 $${(Math.max(avail, 0) / 1e9).toFixed(4)}`,
+    );
   }
 
-  fail(409, 'withdraw_conflict', '账户余额并发变动，请重试提现');
+  const now = nowSeconds();
+  const id = uuidv7();
+  const cctpSaltHex = cctpQuote ? keccak256Hex(`norm:cctp-withdraw:${id}`) : null;
+  const cctpDestDomain = cctpQuote ? cctpQuote.destination_domain : null;
+  const cctpMaxFeeRaw = cctpQuote ? cctpQuote.max_fee_usdc_raw : null;
+  const cctpMinFinality = cctpQuote ? cctpQuote.min_finality_threshold : null;
+  const cctpHookData = cctpQuote ? CCTP_FORWARD_HOOK_DATA : null;
+
+  const withdrawIdHex = cctpQuote
+    ? computeCctpWithdrawId({
+        saltHex: cctpSaltHex!,
+        destinationDomain: cctpDestDomain!,
+        mintRecipientBytes32: evmAddressToBytes32(recipient),
+        amountUsdcRaw: BigInt(netUsdcRaw),
+        maxFeeUsdcRaw: BigInt(cctpMaxFeeRaw!),
+        minFinalityThreshold: cctpMinFinality!,
+        hookDataHex: cctpHookData!,
+      })
+    : keccak256Hex(`norm:withdraw:${id}`);
+
+  const vaultRecipient = cctpQuote ? cfg.cctpRouterAddress! : recipient;
+  const voucherSig = signWithdrawalVoucher(signerKey, {
+    chainId: cfg.chainId,
+    vaultAddress: cfg.vaultAddress,
+    withdrawIdHex,
+    recipient: vaultRecipient,
+    amountUsdcRaw: BigInt(netUsdcRaw),
+  });
+  const initialStatus: WithdrawalStatus = mode === 'relay' ? 'pending' : 'self_claim';
+  const nextBalance = availableNanos(updated);
+
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO withdrawals
+         (id, withdraw_id_hex, address, rail, mode, recipient, gross_nanos, relay_fee_nanos, net_usdc_raw,
+          voucher_sig, status, tx_hash, last_error, created_at, updated_at,
+          cctp_salt_hex, cctp_dest_domain, cctp_max_fee_raw, cctp_min_finality, cctp_hook_data,
+          cctp_dest_tx_hash, cctp_forward_state)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)`,
+    ).bind(
+      id,
+      withdrawIdHex,
+      address,
+      spec.rail,
+      mode,
+      recipient,
+      grossNanos,
+      relayFeeNanos,
+      netUsdcRaw,
+      voucherSig,
+      initialStatus,
+      now,
+      now,
+      cctpSaltHex,
+      cctpDestDomain,
+      cctpMaxFeeRaw,
+      cctpMinFinality,
+      cctpHookData,
+    ),
+    env.DB.prepare(
+      `INSERT INTO ledger (id, address, kind, amount_nanos, available_after_nanos, created_at)
+       VALUES (?, ?, 'withdraw', ?, ?, ?)`,
+    ).bind(randomToken(), address, netNanos, nextBalance, now),
+  ]);
+
+  const row: WithdrawalRow = {
+    id,
+    withdraw_id_hex: withdrawIdHex,
+    address,
+    rail: spec.rail,
+    mode,
+    recipient,
+    gross_nanos: grossNanos,
+    relay_fee_nanos: relayFeeNanos,
+    net_usdc_raw: netUsdcRaw,
+    voucher_sig: voucherSig,
+    status: initialStatus,
+    tx_hash: null,
+    last_error: null,
+    created_at: now,
+    updated_at: now,
+    cctp_salt_hex: cctpSaltHex,
+    cctp_dest_domain: cctpDestDomain,
+    cctp_max_fee_raw: cctpMaxFeeRaw,
+    cctp_min_finality: cctpMinFinality,
+    cctp_hook_data: cctpHookData,
+    cctp_dest_tx_hash: null,
+    cctp_forward_state: null,
+  };
+
+  if (mode === 'relay') {
+    const relayed = await dispatchRelayerSubmit(env, 'withdrawals', id);
+    if (relayed) {
+      const latest = await env.DB.prepare('SELECT * FROM withdrawals WHERE id = ? AND address = ?')
+        .bind(id, address)
+        .first<WithdrawalRow>();
+      if (latest) return { withdrawal: latest, balance_nanos: nextBalance };
+      row.status = relayed.status;
+      row.tx_hash = relayed.tx_hash;
+      row.last_error = relayed.last_error;
+    }
+  }
+
+  return { withdrawal: row, balance_nanos: nextBalance };
 }
 
 /** 刷新单笔用户提现状态（自领支票查链上 used/routed；代发提现唤醒中继查回执或 Iris 转发状态）。 */

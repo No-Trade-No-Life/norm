@@ -34,6 +34,9 @@ function migrate(db: DatabaseSync): void {
 }
 
 function d1(db: DatabaseSync): Env['DB'] {
+  /** batch 里每条语句可能是读（`all`，含 RETURNING）或写（`run`）；只要求它自己能执行。 */
+  type Bound = { all?: () => Promise<{ results: unknown[] }>; run?: () => Promise<unknown> };
+
   const exec = (sql: string, params: (string | number | null)[]) => ({
     first: async <T>() => (db.prepare(sql).get(...params) as T | undefined) ?? null,
     all: async <T>() => ({ results: db.prepare(sql).all(...params) as T[], meta: { rows_read: 1, rows_written: 0 } }),
@@ -50,6 +53,27 @@ function d1(db: DatabaseSync): Env['DB'] {
           return exec(sql, params);
         },
       };
+    },
+
+    /**
+     * D1 的 `batch` 是一个事务：整批语句放进 `BEGIN IMMEDIATE ... COMMIT` 执行，
+     * 模拟单写者串行——批内读到的余额就是写时的余额，并发的另一笔只能等在事务门外。
+     */
+    async batch(statements: Bound[]) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const out: unknown[] = [];
+        for (const stmt of statements) {
+          if (stmt.all) out.push(await stmt.all());
+          else if (stmt.run) await stmt.run();
+          else throw new Error('d1 mock: 语句既不支持 all 也不支持 run');
+        }
+        db.exec('COMMIT');
+        return out;
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
     },
   } as unknown as Env['DB'];
 }
