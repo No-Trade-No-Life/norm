@@ -328,16 +328,90 @@ export type LedgerRow = {
   created_at: number;
 };
 
-/** 下游消费者：库里只有 sha256 与提示，明文只在创建/轮换那一次出现。 */
+/** 下游消费者的模型权限：全部型号，或只允许白名单里那几个名字。 */
+export type ConsumerModelsMode = 'all' | 'allowlist';
+
+/**
+ * 一条下游消费者（`sk-norm-…`）连同它的整份策略。
+ *
+ * 策略挂在钥匙上，不挂在请求上：暂停、过期、预算、上游范围、模型白名单都跟着这把钥匙走，
+ * 调用方不必在请求里多带任何 Norm 专有的头。库里只有 sha256 与提示，明文只在创建 / 轮换
+ * 那一次出现。金额一律是**纳美元整数**（1e9 = $1）——浮点美元在账本上没有位置。
+ */
 export type Consumer = {
   id: string;
-  address: string;
+  /** 人读的备注名，也是唯一必填的字段。 */
   name: string;
-  /** 不绑定上游提供商：走哪条是每次转发自己的决定。 */
+  /** 密钥提示（`sk-norm-…` 的尾巴），够人认出是哪一把，不够拿来用。 */
   key_hint: string;
+  enabled: boolean;
+  /** Unix 秒；null = 永不过期。 */
+  expires_at: number | null;
+  /** 预算硬顶（纳美元）；null = 无上限。 */
+  budget_nanos: number | null;
+  /** 累计已用（纳美元）：`reset_spent` 能从界面清零，换结算周期时用。 */
+  spent_nanos: number;
+  /** 允许走本账户自己的上游提供商。 */
+  allow_own_providers: boolean;
+  /** 允许走公开市场（他人上游）。两个开关不能同时为 false。 */
+  allow_market: boolean;
+  /** 公开市场最高成交倍率（基点，100 = 1%）；null = 继承主账户 BUY LIMIT。 */
+  max_rate_bps: number | null;
+  models_mode: ConsumerModelsMode;
+  /** 白名单型号；`models_mode = 'all'` 时后端恒回空数组，别把它读成「只有零个模型」。 */
+  models: string[];
   created_at: number;
   last_used_at: number | null;
-  revoked_at: number | null;
+};
+
+/**
+ * `PATCH /api/v1/consumers/:id` 的请求体：只传要改的字段，其余原样保留。
+ *
+ * 预算是两条互斥的路：`budget_nanos` 设定新值，`budget_delta_nanos` 由服务端原子加减
+ * （并发加两次不会互相覆盖）——两者同时传后端会 400。
+ */
+export type ConsumerPatch = {
+  name?: string;
+  enabled?: boolean;
+  expires_at?: number | null;
+  budget_nanos?: number | null;
+  /** 非零整数纳美元：正数加、负数减；减成负数会被原样拒绝。 */
+  budget_delta_nanos?: number;
+  /** true = 把累计已用清零（与预算本身无关）。 */
+  reset_spent?: boolean;
+  allow_own_providers?: boolean;
+  allow_market?: boolean;
+  max_rate_bps?: number | null;
+  models_mode?: ConsumerModelsMode;
+  models?: string[];
+};
+
+/**
+ * `GET /v1/consumer` 的自查结果：拿到一把 `sk-norm-…` 的人只凭这把钥匙就能问
+ * 「我是谁、我为什么调不动」。
+ *
+ * 停用 / 过期 / 预算耗尽都回 200——这三种状态正是它在回答的问题，不是鉴权失败。
+ * `expired` 与 `budget_exhausted` 由服务端按它自己的时钟与最小余额算出，前端不再猜一遍。
+ */
+export type ConsumerSelf = {
+  id: string;
+  name: string;
+  key_hint: string;
+  enabled: boolean;
+  expires_at: number | null;
+  expired: boolean;
+  budget_nanos: number | null;
+  spent_nanos: number;
+  /** 剩余 = 上限 − 已用，不低于 0；null = 无上限。 */
+  remaining_nanos: number | null;
+  budget_exhausted: boolean;
+  allow_own_providers: boolean;
+  allow_market: boolean;
+  max_rate_bps: number | null;
+  models_mode: ConsumerModelsMode;
+  models: string[];
+  created_at: number;
+  last_used_at: number | null;
 };
 
 export type Attestation = {
