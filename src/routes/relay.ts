@@ -351,13 +351,20 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
      * 与池化上游的缓存亲和键（GitHub Copilot）。
      */
     const upstreamSessionId =
-      profile.session_header === undefined && profile.prompt_cache_key !== true
+      profile.session_header === undefined &&
+      profile.prompt_cache_key !== true &&
+      profile.prompt_cache_header === undefined
         ? null
         : sessionIdFor({ address, headers: c.req.raw.headers, affinity, body: raw, model });
     const sessionHeaders =
-      profile.session_header === undefined || upstreamSessionId === null
+      upstreamSessionId === null
         ? {}
-        : { [profile.session_header]: upstreamSessionId };
+        : {
+            ...(profile.session_header === undefined ? {} : { [profile.session_header]: upstreamSessionId }),
+            ...(profile.prompt_cache_header === undefined
+              ? {}
+              : { [profile.prompt_cache_header]: upstreamSessionId }),
+          };
 
     /**
      * 发往上游的请求体。
