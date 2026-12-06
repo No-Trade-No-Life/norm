@@ -171,7 +171,7 @@ curl https://norm.ntnl.io/v1/web-search \
 所有账本金额统一使用**整数纳美元**（`1 USD = 1,000,000,000` 纳美元，无浮点误差）：
 
 - **动态 Gas 费（付给 Norm，1.0× 成本价）**：单价表写在 [`src/gas.ts`](src/gas.ts)（当前 `GAS_MARGIN_BPS = 0`，公开在 `GET /api/v1/pricing`）。从 **300 纳美元**（Worker 调用）起步，按实际经过的 Cloudflare 资源成本累加：
-  - 自有上游稳态同日直通非流式基础为 **3,040 纳美元**（`$0.00000304`：`300` 调用 + `10` 异常日志摊销 + `5` 预留 D1 读 + `475` 基础 CPU + `2,000` 结算 2 行 D1 写 + `250` Analytics Engine 抄送），另按出站体积累加 **+381 纳/KB**（按输出 token × 4 B 折算）与实测额外 D1 行读；
+  - 自有上游稳态同日直通非流式基础为 **3,391 纳美元**（`$0.00000391`：`300` 调用 + `10` 异常日志摊销 + `5` 预留 D1 读 + `826` 基础 CPU + `2,000` 结算 2 行 D1 写 + `250` Analytics Engine 抄送），另按出站体积累加 **+663 纳/KB**（按输出 token × 4 B 折算）与实测额外 D1 行读；
   - 附加项：流式拆帧 `+60`、跨方言桥接 `+100`、当日首次刷新消费者密钥活跃日 `+1,000`、新会话写亲和 `+1,000`、跨用户 P2P Token 转账入账 `+1,000`。
 - **Token 费（用户间 P2P 价值转移，Norm 0 抽成）**：按 `input_tokens` / `cached_tokens` / `output_tokens` 分别结算（价目来自 [`catalog/models.json`](catalog/models.json) 或厂商协议分时表，公共上架型号再乘成交倍率 `price_rate_bps / 10000`）；图像按张结算，公共上架的图像型号同样乘 `price_rate_bps / 10000`。
   - 调用**自有上游**时按真价记为自转自（同一账户 `token_spend_nanos` 与 `earn_nanos` 同增，余额只减 Gas）；
