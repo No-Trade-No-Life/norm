@@ -221,6 +221,15 @@ export type ProtocolProfile = {
    */
   store_false?: true;
   /**
+   * 池化上游的提示词缓存亲和键：请求体里带一个稳定的字符串（字段名与 OpenAI 一致，
+   * `prompt_cache_key`），把同一段对话钉在同一台后端引擎上。不写 = 这条上游不需要它。
+   *
+   * 缺了它，同一个账户的相邻请求会在副本之间随机落点，每换一台就把整个前缀重算一遍；
+   * 账本上的形状是命中量掉到只剩公共静态前缀（实测 15 万 token 的线程在 4% 与 99%
+   * 之间跳，相差 30 秒）。值由 `sessions.ts` 派生，与会话头同源。
+   */
+  prompt_cache_key?: true;
+  /**
    * 这条上游吃 `service_tier` 却不回显档位（`naive` 的 `ultrafast` 贵 10 倍）：声明在这里，
    * 转发层发出去之前把那个字段删掉。收下它等于让调用方一句话就把这条上游的成本乘十，
    * 而账本还按标准价收——不认识的档位不该被当成默认档位发出去。
@@ -245,6 +254,7 @@ export type ResolvedProtocol = {
   stream_only?: true;
   store_false?: true;
   drop_service_tier?: true;
+  prompt_cache_key?: true;
   audio?: AudioDialect;
   image?: ImageDialect;
   search?: SearchDialect;
@@ -417,6 +427,7 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
     base_url: 'https://api.githubcopilot.com',
     headers: copilotHeaders,
     copilot: true,
+    prompt_cache_key: true,
     oauth_flow: 'device',
   },
 };
@@ -439,6 +450,7 @@ function resolveProtocol(protocol: Protocol): ResolvedProtocol {
     ...(profile.copilot === undefined ? {} : { copilot: profile.copilot }),
     ...(profile.stream_only === undefined ? {} : { stream_only: profile.stream_only }),
     ...(profile.store_false === undefined ? {} : { store_false: profile.store_false }),
+    ...(profile.prompt_cache_key === undefined ? {} : { prompt_cache_key: profile.prompt_cache_key }),
     ...(profile.drop_service_tier === undefined ? {} : { drop_service_tier: profile.drop_service_tier }),
     ...(profile.audio === undefined ? {} : { audio: profile.audio }),
     ...(profile.image === undefined ? {} : { image: profile.image }),

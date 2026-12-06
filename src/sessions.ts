@@ -76,3 +76,27 @@ function seedOf(input: SessionInput): string {
 export function sessionIdFor(input: SessionInput): string {
   return `${SESSION_PREFIX}${sha256Hex(utf8(`${input.address}\u0001${seedOf(input)}`))}`;
 }
+
+/**
+ * 提示词缓存的亲和键：池化的上游（GitHub Copilot）靠请求体里一个稳定的字符串把同一段
+ * 对话钉在同一台后端引擎上。没有它，同一个账户的连续请求会在副本之间随机落点，每换一台
+ * 就把整个前缀重算一遍——账本上表现为命中量掉到只剩公共的静态前缀（实测 10–15 万 token
+ * 的线程在 4% 与 99% 之间跳，前后相隔 30 秒）。
+ *
+ * 字段名与 OpenAI 一致（`prompt_cache_key`），值是 `sessionIdFor` 的产物：对上游不透明，
+ * 且拼了账户地址，两个账户用同一段对话也不会钉到同一台机器上。调用方自己带的那个明文值
+ * 一律被覆盖——上行的只能是哈希后的会话 id，与 `SESSION_HEADER` 同一条纪律。
+ *
+ * 只在协议声明了 `prompt_cache_key` 时调用；补不上（不是 JSON 对象）就原样发出去，
+ * 不为了一个亲和键把一条本来能成的请求搞坏。
+ */
+export function withPromptCacheKey(body: string, key: string): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return body;
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return body;
+  return JSON.stringify({ ...(parsed as Record<string, unknown>), prompt_cache_key: key });
+}

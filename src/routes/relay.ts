@@ -48,7 +48,7 @@ import {
   type Accounting,
 } from './billing';
 import { affinityHash, affinityKeyOf } from '../routing';
-import { sessionIdFor } from '../sessions';
+import { sessionIdFor, withPromptCacheKey } from '../sessions';
 import { protocolFor, protocolUrlFor, rateAt } from '../protocols';
 
 type RelayContext = Context<{ Bindings: Env; Variables: { principal: Principal } }>;
@@ -338,11 +338,18 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
      * 值由 `sessions.ts` 从这次请求派生，调用方自报的原值永远不上行——它只影响
      * 提示词缓存命中，不该成为一条能把两段对话对齐起来的明文线索。
      */
-    const sessionHeaders = profile.session_header
-      ? {
-          [profile.session_header]: sessionIdFor({ address, headers: c.req.raw.headers, affinity, body: raw, model }),
-        }
-      : {};
+    /**
+     * 会话 id：一条请求只派生一次，两处共用——上游要求的会话头（OpenCode Go 缺它直接 400）
+     * 与池化上游的缓存亲和键（GitHub Copilot）。
+     */
+    const upstreamSessionId =
+      profile.session_header === undefined && profile.prompt_cache_key !== true
+        ? null
+        : sessionIdFor({ address, headers: c.req.raw.headers, affinity, body: raw, model });
+    const sessionHeaders =
+      profile.session_header === undefined || upstreamSessionId === null
+        ? {}
+        : { [profile.session_header]: upstreamSessionId };
 
     /**
      * 发往上游的请求体。
@@ -378,7 +385,12 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
     //   2. 有的上游只认 `store: false`（ChatGPT 的 responses 端点：写 true 或干脆不写，回的都是
     //      `400 Store must be set to false`）。它既可能是客户端的原始字节，也可能是刚由桥重建出来的
     //      请求体——同一条路补一次，就不用两条路各写一遍。
-    const withoutTier = profile.drop_service_tier === true ? withoutServiceTier(outbound) : outbound;
+    //   3. 池化上游的缓存亲和键补在最后一份字节上（见 `withPromptCacheKey`）。
+    const keyed =
+      profile.prompt_cache_key === true && upstreamSessionId !== null
+        ? withPromptCacheKey(outbound, upstreamSessionId)
+        : outbound;
+    const withoutTier = profile.drop_service_tier === true ? withoutServiceTier(keyed) : keyed;
     const upstreamBody = foldInstructions(
       provider.protocol,
       profile.store_false === true ? withStoreFalse(withoutTier) : withoutTier,
