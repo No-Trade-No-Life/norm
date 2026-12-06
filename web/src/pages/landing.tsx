@@ -971,8 +971,8 @@ function CodeBlock() {
 
 const FEE_ROWS: Array<{ labelKey: CopyKey; value: string }> = [
   { labelKey: 'ld.fee_base', value: '300' },
-  { labelKey: 'ld.fee_steady', value: '3,141' },
-  { labelKey: 'ld.fee_output_cpu', value: '+462 / KB' },
+  { labelKey: 'ld.fee_steady', value: '2,970' },
+  { labelKey: 'ld.fee_output_cpu', value: '+325 / KB' },
   { labelKey: 'ld.fee_stream', value: '+60' },
   { labelKey: 'ld.fee_bridge', value: '+100' },
   { labelKey: 'ld.fee_seal', value: '+1,000' },
