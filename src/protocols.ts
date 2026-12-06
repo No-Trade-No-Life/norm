@@ -418,22 +418,24 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
   },
 
   /**
-   * github-copilot：把一份 GitHub Copilot 订阅接成一条上游。零翻译复用 `openai-chat`
-   * （Copilot 的推理面就是 OpenAI Chat Completions 的形状），叠加的只有凭据与客户端契约：
+   * github-copilot：把一份 GitHub Copilot 订阅接成一条上游。对外暴露 `openai-responses`
+   * 方言，由协议内部的适配器（`src/copilot-responses.ts`）与 Copilot 的 `/chat/completions`
+   * 方言（含 `reasoning_text` / `reasoning_opaque` 加密思考签名）等价互译，再交给统一转译层：
    *   1. 凭据是**两层**（`copilot: true`）：用户交长效 GitHub token，转发前换一枚约半小时
    *      有效的短命令牌当 Bearer，换完写回库（见 `src/copilot.ts` / `src/credentials.ts`）；
    *   2. 每个请求都要带客户端身份四件套（`Copilot-Integration-Id` / `Editor-Version` /
    *      `Editor-Plugin-Version` / `User-Agent`）与 CAPI 版本头——少一个，网关回一句
    *      `missing required Copilot-Integration-Id header`；
-   *   3. 基址钉死为 `https://api.githubcopilot.com`，清单同在 `/models`。
+   *   3. 基址钉死为 `https://api.githubcopilot.com`，线缆端点仍走 `/chat/completions`，清单在 `/models`。
    *
    * 换令牌的应答里可能带 `endpoints.api`（部分账户是 `api.individual.githubcopilot.com`），
    * 那一个**不用**：只活在令牌里的主机名会绕开 base_url 的钉死与买家的信任主机白名单。
    * 与 ChatGPT 订阅（`openai-oauth`）一样，出口问题由 `proxy_url` 解决，不由地址解决。
    */
   'github-copilot': {
-    dialect: 'openai-chat',
+    dialect: 'openai-responses',
     base_url: 'https://api.githubcopilot.com',
+    path: () => '/chat/completions',
     headers: copilotHeaders,
     copilot: true,
     prompt_cache_key: true,

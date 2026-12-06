@@ -39,6 +39,7 @@ import { isSearchModel } from '../search';
 import { quote, ZERO_AUDIO_USAGE, listingAnchor } from '../pricing';
 import { providerCredential } from '../credentials';
 import { forgetAffinity, resolveProvider, type ProviderChoice } from '../store';
+import { sendCopilotResponses } from '../copilot-responses';
 import { sendUpstream } from '../tunnel';
 import {
   failureHeaders,
@@ -451,17 +452,29 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
     try {
       // 配了代理就进隧道（见 `src/proxy.ts`）：这条路绕开的不是可达性，而是目标站对
       // 「这请求是 Cloudflare 发的」的判定。
-      reply = await sendUpstream({
-        env: c.env,
-        address: provider.address,
-        provider,
-        url: protocolUrlFor(provider.protocol, provider.base_url, model, stream),
-        init: {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...profile.headers(providerKey), ...sessionHeaders },
-          body: upstreamBody,
-        },
-      });
+      const url = protocolUrlFor(provider.protocol, provider.base_url, model, stream);
+      const headers = { 'Content-Type': 'application/json', ...profile.headers(providerKey), ...sessionHeaders };
+      const dispatch = (body: string) =>
+        sendUpstream({
+          env: c.env,
+          address: provider.address,
+          provider,
+          url,
+          init: { method: 'POST', headers, body },
+        });
+      // GitHub Copilot 内部把 `/chat/completions` 方言（含 reasoning_text / reasoning_opaque）
+      // 等价适配成 OpenAI Responses，再进入下方统一的同形直通 / 跨方言翻译层。
+      reply =
+        profile.copilot === true
+          ? await sendCopilotResponses({
+              send: dispatch,
+              body: upstreamBody,
+              model,
+              stream,
+              requestId,
+              systemSlot: encodeOptions.systemSlot,
+            })
+          : await dispatch(upstreamBody);
     } catch (error) {
       logError('upstream_network_error', error, {
         request_id: requestId,

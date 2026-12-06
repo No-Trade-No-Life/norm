@@ -396,8 +396,8 @@ export const COPY = {
     en: 'A disabled provider is skipped when Norm picks a provider. Its key and history stay — flip it back anytime.',
   },
   'pr.field_protocol_hint': {
-    zh: '协议声明上游的线缆方言与厂商契约：四条通用方言要你填 base_url；deepseek（复用 OpenAI Responses + 分时计价）、opencode-go（复用 OpenAI Chat + 自动会话头）、naive（复用 OpenAI Chat，发出去之前剥掉 service_tier）与 github-copilot（复用 OpenAI Chat，把你的 GitHub token 换成半小时有效的 Copilot 令牌）的地址由协议固定、只要密钥。入口方言与上游方言一致时按原始字节直通，跨方言时经统一中间层自动桥接。',
-    en: 'The protocol declares the upstream wire dialect and vendor contract: the four generic dialects ask for a base URL, while deepseek (reusing OpenAI Responses + peak/off-peak tariffs), opencode-go (reusing OpenAI Chat + session header), naive (reusing OpenAI Chat, service_tier stripped before sending) and github-copilot (reusing OpenAI Chat, your GitHub token exchanged for a ~30-minute Copilot token) fix their official address and only want a key. Matching wire dialects pass through byte-for-byte; mismatched dialects bridge automatically.',
+    zh: '协议声明上游的线缆方言与厂商契约：四条通用方言要你填 base_url；deepseek（复用 OpenAI Responses + 分时计价）、opencode-go（复用 OpenAI Chat + 自动会话头）、naive（复用 OpenAI Chat，发出去之前剥掉 service_tier）与 github-copilot（对外暴露 OpenAI Responses，内部适配 Copilot /chat/completions 并把 GitHub token 换成半小时有效的 Copilot 令牌）的地址由协议固定、只要密钥。入口方言与上游方言一致时按原始字节直通，跨方言时经统一中间层自动桥接。',
+    en: 'The protocol declares the upstream wire dialect and vendor contract: the four generic dialects ask for a base URL, while deepseek (reusing OpenAI Responses + peak/off-peak tariffs), opencode-go (reusing OpenAI Chat + session header), naive (reusing OpenAI Chat, service_tier stripped before sending) and github-copilot (exposing OpenAI Responses via an internal Copilot /chat/completions adapter, with your GitHub token exchanged for a ~30-minute Copilot token) fix their official address and only want a key. Matching wire dialects pass through byte-for-byte; mismatched dialects bridge automatically.',
   },
   'pr.protocol_loading': { zh: '正在读取这条协议的字段…', en: 'Loading this protocol’s fields…' },
   'pr.field_base_url_fixed': {
