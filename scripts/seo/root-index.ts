@@ -150,6 +150,8 @@ export function renderRootFallbackHtml(snap: SeoSnapshot): string {
       <header style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:16px;padding-bottom:24px;border-bottom:1px solid #e5e5e5;">
         <a href="/" style="font-weight:600;font-size:18px;color:inherit;text-decoration:none;">Norm</a>
         <nav aria-label="Primary" style="display:flex;gap:16px;flex-wrap:wrap;font-size:14px;">
+          <a href="/use-cases/">Use Cases</a>
+          <a href="/compare/">Compare</a>
           <a href="/models/">Models (${snap.catalogCount})</a>
           <a href="/pricing/">Pricing &amp; Gas</a>
           <a href="/docs/">API Docs</a>
@@ -184,6 +186,8 @@ export function renderRootFallbackHtml(snap: SeoSnapshot): string {
         <section style="margin-top:32px;">
           <h2>Explore Full Specifications</h2>
           <ul>
+            <li><a href="/use-cases/">60-Second Developer Use Cases (Claude Code + Copilot Bridge, Agent Spend Caps &amp; BUY LIMIT Routing)</a></li>
+            <li><a href="/compare/">Norm vs OpenRouter, Gray Relays &amp; Self-Hosted Gateways (LiteLLM / One-API)</a></li>
             <li><a href="/models/">AI Model Catalog &amp; Official Pricing (${snap.catalogCount} specs across ${esc(vendorList)})</a></li>
             <li><a href="/pricing/">Dynamic Gas Schedule, DeepSeek Time Tiers &amp; Multimodal Rates</a></li>
             <li><a href="/docs/">API Reference, 4×4 Dialect Matrix &amp; SDK / Claude Code Quickstart</a></li>

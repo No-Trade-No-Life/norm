@@ -1210,7 +1210,9 @@ export const COPY = {
   },
 
   /* ── 首页 LandingPage：介绍 Norm 是什么 ── */
+  'ld.nav_cases': { zh: '上手场景', en: 'Use Cases' },
   'ld.nav_market': { zh: '实时盘口', en: 'Order Book' },
+  'ld.nav_compare': { zh: '横向对比', en: 'Compare' },
   'ld.nav_modes': { zh: '双模式', en: 'Modes' },
   'ld.nav_who': { zh: '为什么', en: 'Why' },
   'ld.who_label': { zh: '双边价值', en: 'Why Norm' },
@@ -1219,18 +1221,19 @@ export const COPY = {
   'ld.nav_dialects': { zh: '协议', en: 'Protocols' },
   'ld.nav_fee': { zh: '计费', en: 'Pricing' },
   'ld.nav_call': { zh: '接入', en: 'Quickstart' },
-  'ld.cta_console': { zh: '进入交易市场', en: 'Open market' },
-  'ld.cta_gateway': { zh: '配置自用网关', en: 'Personal gateway' },
+  'ld.cta_console': { zh: '浏览实时盘口', en: 'Live order book' },
+  'ld.cta_gateway': { zh: '60 秒接入自用网关', en: 'Start private gateway (60s)' },
   'ld.cta_source': { zh: '查看源码', en: 'View source' },
-  'ld.eyebrow': { zh: 'P2P 模型交易所 · 个人托管网关 · 开源零留存', en: 'P2P Model Exchange · Personal API Gateway · Open Source ZDR' },
-  'ld.title': { zh: '可验证的 P2P 模型市场。', en: 'A verifiable P2P AI market.' },
+  'ld.hero_cases_jump': { zh: '先看 3 个零门槛上手场景', en: 'See 3 zero-friction use cases' },
+  'ld.eyebrow': { zh: '个人 BYOK 网关 · P2P 算力市场 · 开源零留存', en: 'PRIVATE BYOK GATEWAY · P2P MODEL EXCHANGE · OPEN SOURCE ZDR' },
+  'ld.title': { zh: 'AI 算力路由，不该是黑盒生意。', en: 'AI routing shouldn’t be a black box.' },
   'ld.lead': {
-    zh: '公开挂牌撮合的 P2P 算力市场——同时也是你私人的订阅与 API Key 托管网关。想省钱可直接按 BUY LIMIT 买入折扣算力，想自用可接入个人订阅不上架。0% 平台抽成、零留存，代码与构建哈希公开可复算。',
-    en: 'An open P2P compute exchange — and your private hosted gateway for personal API keys and subscriptions. Buy discounted quota with BUY LIMIT orders, or keep your own upstreams private and unlisted. 0% markup, zero retention, verifiable builds.',
+    zh: '60 秒把你手里的 Copilot / ChatGPT 订阅或 API Key 接进 Claude Code、Codex 与任意 SDK，顺手给 AI Agent 加上硬预算帽——同时也是一个 0% 抽成、按 BUY LIMIT 撮合的开源 P2P 算力市场。零留存、无管理员，构建哈希公开可复算。',
+    en: 'Plug your GitHub Copilot, ChatGPT subscription, or API keys into Claude Code, Codex, and any SDK in 60 seconds with hard Agent spend caps — backed by a 0% markup, BUY LIMIT P2P model exchange. Zero retention, no admins, byte-for-byte verifiable builds.',
   },
   'ld.cta_note': {
-    zh: '无需注册或邮箱：浏览器本地生成 Ed25519 密钥，自有上游自用不设门槛（Gas 站点垫付）。',
-    en: 'No signup or email: Ed25519 keypair generated locally. Personal upstreams run privately with Gas fronted.',
+    zh: '免注册、免邮箱、免预存：浏览器本地生成 Ed25519 密钥，自有上游自用默认不上架且 Gas 由站点垫付。',
+    en: 'No signup, email, or upfront deposit: Ed25519 keypair generated locally; private upstreams stay unlisted with Gas fronted.',
   },
   'ld.proof_label': { zh: '线上运行构建证明', en: 'Live build attestation' },
   'ld.proof_pending': { zh: '读取中…', en: 'reading…' },
@@ -1326,6 +1329,10 @@ export const COPY = {
     zh: '信任白名单按精确主机名过滤公共池，不是上游官方身份的密码学证明',
     en: 'The trust whitelist filters pool providers by exact hostname, not a cryptographic proof of vendor identity',
   },
+  'ld.no_signer': {
+    zh: '链上出金支票签名密钥（WITHDRAW_SIGNER_KEY）是与主密钥同级的显式信任例外，源于链下微计费、无感 Bearer 与去托管的不可能三角——合约本身不可升级、无管理后门，建议按需小额充值控制敞口',
+    en: 'WITHDRAW_SIGNER_KEY is an explicit trust exception at the same tier as NORM_MASTER_KEY (due to the off-chain micro-billing / Bearer UX / self-custody trilemma). The vault contract itself is immutable with no admin backdoors; keep balances small to bound exposure',
+  },
   'ld.footer_console': { zh: '控制台', en: 'Console' },
   'ld.footer_trust': { zh: '可信', en: 'Trust' },
   'ld.footer_note': {
@@ -1337,6 +1344,8 @@ export const COPY = {
   'ld.footer_models': { zh: '模型目录与官价', en: 'Model Catalog' },
   'ld.footer_pricing': { zh: '动态 Gas 与定价', en: 'Pricing & Gas' },
   'ld.footer_api': { zh: 'API 与 SDK 文档', en: 'API & SDK Docs' },
+  'ld.footer_cases': { zh: '场景上手指南', en: 'Use Cases' },
+  'ld.footer_compare': { zh: '横向方案对比', en: 'Compare' },
   'ld.footer_security': { zh: '安全与链上金库', en: 'Security & Vault' },
   'ld.footer_zh': { zh: '中文概览', en: '中文概览 (ZH)' },
   'ld.doc_title': {
@@ -1524,7 +1533,7 @@ export const COPY = {
   'ld.stat_gas_title': { zh: 'Gas 计费倍率', en: 'Gas multiplier' },
   'ld.stat_gas_sub': { zh: '公开市场按 1.0× 实际成本计 Gas；个人托管自用由站点垫付', en: 'Market calls bill 1.0× real cost Gas; private self-use Gas is fronted' },
 
-  'ld.modes_kicker': { zh: '01 · TWO MODES, ONE ENGINE', en: '01 · TWO MODES, ONE ENGINE' },
+  'ld.modes_kicker': { zh: '04 · TWO MODES, ONE ENGINE', en: '04 · TWO MODES, ONE ENGINE' },
   'ld.modes_title': { zh: '既是 P2P 算力交易所，也是你的个人订阅托管网关', en: 'A P2P model exchange — and your private subscription gateway' },
   'ld.modes_lead': {
     zh: '不必在「买公开市场便宜算力」和「把自己的订阅 / API Key 统一托管」之间二选一。同一套密钥体系、同一把 sk-norm-…，两条轨道并行互不干扰。',
@@ -1557,14 +1566,14 @@ export const COPY = {
   'ld.mk_col_discount': { zh: '相对官方价', en: 'vs Official' },
   'ld.mk_official_tag': { zh: '官价', en: 'List' },
 
-  'ld.arch_kicker': { zh: '03 · ARCHITECTURE & PROTOCOLS', en: '03 · ARCHITECTURE & PROTOCOLS' },
+  'ld.arch_kicker': { zh: '05 · ARCHITECTURE & PROTOCOLS', en: '05 · ARCHITECTURE & PROTOCOLS' },
   'ld.arch_title': { zh: '钥匙隔离、四方言互通，一把 Key 接入现有工具', en: 'Split credentials, four native dialects, drop-in SDKs' },
   'ld.arch_lead': {
     zh: '管理面与消费面物理切分，同协议零损耗直通、跨协议经统一中间层互译。无论你走公开市场还是个人网关，程序侧都只是一个标准端点。',
     en: 'Control and spend never cross. Matching protocols pass through untouched while cross-protocol calls translate cleanly — whether hitting the public market or your private gateway.',
   },
 
-  'ld.econ_kicker': { zh: '04 · TRANSPARENT ECONOMICS', en: '04 · TRANSPARENT ECONOMICS' },
+  'ld.econ_kicker': { zh: '06 · TRANSPARENT ECONOMICS', en: '06 · TRANSPARENT ECONOMICS' },
   'ld.econ_title': { zh: '为什么敢 0% 抽成：Serverless 去掉一切闲置成本', en: 'Why 0% markup works: Serverless eliminates idle overhead' },
   'ld.econ_lead': {
     zh: '单个 Cloudflare Worker + D1，有请求才计费，闲置零运维账单。Token 价值 100% 在用户间守恒，Gas 透明按 1.0× 实际执行成本结算，每一行都写进源码可核对。',
@@ -1574,9 +1583,102 @@ export const COPY = {
   'ld.econ_gas_title': { zh: 'Gas 计费明细（1.0× 成本价）', en: 'Gas schedule (1.0× execution cost)' },
   'ld.econ_gas_note': { zh: '自有上游（个人托管自用）Gas 由站点垫付；公开市场与公共池调用余额低于 10,000 nUSD 提前 402 拒单。', en: 'Self-hosted personal calls have Gas fronted by Norm; market calls pre-reject below 10,000 nUSD with 402.' },
 
-  'ld.trust_kicker': { zh: '05 · VERIFIABLE TRUST', en: '05 · VERIFIABLE TRUST' },
+  'ld.trust_kicker': { zh: '07 · VERIFIABLE TRUST & STANCE', en: '07 · VERIFIABLE TRUST & STANCE' },
   'ld.trust_proof_title': { zh: '实时线上构建哈希', en: 'Live production build hash' },
   'ld.trust_boundaries_title': { zh: '安全边界：把防什么、不防什么摊在明处', en: 'Security boundaries: what is covered — and what is not' },
+  'ld.stance_title': { zh: '无特权用户 · 无管理员 · 无抵扣券', en: 'No privileged users · No admins · No vouchers' },
+  'ld.stance_body': {
+    zh: 'Norm 不设运营后台、不靠补贴套牢用户、不保留管理员特权。所有资金守恒计数与链上 USDC 金库余额实时公开，所有工程降本自动变成更低的 1.0× 成本价 Gas。',
+    en: 'Norm has no ops dashboard, no subsidy traps, and no admin override keys. Every reserve counter and on-chain USDC vault balance is publicly auditable, and every engineering speedup drops 1.0× cost Gas directly.',
+  },
+  'ld.stance_reserve': { zh: '查看公开验资账本', en: 'Inspect live reserve audit' },
+  'ld.stance_security': { zh: '阅读安全与金库规格', en: 'Read security & vault spec' },
+
+  // ── FCB Q3 场景入口（零摩擦直接上手） ───────────────────────────────────
+  'ld.uc_kicker': { zh: '01 · START IN 60 SECONDS', en: '01 · START IN 60 SECONDS' },
+  'ld.uc_title': { zh: '不用先读白皮书：挑一个痛点，60 秒直接跑通', en: 'Skip the whitepaper: pick one pain point and run in 60s' },
+  'ld.uc_lead': {
+    zh: '不需要注册账号，也不需要先充 USDC。浏览器本地即开户，先用 Mode B 零成本跑起你手头的订阅或 API Key，随时再切到 P2P 折扣市场。',
+    en: 'No account registration and no upfront USDC needed. Your browser creates an Ed25519 identity instantly — start free with your own subscriptions or keys, then tap the P2P discount book whenever you want.',
+  },
+  'ld.uc1_tag': { zh: 'USE CASE 01 · 订阅复用', en: 'USE CASE 01 · SUBSCRIPTION BRIDGE' },
+  'ld.uc1_title': { zh: '把 Copilot / ChatGPT 订阅接进 Claude Code 与 Codex', en: 'Wire Copilot & ChatGPT subscriptions into Claude Code & Codex' },
+  'ld.uc1_body': {
+    zh: '通过 OAuth / 设备码一键接入自有订阅，默认私有不上架；自动续期、保留思考签名与前缀缓存亲和，改两行环境变量即可在本地编程 Agent 中统一调用。',
+    en: 'Connect personal subscriptions via OAuth PKCE or Device Flow — strictly unlisted by default. Auto token refresh, preserved thinking signatures, and prompt cache affinity across local coding agents.',
+  },
+  'ld.uc1_cta': { zh: '接入自有上游', en: 'Connect upstream' },
+  'ld.uc1_guide': { zh: '查看接入指南', en: 'Setup guide' },
+
+  'ld.uc2_tag': { zh: 'USE CASE 02 · AGENT 保险丝', en: 'USE CASE 02 · AGENT SPEND CAP' },
+  'ld.uc2_title': { zh: '给失控 Agent 钥匙加上硬预算帽与型号白名单', en: 'Put hard spend caps & model allowlists on Agent keys' },
+  'ld.uc2_body': {
+    zh: '每把 sk-norm-… 可独立设置纯累计预算帽、过期时间、允许型号与最高成交倍率，超额直接 402 熔断；未设帽钥匙 0 额外 Gas，还支持 GET /v1/consumer 纯读自查。',
+    en: 'Give each sk-norm-… key its own cumulative spend cap, expiry, model allowlist, and rate ceiling — failing fast with 402 before runaway loops burn your balance. Zero extra Gas on uncapped keys; self-inspect via GET /v1/consumer.',
+  },
+  'ld.uc2_cta': { zh: '签发受控钥匙', en: 'Issue scoped key' },
+  'ld.uc2_guide': { zh: '查看预算帽指南', en: 'Spend cap guide' },
+
+  'ld.uc3_tag': { zh: 'USE CASE 03 · 限价淘算力', en: 'USE CASE 03 · BUY LIMIT ROUTING' },
+  'ld.uc3_title': { zh: '四方言一把 Key 通吃，按 BUY LIMIT 自动淘低价算力', en: 'One key across 4 dialects, matched under your BUY LIMIT' },
+  'ld.uc3_body': {
+    zh: 'OpenAI、Responses、Anthropic、Gemini 四种原生协议零改动接入。自有上游永远最优先；需要更多额度时锁死信任主机白名单与最高折扣倍率，超价直接 409 拒单。',
+    en: 'Drop one sk-norm-… key into OpenAI, Responses, Anthropic, or Gemini SDKs. Owned upstreams always route first; overflow traffic matches the cheapest trusted ask under your BUY LIMIT or rejects with 409.',
+  },
+  'ld.uc3_cta': { zh: '打开实时盘口', en: 'Open order book' },
+  'ld.uc3_guide': { zh: '查看全部场景', en: 'All use cases' },
+
+  // ── FCB Q1 相对锚点横向对比 ────────────────────────────────────────────
+  'ld.cmp_kicker': { zh: '03 · RELATIVE BENCHMARK', en: '03 · RELATIVE BENCHMARK' },
+  'ld.cmp_title': { zh: '和你想到的另外三种方案，放在同一张表里比', en: 'Benchmarked against the three alternatives you already know' },
+  'ld.cmp_lead': {
+    zh: '不靠形容词自夸，只比硬结构：Token 抽多少、机器怎么算钱、钱能不能随时核验提走、模型会不会被悄悄掺假。',
+    en: 'No hand-wavy claims — just structural trade-offs: markup, idle ops overhead, fund auditability, model integrity, and source verifiability.',
+  },
+  'ld.cmp_col_dim': { zh: '对比维度', en: 'Dimension' },
+  'ld.cmp_col_norm': { zh: 'Norm', en: 'Norm' },
+  'ld.cmp_col_agg': { zh: '中心化聚合平台（如 OpenRouter）', en: 'Centralized Aggregators (e.g. OpenRouter)' },
+  'ld.cmp_col_reseller': { zh: '灰色中转站', en: 'Opaque Resellers' },
+  'ld.cmp_col_self': { zh: '自建网关（LiteLLM / One-API）', en: 'Self-Hosted (LiteLLM / One-API)' },
+
+  'ld.cmp_r1_dim': { zh: 'Token 抽成', en: 'Token markup' },
+  'ld.cmp_r1_norm': { zh: '0%（100% 直达卖方，公开价永不高于官价）', en: '0% (100% straight to seller; capped ≤100% list price)' },
+  'ld.cmp_r1_agg': { zh: '充值手续费 + 隐性渠道差价', en: 'Top-up fee + provider spread' },
+  'ld.cmp_r1_reseller': { zh: '黑盒倍率，靠不透明差价或降智盈利', en: 'Opaque multipliers; margin from hidden downgrades' },
+  'ld.cmp_r1_self': { zh: '0%（直接按各家官方价付钱）', en: '0% (direct vendor billing)' },
+
+  'ld.cmp_r2_dim': { zh: '执行成本与运维', en: 'Infra & ops cost' },
+  'ld.cmp_r2_norm': { zh: '单 Cloudflare Worker，1.0× 公开云成本 Gas（自用垫付）', en: 'Single Cloudflare Worker, 1.0× open cost Gas (fronted for BYOK)' },
+  'ld.cmp_r2_agg': { zh: '免运维，由平台抽成覆盖', en: 'Managed, funded by platform take rate' },
+  'ld.cmp_r2_reseller': { zh: '免运维，稳定性看站长心情', en: 'Managed, unpredictable uptime' },
+  'ld.cmp_r2_self': { zh: '常驻服务器账单 + 峰值扩容与升级维护时间', en: 'Standing server bills + scaling & patching time' },
+
+  'ld.cmp_r3_dim': { zh: '资金与提现', en: 'Funds & withdrawal' },
+  'ld.cmp_r3_norm': { zh: '不可升级 Base USDC 金库 + 公开验资 + 永久支票随时可提', en: 'Immutable Base USDC vault + public reserve + perpetual withdrawal vouchers' },
+  'ld.cmp_r3_agg': { zh: '平台托管余额，通常不可原路退回', en: 'Custodial prepaid credits, typically non-refundable' },
+  'ld.cmp_r3_reseller': { zh: '随时跑路归零，无任何链上或法律约束', en: 'Rug-pull risk; zero reserve proof' },
+  'ld.cmp_r3_self': { zh: '分散预付在各模型厂商账户里', en: 'Fragmented prepaid balances per vendor' },
+
+  'ld.cmp_r4_dim': { zh: '防掺假与控价', en: 'Integrity & price cap' },
+  'ld.cmp_r4_norm': { zh: '精确主机白名单 + 逐型号 BUY LIMIT 限价（超价 409）', en: 'Exact host whitelist + per-model BUY LIMIT (409 reject)' },
+  'ld.cmp_r4_agg': { zh: '依赖平台筛选与信誉背书', en: 'Relies on platform curation & reputation' },
+  'ld.cmp_r4_reseller': { zh: '高风险掺水、偷换弱模型', en: 'High risk of silent model substitution' },
+  'ld.cmp_r4_self': { zh: '完全自控（但只连自有 Key）', en: 'Full control (own keys only)' },
+
+  'ld.cmp_r5_dim': { zh: '隐私与代码自证', en: 'Privacy & proof' },
+  'ld.cmp_r5_norm': { zh: '零留存（ZDR）+ 开源 + /api/v1/attestation 逐字节复算', en: 'Zero data retention + open source + byte-for-byte /api/v1/attestation' },
+  'ld.cmp_r5_agg': { zh: '闭源服务端，依靠隐私条款承诺', en: 'Closed-source servers; trust policy text' },
+  'ld.cmp_r5_reseller': { zh: '明文经手，存在日志倒卖风险', en: 'Plaintext relay with logging/resale risk' },
+  'ld.cmp_r5_self': { zh: '完全留在自己基础设施内', en: 'Stays inside your own infrastructure' },
+
+  'ld.cmp_r6_dim': { zh: '个人订阅与 Agent 控费', en: 'Subscriptions & Agent caps' },
+  'ld.cmp_r6_norm': { zh: '原生支持 Copilot / ChatGPT 订阅 + 钥匙级硬预算帽', en: 'Native Copilot / ChatGPT OAuth + per-key hard spend caps' },
+  'ld.cmp_r6_agg': { zh: '支持基础 Key 限额，不支持托管个人订阅', en: 'Basic key limits; no personal subscription hosting' },
+  'ld.cmp_r6_reseller': { zh: '通常仅发统一中转 Key', en: 'Usually single shared relay keys' },
+  'ld.cmp_r6_self': { zh: '需自行拼装插件、维护 OAuth 与配额逻辑', en: 'Requires custom plugins, OAuth plumbing & DB maintenance' },
+
+  'ld.cmp_note': { zh: '我们同样把「什么时候你不该选 Norm」写在了完整对比页里（例如需要法币发票或企业 SLA 时）。', en: 'We also list when you should NOT pick Norm — such as needing fiat invoices or enterprise SLAs.' },
+  'ld.cmp_cta': { zh: '阅读完整对比与取舍边界', en: 'Read full comparison & trade-offs' },
 
 
 
