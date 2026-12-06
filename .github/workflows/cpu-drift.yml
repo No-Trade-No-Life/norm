@@ -1,0 +1,44 @@
+name: cpu-drift
+
+# CPU 定额校准：原样跑 scripts/cpu-drift.mjs，把「实测/应收」系数与退出码透出。
+#
+# 为什么放在 CI：脚本要读 Cloudflare GraphQL（workersInvocationsAdaptive.sum.cpuTimeUs），
+# 本机只有 wrangler 的 OAuth 登录态（访问令牌一小时寿命、refresh token 也会被吊销），
+# 一旦掉线就取不到实测值；CI 的 CLOUDFLARE_API_TOKEN 长期有效且带 Account Analytics: Read。
+# 判据、阈值（±20%、短/长窗口同向）、MIN_INVOCATIONS 全在脚本里，这里不加任何放宽。
+on:
+  workflow_dispatch:
+    inputs:
+      hours:
+        description: 短窗口小时数（默认 6）
+        required: false
+        default: '6'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cpu-drift
+  cancel-in-progress: false
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 校准 CPU 定额（只读）
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          HOURS: ${{ inputs.hours }}
+        run: |
+          set +e
+          node scripts/cpu-drift.mjs --hours "${HOURS:-6}"
+          code=$?
+          # 把脚本的退出码写成一行，供 MacMini 上的终极机器原样取回（0 通过 / 1 漂移 / 2 环境）
+          echo "EXIT=$code"
+          exit "$code"
