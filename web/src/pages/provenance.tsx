@@ -1,23 +1,38 @@
-import { PlusIcon, ShieldCheckIcon, XIcon } from 'lucide-react';
-import { useMemo, useState, type FormEvent } from 'react';
+import { ActivityIcon, PlusIcon, ShieldCheckIcon, XIcon } from 'lucide-react';
+import { Suspense, lazy, useMemo, useState, type FormEvent } from 'react';
 
+import {
+  ChartSuspenseFallback,
+  MiniSparkline,
+  formatPct,
+} from '../components/analytics/chart-primitives';
 import { Empty, ErrorNote, PageHeader, Section, SkeletonRows } from '../components/page';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 import { useI18n } from '../i18n';
-import { when } from '../lib/format';
+import { latency, tps, when } from '../lib/format';
 import { protocolLabel, trustLabel } from '../lib/labels';
-import { useAddTrustedHost, useBaseUrls, useRemoveTrustedHost, useTrustedHosts } from '../queries';
-import type { BaseUrlGroup } from '../types';
+import { cn } from '../lib/utils';
+import {
+  useAddTrustedHost,
+  useBaseUrls,
+  usePublicHostsAnalytics,
+  useRemoveTrustedHost,
+  useTrustedHosts,
+} from '../queries';
+import type { BaseUrlGroup, PublicAnalyticsWindow, PublicHostSlaItem } from '../types';
+
+const ProvenanceSlaChart = lazy(() => import('../components/analytics/provenance-sla'));
 
 type Filter = 'all' | 'trusted' | 'untrusted';
 
 /**
  * 来源与信任白名单页：
  *   1. 管理当前账户的「信任主机白名单」（仅影响公共池中的他人上游；自有上游默认受信任）；
- *   2. 展示全站按 base_url 聚合的客观视图，并支持一键将任意主机加入或移出白名单。
+ *   2. 展示全站按 base_url 聚合的客观视图，并支持一键将任意主机加入或移出白名单；
+ *   3. 按需加载基于 Analytics Engine 的全站主机实时 SLA 口碑（成功率 / 429 / TTFT / TPS / 火花线）。
  */
 export function ProvenancePage() {
   const { t, lang } = useI18n();
@@ -28,6 +43,18 @@ export function ProvenancePage() {
   const [hostInput, setHostInput] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
+  const [slaOpen, setSlaOpen] = useState(false);
+  const [slaWindow, setSlaWindow] = useState<PublicAnalyticsWindow>('7d');
+
+  // 默认关闭，点击「加载实测 SLA」后才请求边缘缓存 180s 的公开 AE 聚合。
+  const hostSla = usePublicHostsAnalytics(slaOpen, slaWindow);
+  const slaByHost = useMemo(() => {
+    const map = new Map<string, PublicHostSlaItem>();
+    for (const item of hostSla.data?.hosts ?? []) {
+      map.set(item.host, item);
+    }
+    return map;
+  }, [hostSla.data]);
 
   const whitelist = trustedHosts.data ?? [];
   const trustedSet = useMemo(() => new Set(whitelist.map((item) => item.host)), [whitelist]);
@@ -128,12 +155,39 @@ export function ProvenancePage() {
         )}
       </Section>
 
+      {/* 按需加载的全站主机 SLA 气泡图 */}
+      {slaOpen ? (
+        hostSla.isError ? (
+          <ErrorNote title={t('common.error')} message={(hostSla.error as Error).message} />
+        ) : hostSla.data?.enabled === false ? (
+          <Empty>{t('an.disabled')}</Empty>
+        ) : hostSla.isPending ? (
+          <ChartSuspenseFallback />
+        ) : (
+          <Suspense fallback={<ChartSuspenseFallback />}>
+            <ProvenanceSlaChart
+              hosts={hostSla.data?.hosts ?? []}
+              window={slaWindow}
+              onWindowChange={setSlaWindow}
+            />
+          </Suspense>
+        )
+      ) : null}
+
       {baseUrls.isError ? <ErrorNote title={t('pv.load_failed')} message={(baseUrls.error as Error).message} /> : null}
 
       <Section
         bodyClassName="p-0"
         actions={
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <Button
+              size="xs"
+              variant={slaOpen ? 'default' : 'outline'}
+              onClick={() => setSlaOpen((prev) => !prev)}
+            >
+              <ActivityIcon className="size-3.5" />
+              {slaOpen ? t('an.pv_hide_sla') : t('an.pv_load_sla')}
+            </Button>
             <Input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
@@ -173,7 +227,16 @@ export function ProvenancePage() {
                 <TableHead className="hidden w-20 sm:table-cell">{t('pv.col_providers')}</TableHead>
                 <TableHead className="hidden w-20 sm:table-cell">{t('pv.col_pool')}</TableHead>
                 <TableHead className="hidden min-w-40 md:table-cell">{t('pv.col_protocols')}</TableHead>
-                <TableHead className="hidden w-36 lg:table-cell">{t('pv.col_last_seen')}</TableHead>
+                {slaOpen ? (
+                  <>
+                    <TableHead className="text-right">{t('an.pv_col_sla')}</TableHead>
+                    <TableHead className="hidden text-right lg:table-cell">{t('an.pv_col_ttft')}</TableHead>
+                    <TableHead className="hidden text-right xl:table-cell">{t('an.pv_col_tps')}</TableHead>
+                    <TableHead className="hidden text-right xl:table-cell">{t('an.pv_col_trend')}</TableHead>
+                  </>
+                ) : (
+                  <TableHead className="hidden w-36 lg:table-cell">{t('pv.col_last_seen')}</TableHead>
+                )}
                 <TableHead className="text-right">{t('pv.col_actions')}</TableHead>
               </TableRow>
             </TableHeader>
@@ -186,6 +249,8 @@ export function ProvenancePage() {
                     item={item}
                     trusted={isTrusted}
                     disabled={mutating || !item.host}
+                    slaOpen={slaOpen}
+                    sla={slaByHost.get(item.host)}
                     onToggleTrust={() => {
                       if (isTrusted) removeHost.mutate(item.host);
                       else addHost.mutate(item.host);
@@ -206,12 +271,16 @@ function BaseUrlRow({
   item,
   trusted,
   disabled,
+  slaOpen,
+  sla,
   onToggleTrust,
   lang,
 }: {
   item: BaseUrlGroup;
   trusted: boolean;
   disabled: boolean;
+  slaOpen: boolean;
+  sla?: PublicHostSlaItem;
   onToggleTrust: () => void;
   lang: 'zh' | 'en';
 }) {
@@ -226,7 +295,6 @@ function BaseUrlRow({
           {item.base_url}
         </span>
         <span className="block text-[11px] text-muted-foreground">{item.host}</span>
-        {/* 窄屏没有独立的计数列，把两个数字贴在这里，事实不能被藏起来。 */}
         <span className="block text-[11px] text-muted-foreground sm:hidden">
           {item.providers} {t('pv.col_providers')} · {item.pool} {t('pv.col_pool')}
         </span>
@@ -242,9 +310,39 @@ function BaseUrlRow({
           ))}
         </div>
       </TableCell>
-      <TableCell className="hidden text-xs text-muted-foreground tabular-nums lg:table-cell">
-        {when(item.last_seen_at)}
-      </TableCell>
+      {slaOpen ? (
+        <>
+          <TableCell className="text-right font-mono text-xs tabular-nums">
+            {sla ? (
+              <div className="flex flex-col items-end">
+                <span className={cn(sla.success_rate < 0.95 && 'text-destructive')}>
+                  {formatPct(sla.success_rate)}
+                </span>
+                <span className="text-[10px] text-muted-foreground">
+                  {sla.requests.toLocaleString('en-US')} req{sla.err_429 > 0 ? ` · 429×${sla.err_429}` : ''}
+                </span>
+              </div>
+            ) : (
+              <span className="text-muted-foreground">—</span>
+            )}
+          </TableCell>
+          <TableCell className="hidden text-right font-mono text-xs tabular-nums lg:table-cell">
+            {sla ? `${latency(sla.p50_ttft_ms ?? sla.p50_latency_ms)} / ${latency(sla.p95_ttft_ms ?? sla.p95_latency_ms)}` : '—'}
+          </TableCell>
+          <TableCell className="hidden text-right font-mono text-xs tabular-nums xl:table-cell">
+            {sla ? tps(sla.tps) : '—'}
+          </TableCell>
+          <TableCell className="hidden text-right xl:table-cell">
+            <div className="inline-flex justify-end">
+              <MiniSparkline points={sla?.sparkline ?? []} width={64} height={18} />
+            </div>
+          </TableCell>
+        </>
+      ) : (
+        <TableCell className="hidden text-xs text-muted-foreground tabular-nums lg:table-cell">
+          {when(item.last_seen_at)}
+        </TableCell>
+      )}
       <TableCell className="text-right">
         <Button size="xs" variant={trusted ? 'ghost' : 'outline'} disabled={disabled} onClick={onToggleTrust}>
           {trusted ? t('pv.action_untrust') : t('pv.action_trust')}

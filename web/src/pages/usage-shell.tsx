@@ -17,6 +17,7 @@ import { PER_PAGE } from '../queries';
  */
 export const USAGE_TABS = [
   { to: '/usage', labelKey: 'us.tab_overview' },
+  { to: '/usage/analytics', labelKey: 'us.tab_analytics' },
   { to: '/usage/requests', labelKey: 'us.tab_requests' },
   { to: '/usage/earnings', labelKey: 'us.tab_earnings' },
   { to: '/usage/ledger', labelKey: 'us.tab_ledger' },

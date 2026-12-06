@@ -20,6 +20,7 @@ import { searchRoutes } from './routes/search';
 import { relayRoutes } from './routes/relay';
 import { requestQueryRoutes } from './routes/requests';
 import { vaultPublicRoutes, vaultSignedRoutes } from './routes/vault';
+import { analyticsPublicRoutes, analyticsSignedRoutes } from './routes/analytics';
 import { SITE_RATE_LIMIT_RETRY_AFTER, checkSiteRateLimit } from './rate-limit';
 export { BaseRelayerDO } from './relayer-do';
 
@@ -67,6 +68,8 @@ app.route('/api/v1', publicRoutes);
 app.route('/api/v1/pricing', pricingRoutes);
 // 公开验资：链上金库地址、账本总额与站点实收 Gas 明细均可匿名核对。
 app.route('/api/v1/funds', vaultPublicRoutes);
+// 公开分析看板：基于 Analytics SQL 绑定按主机/模型/模式聚合，边缘缓存 180s。
+app.route('/api/v1/analytics/public', analyticsPublicRoutes);
 
 /**
  * 登录只是「签名走通一次」：地址首次出现时由 authenticate 自动开户。
@@ -117,6 +120,8 @@ function signedOnly() {
   // 模型总表：账户现在到底能调哪些模型，由管理面回答（不带下游 Token）。
   signed.route('/models', modelCatalogRoutes);
   signed.route('/consumers', consumerRoutes);
+  // 个人与卖方分析：按调用方或供给方隔离读取 Analytics Engine 90 天数据。
+  signed.route('/analytics', analyticsSignedRoutes);
   return signed;
 }
 

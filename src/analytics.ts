@@ -24,7 +24,7 @@ import type { ProviderChoice, RequestRecord, SettlementCharge } from './store';
  *   - blob8    : kind               能力类别：chat / audio / image / search
  *   - blob9    : dialect            入口方言（如 openai-chat / audio-transcriptions / images-generations / deepseek-search）
  *   - blob10   : protocol           上游协议（如 openai-chat / deepseek / naive / openai-oauth 等）
- *   - blob11   : via                owned / pool
+ *   - blob11   : via                owned / public / pool
  *   - blob12   : stream             '1' = 流式，'0' = 非流式
  *   - blob13   : bridged            '1' = 跨方言桥接，'0' = 同方言直通
  *   - blob14   : sticky             '1' = 命中会话亲和，'0' = 重新选址
@@ -45,6 +45,7 @@ import type { ProviderChoice, RequestRecord, SettlementCharge } from './store';
  *   - double15 : token_billed_nanos 实收/记账 Token 费（纳美元；fee_nanos = double13 + double15）
  *   - double16 : unbilled_nanos     未收金额（纳美元）
  *   - double17 : attempts           上游尝试次数（1 = 首次命中，≥ 2 = 触发纠偏或宿主重试）
+ *   - double18 : price_rate_bps     成交倍率（bps，10000 = 100% 官方价；0 = 早期未记录）
  */
 
 export const AE_DATASET_NAME = 'norm_requests' as const;
@@ -94,6 +95,7 @@ export const AE_COLUMNS = {
     token_billed_nanos: 'double15',
     unbilled_nanos: 'double16',
     attempts: 'double17',
+    price_rate_bps: 'double18',
   },
 } as const;
 
@@ -163,6 +165,7 @@ export function buildRequestDataPoint(
       billed.tokenBilledNanos,
       row.unbilledNanos,
       telemetry?.attempts ?? 1,
+      row.priceRateBps,
     ],
   };
 }

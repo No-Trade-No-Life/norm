@@ -919,3 +919,260 @@ export type DepositSyncResponse = {
   balance_nanos: number;
   should_trigger_sweep: boolean;
 };
+
+/* ── Analytics Engine 只读图表类型 ─────────────────────────────────────────── */
+
+export type AnalyticsWindow = '24h' | '7d' | '30d' | '90d';
+export type PublicAnalyticsWindow = '7d' | '30d';
+export type BreakdownDimension = 'model' | 'consumer' | 'provider' | 'kind';
+
+export type UsageSeriesPoint = {
+  bucket: string;
+  requests: number;
+  ok_requests: number;
+  error_requests: number;
+  gas_billed_nanos: number;
+  token_billed_nanos: number;
+  owned_token_nanos: number;
+  market_token_nanos: number;
+  input_tokens: number;
+  cached_tokens: number;
+  output_tokens: number;
+  cache_hit_rate: number | null;
+  audio_ms: number;
+  audio_characters: number;
+  image_count: number;
+  image_pixels: number;
+  search_requests: number;
+  p50_latency_ms: number | null;
+  p95_latency_ms: number | null;
+  streamed_requests: number;
+  p50_ttft_ms: number | null;
+  p95_ttft_ms: number | null;
+  tps: number | null;
+};
+
+export type UsageSeriesResponse = {
+  enabled: boolean;
+  window: AnalyticsWindow;
+  bucket: '1h' | '6h' | '1d';
+  series: UsageSeriesPoint[];
+};
+
+export type UsageBreakdownItem = {
+  key: string;
+  requests: number;
+  ok_requests: number;
+  success_rate: number;
+  gas_billed_nanos: number;
+  token_billed_nanos: number;
+  total_billed_nanos: number;
+  owned_token_nanos: number;
+  market_token_nanos: number;
+  input_tokens: number;
+  cached_tokens: number;
+  output_tokens: number;
+  cache_hit_rate: number | null;
+  p50_latency_ms: number | null;
+  p95_latency_ms: number | null;
+  tps: number | null;
+};
+
+export type UsageBreakdownResponse = {
+  enabled: boolean;
+  window: AnalyticsWindow;
+  by: BreakdownDimension;
+  items: UsageBreakdownItem[];
+};
+
+export type StabilityErrorPoint = {
+  bucket: string;
+  requests: number;
+  err_429: number;
+  err_5xx: number;
+  err_4xx: number;
+  err_network: number;
+  err_other: number;
+  retried_requests: number;
+};
+
+export type StabilityScatterItem = {
+  provider_id: string;
+  host: string;
+  model: string;
+  requests: number;
+  ok_requests: number;
+  success_rate: number;
+  err_429: number;
+  retry_rate: number;
+  p95_latency_ms: number | null;
+  p95_ttft_ms: number | null;
+};
+
+export type UsageStabilityResponse = {
+  enabled: boolean;
+  window: AnalyticsWindow;
+  bucket: '1h' | '6h' | '1d';
+  error_series: StabilityErrorPoint[];
+  scatter: StabilityScatterItem[];
+};
+
+export type StickyCacheItem = {
+  model: string;
+  protocol: string;
+  sticky_requests: number;
+  sticky_cache_rate: number | null;
+  non_sticky_requests: number;
+  non_sticky_cache_rate: number | null;
+};
+
+export type BridgeMatrixItem = {
+  dialect: string;
+  protocol: string;
+  bridged: boolean;
+  requests: number;
+  ok_requests: number;
+  success_rate: number;
+  p50_latency_ms: number | null;
+  p95_latency_ms: number | null;
+};
+
+export type UsageEfficiencyResponse = {
+  enabled: boolean;
+  window: AnalyticsWindow;
+  sticky_cache: StickyCacheItem[];
+  bridge_matrix: BridgeMatrixItem[];
+};
+
+export type EarningsSeriesPoint = {
+  bucket: string;
+  requests: number;
+  ok_requests: number;
+  earned_nanos: number;
+  input_tokens: number;
+  output_tokens: number;
+};
+
+export type EarningsMatrixItem = {
+  provider_id: string;
+  host: string;
+  model: string;
+  requests: number;
+  ok_requests: number;
+  success_rate: number;
+  rate_429: number;
+  earned_nanos: number;
+  input_tokens: number;
+  output_tokens: number;
+  p95_latency_ms: number | null;
+  p95_ttft_ms: number | null;
+  avg_rate_bps: number | null;
+};
+
+export type EarningsAnalyticsResponse = {
+  enabled: boolean;
+  window: AnalyticsWindow;
+  bucket: '1h' | '6h' | '1d';
+  series: EarningsSeriesPoint[];
+  matrix: EarningsMatrixItem[];
+};
+
+export type SparklinePoint = { bucket: string; requests: number };
+
+export type PublicHostSlaItem = {
+  host: string;
+  requests: number;
+  ok_requests: number;
+  success_rate: number;
+  err_429: number;
+  err_5xx: number;
+  p50_latency_ms: number | null;
+  p95_latency_ms: number | null;
+  streamed_requests: number;
+  p50_ttft_ms: number | null;
+  p95_ttft_ms: number | null;
+  tps: number | null;
+  sparkline: SparklinePoint[];
+};
+
+export type PublicHostsAnalyticsResponse = {
+  enabled: boolean;
+  window?: PublicAnalyticsWindow;
+  hosts?: PublicHostSlaItem[];
+};
+
+export type PublicMarketTopModel = {
+  model: string;
+  requests: number;
+  ok_requests: number;
+  success_rate: number;
+  token_billed_nanos: number;
+  input_tokens: number;
+  output_tokens: number;
+  avg_rate_bps: number | null;
+  sparkline: SparklinePoint[];
+};
+
+export type PublicMarketViaPoint = {
+  bucket: string;
+  owned_requests: number;
+  public_requests: number;
+  pool_requests: number;
+  owned_nanos: number;
+  public_nanos: number;
+  pool_nanos: number;
+};
+
+export type PublicMarketKindPoint = {
+  bucket: string;
+  chat: number;
+  image: number;
+  audio: number;
+  search: number;
+};
+
+export type PublicDialectProtocolFlow = {
+  dialect: string;
+  protocol: string;
+  bridged: boolean;
+  requests: number;
+};
+
+export type PublicMarketAnalyticsResponse = {
+  enabled: boolean;
+  window?: PublicAnalyticsWindow;
+  top_models?: PublicMarketTopModel[];
+  via_series?: PublicMarketViaPoint[];
+  kind_series?: PublicMarketKindPoint[];
+  dialect_protocol?: PublicDialectProtocolFlow[];
+};
+
+export type PublicModelHostSlaItem = {
+  host: string;
+  requests: number;
+  ok_requests: number;
+  success_rate: number;
+  err_429: number;
+  err_5xx: number;
+  p50_latency_ms: number | null;
+  p95_latency_ms: number | null;
+  streamed_requests: number;
+  p50_ttft_ms: number | null;
+  p95_ttft_ms: number | null;
+  tps: number | null;
+  avg_rate_bps: number | null;
+};
+
+export type PublicModelRatePoint = {
+  bucket: string;
+  requests: number;
+  avg_rate_bps: number | null;
+};
+
+export type PublicModelAnalyticsResponse = {
+  enabled: boolean;
+  window?: PublicAnalyticsWindow;
+  model?: string;
+  hosts?: PublicModelHostSlaItem[];
+  rate_series?: PublicModelRatePoint[];
+};

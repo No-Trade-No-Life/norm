@@ -56,6 +56,12 @@
     }
   ],
 
+  // Analytics SQL 只读绑定：直接从 Worker 查询 norm_requests（无需 CF API Token 或 Account ID），
+  // 自动限定到当前 Worker 所属 Cloudflare 账户。
+  "analytics": {
+    "binding": "ANALYTICS_SQL"
+  },
+
   // 原生边缘限速（每 PoP 本地计数、0 D1 写、免费）：
   //   - SITE_RATE_LIMITER：全站级宽限流，防止极端泛洪或恶意递归压垮站点；
   //   - GAS_FRONT_LIMITER：零余额账户「自转自免费垫付 Gas」的全站速率上限，超限后停止垫付、

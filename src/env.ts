@@ -18,6 +18,11 @@ export type Env = {
    */
   AE?: AnalyticsEngineDataset;
   /**
+   * Analytics SQL 只读查询绑定（对应 wrangler.jsonc `analytics.binding = "ANALYTICS_SQL"`）。
+   * 自动限定为当前 Worker 所属账户，无需 API Token；设为可选以兼容单测与未启用的自部署环境。
+   */
+  ANALYTICS_SQL?: AnalyticsSQLBinding;
+  /**
    * 无权限 Base 代发中继 Durable Object 命名空间。
    * 设为可选以兼容单测与尚未启用代发的环境。
    */

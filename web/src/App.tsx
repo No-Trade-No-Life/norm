@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 
 import { AppShell } from './components/app-shell';
@@ -24,7 +24,11 @@ import { SpeechPage } from './pages/speech';
 import { TranscriptionsPage } from './pages/transcriptions';
 import { WebSearchPage } from './pages/web-search';
 import { ProvenancePage } from './pages/provenance';
+import { ChartSuspenseFallback } from './components/analytics/chart-primitives';
 import { UsagePage } from './pages/usage';
+
+// 分析图表页按需懒加载：独立拆包 Recharts，不访问分析页的用户零下载开销。
+const UsageAnalyticsPage = lazy(() => import('./pages/usage-analytics'));
 import { UsageByConsumerPage } from './pages/usage-by-consumer';
 import { UsageByProviderPage } from './pages/usage-by-provider';
 import { UsageEarningsPage } from './pages/usage-earnings';
@@ -166,6 +170,14 @@ const ROUTES: Array<{ path: string; element: ReactNode }> = [
   { path: '/funds', element: <FundsPage /> },
   // 账本拆成五页：每页只请求自己那一段数据。聚合最贵（要扫时间窗），单独一页。
   { path: '/usage', element: <UsagePage /> },
+  {
+    path: '/usage/analytics',
+    element: (
+      <Suspense fallback={<ChartSuspenseFallback />}>
+        <UsageAnalyticsPage />
+      </Suspense>
+    ),
+  },
   { path: '/usage/requests', element: <UsageRequestsPage /> },
   { path: '/usage/earnings', element: <UsageEarningsPage /> },
   { path: '/usage/ledger', element: <UsageLedgerPage /> },
