@@ -1,6 +1,7 @@
 import { Hono, type Context } from 'hono';
 import type { Env } from '../env';
 import { minBalanceNanos } from '../env';
+import { allowGasFronting } from '../rate-limit';
 import type { Principal } from '../auth';
 import { hostOf } from '../base-urls';
 import { assertConsumerModel, assertConsumerUsable, needsConsumerTouch, touchConsumer } from '../consumers';
@@ -201,9 +202,14 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
   const startedAt = Date.now();
   // 动态 Gas 计量器：从 300 纳（Worker 调用）起累加所有实际经过的付费点，
   // 余额快照来自鉴权阶段 consumers JOIN principals（零额外 D1 读）。
+  // 免费垫付闸门：只有真的需要动用垫付（余额低于安全阈值）才消耗 GAS_FRONT_LIMITER，
+  // 有余额的账户一次都不经过这个桶。策略守卫生效、请求体解析完成之后才判，坏请求不白耗桶。
+  const minBalance = minBalanceNanos(c.env);
+  const allowSelfFronting = await allowGasFronting(c.env, principal.balanceNanos, minBalance);
   const gas = new GasMeter({
     availableNanos: principal.balanceNanos,
-    minBalanceNanos: minBalanceNanos(c.env),
+    minBalanceNanos: minBalance,
+    allowSelfFronting,
   });
   // 入口不计 CPU：按次的定额等真正发往上游时随 attemptCpu 计（GAS_FORWARD_BASE_NANOS），
   // 按体积的那一半等结算前知道输出长度了再按**出站** token 计——入站体积不解释 Worker 的 CPU。
@@ -212,7 +218,9 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
     fail(
       402,
       'insufficient_balance',
-      `余额不足：至少需要 ${gas.minBalanceNanos} 纳美元安全余额，当前 ${principal.balanceNanos}`,
+      gas.selfFrontingAllowed
+        ? `余额不足：至少需要 ${gas.minBalanceNanos} 纳美元安全余额，当前 ${principal.balanceNanos}`
+        : `余额不足且当前全站免费 Gas 垫付已达速率上限：至少需要 ${gas.minBalanceNanos} 纳美元余额（当前 ${principal.balanceNanos}），充值后可无限制调用`,
     );
   }
 

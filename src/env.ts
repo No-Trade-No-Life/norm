@@ -23,6 +23,16 @@ export type Env = {
    */
   BASE_RELAYER?: DurableObjectNamespace;
   /**
+   * 全站级边缘限速（Cloudflare 原生 Rate Limiting Binding，对应 wrangler.jsonc 的
+   * `SITE_RATE_LIMITER`）。设为可选以兼容单测与未配置限流器的自部署环境。
+   */
+  SITE_RATE_LIMITER?: RateLimit;
+  /**
+   * 零余额账户「自转自免费垫付 Gas」的全站速率上限（对应 `GAS_FRONT_LIMITER`）。
+   * 有余额的账户完全不经过这个桶。同样可选，未绑定时不做垫付限速。
+   */
+  GAS_FRONT_LIMITER?: RateLimit;
+  /**
    * 转发面余额安全阈值（纳美元）：余额低于该值时在入口直接 402 拒绝，
    * 不做任何 D1 写入也不打上游。实际生效值不会低于单次最低执行 Gas（GAS_FLOOR_NANOS）。
    */

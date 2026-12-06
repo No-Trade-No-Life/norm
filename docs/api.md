@@ -16,6 +16,22 @@ Base: `https://norm.ntnl.io`。
 
 公开接口（`health` / `stats` / `base-urls` / `attestation`）两种都不需要。
 
+## 全站限速
+
+`/api/v1/*` 与 `/v1/*` 在鉴权与任何 D1 查询之前先过一层边缘限速（Cloudflare 原生 Rate Limiting
+Binding，每 PoP 本地计数、0 次 D1 读写）。超限时：
+
+| 状态码 | `error` | 响应 |
+|---|---|---|
+| `429` | `rate_limited` | `{ "error": "rate_limited", "message": "全站请求频率过高，请稍后重试" }`，带响应头 `Retry-After: 10` |
+
+`GET /api/v1/health` 与 `GET /api/v1/attestation` **豁免**这层限速：部署流水线的 smoke test 与线上
+自检不能被误拦。限流器自身异常或未绑定时 fail-open（放行）。
+
+转发面的免费 Gas 垫付另有独立的 300 次 / 60 秒全站上限，只作用于零余额账户的自转自垫付（见
+`docs/economics.md`）：超限后入口直接 `402 insufficient_balance`，提示说明垫付已达速率上限、充值后
+可无限制调用；有余额的账户完全不经过这个桶，不受任何影响。
+
 ## 签名
 
 ```

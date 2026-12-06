@@ -104,6 +104,25 @@ Norm **不给任何只读操作单独计费**，原因同时落在工程与经�
 
 `src/gas.ts` 已为这项摊销预留公开槽位 `GAS_SCHEDULE.read_subsidy`（当前冷启动期置 `0`），后续依据 Cloudflare 实际总请求数与 `requests` 总行数的比值定期校准，改值 = 一次公开可审查的代码提交。
 
+## 边缘限速与免费 Gas 垫付保护
+
+两层保护都落在 Cloudflare 原生 Workers Rate Limiting Binding 上（`wrangler.jsonc` 的 `ratelimits`）：
+**每 PoP 本地计数、0 次 D1 读、0 次 D1 写、不额外计费**，拒单发生在鉴权、选址与任何写库之前。
+
+| 绑定 | 窗口 | 保护什么 |
+|---|---:|---|
+| `SITE_RATE_LIMITER` | 2,000 次 / 10 秒 | 全站级宽限流：挡住极端泛洪与恶意递归，超限回 `429 rate_limited`（带 `Retry-After: 10`）；`GET /api/v1/health` 与 `GET /api/v1/attestation` 豁免，部署 smoke test 与线上自检不会被误拦 |
+| `GAS_FRONT_LIMITER` | 300 次 / 60 秒 | 零余额账户「自转自免费垫付 Gas」的全站速率上限 |
+
+`GAS_FRONT_LIMITER` 只保护站点替**零余额账户**垫付的那部分 Gas：余额不低于安全阈值的账户完全不经过
+这个桶（调用次数为 0），正常付费用户不受任何影响。超限后站点停止垫付，请求在入口闸门 A 直接
+`402 insufficient_balance`（0 次 D1 选址、0 次写库、0 次上游请求），提示里说明垫付已达速率上限、
+充值后即可无限制调用；账户余额恢复正值后立刻不再受限。
+
+限流器是保护层，不是正确性依赖：未绑定（单测 / 自部署）或 runtime 偶发异常时一律 **fail-open**，
+绝不因为限流器自己抖动而误杀全站。计数按 PoP 本地、不跨机房同步，所以它挡的是「单个机房的极端速率」，
+不是精确的全站配额——精确配额要靠 D1，而 D1 写正是这两层要保护的东西。
+
 ## Workers Logs 策略
 
 `wrangler.jsonc` 配置为：

@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context, type Next } from 'hono';
 import type { Env } from './env';
 import { HttpError } from './http';
 import { logError } from './log';
@@ -20,6 +20,7 @@ import { searchRoutes } from './routes/search';
 import { relayRoutes } from './routes/relay';
 import { requestQueryRoutes } from './routes/requests';
 import { vaultPublicRoutes, vaultSignedRoutes } from './routes/vault';
+import { SITE_RATE_LIMIT_RETRY_AFTER, checkSiteRateLimit } from './rate-limit';
 export { BaseRelayerDO } from './relayer-do';
 
 /**
@@ -30,6 +31,36 @@ type Variables = { principal: Identity | Principal };
 type App = { Bindings: Env; Variables: Variables };
 
 const app = new Hono<App>();
+
+/**
+ * 健康检查与构建证明端点豁免全站限速：部署流水线的 smoke test 与线上自检不能被限流误拦。
+ */
+const SITE_RATE_LIMIT_EXEMPT = new Set(['/api/v1/health', '/api/v1/attestation']);
+
+/**
+ * 全站级边缘限速：注册在所有鉴权与业务路由之前，拒单 0 D1 读、0 D1 写、0 上游请求。
+ *
+ * 只挡 `/api/v1/*` 与 `/v1/*`（静态资源由边缘直出，不进 Worker）。限流器未绑定或自身异常时
+ * fail-open（见 `src/rate-limit.ts`），限速是保护层，不是正确性依赖。
+ */
+async function siteRateLimit(c: Context<App>, next: Next) {
+  const { pathname } = new URL(c.req.url);
+  if (c.req.method === 'GET' && SITE_RATE_LIMIT_EXEMPT.has(pathname)) {
+    await next();
+    return;
+  }
+  if (!(await checkSiteRateLimit(c.env))) {
+    return c.json(
+      { error: 'rate_limited', message: '全站请求频率过高，请稍后重试' },
+      429,
+      { 'Retry-After': String(SITE_RATE_LIMIT_RETRY_AFTER) },
+    );
+  }
+  return next();
+}
+
+app.use('/api/v1/*', siteRateLimit);
+app.use('/v1/*', siteRateLimit);
 
 app.route('/api/v1', publicRoutes);
 // 价目表：账本要能被用户自己核算，所以它就是公开数据。
