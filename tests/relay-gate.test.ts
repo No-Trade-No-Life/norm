@@ -108,7 +108,24 @@ function app(principal: Principal) {
 }
 
 function principalOf(balanceNanos: number): Principal {
-  return { address: ME, consumerId: CONSUMER, balanceNanos, consumerLastUsedAt: null };
+  return {
+    address: ME,
+    consumerId: CONSUMER,
+    balanceNanos,
+    consumerLastUsedAt: null,
+    consumerName: 'gate-b',
+    consumerKeyHint: 'sk-norm-…b',
+    consumerCreatedAt: 1_700_000_000,
+    // 默认策略：启用、永不过期、无预算上限、自有与市场都放开——与迁移 0042 的默认值一致。
+    enabled: true,
+    expiresAt: null,
+    budgetNanos: null,
+    spentNanos: 0,
+    allowOwnProviders: true,
+    allowMarket: true,
+    maxRateBps: null,
+    modelsMode: 'all',
+  };
 }
 
 function seed(db: DatabaseSync, balanceNanos: number): void {

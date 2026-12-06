@@ -1,12 +1,13 @@
 import { Hono, type Context } from 'hono';
 import type { Principal } from '../auth';
 import { hostOf } from '../base-urls';
-import { needsConsumerTouch, touchConsumer } from '../consumers';
+import { assertConsumerModel, assertConsumerUsable, needsConsumerTouch, touchConsumer } from '../consumers';
 import { providerCredential } from '../credentials';
 import { sendUpstream } from '../tunnel';
 import { minBalanceNanos, type Env } from '../env';
 import {
   D1_ROW_WRITES,
+  GAS_CONSUMER_BUDGET_NANOS,
   GAS_CONSUMER_TOUCH_NANOS,
   GAS_SETTLE_NANOS,
   GAS_TOKEN_TRANSFER_NANOS,
@@ -59,6 +60,9 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
   // 做好信封的服务，与 Norm 自己包工具的订阅）。
   const dialect = searchDialectForModel(ask.model);
 
+  // 策略守卫（暂停 / 过期 / 预算耗尽）：入口第一件事，0 次 D1 读、0 次写库、0 次上游。
+  assertConsumerUsable(c.env, principal);
+
   const requestId = uuidv7();
   const startedAt = Date.now();
   const gas = new GasMeter({
@@ -74,6 +78,13 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
     );
   }
 
+  // 型号白名单：搜索型号也是一种型号，models_mode = 'all' 时 0 查询。
+  await assertConsumerModel(c.env, principal, ask.model, gas);
+
+  // 只有设了预算帽的钥匙才在结算时多写一行 consumers.spent_nanos。
+  const trackConsumerBudget = principal.budgetNanos !== null;
+  const pendingBudget = trackConsumerBudget ? GAS_CONSUMER_BUDGET_NANOS : 0;
+
   /** 本日 consumers.last_used_at 是否已经记过：按 UTC 自然日节流，每天最多写 1 行。 */
   let consumerTouched = !needsConsumerTouch(principal.consumerLastUsedAt, Math.floor(startedAt / 1000));
   const pendingTouch = consumerTouched ? 0 : GAS_CONSUMER_TOUCH_NANOS;
@@ -85,10 +96,14 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
     model: ask.model,
     search: dialect,
     gas,
-    pendingRequiredNanos: pendingTouch + GAS_SETTLE_NANOS,
+    pendingRequiredNanos: pendingTouch + GAS_SETTLE_NANOS + pendingBudget,
     abortOnInsufficientBalance: true,
     // 余额低于安全阈值：只许走自己名下的上游（Gas 由站点垫付），别溢出到别人的上游。
     ownedOnly: gas.requiresOwnedRoute(),
+    // 这把钥匙的上游范围与公开市场倍率硬顶。
+    allowOwnProviders: principal.allowOwnProviders,
+    allowMarket: principal.allowMarket,
+    consumerMaxRateBps: principal.maxRateBps,
   });
   const provider = choice.provider;
   // 闸门 A′（选址之后复核）：归属已钉住，按真实归属再判一次入口阈值——自有上游（自转自）
@@ -112,11 +127,11 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
 
   // 闸门 B（发往上游前预算检查）：余额要够覆盖「记一笔消费者 + 跨用户转账 + 结算」这几次写库。
   const pendingTransfer = choice.via !== 'owned' ? GAS_TOKEN_TRANSFER_NANOS : 0;
-  if (!gas.canAfford(pendingTouch + pendingTransfer + GAS_SETTLE_NANOS)) {
+  if (!gas.canAfford(pendingTouch + pendingTransfer + GAS_SETTLE_NANOS + pendingBudget)) {
     fail(
       402,
       'insufficient_balance',
-      `余额不足：本次请求预计需要 ${gas.projectedTotal(pendingTouch + pendingTransfer + GAS_SETTLE_NANOS)} 纳美元 Gas，当前 ${principal.balanceNanos}`,
+      `余额不足：本次请求预计需要 ${gas.projectedTotal(pendingTouch + pendingTransfer + GAS_SETTLE_NANOS + pendingBudget)} 纳美元 Gas，当前 ${principal.balanceNanos}`,
     );
   }
   if (!consumerTouched) {
@@ -167,6 +182,7 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
     rate: null,
     // 搜索按次或按上游报的 token 计价；上架了那一行，成交价就按挂牌倍率折一次（见下方结算）。
     listingRateBps: choice.listingRateBps,
+    trackConsumerBudget,
     telemetry,
   };
 

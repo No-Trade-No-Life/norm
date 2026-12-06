@@ -273,6 +273,8 @@ describe('Analytics Engine 请求抄送编码与列位契约', () => {
       baseUrl: 'https://api.openai.com/v1',
       requestId: '01950000-0000-7000-8000-000000000011',
       startedAt: Date.now() - 50,
+      // 这把测试钥匙没设预算帽：结算不写 consumers，与生产默认一致。
+      trackConsumerBudget: false,
       gas,
       host: 'api.openai.com',
       model: 'gpt-4o-mini',

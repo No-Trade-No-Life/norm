@@ -847,16 +847,32 @@ function formatRatePercent(bps: number): string {
   return Number.isInteger(pct) ? `${pct}%` : `${pct.toFixed(2).replace(/\.?0+$/, '')}%`;
 }
 
+/**
+ * 两个倍率上限取严：任一为 null 表示「没设」，两个都 null = 不设上限。
+ * 主账户 BUY LIMIT 与钥匙的 `max_rate_bps` 是两条独立的约束，谁更严谁生效。
+ */
+function tightenBps(accountLimit: number | null, consumerLimit: number | null): number | null {
+  if (accountLimit === null) return consumerLimit;
+  if (consumerLimit === null) return accountLimit;
+  return Math.min(accountLimit, consumerLimit);
+}
+
 function failBuyLimitExceeded(
   model: string,
   limitBps: number,
   minAskBps: number,
   origin: string | undefined,
+  source: 'account' | 'consumer' = 'account',
 ): never {
+  const who = source === 'consumer' ? '这把消费者密钥的 max_rate_bps' : '你设定的 BUY LIMIT';
+  const where =
+    source === 'consumer'
+      ? '可到「下游消费者」页调高或取消这把钥匙的 max_rate_bps，或信任更低价的卖方主机'
+      : `可到「市场」页（${marketPageUrl(origin)}）调高或取消限价，或信任更低价的卖方主机`;
   fail(
     409,
     'buy_limit_exceeded',
-    `${model} 当前最低可信卖价为官方价 ${formatRatePercent(minAskBps)}，高于你设定的 BUY LIMIT（${formatRatePercent(limitBps)}）。可到「市场」页（${marketPageUrl(origin)}）调高或取消限价，或信任更低价的卖方主机`,
+    `${model} 当前最低可信卖价为官方价 ${formatRatePercent(minAskBps)}，高于${who}（${formatRatePercent(limitBps)}）。${where}`,
   );
 }
 
@@ -954,6 +970,23 @@ export type ResolveRequest = {
    * 与音频同一个理由——跑不了这次调用的上游连一次 400 的机会都不该有。
    */
   image?: ImageAsk;
+  /**
+   * 这把消费者钥匙允不允许走主账户名下的自有上游（默认允许）。
+   *
+   * 禁掉时自有上游整批退出候选——不是「优先级低一点」：它必须在**亲和快路径**与完整选址
+   * 两处都生效，否则一次旧亲和就能把请求送回刚刚被禁掉的那一类上游。
+   */
+  allowOwnProviders?: boolean;
+  /**
+   * 这把消费者钥匙允不允许走他人公开上架与公共池上游（默认允许）。
+   * 与 `allowOwnProviders` 同一条硬约束，同样在两条选址路径上生效。
+   */
+  allowMarket?: boolean;
+  /**
+   * 这把钥匙在公开市场上的全局倍率上限（基点）；null = 只受主账户 BUY LIMIT 约束。
+   * 与他人/公共池上游的有效限价取严：`min(BUY LIMIT, consumerMaxRateBps)`。
+   */
+  consumerMaxRateBps?: number | null;
 };
 
 /**
@@ -1006,6 +1039,12 @@ async function pinnedProvider(
   // 别家的私有上游：只有点名的这一行标了公开才能接；没有型号可问的请求（列清单）也不接。
   // 公共池是站点自己的产能，行为不变——它本来就能被所有人用。
   const external = provider.address !== address;
+  // 钥匙自身的上游范围：禁自有 / 禁市场在亲和快路径上同样生效。命中被否掉就回落到完整选址，
+  // 由那里给出准确的 403——粘性是「尽量不搬家」，不是「绕过这把钥匙的策略」。
+  const allowOwnProviders = request.allowOwnProviders ?? true;
+  const allowMarket = request.allowMarket ?? true;
+  if (!allowOwnProviders && !external) return null;
+  if (!allowMarket && external) return null;
   if (external && provider.scope !== 'pool' && (model === '' || listed !== 1)) return null;
   const audio = request.audio;
   if (audio !== undefined) {
@@ -1028,7 +1067,9 @@ async function pinnedProvider(
     if (model.length > 0) {
       const buyLimit = await getBuyLimit(env, address, model, request.gas);
       const effectiveBps = listed === 1 ? (listedBps ?? 10_000) : 10_000;
-      if (buyLimit !== null && effectiveBps > buyLimit) return null;
+      // 钥匙的 max_rate_bps 与账户 BUY LIMIT 取严：亲和也不能绕过其中更严的那一条。
+      const limit = tightenBps(buyLimit, request.consumerMaxRateBps ?? null);
+      if (limit !== null && effectiveBps > limit) return null;
     }
     const own = await env.DB.prepare(
       'SELECT 1 AS found FROM providers WHERE address = ? AND revoked_at IS NULL AND enabled = 1 LIMIT 1',
@@ -1103,16 +1144,41 @@ export async function resolveProvider(
   request.gas?.report(meta);
   if (results.length === 0) return failNoCandidate(env, address, [], model, request.origin);
 
+  // 钥匙自身的上游范围（默认都放开）：禁自有就把自己名下那几条整批去掉，禁市场就把他人与
+  // 公共池整批去掉。放在白名单/型号筛之前，纯内存过滤、0 额外 D1 读、0 写库。
+  const allowOwnProviders = request.allowOwnProviders ?? true;
+  const allowMarket = request.allowMarket ?? true;
+  // 余额低于安全阈值只许走自有上游；这把钥匙又禁止自有——那不是选址失败，是真的没有钱可走。
+  if (request.ownedOnly && !allowOwnProviders) {
+    fail(
+      402,
+      'insufficient_balance',
+      `余额不足：${model.length > 0 ? `型号 ${model} ` : '这次调用'}只能走自己名下的上游（余额低于安全阈值时站点只垫付自有上游的 Gas），而这把消费者密钥禁止自有上游（allow_own_providers = false）。先充值，或换一把允许自有上游的钥匙`,
+    );
+  }
+  const permitted = results.filter(
+    (row) => (allowOwnProviders || row.address !== address) && (allowMarket || row.address === address),
+  );
+  if (permitted.length === 0) {
+    fail(
+      403,
+      'consumer_route_forbidden',
+      allowOwnProviders
+        ? `这把消费者密钥禁止走公开市场（allow_market = false），而${model.length > 0 ? `型号 ${model} ` : '这次调用'}没有你自己名下的上游可走。到「下游消费者」页放开 allow_market，或给自己的账户加一条能跑它的上游`
+        : `这把消费者密钥禁止走自有上游（allow_own_providers = false），而${model.length > 0 ? `型号 ${model} ` : '这次调用'}没有公开市场上的上游可走。到「下游消费者」页放开 allow_own_providers，或信任/启用一条市场上游`,
+    );
+  }
+
   // 硬白名单：自有上游默认受信任；公共池里的他人上游必须主机名命中当前用户白名单才参与选址。
   // 全是自有上游时跳过白名单查询（0 额外 D1 读）。
-  const hasPool = results.some((row) => row.address !== address);
+  const hasPool = permitted.some((row) => row.address !== address);
   const trustedResults = hasPool
-    ? [...narrowToTrusted(results, address, await trustedHostSet(env, address, request.gas))]
-    : results;
+    ? [...narrowToTrusted(permitted, address, await trustedHostSet(env, address, request.gas))]
+    : permitted;
   // 白名单外的那几条先留在手里：受信任的候选都跑不了这个型号时，它们决定这句话该说
   // 「去加白名单」还是「真的没有这个型号」。
   const trustedIds = new Set(trustedResults.map((row) => row.id));
-  const untrustedResults = results.filter((row) => !trustedIds.has(row.id));
+  const untrustedResults = permitted.filter((row) => !trustedIds.has(row.id));
   if (trustedResults.length === 0) {
     return failNoCandidate(
       env,
@@ -1201,10 +1267,16 @@ export async function resolveProvider(
   //   3. 没有任何卖单 ≤ BUY LIMIT 时返回 409 buy_limit_exceeded 并附带当前最低卖价。
   if (candidates.length > 0 && candidates[0].address !== address && model.length > 0) {
     const buyLimitBps = await getBuyLimit(env, address, model, request.gas);
+    const consumerMaxRateBps = request.consumerMaxRateBps ?? null;
+    // 两条上限取严：钥匙的 max_rate_bps 是这把钥匙在公开市场上的全局硬顶，账户 BUY LIMIT 是
+    // 账户级的偏好；哪个更严哪个生效，任何一条都不能被另一条放松。
+    const limitBps = tightenBps(buyLimitBps, consumerMaxRateBps);
     const rateOf = (provider: ProviderRow): number => coverage?.publicRateBps.get(provider.id) ?? 10_000;
-    const { matched, minBps } = narrowToLowestPrice(candidates, rateOf, buyLimitBps);
-    if (matched.length === 0 && buyLimitBps !== null && minBps !== null) {
-      failBuyLimitExceeded(model, buyLimitBps, minBps, request.origin);
+    const { matched, minBps } = narrowToLowestPrice(candidates, rateOf, limitBps);
+    if (matched.length === 0 && limitBps !== null && minBps !== null) {
+      const keyIsBinding =
+        consumerMaxRateBps !== null && (buyLimitBps === null || consumerMaxRateBps <= buyLimitBps);
+      failBuyLimitExceeded(model, limitBps, minBps, request.origin, keyIsBinding ? 'consumer' : 'account');
     }
     if (matched.length > 0) candidates = matched;
   }
@@ -1328,7 +1400,13 @@ export async function failNoCandidate(
  *
  * 纯读：不改 `last_used_at`、不动亲和、不计费。
  */
-export async function catalogProviders(env: Env, address: string): Promise<ProviderRow[]> {
+export async function catalogProviders(
+  env: Env,
+  address: string,
+  policy: { allowOwnProviders?: boolean; allowMarket?: boolean } = {},
+): Promise<ProviderRow[]> {
+  const allowOwnProviders = policy.allowOwnProviders ?? true;
+  const allowMarket = policy.allowMarket ?? true;
   const { results } = await env.DB.prepare(
     `SELECT * FROM providers
       WHERE revoked_at IS NULL AND enabled = 1 AND (address = ? OR scope = 'pool')
@@ -1336,11 +1414,14 @@ export async function catalogProviders(env: Env, address: string): Promise<Provi
   )
     .bind(address)
     .all<ProviderRow>();
-  const own = results.filter((row) => row.address === address);
+  // 钥匙的上游范围先收窄，再走原有的「自有优先、池子兜底」：禁自有之后池子就是唯一来源，
+  // 禁市场之后只剩自有那几条——这与转发面选址同一条规矩，清单不该报出这把钥匙用不了的来源。
+  const own = results.filter((row) => row.address === address && allowOwnProviders);
   if (own.length > 0) return own;
-  if (results.length === 0) return [];
+  const market = results.filter((row) => row.address !== address && allowMarket);
+  if (market.length === 0) return [];
   const trustedHosts = await trustedHostSet(env, address);
-  return [...narrowToTrusted(results, address, trustedHosts)];
+  return [...narrowToTrusted(market, address, trustedHosts)];
 }
 
 /** 结算第一段的结果：钱扣了没有、这一段实际写了几行、账怎么记。 */
@@ -1398,6 +1479,14 @@ export async function chargeSettlement(
   row: RequestRecord,
   // 生产路径永不传第三个参数：默认取部署常量。单测显式传值验证开关两态。
   allowOverdraft: boolean = ALLOW_OVERDRAFT,
+  /**
+   * 是否把这笔实收累计到 `consumers.spent_nanos`（只有设了 budget_nanos 的钥匙才传 true）。
+   *
+   * 累计的是 `gasBilledNanos + tokenBilledNanos`：自转自的 Token 价值也计入——否则一把针对
+   * 自有上游的预算帽会被「自转自不花钱」绕过，预算就名存实亡。未设预算时这条 UPDATE 一次
+   * 都不执行，稳态 0 行写、0 Gas。
+   */
+  trackConsumerBudget: boolean = false,
 ): Promise<SettlementCharge> {
   const isExternal = Boolean(row.providerUser && row.providerUser !== row.address);
   /** 自转自：Token 净额为 0，站点真实付出的只有 Gas，所以这一单的 Gas 允许垫付到额度上限。 */
@@ -1496,6 +1585,18 @@ export async function chargeSettlement(
   } else if (tokenBilled > 0) {
     earnAfter = next.earn_nanos;
     earnBefore = next.earn_nanos - tokenBilled;
+  }
+
+  // 消费者预算累计：实收（Gas + Token）计进这把钥匙的 spent_nanos。
+  // 按主键更新、spent_nanos 不在任何二级索引里 = 严格 1 行写；没设预算的钥匙一次都不执行。
+  const billedTotal = gasBilled + tokenBilled;
+  if (trackConsumerBudget && billedTotal > 0) {
+    const spent = await env.DB.prepare(
+      'UPDATE consumers SET spent_nanos = spent_nanos + ? WHERE id = ?',
+    )
+      .bind(billedTotal, row.consumerId)
+      .run();
+    rowsWritten += spent.meta?.rows_written ?? 0;
   }
 
   return {

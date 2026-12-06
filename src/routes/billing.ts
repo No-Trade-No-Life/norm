@@ -56,6 +56,14 @@ export type Accounting = {
   firstTokenMs?: number | null;
   /** 仅用于 AE 分析抄送的路由与执行维度。 */
   telemetry?: RequestTelemetry;
+  /**
+   * 这把消费者密钥有没有预算帽（`principal.budgetNanos !== null`）。
+   *
+   * true 时结算会多写一行 `UPDATE consumers SET spent_nanos = spent_nanos + billed`，
+   * 闸门 B 与结算预留都要把这 1,000 纳算进去；false（默认）时**完全不碰 consumers**，
+   * 稳态 Gas 0 增长。
+   */
+  trackConsumerBudget: boolean;
 };
 
 /**
@@ -160,13 +168,16 @@ async function settleAndRecord(accounting: Accounting, row: RequestRecord): Prom
   const reserve =
     (D1_SETTLE_WRITES.debit +
       D1_SETTLE_WRITES.request +
-      (external && row.tokenNanos > 0 ? D1_ROW_WRITES.token_transfer : 0)) *
+      (external && row.tokenNanos > 0 ? D1_ROW_WRITES.token_transfer : 0) +
+      (accounting.trackConsumerBudget ? D1_ROW_WRITES.consumer_budget : 0)) *
       GAS_SCHEDULE.d1_row_write +
     GAS_SCHEDULE.ae_write;
-  const charge = await chargeSettlement(accounting.env, {
-    ...row,
-    gasFeeNanos: gas.projectedTotal(reserve),
-  });
+  const charge = await chargeSettlement(
+    accounting.env,
+    { ...row, gasFeeNanos: gas.projectedTotal(reserve) },
+    undefined,
+    accounting.trackConsumerBudget,
+  );
   // 实测：扣款这一段写了几行就收几行（重试里没命中的那几次写 0 行，不收）。
   gas.chargeD1Writes(charge.rowsWritten);
   // 请求行自己那一行：结构 1 行，写完由 writeSettlement 拿 meta 核对。

@@ -2,12 +2,13 @@ import { Hono, type Context } from 'hono';
 import { readSpeechAsk, readTranscriptionAsk, audioCodecFor, type AudioAsk, type AudioWire } from '../audio';
 import type { Principal } from '../auth';
 import { hostOf } from '../base-urls';
-import { needsConsumerTouch, touchConsumer } from '../consumers';
+import { assertConsumerModel, assertConsumerUsable, needsConsumerTouch, touchConsumer } from '../consumers';
 import { providerCredential } from '../credentials';
 import { sendUpstream } from '../tunnel';
 import { minBalanceNanos, type Env } from '../env';
 import {
   D1_ROW_WRITES,
+  GAS_CONSUMER_BUDGET_NANOS,
   GAS_CONSUMER_TOUCH_NANOS,
   GAS_FORWARD_BASE_NANOS,
   GAS_SETTLE_NANOS,
@@ -55,6 +56,9 @@ async function proxyAudio(c: AudioContext, ask: AudioAsk, wire: AudioWire): Prom
   const principal = c.get('principal');
   const address = principal.address;
 
+  // 策略守卫（暂停 / 过期 / 预算耗尽）：入口第一件事，0 次 D1 读、0 次写库、0 次上游。
+  assertConsumerUsable(c.env, principal);
+
   // 音频没有兜底价：认不出的型号在这里就拒，0 次 D1 写、0 次上游请求、0 笔记账。
   if (audioRateFor(ask.model) === null) {
     fail(
@@ -80,6 +84,13 @@ async function proxyAudio(c: AudioContext, ask: AudioAsk, wire: AudioWire): Prom
     );
   }
 
+  // 型号白名单：models_mode = 'all' 时 0 查询。
+  await assertConsumerModel(c.env, principal, ask.model, gas);
+
+  // 只有设了预算帽的钥匙才在结算时多写一行 consumers.spent_nanos。
+  const trackConsumerBudget = principal.budgetNanos !== null;
+  const pendingBudget = trackConsumerBudget ? GAS_CONSUMER_BUDGET_NANOS : 0;
+
   /** 本日 consumers.last_used_at 是否已经记过：按 UTC 自然日节流，每天最多写 1 行。 */
   let consumerTouched = !needsConsumerTouch(principal.consumerLastUsedAt, Math.floor(startedAt / 1000));
   const pendingTouch = consumerTouched ? 0 : GAS_CONSUMER_TOUCH_NANOS;
@@ -90,10 +101,14 @@ async function proxyAudio(c: AudioContext, ask: AudioAsk, wire: AudioWire): Prom
     origin: new URL(c.req.url).origin,
     audio: ask,
     gas,
-    pendingRequiredNanos: pendingTouch + GAS_SETTLE_NANOS,
+    pendingRequiredNanos: pendingTouch + GAS_SETTLE_NANOS + pendingBudget,
     abortOnInsufficientBalance: true,
     // 余额低于安全阈值：只许走自己名下的上游（Gas 由站点垫付），别溢出到别人的上游。
     ownedOnly: gas.requiresOwnedRoute(),
+    // 这把钥匙的上游范围与公开市场倍率硬顶。
+    allowOwnProviders: principal.allowOwnProviders,
+    allowMarket: principal.allowMarket,
+    consumerMaxRateBps: principal.maxRateBps,
   });
   const provider = choice.provider;
   // 闸门 A′（选址之后复核）：归属已钉住，按真实归属再判一次入口阈值——自有上游（自转自）
@@ -115,11 +130,13 @@ async function proxyAudio(c: AudioContext, ask: AudioAsk, wire: AudioWire): Prom
   // 闸门 B（发往上游前预算检查）：余额要够覆盖「记一笔消费者 + 跨用户转账 + 结算」这几次写库。
   const pendingTransfer = choice.via !== 'owned' ? GAS_TOKEN_TRANSFER_NANOS : 0;
   // 这次请求确定要发往上游了：基础 CPU 定额从这一刻起算（不做工作的请求不付它）。
-  if (!gas.canAfford(GAS_FORWARD_BASE_NANOS + pendingTouch + pendingTransfer + GAS_SETTLE_NANOS)) {
+  if (
+    !gas.canAfford(GAS_FORWARD_BASE_NANOS + pendingTouch + pendingTransfer + GAS_SETTLE_NANOS + pendingBudget)
+  ) {
     fail(
       402,
       'insufficient_balance',
-      `余额不足：本次请求预计需要 ${gas.projectedTotal(GAS_FORWARD_BASE_NANOS + pendingTouch + pendingTransfer + GAS_SETTLE_NANOS)} 纳美元 Gas，当前 ${principal.balanceNanos}`,
+      `余额不足：本次请求预计需要 ${gas.projectedTotal(GAS_FORWARD_BASE_NANOS + pendingTouch + pendingTransfer + GAS_SETTLE_NANOS + pendingBudget)} 纳美元 Gas，当前 ${principal.balanceNanos}`,
     );
   }
   gas.charge(GAS_FORWARD_BASE_NANOS);
@@ -164,6 +181,7 @@ async function proxyAudio(c: AudioContext, ask: AudioAsk, wire: AudioWire): Prom
     // 公开上架的音频型号同样按倍率成交：单位是秒 / 字符，公式与文本侧同一个
     // `倍率 × 官方价 / 10000`。没上架（自有上游、公共池）时是 null，按 10000 算。
     listingRateBps: choice.listingRateBps,
+    trackConsumerBudget,
     telemetry: {
       kind: 'audio',
       dialect: `audio-${ask.kind}`,

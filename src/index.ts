@@ -11,6 +11,7 @@ import { providerRoutes } from './routes/providers';
 import { trustedHostRoutes } from './routes/trusted-hosts';
 import { buyLimitRoutes } from './routes/buy-limits';
 import { consumerRoutes } from './routes/consumers';
+import { consumerRoutes as consumerSelfRoutes } from './routes/consumer';
 import { modelCatalogRoutes } from './routes/model-catalog';
 import { modelRoutes } from './routes/models';
 import { audioRoutes } from './routes/audio';
@@ -107,6 +108,8 @@ function relayOnly() {
     await next();
   });
   relay.route('/models', modelRoutes);
+  // 转发面自查：拿着自己的钥匙问「我是哪把钥匙、为什么调不动」。纯读、0 Gas、不写 last_used_at。
+  relay.route('/', consumerSelfRoutes);
   // 音频两个入口、图像一个入口、搜索一个入口与聊天入口同属转发面：
   // 同一把 Token、同一份余额、同一本账。
   relay.route('/', audioRoutes);

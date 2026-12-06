@@ -125,6 +125,13 @@ export const D1_ROW_WRITES = {
    * 额外 UPDATE principals（上游提供方 earn_nanos 非索引，1 行）；调用自有上游时为 0 行。
    */
   token_transfer: 1,
+  /**
+   * 消费者预算累计：钥匙设了 budget_nanos 时，结算额外
+   * `UPDATE consumers SET spent_nanos = spent_nanos + ? WHERE id = ?`。
+   * 按主键命中、`spent_nanos` 不在任何二级索引里 → 严格 1 行写。
+   * 没设预算的钥匙（默认）完全不执行这条 UPDATE，稳态 0 行写、0 Gas。
+   */
+  consumer_budget: 1,
 } as const;
 
 /**
@@ -188,6 +195,9 @@ export const GAS_OUTPUT_BYTES_PER_TOKEN = 4;
 
 /** 刷新消费者密钥最近使用时间的写入成本（1,000 纳，按 UTC 自然日节流）。 */
 export const GAS_CONSUMER_TOUCH_NANOS = D1_ROW_WRITES.consumer_touch * GAS_SCHEDULE.d1_row_write;
+
+/** 累计消费者预算的写入成本（1,000 纳：consumers.spent_nanos 按主键 1 行写）；未设预算时为 0。 */
+export const GAS_CONSUMER_BUDGET_NANOS = D1_ROW_WRITES.consumer_budget * GAS_SCHEDULE.d1_row_write;
 
 /** 结算落库成本（2,250 纳：消费方 principals 1 行 + requests WITHOUT ROWID 1 行 + AE 分析抄送 1 点 250）。 */
 export const GAS_SETTLE_NANOS =

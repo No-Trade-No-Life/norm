@@ -6,6 +6,7 @@ import { fail } from '../http';
 import { randomToken } from '../ids';
 import { declaredModelsFor, mergeDeclaredModels, parseModalitiesText, unionModels } from '../models';
 import { catalogProviders, listModelsOfProviders, listProviders, type ProviderModelRow } from '../store';
+import { listConsumerModels } from '../consumers';
 import { type ModelInfo, type Protocol } from '../protocols';
 
 type ModelsContext = Context<{ Bindings: Env; Variables: { principal: Principal } }>;
@@ -34,13 +35,23 @@ type ModelsContext = Context<{ Bindings: Env; Variables: { principal: Principal 
 export const modelRoutes = new Hono<{ Bindings: Env; Variables: { principal: Principal } }>();
 
 modelRoutes.get('/', async (c: ModelsContext) => {
-  const address = c.get('principal').address;
+  const principal = c.get('principal');
+  const address = principal.address;
   const startedAt = Date.now();
-  const providers = await catalogProviders(c.env, address);
+  // 钥匙的上游范围同样约束清单：禁自有就不报自有来源的型号，禁市场就不报池子/市场来源的型号。
+  const providers = await catalogProviders(c.env, address, {
+    allowOwnProviders: principal.allowOwnProviders,
+    allowMarket: principal.allowMarket,
+  });
   const rows = await listModelsOfProviders(
     c.env,
     providers.map((provider) => provider.id),
   );
+  // 型号白名单：`allowlist` 时只报白名单里的型号（纯读，一次取完再按集合过滤）；`all` 时 0 查询。
+  const allowed =
+    principal.modelsMode === 'allowlist'
+      ? new Set(await listConsumerModels(c.env, principal.consumerId))
+      : null;
 
   const items: ModelInfo[] = [];
   const hosts: string[] = [];
@@ -53,11 +64,12 @@ modelRoutes.get('/', async (c: ModelsContext) => {
     items.push(...declared);
   }
 
+  const merged = mergeDeclaredModels(unionModels(items), await enabledProtocols(c.env, address));
+  const visible = allowed === null ? merged : merged.filter((item) => allowed.has(item.id));
+
   return c.json({
     object: 'list',
-    data: mergeDeclaredModels(unionModels(items), await enabledProtocols(c.env, address)).map((item) =>
-      modelShape(item),
-    ),
+    data: visible.map((item) => modelShape(item)),
     norm: zeroReceipt({
       startedAt,
       hosts,
@@ -69,9 +81,24 @@ modelRoutes.get('/', async (c: ModelsContext) => {
 /** 模型名里可能带斜杠（`meta-llama/Llama-3`），所以这里不能用单段参数。 */
 modelRoutes.get('/:model{.+}', async (c: ModelsContext) => {
   const wanted = decodeURIComponent(c.req.param('model') ?? '');
-  const address = c.get('principal').address;
+  const principal = c.get('principal');
+  const address = principal.address;
   const startedAt = Date.now();
-  const providers = await catalogProviders(c.env, address);
+  // 型号白名单先判：不在白名单里就是 403（而不是 404），因为这把钥匙确实不许用它。
+  if (principal.modelsMode === 'allowlist') {
+    const allowed = await listConsumerModels(c.env, principal.consumerId);
+    if (!allowed.includes(wanted)) {
+      fail(
+        403,
+        'model_not_allowed',
+        `消费者密钥「${principal.consumerName}」的型号白名单里没有 ${wanted}：到「下游消费者」页把它加进白名单，或把 models_mode 改回 all`,
+      );
+    }
+  }
+  const providers = await catalogProviders(c.env, address, {
+    allowOwnProviders: principal.allowOwnProviders,
+    allowMarket: principal.allowMarket,
+  });
   const rows = await listModelsOfProviders(
     c.env,
     providers.map((provider) => provider.id),
