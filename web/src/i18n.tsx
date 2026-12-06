@@ -12,17 +12,6 @@ type I18nValue = {
 
 const I18nContext = createContext<I18nValue | null>(null);
 
-function readLangFromQuery(): Lang | null {
-  try {
-    const param = new URLSearchParams(window.location.search).get('lang')?.toLowerCase();
-    if (param === 'zh' || param === 'zh-cn') return 'zh';
-    if (param === 'en' || param === 'en-us') return 'en';
-  } catch {
-    // 非浏览器或异常 URL 环境安全跳过
-  }
-  return null;
-}
-
 function detectBrowserLang(): Lang {
   try {
     const candidates = navigator.languages?.length ? navigator.languages : [navigator.language];
@@ -31,14 +20,16 @@ function detectBrowserLang(): Lang {
       if (typeof locale === 'string' && locale.trim() !== '') return 'en';
     }
   } catch {
-    // 无 navigator 时退回英文，与全球主文档保持一致
+    // 无 navigator 时退回英文
   }
   return 'en';
 }
 
+/**
+ * 全局唯一的语言状态源：`localStorage('norm.lang')`，未显式选择时回退浏览器语言。
+ * 刻意不读取 URL `?lang=` 参数，避免任意外链或页面跳转覆盖用户的全局语言偏好。
+ */
 function readLang(): Lang {
-  const fromQuery = readLangFromQuery();
-  if (fromQuery) return fromQuery;
   try {
     const stored = localStorage.getItem(LANG_KEY);
     if (stored === 'zh' || stored === 'en') return stored;
@@ -58,7 +49,19 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       // 忽略受限环境写入失败
     }
     document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+    document.documentElement.dataset.lang = lang;
   }, [lang]);
+
+  // 多标签页切换语言时实时同步，保持全局一致。
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === LANG_KEY && (event.newValue === 'zh' || event.newValue === 'en')) {
+        setLangState(event.newValue);
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   const setLang = useCallback((next: Lang) => setLangState(next), []);
   const value = useMemo<I18nValue>(

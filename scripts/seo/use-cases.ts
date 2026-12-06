@@ -1,11 +1,12 @@
 /**
- * FCB 导向的静态获客与对比专题页生成器（构建期确定性生成，边缘免费直出）：
+ * FCB 导向的静态获客与对比专题页生成器（构建期全量中英双语编译，边缘免费直出）：
  *   - `/use-cases/`                      Q3 零摩擦上手场景总览（订阅复用 / Agent 预算帽 / BUY LIMIT）
  *   - `/use-cases/claude-code-copilot/`  把 GitHub Copilot / ChatGPT 订阅接进 Claude Code 与 Codex CLI
  *   - `/use-cases/agent-spend-cap/`      给自主 AI Agent 钥匙加硬预算帽（Spend Cap）与型号白名单
  *   - `/compare/`                        Q1 相对锚点横向对比（Norm vs OpenRouter vs 灰色中转站 vs 自建网关）
  *
- * 所有价格、Gas、模型数量与合约地址均来自 `SeoSnapshot`，严禁手写易漂移数字。
+ * 全局 i18n 严格与 SPA 共用 `localStorage('norm.lang')` 与顶栏 IconButton 下拉切换，
+ * 绝不使用 URL 参数（`?lang=`）控制语言；所有价格、Gas 与模型数量均派生自 `SeoSnapshot`。
  */
 import {
   REPO_URL,
@@ -14,22 +15,39 @@ import {
   formatNanosAsUsd,
   type SeoSnapshot,
 } from './data';
-import { breadcrumbSchema, esc, orgSchemaNode, renderStaticPage } from './layout';
+import { bi, biRaw, breadcrumbSchema, orgSchemaNode, renderStaticPage } from './layout';
+
+type BiFaq = { qZh: string; qEn: string; aZh: string; aEn: string };
+
+function renderBilingualFaq(items: readonly BiFaq[]): string {
+  return items
+    .map(
+      (item) =>
+        `<details class="faq"><summary>${bi(item.qZh, item.qEn)}</summary><p>${bi(item.aZh, item.aEn)}</p></details>`,
+    )
+    .join('\n      ');
+}
 
 /** `/use-cases/` Q3 场景总览页 */
 export function renderUseCasesPage(snap: SeoSnapshot): string {
-  const faq = [
+  const faq: BiFaq[] = [
     {
-      q: 'Do I need to deposit USDC or sign up before trying Norm?',
-      a: 'No. Opening norm.ntnl.io generates an Ed25519 keypair locally in your browser with no email or password. When you connect your own API keys or subscriptions (Mode B), your own upstreams always route first and self-call Gas is fronted by Norm — you only deposit USDC if you want to buy discounted capacity on the public P2P market (Mode A).',
+      qZh: '体验 Norm 之前必须先注册账号或充值 USDC 吗？',
+      qEn: 'Do I need to deposit USDC or sign up before trying Norm?',
+      aZh: '不需要。打开 norm.ntnl.io 浏览器本地即生成 Ed25519 密钥对，无邮箱、无密码。接入自有 API Key 或个人订阅（Mode B）时，自有上游永远最高优先级且自转自 Gas 由站点垫付；只有需要去公开 P2P 市场（Mode A）买折扣算力时才需要充值 USDC。',
+      aEn: 'No. Opening norm.ntnl.io generates an Ed25519 keypair locally in your browser with no email or password. When you connect your own API keys or subscriptions (Mode B), your own upstreams always route first and self-call Gas is fronted by Norm — you only deposit USDC if you want to buy discounted capacity on the public P2P market (Mode A).',
     },
     {
-      q: 'Will my personal ChatGPT or GitHub Copilot subscription be shared with other users?',
-      a: 'Never by default. Every upstream you add starts completely private and unlisted (is_public = 0). Other users cannot see or route to your upstream unless you explicitly opt a specific model into public listing.',
+      qZh: '我接入的个人 ChatGPT 或 GitHub Copilot 订阅会被别人用到吗？',
+      qEn: 'Will my personal ChatGPT or GitHub Copilot subscription be shared with other users?',
+      aZh: '绝不会。添加的每一条上游默认完全私有、不上架（is_public = 0），只有你自己能调用，且备注名仅本人可见；除非你主动为某个型号开启公开挂牌。',
+      aEn: 'Never by default. Every upstream you add starts completely private and unlisted (is_public = 0). Other users cannot see or route to your upstream unless you explicitly opt a specific model into public listing.',
     },
     {
-      q: 'How does Norm prevent runaway coding agents from burning through my balance?',
-      a: 'Every sk-norm-… consumer key supports an independent cumulative spend cap (budget_nanos), expiration timestamp, model allowlist, upstream scope (own-only vs. market), and maximum price_rate_bps ceiling. When a key hits its cap, requests fail fast with HTTP 402 consumer_budget_exceeded before reaching any upstream.',
+      qZh: 'Norm 如何防止失控的编程 Agent 一夜烧穿余额？',
+      qEn: 'How does Norm prevent runaway coding agents from burning through my balance?',
+      aZh: '每把 sk-norm-… 消费密钥都支持独立的纯累计预算帽（budget_nanos）、过期时间、模型白名单、上游范围（仅自有 / 仅市场）与最高折扣倍率上限。触达预算帽前在入口直接返回 402 consumer_budget_exceeded 熔断，0 写库、0 上游调用。',
+      aEn: 'Every sk-norm-… consumer key supports an independent cumulative spend cap (budget_nanos), expiration timestamp, model allowlist, upstream scope (own-only vs. market), and maximum price_rate_bps ceiling. When a key hits its cap, requests fail fast with HTTP 402 consumer_budget_exceeded before reaching any upstream.',
     },
   ];
 
@@ -45,7 +63,7 @@ export function renderUseCasesPage(snap: SeoSnapshot): string {
         '@type': 'CollectionPage',
         name: 'Norm Developer Use Cases — 60-Second Zero-Friction Guides',
         url: `${SITE_URL}/use-cases/`,
-        inLanguage: 'en',
+        inLanguage: ['en', 'zh-CN'],
         description:
           'Start using Norm in 60 seconds with zero signup and zero upfront deposit: bridge GitHub Copilot & ChatGPT subscriptions to Claude Code/Codex, enforce Agent hard spend caps, or route under BUY LIMIT caps.',
       },
@@ -54,8 +72,8 @@ export function renderUseCasesPage(snap: SeoSnapshot): string {
         inLanguage: 'en',
         mainEntity: faq.map((item) => ({
           '@type': 'Question',
-          name: item.q,
-          acceptedAnswer: { '@type': 'Answer', text: item.a },
+          name: item.qEn,
+          acceptedAnswer: { '@type': 'Answer', text: item.aEn },
         })),
       },
     ],
@@ -64,63 +82,66 @@ export function renderUseCasesPage(snap: SeoSnapshot): string {
   const bodyHtml = `
 <section class="hero">
   <div class="wrap">
-    <p class="crumbs"><a href="/">Norm</a> / Use Cases</p>
-    <p class="eyebrow mono">START IN 60 SECONDS · ZERO SIGNUP · ZERO UPFRONT DEPOSIT</p>
-    <h1>Pick one developer workflow and run it in 60 seconds.</h1>
+    <p class="crumbs"><a href="/">Norm</a> / ${bi('上手场景', 'Use Cases')}</p>
+    <p class="eyebrow mono">${bi('60 秒上手 · 免注册 · 免预存', 'START IN 60 SECONDS · ZERO SIGNUP · ZERO UPFRONT DEPOSIT')}</p>
+    <h1>${bi('不用先读白皮书：挑一个痛点，60 秒直接跑通。', 'Pick one developer workflow and run it in 60 seconds.')}</h1>
     <p class="lead">
-      You do not need to read a cryptography spec or fund USDC to get immediate value from Norm. Open the console to generate a local Ed25519 keypair, connect your existing subscription or API key privately, and issue a standard <code>sk-norm-…</code> key.
+      ${biRaw(
+        '不需要先读完密码学规格，也不用先充 USDC。打开控制台即可本地生成 Ed25519 身份，私密接入你手头已有的订阅或 API Key，并签发一把标准 <code>sk-norm-…</code> 钥匙。',
+        'You do not need to read a cryptography spec or fund USDC to get immediate value from Norm. Open the console to generate a local Ed25519 keypair, connect your existing subscription or API key privately, and issue a standard <code>sk-norm-…</code> key.',
+      )}
     </p>
     <div class="cta-row">
-      <a class="btn btn-primary" href="/?lang=en#/providers">Connect Private Upstream →</a>
-      <a class="btn btn-outline" href="/?lang=en#/consumers">Issue Scoped Agent Key</a>
-      <a class="btn btn-outline" href="/compare/">Compare Alternatives</a>
+      <a class="btn btn-primary" href="/#/providers">${bi('接入个人上游 →', 'Connect Private Upstream →')}</a>
+      <a class="btn btn-outline" href="/#/consumers">${bi('签发受控 Agent 钥匙', 'Issue Scoped Agent Key')}</a>
+      <a class="btn btn-outline" href="/compare/">${bi('横向对比其他方案', 'Compare Alternatives')}</a>
     </div>
   </div>
 </section>
 
 <section class="section">
   <div class="wrap">
-    <h2>Three zero-friction entry points</h2>
+    <h2>${bi('三个零摩擦上手入口', 'Three zero-friction entry points')}</h2>
     <div class="grid-3">
       <article class="card">
         <span class="pill pill-solid mono">USE CASE 01</span>
-        <h3 style="margin-top:12px;">Copilot &amp; ChatGPT → Claude Code &amp; Codex</h3>
-        <p>Bridge your personal GitHub Copilot (Device Flow) or ChatGPT subscription (OAuth PKCE) into a single private endpoint with auto token refresh, thinking signature preservation, and prompt-cache affinity.</p>
+        <h3 style="margin-top:12px;">${bi('把 Copilot / ChatGPT 订阅接进 Claude Code 与 Codex', 'Copilot & ChatGPT → Claude Code & Codex')}</h3>
+        <p>${bi('通过设备码或 OAuth PKCE 接入个人 GitHub Copilot / ChatGPT 订阅，统一成一个私有端点：自动续期、保留思考签名与前缀缓存亲和。', 'Bridge your personal GitHub Copilot (Device Flow) or ChatGPT subscription (OAuth PKCE) into a single private endpoint with auto token refresh, thinking signature preservation, and prompt-cache affinity.')}</p>
         <ul>
-          <li>Private &amp; unlisted by default</li>
-          <li>Drop-in for Claude Code, Codex CLI, OpenAI &amp; Anthropic SDKs</li>
-          <li>Self-call Gas fronted by Norm</li>
+          <li>${bi('默认完全私有、不上架', 'Private & unlisted by default')}</li>
+          <li>${bi('零改动接入 Claude Code、Codex CLI、OpenAI 与 Anthropic SDK', 'Drop-in for Claude Code, Codex CLI, OpenAI & Anthropic SDKs')}</li>
+          <li>${bi('自有上游自转自 Gas 由站点垫付', 'Self-call Gas fronted by Norm')}</li>
         </ul>
         <div class="cta-row">
-          <a class="btn btn-primary" href="/use-cases/claude-code-copilot/">Read 60s Guide →</a>
+          <a class="btn btn-primary" href="/use-cases/claude-code-copilot/">${bi('查看 60 秒接入指南 →', 'Read 60s Guide →')}</a>
         </div>
       </article>
 
       <article class="card">
         <span class="pill pill-solid mono">USE CASE 02</span>
-        <h3 style="margin-top:12px;">Hard Spend Caps for Autonomous AI Agents</h3>
-        <p>Stop runaway agent loops from draining your API credits. Issue per-agent <code>sk-norm-…</code> keys with hard cumulative <code>budget_nanos</code> caps, expiry dates, and strict model allowlists.</p>
+        <h3 style="margin-top:12px;">${bi('给自主 AI Agent 钥匙加上硬预算帽', 'Hard Spend Caps for Autonomous AI Agents')}</h3>
+        <p>${biRaw('防止失控 Agent 死循环一夜烧穿 API 余额。按 Agent 单独签发带纯累计 <code>budget_nanos</code> 上限、过期时间与型号白名单的 <code>sk-norm-…</code> 钥匙。', 'Stop runaway agent loops from draining your API credits. Issue per-agent <code>sk-norm-…</code> keys with hard cumulative <code>budget_nanos</code> caps, expiry dates, and strict model allowlists.')}</p>
         <ul>
-          <li>Fast <code>402 consumer_budget_exceeded</code> circuit breaker</li>
-          <li>0 extra Gas on uncapped keys; +1,000 nUSD only when capped</li>
-          <li>Zero-write self-check via <code>GET /v1/consumer</code></li>
+          <li>${biRaw('触顶直接 <code>402 consumer_budget_exceeded</code> 熔断', 'Fast <code>402 consumer_budget_exceeded</code> circuit breaker')}</li>
+          <li>${bi('未设帽钥匙 0 额外 Gas；设帽钥匙才多记 1 行写（+1,000 nUSD）', '0 extra Gas on uncapped keys; +1,000 nUSD only when capped')}</li>
+          <li>${biRaw('支持 <code>GET /v1/consumer</code> 零写库免费自查', 'Zero-write self-check via <code>GET /v1/consumer</code>')}</li>
         </ul>
         <div class="cta-row">
-          <a class="btn btn-primary" href="/use-cases/agent-spend-cap/">Read Spend Cap Guide →</a>
+          <a class="btn btn-primary" href="/use-cases/agent-spend-cap/">${bi('查看预算帽指南 →', 'Read Spend Cap Guide →')}</a>
         </div>
       </article>
 
       <article class="card">
         <span class="pill pill-solid mono">USE CASE 03</span>
-        <h3 style="margin-top:12px;">4-Dialect Gateway + BUY LIMIT Discount Routing</h3>
-        <p>One <code>sk-norm-…</code> key speaks OpenAI Chat, OpenAI Responses, Anthropic Messages, and Google Gemini across ${snap.protocols.length} upstream protocols — owned upstreams route first, public P2P market fills overflow under your price ceiling.</p>
+        <h3 style="margin-top:12px;">${bi('四方言统一网关 + BUY LIMIT 折扣路由', '4-Dialect Gateway + BUY LIMIT Discount Routing')}</h3>
+        <p>${biRaw(`一把 <code>sk-norm-…</code> 原生通吃 OpenAI Chat、Responses、Anthropic Messages 与 Gemini 四大方言（覆盖 ${snap.protocols.length} 种上游协议）：自有上游永远最优先，溢出需求按限价自动撮合公开市场最低可信卖单。`, `One <code>sk-norm-…</code> key speaks OpenAI Chat, OpenAI Responses, Anthropic Messages, and Google Gemini across ${snap.protocols.length} upstream protocols — owned upstreams route first, public P2P market fills overflow under your price ceiling.`)}</p>
         <ul>
-          <li>0% platform token markup; 100% paid to sellers</li>
-          <li>Exact host whitelist + per-model <code>BUY LIMIT</code> (<code>409</code> reject)</li>
-          <li>${snap.catalogCount} supervised model specs (${snap.pricedCount} anchored prices)</li>
+          <li>${bi('Token 0% 平台抽成，100% 直达卖方', '0% platform token markup; 100% paid to sellers')}</li>
+          <li>${biRaw('精确主机白名单 + 逐型号 <code>BUY LIMIT</code>（超价 <code>409</code> 拒绝）', 'Exact host whitelist + per-model <code>BUY LIMIT</code> (<code>409</code> reject)')}</li>
+          <li>${bi(`受监督规格库收录 ${snap.catalogCount} 条模型（${snap.pricedCount} 条锚定官价）`, `${snap.catalogCount} supervised model specs (${snap.pricedCount} anchored prices)`)}</li>
         </ul>
         <div class="cta-row">
-          <a class="btn btn-outline" href="/?lang=en#/market">Inspect Live Order Book →</a>
+          <a class="btn btn-outline" href="/#/market">${bi('打开实时盘口 →', 'Inspect Live Order Book →')}</a>
         </div>
       </article>
     </div>
@@ -129,15 +150,15 @@ export function renderUseCasesPage(snap: SeoSnapshot): string {
 
 <section class="section">
   <div class="wrap">
-    <h2>How the transition from private gateway to P2P market works</h2>
+    <h2>${bi('从个人网关平滑过渡到 P2P 市场', 'How the transition from private gateway to P2P market works')}</h2>
     <div class="grid-2">
       <div class="card">
-        <h3>Step 1 — Start in Mode B (Private BYOK)</h3>
-        <p>Plug in your existing GitHub Copilot, ChatGPT OAuth, OpenAI, Anthropic, Gemini, DeepSeek, or Qwen credentials. Everything stays private, AES-256-GCM sealed at rest, and unsealed only in Worker memory during forwarding.</p>
+        <h3>${bi('第一步 — 先用 Mode B（个人私有 BYOK）', 'Step 1 — Start in Mode B (Private BYOK)')}</h3>
+        <p>${bi('接入你手头的 GitHub Copilot、ChatGPT OAuth、OpenAI、Anthropic、Gemini、DeepSeek 或 Qwen 凭据。全部默认私有，落库仅存 AES-256-GCM 密文，转发时内存现解现用。', 'Plug in your existing GitHub Copilot, ChatGPT OAuth, OpenAI, Anthropic, Gemini, DeepSeek, or Qwen credentials. Everything stays private, AES-256-GCM sealed at rest, and unsealed only in Worker memory during forwarding.')}</p>
       </div>
       <div class="card card-muted">
-        <h3>Step 2 — Add Mode A only when you want cheaper overflow</h3>
-        <p>If you want discounted capacity below official list prices, whitelist the upstream hosts you trust, set per-model <code>BUY LIMIT</code> caps, and fund native USDC via one shared <code>0x</code> address across Base, Arbitrum, Optimism, and Polygon.</p>
+        <h3>${bi('第二步 — 需要更便宜的弹性额度时再切 Mode A', 'Step 2 — Add Mode A only when you want cheaper overflow')}</h3>
+        <p>${biRaw('想用低于官方价的折扣算力时，勾选你信任的上游主机白名单、为模型设好 <code>BUY LIMIT</code>，通过 Base / Arbitrum / OP / Polygon 四链同址 <code>0x</code> 地址充入原生 USDC 即可按需撮合。', 'If you want discounted capacity below official list prices, whitelist the upstream hosts you trust, set per-model <code>BUY LIMIT</code> caps, and fund native USDC via one shared <code>0x</code> address across Base, Arbitrum, Optimism, and Polygon.')}</p>
       </div>
     </div>
   </div>
@@ -145,13 +166,9 @@ export function renderUseCasesPage(snap: SeoSnapshot): string {
 
 <section class="section">
   <div class="wrap">
-    <h2>Frequently asked questions</h2>
+    <h2>${bi('常见问题', 'Frequently asked questions')}</h2>
     <div class="faq-list">
-      ${faq
-        .map(
-          (item) => `<details class="faq"><summary>${esc(item.q)}</summary><p>${esc(item.a)}</p></details>`,
-        )
-        .join('\n      ')}
+      ${renderBilingualFaq(faq)}
     </div>
   </div>
 </section>
@@ -171,18 +188,24 @@ export function renderUseCasesPage(snap: SeoSnapshot): string {
 
 /** `/use-cases/claude-code-copilot/` Q3 订阅复用落地页 */
 export function renderClaudeCodeCopilotPage(snap: SeoSnapshot): string {
-  const faq = [
+  const faq: BiFaq[] = [
     {
-      q: 'Does Norm store my prompts, code diffs, or OAuth tokens in plaintext?',
-      a: 'No. Norm enforces Zero Data Retention (ZDR): request bodies and responses are never written to D1 or logs. OAuth refresh tokens and API keys are encrypted at rest with AES-256-GCM (AAD bound to your address and provider ID) and decrypted only in Worker memory per request. Verify the exact live code via /api/v1/attestation.',
+      qZh: 'Norm 会留存我的代码片段、提示词或明文 OAuth 令牌吗？',
+      qEn: 'Does Norm store my prompts, code diffs, or OAuth tokens in plaintext?',
+      aZh: '不会。Norm 强制零留存（ZDR）：请求体与响应体绝不写入 D1 或日志；OAuth 刷新令牌与上游 Key 以 AES-256-GCM（AAD 绑定地址与 providerId）加密落库，仅在转发时内存现解现用。可随时对照 /api/v1/attestation 复算线上字节。',
+      aEn: 'No. Norm enforces Zero Data Retention (ZDR): request bodies and responses are never written to D1 or logs. OAuth refresh tokens and API keys are encrypted at rest with AES-256-GCM (AAD bound to your address and provider ID) and decrypted only in Worker memory per request. Verify the exact live code via /api/v1/attestation.',
     },
     {
-      q: 'Does Norm preserve reasoning signatures and prompt cache locality for coding agents?',
-      a: 'Yes. Norm adapts Copilot Chat into OpenAI Responses while preserving reasoning/thinking signatures, forwards cache affinity keys (including X-Interaction-Id and prompt_cache_key), and maintains session affinity via thread-id / session-id so multi-turn coding sessions stay pinned to the same upstream.',
+      qZh: '接编程 Agent 时，思考签名和前缀缓存亲和会丢失吗？',
+      qEn: 'Does Norm preserve reasoning signatures and prompt cache locality for coding agents?',
+      aZh: '不会丢失。Norm 将 Copilot Chat 内部适配为 OpenAI Responses 并保留思考签名，出站透传 X-Interaction-Id 与 prompt_cache_key 等缓存亲和键，同时通过 thread-id / session-id 将多轮会话钉在同一条后端上游上。',
+      aEn: 'Yes. Norm adapts Copilot Chat into OpenAI Responses while preserving reasoning/thinking signatures, forwards cache affinity keys (including X-Interaction-Id and prompt_cache_key), and maintains session affinity via thread-id / session-id so multi-turn coding sessions stay pinned to the same upstream.',
     },
     {
-      q: 'How much does it cost to run my own subscriptions through Norm?',
-      a: `Calling your own private upstreams settles token value as a self-transfer (net $0), and self-call Gas (steady passthrough base ${formatInt(snap.gas.steadyPassthroughNanos)} nUSD = ${formatNanosAsUsd(snap.gas.steadyPassthroughNanos)}) is fronted by Norm under normal personal usage rates without requiring an upfront USDC deposit.`,
+      qZh: '用自己的订阅走 Norm 要花多少钱？',
+      qEn: 'How much does it cost to run my own subscriptions through Norm?',
+      aZh: `调用自有上游的 Token 费记为同账户自转自（净支出 $0），自转自 Gas（稳态直通基础 ${formatInt(snap.gas.steadyPassthroughNanos)} nUSD = ${formatNanosAsUsd(snap.gas.steadyPassthroughNanos)}）在常规个人自用速率内由站点直接垫付，无需预先充值 USDC。`,
+      aEn: `Calling your own private upstreams settles token value as a self-transfer (net $0), and self-call Gas (steady passthrough base ${formatInt(snap.gas.steadyPassthroughNanos)} nUSD = ${formatNanosAsUsd(snap.gas.steadyPassthroughNanos)}) is fronted by Norm under normal personal usage rates without requiring an upfront USDC deposit.`,
     },
   ];
 
@@ -199,7 +222,7 @@ export function renderClaudeCodeCopilotPage(snap: SeoSnapshot): string {
         '@type': 'TechArticle',
         headline: 'Use GitHub Copilot & ChatGPT Subscriptions with Claude Code, Codex CLI & Any SDK',
         url: `${SITE_URL}/use-cases/claude-code-copilot/`,
-        inLanguage: 'en',
+        inLanguage: ['en', 'zh-CN'],
         author: { '@id': `${SITE_URL}/#organization` },
         publisher: { '@id': `${SITE_URL}/#organization` },
         description:
@@ -210,8 +233,8 @@ export function renderClaudeCodeCopilotPage(snap: SeoSnapshot): string {
         inLanguage: 'en',
         mainEntity: faq.map((item) => ({
           '@type': 'Question',
-          name: item.q,
-          acceptedAnswer: { '@type': 'Answer', text: item.a },
+          name: item.qEn,
+          acceptedAnswer: { '@type': 'Answer', text: item.aEn },
         })),
       },
     ],
@@ -220,46 +243,49 @@ export function renderClaudeCodeCopilotPage(snap: SeoSnapshot): string {
   const bodyHtml = `
 <section class="hero">
   <div class="wrap">
-    <p class="crumbs"><a href="/">Norm</a> / <a href="/use-cases/">Use Cases</a> / Claude Code &amp; Copilot Bridge</p>
-    <p class="eyebrow mono">USE CASE 01 · PRIVATE BYOK GATEWAY · 60-SECOND SETUP</p>
-    <h1>Wire GitHub Copilot &amp; ChatGPT subscriptions into Claude Code and Codex.</h1>
+    <p class="crumbs"><a href="/">Norm</a> / <a href="/use-cases/">${bi('上手场景', 'Use Cases')}</a> / ${bi('Claude Code 与订阅复用', 'Claude Code & Copilot Bridge')}</p>
+    <p class="eyebrow mono">${bi('USE CASE 01 · 个人 BYOK 网关 · 60 秒接入', 'USE CASE 01 · PRIVATE BYOK GATEWAY · 60-SECOND SETUP')}</p>
+    <h1>${bi('把 GitHub Copilot 与 ChatGPT 订阅接进 Claude Code 和 Codex。', 'Wire GitHub Copilot & ChatGPT subscriptions into Claude Code and Codex.')}</h1>
     <p class="lead">
-      Stop juggling local proxy scripts, expiring OAuth tokens, and mismatched API dialects. Norm runs on one open-source, zero-retention Cloudflare Worker: connect your personal subscriptions privately (unlisted by default) and point Claude Code, Codex CLI, or any SDK at <code>https://norm.ntnl.io</code>.
+      ${biRaw(
+        '告别满地跑的本地代理脚本、过期的 OAuth 令牌和不兼容的 API 方言。Norm 运行在单个开源零留存 Cloudflare Worker 上：私密接入个人订阅（默认绝不上架），再把 Claude Code、Codex CLI 或任意 SDK 指向 <code>https://norm.ntnl.io</code>。',
+        'Stop juggling local proxy scripts, expiring OAuth tokens, and mismatched API dialects. Norm runs on one open-source, zero-retention Cloudflare Worker: connect your personal subscriptions privately (unlisted by default) and point Claude Code, Codex CLI, or any SDK at <code>https://norm.ntnl.io</code>.',
+      )}
     </p>
     <div class="cta-row">
-      <a class="btn btn-primary" href="/?lang=en#/providers">Connect Upstream in Console →</a>
-      <a class="btn btn-outline" href="/docs/">Full 4×4 Dialect Matrix</a>
+      <a class="btn btn-primary" href="/#/providers">${bi('去控制台接入上游 →', 'Connect Upstream in Console →')}</a>
+      <a class="btn btn-outline" href="/docs/">${bi('查看 4×4 方言互通矩阵', 'Full 4×4 Dialect Matrix')}</a>
     </div>
   </div>
 </section>
 
 <section class="section">
   <div class="wrap">
-    <h2>Three steps from zero to first coding turn</h2>
+    <h2>${bi('三步完成首次调用', 'Three steps from zero to first coding turn')}</h2>
     <div class="grid-3">
       <div class="card">
         <span class="pill mono">STEP 1 · 15s</span>
-        <h3 style="margin-top:10px;">Open Console (No Signup)</h3>
-        <p>Visit <a href="/?lang=en#/providers">Providers</a>. Your browser generates a local Ed25519 identity automatically — no email, no password, no cookies.</p>
+        <h3 style="margin-top:10px;">${bi('打开控制台（免注册）', 'Open Console (No Signup)')}</h3>
+        <p>${biRaw('进入 <a href="/#/providers">上游提供者</a> 页面，浏览器本地自动生成 Ed25519 密钥身份——无邮箱、无密码、无 Cookie。', 'Visit <a href="/#/providers">Providers</a>. Your browser generates a local Ed25519 identity automatically — no email, no password, no cookies.')}</p>
       </div>
       <div class="card">
         <span class="pill mono">STEP 2 · 30s</span>
-        <h3 style="margin-top:10px;">Authorize Your Upstream</h3>
-        <p>Add <code>github-copilot</code> (GitHub Device Flow), <code>openai-oauth</code> (ChatGPT OAuth PKCE), or any Anthropic / OpenAI / Gemini / DeepSeek API key. All models start <strong>strictly private</strong>.</p>
+        <h3 style="margin-top:10px;">${bi('授权自有上游', 'Authorize Your Upstream')}</h3>
+        <p>${biRaw('添加 <code>github-copilot</code>（GitHub 设备码）、<code>openai-oauth</code>（ChatGPT OAuth PKCE）或各家官方 API Key。所有型号默认<strong>完全私有不上架</strong>。', 'Add <code>github-copilot</code> (GitHub Device Flow), <code>openai-oauth</code> (ChatGPT OAuth PKCE), or any Anthropic / OpenAI / Gemini / DeepSeek API key. All models start <strong>strictly private</strong>.')}</p>
       </div>
       <div class="card">
         <span class="pill mono">STEP 3 · 15s</span>
-        <h3 style="margin-top:10px;">Create <code>sk-norm-…</code> &amp; Export</h3>
-        <p>Issue a consumer token on <a href="/?lang=en#/consumers">Consumers</a> and drop it straight into your terminal or SDK — no custom headers or wrapper SDKs required.</p>
+        <h3 style="margin-top:10px;">${biRaw('签发 <code>sk-norm-…</code> 并配置环境变量', 'Create <code>sk-norm-…</code> &amp; Export')}</h3>
+        <p>${biRaw('在 <a href="/#/consumers">下游消费者</a> 页生成一把消费钥匙，直接填进终端或 SDK，无需任何专有请求头或封装库。', 'Issue a consumer token on <a href="/#/consumers">Consumers</a> and drop it straight into your terminal or SDK — no custom headers or wrapper SDKs required.')}</p>
       </div>
     </div>
 
-    <h3 style="margin-top:28px;">Claude Code (Anthropic Messages dialect)</h3>
+    <h3 style="margin-top:28px;">${bi('Claude Code（Anthropic Messages 方言）', 'Claude Code (Anthropic Messages dialect)')}</h3>
     <pre><code>export ANTHROPIC_BASE_URL=https://norm.ntnl.io
 export ANTHROPIC_API_KEY=sk-norm-…
 claude</code></pre>
 
-    <h3>Codex CLI &amp; OpenAI Responses / Chat SDK</h3>
+    <h3>${bi('Codex CLI 与 OpenAI Responses / Chat SDK', 'Codex CLI & OpenAI Responses / Chat SDK')}</h3>
     <pre><code>export OPENAI_BASE_URL=https://norm.ntnl.io/v1
 export OPENAI_API_KEY=sk-norm-…
 
@@ -272,23 +298,23 @@ curl https://norm.ntnl.io/v1/responses \\
 
 <section class="section">
   <div class="wrap">
-    <h2>Why developers use Norm instead of ad-hoc local OAuth proxies</h2>
+    <h2>${bi('为什么比自己维护本地 OAuth 代理脚本更省心', 'Why developers use Norm instead of ad-hoc local OAuth proxies')}</h2>
     <div class="grid-2">
       <div class="card">
-        <h3>Native 4-dialect translation (4 + 4 Hub)</h3>
-        <p>Call Anthropic <code>/v1/messages</code>, OpenAI <code>/v1/responses</code>, <code>/v1/chat/completions</code>, or Gemini <code>:generateContent</code> against any compatible upstream. Streaming SSE and bidirectional tool calling translate cleanly through one canonical layer.</p>
+        <h3>${bi('四大原生方言互通（4 + 4 规范中间层）', 'Native 4-dialect translation (4 + 4 Hub)')}</h3>
+        <p>${biRaw('用 Anthropic <code>/v1/messages</code>、OpenAI <code>/v1/responses</code>、<code>/v1/chat/completions</code> 或 Gemini <code>:generateContent</code> 随意调用兼容上游，流式 SSE 与双向 Tool Calling 完整互译。', 'Call Anthropic <code>/v1/messages</code>, OpenAI <code>/v1/responses</code>, <code>/v1/chat/completions</code>, or Gemini <code>:generateContent</code> against any compatible upstream. Streaming SSE and bidirectional tool calling translate cleanly through one canonical layer.')}</p>
       </div>
       <div class="card">
-        <h3>Cache affinity &amp; thinking signatures preserved</h3>
-        <p>Norm pins multi-turn conversations via <code>thread-id</code> / <code>session-id</code> and forwards upstream cache keys (<code>X-Interaction-Id</code>, <code>prompt_cache_key</code>) so prefix caching stays warm across long coding sessions.</p>
+        <h3>${bi('保留前缀缓存亲和与思考签名', 'Cache affinity & thinking signatures preserved')}</h3>
+        <p>${biRaw('通过 <code>thread-id</code> / <code>session-id</code> 维持会话亲和，出站补全 <code>X-Interaction-Id</code> 与 <code>prompt_cache_key</code>，让长对话编程会话稳稳钉在同一后端引擎上吃满缓存。', 'Norm pins multi-turn conversations via <code>thread-id</code> / <code>session-id</code> and forwards upstream cache keys (<code>X-Interaction-Id</code>, <code>prompt_cache_key</code>) so prefix caching stays warm across long coding sessions.')}</p>
       </div>
       <div class="card">
-        <h3>Multi-device access with strict key isolation</h3>
-        <p>Your laptop, CI runner, and remote devbox only ever hold a revocable <code>sk-norm-…</code> consumer key (stored as SHA-256). Even if a devbox leaks its token, it cannot read your upstream keys or alter account settings.</p>
+        <h3>${bi('多设备安全复用，管理与消费物理隔离', 'Multi-device access with strict key isolation')}</h3>
+        <p>${biRaw('笔记本、远程开发机和 CI Runner 只拿一把可随时撤销的 <code>sk-norm-…</code>（库内只存 SHA-256）。就算某台机器令牌泄露，也绝无法读出上游密钥或改动账户配置。', 'Your laptop, CI runner, and remote devbox only ever hold a revocable <code>sk-norm-…</code> consumer key (stored as SHA-256). Even if a devbox leaks its token, it cannot read your upstream keys or alter account settings.')}</p>
       </div>
       <div class="card">
-        <h3>Verifiable ZDR + optional self-hosting</h3>
-        <p>Verify the exact Worker code running at <code>norm.ntnl.io</code> with <code>pnpm build &amp;&amp; pnpm attest</code> against <a href="/api/v1/attestation">/api/v1/attestation</a> — or deploy your own private instance to Cloudflare Workers in 5 commands from <a href="${REPO_URL}" target="_blank" rel="noreferrer">GitHub</a>.</p>
+        <h3>${bi('可复现零留存 + 支持随时自部署', 'Verifiable ZDR + optional self-hosting')}</h3>
+        <p>${biRaw(`运行 <code>pnpm build &amp;&amp; pnpm attest</code> 即可与 <a href="/api/v1/attestation">/api/v1/attestation</a> 逐字节核对线上代码；也可以直接从 <a href="${REPO_URL}" target="_blank" rel="noreferrer">GitHub</a> 用 5 条命令部署一份属于自己的 Cloudflare Worker 实例。`, `Verify the exact Worker code running at <code>norm.ntnl.io</code> with <code>pnpm build &amp;&amp; pnpm attest</code> against <a href="/api/v1/attestation">/api/v1/attestation</a> — or deploy your own private instance to Cloudflare Workers in 5 commands from <a href="${REPO_URL}" target="_blank" rel="noreferrer">GitHub</a>.`)}</p>
       </div>
     </div>
   </div>
@@ -296,13 +322,9 @@ curl https://norm.ntnl.io/v1/responses \\
 
 <section class="section">
   <div class="wrap">
-    <h2>FAQ</h2>
+    <h2>${bi('常见问题', 'FAQ')}</h2>
     <div class="faq-list">
-      ${faq
-        .map(
-          (item) => `<details class="faq"><summary>${esc(item.q)}</summary><p>${esc(item.a)}</p></details>`,
-        )
-        .join('\n      ')}
+      ${renderBilingualFaq(faq)}
     </div>
   </div>
 </section>
@@ -324,18 +346,24 @@ curl https://norm.ntnl.io/v1/responses \\
 /** `/use-cases/agent-spend-cap/` Q3 Agent 预算帽落地页 */
 export function renderAgentSpendCapPage(snap: SeoSnapshot): string {
   const cappedSteady = snap.gas.steadyPassthroughNanos + snap.gas.schedule.d1_row_write;
-  const faq = [
+  const faq: BiFaq[] = [
     {
-      q: 'How is a consumer key spend cap enforced?',
-      a: 'Each consumer key can set a cumulative budget_nanos ceiling. Before forwarding to any upstream, Norm checks remaining budget against the safety floor (10,000 nUSD). If exceeded, the request is rejected immediately with HTTP 402 consumer_budget_exceeded, producing 0 D1 writes and 0 upstream calls.',
+      qZh: '消费者钥匙的硬预算帽是怎么拦截超支的？',
+      qEn: 'How is a consumer key spend cap enforced?',
+      aZh: '每把钥匙可设置纯累计预算帽 budget_nanos。转发前入口会先检查剩余额度是否不低于安全阈值（10,000 nUSD），超额直接返回 HTTP 402 consumer_budget_exceeded，产生 0 次 D1 写和 0 次上游请求。',
+      aEn: 'Each consumer key can set a cumulative budget_nanos ceiling. Before forwarding to any upstream, Norm checks remaining budget against the safety floor (10,000 nUSD). If exceeded, the request is rejected immediately with HTTP 402 consumer_budget_exceeded, producing 0 D1 writes and 0 upstream calls.',
     },
     {
-      q: 'Does the spend cap count calls to my own BYOK upstreams?',
-      a: 'Yes. Both Gas and real token value (including self-transferred token value on owned upstreams) accumulate into spent_nanos. Otherwise an agent looping against your own OpenAI or Anthropic key could silently bypass the budget cap.',
+      qZh: '调我自己的 BYOK 上游也会计入预算帽吗？',
+      qEn: 'Does the spend cap count calls to my own BYOK upstreams?',
+      aZh: '会计入。spent_nanos 累计实收的 Gas 加上真实 Token 价值（含自有上游的自转自 Token 价值）——否则一把指向自有 OpenAI / Anthropic Key 的失控 Agent 就能绕过预算帽无限烧钱。',
+      aEn: 'Yes. Both Gas and real token value (including self-transferred token value on owned upstreams) accumulate into spent_nanos. Otherwise an agent looping against your own OpenAI or Anthropic key could silently bypass the budget cap.',
     },
     {
-      q: 'Can an agent inspect its own remaining budget without burning Gas or seeing my account balance?',
-      a: 'Yes. Calling GET /v1/consumer with the sk-norm-… Bearer token returns enabled status, expires_at, budget_nanos, spent_nanos, allowed upstream scopes, and model allowlist — strictly read-only, 0 D1 writes, 0 Gas, and never exposes your main account balance.',
+      qZh: 'Agent 能自己查剩余预算而不烧 Gas、也不暴露我的主账户余额吗？',
+      qEn: 'Can an agent inspect its own remaining budget without burning Gas or seeing my account balance?',
+      aZh: '可以。拿着 sk-norm-… 调用 GET /v1/consumer 会返回停用状态、过期时间、预算帽、已用额、上游范围和允许型号清单——纯读接口，0 次 D1 写、0 Gas、不刷新活跃日，且绝不泄露主账户余额；即使钥匙已停用/超预算也照常返回 200。',
+      aEn: 'Yes. Calling GET /v1/consumer with the sk-norm-… Bearer token returns enabled status, expires_at, budget_nanos, spent_nanos, allowed upstream scopes, and model allowlist — strictly read-only, 0 D1 writes, 0 Gas, and never exposes your main account balance.',
     },
   ];
 
@@ -352,7 +380,7 @@ export function renderAgentSpendCapPage(snap: SeoSnapshot): string {
         '@type': 'TechArticle',
         headline: 'Hard Spend Caps, Model Allowlists & Self-Inspection for Autonomous AI Agents',
         url: `${SITE_URL}/use-cases/agent-spend-cap/`,
-        inLanguage: 'en',
+        inLanguage: ['en', 'zh-CN'],
         author: { '@id': `${SITE_URL}/#organization` },
         publisher: { '@id': `${SITE_URL}/#organization` },
         description:
@@ -363,8 +391,8 @@ export function renderAgentSpendCapPage(snap: SeoSnapshot): string {
         inLanguage: 'en',
         mainEntity: faq.map((item) => ({
           '@type': 'Question',
-          name: item.q,
-          acceptedAnswer: { '@type': 'Answer', text: item.a },
+          name: item.qEn,
+          acceptedAnswer: { '@type': 'Answer', text: item.aEn },
         })),
       },
     ],
@@ -373,60 +401,63 @@ export function renderAgentSpendCapPage(snap: SeoSnapshot): string {
   const bodyHtml = `
 <section class="hero">
   <div class="wrap">
-    <p class="crumbs"><a href="/">Norm</a> / <a href="/use-cases/">Use Cases</a> / Agent Spend Caps</p>
-    <p class="eyebrow mono">USE CASE 02 · CONSUMER KEY POLICIES · FAIL-FAST CIRCUIT BREAKER</p>
-    <h1>Put a hard spend cap on every AI Agent key.</h1>
+    <p class="crumbs"><a href="/">Norm</a> / <a href="/use-cases/">${bi('上手场景', 'Use Cases')}</a> / ${bi('Agent 硬预算帽', 'Agent Spend Caps')}</p>
+    <p class="eyebrow mono">${bi('USE CASE 02 · 下游消费者策略 · 失控熔断保险丝', 'USE CASE 02 · CONSUMER KEY POLICIES · FAIL-FAST CIRCUIT BREAKER')}</p>
+    <h1>${bi('给每一把 AI Agent 钥匙装上硬预算保险丝。', 'Put a hard spend cap on every AI Agent key.')}</h1>
     <p class="lead">
-      Handing an autonomous coding agent or cron worker your root OpenAI / Anthropic key is one infinite retry loop away from a $500 bill. On Norm, issue scoped <code>sk-norm-…</code> keys with hard cumulative budgets, expiry timestamps, model allowlists, and upstream isolation — with zero server ops.
+      ${biRaw(
+        '把主 OpenAI / Anthropic Key 直接交给自主运行的编程 Agent 或定时任务，离一夜烧掉 500 美元只差一个死循环。在 Norm 上，随时签发带硬预算帽、过期时间、型号白名单与上游隔离的 <code>sk-norm-…</code> 受控钥匙，无需自己搭代理后台。',
+        'Handing an autonomous coding agent or cron worker your root OpenAI / Anthropic key is one infinite retry loop away from a $500 bill. On Norm, issue scoped <code>sk-norm-…</code> keys with hard cumulative budgets, expiry timestamps, model allowlists, and upstream isolation — with zero server ops.',
+      )}
     </p>
     <div class="cta-row">
-      <a class="btn btn-primary" href="/?lang=en#/consumers">Create Scoped Key →</a>
-      <a class="btn btn-outline" href="/pricing/">Inspect Dynamic Gas Rules</a>
+      <a class="btn btn-primary" href="/#/consumers">${bi('去签发受控钥匙 →', 'Create Scoped Key →')}</a>
+      <a class="btn btn-outline" href="/pricing/">${bi('查看动态 Gas 计费规则', 'Inspect Dynamic Gas Rules')}</a>
     </div>
   </div>
 </section>
 
 <section class="section">
   <div class="wrap">
-    <h2>Six guardrails per <code>sk-norm-…</code> key</h2>
+    <h2>${biRaw('每把 <code>sk-norm-…</code> 钥匙自带六道守卫', 'Six guardrails per <code>sk-norm-…</code> key')}</h2>
     <div class="table-wrap">
       <table>
         <thead>
           <tr>
-            <th>Policy Field</th>
-            <th>What It Enforces</th>
-            <th>When Triggered</th>
+            <th>${bi('策略字段', 'Policy Field')}</th>
+            <th>${bi('守卫能力', 'What It Enforces')}</th>
+            <th>${bi('触发响应', 'When Triggered')}</th>
           </tr>
         </thead>
         <tbody>
           <tr>
             <td class="mono">budget_nanos</td>
-            <td>Hard cumulative spend ceiling (tracks Gas + real token value across own &amp; market calls)</td>
+            <td>${bi('纯累计硬预算帽（同时累计自有与市场调用的 Gas + 真实 Token 价值）', 'Hard cumulative spend ceiling (tracks Gas + real token value across own & market calls)')}</td>
             <td class="mono">402 consumer_budget_exceeded (0 writes)</td>
           </tr>
           <tr>
             <td class="mono">enabled</td>
-            <td>Instant kill switch to pause a misbehaving agent without revoking or redeploying secrets</td>
+            <td>${bi('一键暂停开关：异常时立即止血，无需吊销或重发环境变量', 'Instant kill switch to pause a misbehaving agent without revoking or redeploying secrets')}</td>
             <td class="mono">403 consumer_disabled</td>
           </tr>
           <tr>
             <td class="mono">expires_at</td>
-            <td>Automatic Unix timestamp expiry for temporary CI jobs, demos, or contractor runs</td>
+            <td>${bi('Unix 时间戳自动过期，适合临时 CI 任务、演示环境或外包协作', 'Automatic Unix timestamp expiry for temporary CI jobs, demos, or contractor runs')}</td>
             <td class="mono">403 consumer_expired</td>
           </tr>
           <tr>
             <td class="mono">models_mode / models</td>
-            <td>Restrict a key to an explicit allowlist (e.g. only <code>gpt-4o-mini</code> or <code>deepseek-chat</code>)</td>
+            <td>${biRaw('显式型号白名单（例如仅允许 <code>gpt-4o-mini</code> 或 <code>deepseek-chat</code>）', 'Restrict a key to an explicit allowlist (e.g. only <code>gpt-4o-mini</code> or <code>deepseek-chat</code>)')}</td>
             <td class="mono">403 model_not_allowed</td>
           </tr>
           <tr>
             <td class="mono">allow_own_providers / allow_market</td>
-            <td>Pin an agent strictly to your own BYOK upstreams, strictly to the public market, or both</td>
+            <td>${bi('严格钉死上游范围：仅走自有 BYOK、仅走公开市场，或两者皆可', 'Pin an agent strictly to your own BYOK upstreams, strictly to the public market, or both')}</td>
             <td class="mono">404 / 403 upstream scope</td>
           </tr>
           <tr>
             <td class="mono">max_rate_bps</td>
-            <td>Per-key ceiling on market price ratio (<code>10000 = 100%</code> official list price)</td>
+            <td>${biRaw('单把钥匙级的公开市场成交倍率上限（<code>10000 = 100%</code> 官价）', 'Per-key ceiling on market price ratio (<code>10000 = 100%</code> official list price)')}</td>
             <td class="mono">409 buy_limit_exceeded</td>
           </tr>
         </tbody>
@@ -437,24 +468,24 @@ export function renderAgentSpendCapPage(snap: SeoSnapshot): string {
 
 <section class="section">
   <div class="wrap">
-    <h2>Zero-Gas agent self-inspection (<code>GET /v1/consumer</code>)</h2>
+    <h2>${biRaw('零 Gas 钥匙自查接口（<code>GET /v1/consumer</code>）', 'Zero-Gas agent self-inspection (<code>GET /v1/consumer</code>)')}</h2>
     <p class="lead">
-      Agents and harnesses can check why a key is blocked or how much budget remains without writing to D1, paying Gas, or ever seeing your main account balance. Even paused, expired, or over-budget keys receive HTTP 200 on this endpoint.
+      ${bi('Agent 或调度器可以随时自查「我还剩多少预算、为什么调不动」，严格 0 次 D1 写、0 Gas、不泄露主账户余额；即使钥匙已经停用、过期或超预算也照常返回 HTTP 200。', 'Agents and harnesses can check why a key is blocked or how much budget remains without writing to D1, paying Gas, or ever seeing your main account balance. Even paused, expired, or over-budget keys receive HTTP 200 on this endpoint.')}
     </p>
     <pre><code>curl https://norm.ntnl.io/v1/consumer \\
   -H "Authorization: Bearer sk-norm-…"</code></pre>
     <div class="metrics">
       <div class="metric">
         <div class="metric-val mono">0 nUSD</div>
-        <div class="metric-lbl">Cost &amp; D1 writes for <code>GET /v1/consumer</code> self-check</div>
+        <div class="metric-lbl">${biRaw('<code>GET /v1/consumer</code> 自查的费用与写库行数', 'Cost &amp; D1 writes for <code>GET /v1/consumer</code> self-check')}</div>
       </div>
       <div class="metric">
         <div class="metric-val mono">+0 nUSD</div>
-        <div class="metric-lbl">Extra Gas on uncapped keys (budget UPDATE skipped completely)</div>
+        <div class="metric-lbl">${bi('未设预算帽的钥匙完全跳过预算 UPDATE，零额外 Gas', 'Extra Gas on uncapped keys (budget UPDATE skipped completely)')}</div>
       </div>
       <div class="metric">
         <div class="metric-val mono">${formatInt(cappedSteady)} nUSD</div>
-        <div class="metric-lbl">Steady passthrough Gas on capped keys (+1,000 nUSD measured D1 row write)</div>
+        <div class="metric-lbl">${bi('设了预算帽的钥匙稳态直通总 Gas（仅多 1 行实测写 +1,000 nUSD）', 'Steady passthrough Gas on capped keys (+1,000 nUSD measured D1 row write)')}</div>
       </div>
     </div>
   </div>
@@ -462,13 +493,9 @@ export function renderAgentSpendCapPage(snap: SeoSnapshot): string {
 
 <section class="section">
   <div class="wrap">
-    <h2>FAQ</h2>
+    <h2>${bi('常见问题', 'FAQ')}</h2>
     <div class="faq-list">
-      ${faq
-        .map(
-          (item) => `<details class="faq"><summary>${esc(item.q)}</summary><p>${esc(item.a)}</p></details>`,
-        )
-        .join('\n      ')}
+      ${renderBilingualFaq(faq)}
     </div>
   </div>
 </section>
@@ -489,18 +516,24 @@ export function renderAgentSpendCapPage(snap: SeoSnapshot): string {
 
 /** `/compare/` Q1 相对锚点横向对比页 */
 export function renderComparePage(snap: SeoSnapshot): string {
-  const faq = [
+  const faq: BiFaq[] = [
     {
-      q: 'Why does Norm charge 0% token markup when other gateways charge 5% or more?',
-      a: `Traditional relays fund standing server fleets and company overhead through token markups or top-up fees. Norm runs on one serverless Cloudflare Worker + D1 with zero idle compute bill and separates execution cost (1.0× Cloudflare cost Gas starting at ${snap.gas.schedule.worker_invocation} nUSD, ${formatInt(snap.gas.steadyPassthroughNanos)} nUSD steady base) from P2P token value (100% direct to sellers).`,
+      qZh: '为什么别家网关要收 5% 甚至更高的抽成，Norm 敢做到 Token 0% 抽成？',
+      qEn: 'Why does Norm charge 0% token markup when other gateways charge 5% or more?',
+      aZh: `传统中转平台必须靠 Token 差价或充值手续费来覆盖常驻服务器集群与运营成本。Norm 运行在单个 Serverless Cloudflare Worker + D1 上，闲置零机器费，并将执行成本（1.0× Cloudflare 列表价 Gas，${snap.gas.schedule.worker_invocation} nUSD 起步，稳态基础 ${formatInt(snap.gas.steadyPassthroughNanos)} nUSD）与 P2P Token 价值（100% 直达卖方）彻底拆分。`,
+      aEn: `Traditional relays fund standing server fleets and company overhead through token markups or top-up fees. Norm runs on one serverless Cloudflare Worker + D1 with zero idle compute bill and separates execution cost (1.0× Cloudflare cost Gas starting at ${snap.gas.schedule.worker_invocation} nUSD, ${formatInt(snap.gas.steadyPassthroughNanos)} nUSD steady base) from P2P token value (100% direct to sellers).`,
     },
     {
-      q: 'When should I NOT use Norm?',
-      a: 'Do not pick Norm if you require fiat invoicing (credit cards / wire transfers / VAT receipts), contractual enterprise SLAs with human account managers, or strict self-custody without any hot signing key (Norm honestly documents WITHDRAW_SIGNER_KEY as an explicit trust exception due to the off-chain micro-billing trilemma). For enterprise VPC compliance, you can self-host Norm on your own Cloudflare account.',
+      qZh: '什么时候我不应该选择 Norm？',
+      qEn: 'When should I NOT use Norm?',
+      aZh: '如果你需要法币对公发票（信用卡 / 银行转账 / 增值税专票）、带人工客户经理的企业 SLA，或者拒绝在任何环节存在热签名密钥（Norm 在文档中明确将 WITHDRAW_SIGNER_KEY 记为链下微计费不可能三角下的显式信任例外），那就不适合直接使用公共实例。若有企业内网合规需求，可以把 Norm 源码直接自部署到你自己的 Cloudflare 账号。',
+      aEn: 'Do not pick Norm if you require fiat invoicing (credit cards / wire transfers / VAT receipts), contractual enterprise SLAs with human account managers, or strict self-custody without any hot signing key (Norm honestly documents WITHDRAW_SIGNER_KEY as an explicit trust exception due to the off-chain micro-billing trilemma). For enterprise VPC compliance, you can self-host Norm on your own Cloudflare account.',
     },
     {
-      q: 'How can I verify that Norm is not secretly logging prompts or inflating prices?',
-      a: 'Clone https://github.com/No-Trade-No-Life/norm, run pnpm install && pnpm build && pnpm attest, and compare source_sha256 and assets_sha256 byte-for-byte with https://norm.ntnl.io/api/v1/attestation. Gas unit prices live in src/gas.ts, official model anchors live in catalog/models.json, and live USDC reserves are auditable at /api/v1/funds/reserve.',
+      qZh: '我怎么验证 Norm 没有暗中记录提示词或虚报价格？',
+      qEn: 'How can I verify that Norm is not secretly logging prompts or inflating prices?',
+      aZh: '克隆 https://github.com/No-Trade-No-Life/norm，本地运行 pnpm install && pnpm build && pnpm attest，把输出的 source_sha256 与 assets_sha256 和 https://norm.ntnl.io/api/v1/attestation 逐字对照即可。Gas 单价写在 src/gas.ts，官方锚价写在 catalog/models.json，全站链上储备实时公开在 /api/v1/funds/reserve。',
+      aEn: 'Clone https://github.com/No-Trade-No-Life/norm, run pnpm install && pnpm build && pnpm attest, and compare source_sha256 and assets_sha256 byte-for-byte with https://norm.ntnl.io/api/v1/attestation. Gas unit prices live in src/gas.ts, official model anchors live in catalog/models.json, and live USDC reserves are auditable at /api/v1/funds/reserve.',
     },
   ];
 
@@ -516,7 +549,7 @@ export function renderComparePage(snap: SeoSnapshot): string {
         '@type': 'WebPage',
         name: 'Norm vs OpenRouter, Opaque AI Resellers & Self-Hosted Gateways (LiteLLM / One-API)',
         url: `${SITE_URL}/compare/`,
-        inLanguage: 'en',
+        inLanguage: ['en', 'zh-CN'],
         description:
           'Structural comparison of Norm against centralized AI aggregators (OpenRouter), opaque API resellers, and self-hosted proxies (LiteLLM, One-API) across markup, infra cost, fund auditability, ZDR, and Agent spend caps.',
       },
@@ -525,8 +558,8 @@ export function renderComparePage(snap: SeoSnapshot): string {
         inLanguage: 'en',
         mainEntity: faq.map((item) => ({
           '@type': 'Question',
-          name: item.q,
-          acceptedAnswer: { '@type': 'Answer', text: item.a },
+          name: item.qEn,
+          acceptedAnswer: { '@type': 'Answer', text: item.aEn },
         })),
       },
     ],
@@ -535,83 +568,86 @@ export function renderComparePage(snap: SeoSnapshot): string {
   const bodyHtml = `
 <section class="hero">
   <div class="wrap">
-    <p class="crumbs"><a href="/">Norm</a> / Compare</p>
-    <p class="eyebrow mono">RELATIVE BENCHMARK · STRUCTURAL TRADE-OFFS · ZERO HYPE</p>
-    <h1>Norm vs. Aggregators, Resellers, and Self-Hosted Gateways.</h1>
+    <p class="crumbs"><a href="/">Norm</a> / ${bi('横向对比', 'Compare')}</p>
+    <p class="eyebrow mono">${bi('相对锚点 · 硬结构取舍 · 不吹嘘', 'RELATIVE BENCHMARK · STRUCTURAL TRADE-OFFS · ZERO HYPE')}</p>
+    <h1>${bi('Norm vs 聚合平台、灰色中转站与自建网关。', 'Norm vs. Aggregators, Resellers, and Self-Hosted Gateways.')}</h1>
     <p class="lead">
-      Every AI API gateway makes a structural trade-off across fee transparency, operational overhead, fund custody, and privacy. Here is how Norm compares against the three alternatives developers reach for — including when you should <em>not</em> pick Norm.
+      ${biRaw(
+        '每一种 AI API 网关都在费率透明、运维负担、资金托管与隐私边界上做了结构性取舍。下面把 Norm 和开发者最常遇到的三种方案放在同一张表里比——同时也坦诚列出<strong>什么时候你不该选 Norm</strong>。',
+        'Every AI API gateway makes a structural trade-off across fee transparency, operational overhead, fund custody, and privacy. Here is how Norm compares against the three alternatives developers reach for — including when you should <em>not</em> pick Norm.',
+      )}
     </p>
     <div class="cta-row">
-      <a class="btn btn-primary" href="/?lang=en#/providers">Try Private Gateway (Free Gas) →</a>
-      <a class="btn btn-outline" href="/?lang=en#/market">Inspect Live P2P Book</a>
-      <a class="btn btn-outline" href="/security/">Read Honest Threat Model</a>
+      <a class="btn btn-primary" href="/#/providers">${bi('先试用私有网关（Gas 垫付）→', 'Try Private Gateway (Free Gas) →')}</a>
+      <a class="btn btn-outline" href="/#/market">${bi('查看实时 P2P 盘口', 'Inspect Live P2P Book')}</a>
+      <a class="btn btn-outline" href="/security/">${bi('阅读坦诚安全边界', 'Read Honest Threat Model')}</a>
     </div>
   </div>
 </section>
 
 <section class="section">
   <div class="wrap">
-    <h2>Side-by-side structural comparison</h2>
+    <h2>${bi('核心结构逐项对比', 'Side-by-side structural comparison')}</h2>
     <div class="table-wrap">
       <table>
         <thead>
           <tr>
-            <th>Dimension</th>
+            <th>${bi('对比维度', 'Dimension')}</th>
             <th>Norm (norm.ntnl.io)</th>
-            <th>Centralized Aggregators<br/>(e.g. OpenRouter)</th>
-            <th>Opaque AI Resellers<br/>(Gray Relays)</th>
-            <th>Self-Hosted Proxies<br/>(LiteLLM / One-API)</th>
+            <th>${biRaw('中心化聚合平台<br/>（如 OpenRouter）', 'Centralized Aggregators<br/>(e.g. OpenRouter)')}</th>
+            <th>${biRaw('灰色中转站<br/>（不透明渠道）', 'Opaque AI Resellers<br/>(Gray Relays)')}</th>
+            <th>${biRaw('自建代理网关<br/>（LiteLLM / One-API）', 'Self-Hosted Proxies<br/>(LiteLLM / One-API)')}</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td><strong>Token markup</strong></td>
-            <td><strong>0%</strong> — 100% of P2P token fees go directly to sellers; public asks capped at ≤100% official list price.</td>
-            <td>Top-up fees + hidden provider spread.</td>
-            <td>Opaque rate multipliers; margin often relies on silent model downgrades.</td>
-            <td>0% (pay official vendor invoices directly).</td>
+            <td><strong>${bi('Token 抽成', 'Token markup')}</strong></td>
+            <td>${biRaw('<strong>0%</strong> — P2P 成交 Token 费 100% 直达卖方；公开挂牌价永不高于官价。', '<strong>0%</strong> — 100% of P2P token fees go directly to sellers; public asks capped at ≤100% official list price.')}</td>
+            <td>${bi('充值手续费 + 隐性渠道差价。', 'Top-up fees + hidden provider spread.')}</td>
+            <td>${bi('黑盒倍率，往往靠暗中换弱模型或降智赚取利润。', 'Opaque rate multipliers; margin often relies on silent model downgrades.')}</td>
+            <td>${bi('0%（直接按各家官方价付给模型厂商）。', '0% (pay official vendor invoices directly).')}</td>
           </tr>
           <tr>
-            <td><strong>Infra &amp; ops overhead</strong></td>
-            <td>Single Cloudflare Worker + D1; <strong>1.0× open cost Gas</strong> (${formatInt(snap.gas.steadyPassthroughNanos)} nUSD steady base; fronted for own BYOK).</td>
-            <td>Managed, paid for by platform cut.</td>
-            <td>Managed, inconsistent uptime &amp; rate limits.</td>
-            <td>Standing VPS/cloud bills + patching, scaling, and DB backups.</td>
+            <td><strong>${bi('执行成本与运维', 'Infra & ops overhead')}</strong></td>
+            <td>${biRaw(`单个 Cloudflare Worker + D1；<strong>1.0× 公开云成本 Gas</strong>（稳态基础 ${formatInt(snap.gas.steadyPassthroughNanos)} nUSD；自有 BYOK 站点垫付）。`, `Single Cloudflare Worker + D1; <strong>1.0× open cost Gas</strong> (${formatInt(snap.gas.steadyPassthroughNanos)} nUSD steady base; fronted for own BYOK).`)}</td>
+            <td>${bi('免运维，成本由平台抽成覆盖。', 'Managed, paid for by platform cut.')}</td>
+            <td>${bi('免运维，但可用性与限流高度不可预测。', 'Managed, inconsistent uptime & rate limits.')}</td>
+            <td>${bi('常驻 VPS / 云主机账单 + 峰值扩容、打补丁与数据库备份时间。', 'Standing VPS/cloud bills + patching, scaling, and DB backups.')}</td>
           </tr>
           <tr>
-            <td><strong>Funds &amp; withdrawal</strong></td>
-            <td>Immutable Base USDC <code>NormVault</code> + <a href="/api/v1/funds/reserve">live reserve audit</a> + perpetual EIP-712 withdrawal vouchers.</td>
-            <td>Custodial prepaid credits; typically non-refundable.</td>
-            <td>High rug-pull risk; zero verifiable reserve.</td>
-            <td>Prepaid balances fragmented across vendor accounts.</td>
+            <td><strong>${bi('资金托管与提现', 'Funds & withdrawal')}</strong></td>
+            <td>${biRaw('不可升级 Base USDC <code>NormVault</code> + <a href="/api/v1/funds/reserve">实时公开验资</a> + 永久 EIP-712 自领支票。', 'Immutable Base USDC <code>NormVault</code> + <a href="/api/v1/funds/reserve">live reserve audit</a> + perpetual EIP-712 withdrawal vouchers.')}</td>
+            <td>${bi('平台托管预付余额，通常不可原路退回。', 'Custodial prepaid credits; typically non-refundable.')}</td>
+            <td>${bi('随时跑路归零，无任何可核验储备。', 'High rug-pull risk; zero verifiable reserve.')}</td>
+            <td>${bi('预付余额分散沉淀在各家厂商账户里。', 'Prepaid balances fragmented across vendor accounts.')}</td>
           </tr>
           <tr>
-            <td><strong>Model integrity &amp; price cap</strong></td>
-            <td>Exact hostname whitelist + per-model <code>BUY LIMIT</code> (<code>409</code> fast reject) + pinned <code>base_url</code>.</td>
-            <td>Relies on platform curation &amp; reputation.</td>
-            <td>High risk of silent prompt/model substitution.</td>
-            <td>Full control over your own endpoints only.</td>
+            <td><strong>${bi('防掺假与控价', 'Model integrity & price cap')}</strong></td>
+            <td>${biRaw('精确主机白名单 + 逐型号 <code>BUY LIMIT</code>（超价 <code>409</code> 拒单）+ <code>base_url</code> 钉死入库。', 'Exact hostname whitelist + per-model <code>BUY LIMIT</code> (<code>409</code> fast reject) + pinned <code>base_url</code>.')}</td>
+            <td>${bi('依赖平台人工筛选与品牌信誉。', 'Relies on platform curation & reputation.')}</td>
+            <td>${bi('极高风险遭遇提示词篡改或偷换廉价模型。', 'High risk of silent prompt/model substitution.')}</td>
+            <td>${bi('完全自控（但只能调度你自己的 Key）。', 'Full control over your own endpoints only.')}</td>
           </tr>
           <tr>
-            <td><strong>Privacy &amp; code proof</strong></td>
-            <td>Zero data retention (ZDR) + open source + byte-for-byte <a href="/api/v1/attestation">/api/v1/attestation</a>.</td>
-            <td>Closed-source servers; trust privacy policy text.</td>
-            <td>Plaintext relay; risk of log harvesting or resale.</td>
-            <td>Fully inside your own infrastructure.</td>
+            <td><strong>${bi('隐私与代码自证', 'Privacy & code proof')}</strong></td>
+            <td>${biRaw('零留存（ZDR）+ 开源 + <a href="/api/v1/attestation">/api/v1/attestation</a> 逐字节复算。', 'Zero data retention (ZDR) + open source + byte-for-byte <a href="/api/v1/attestation">/api/v1/attestation</a>.')}</td>
+            <td>${bi('闭源服务端，依靠隐私政策文本承诺。', 'Closed-source servers; trust privacy policy text.')}</td>
+            <td>${bi('明文经手，存在日志收集与倒卖风险。', 'Plaintext relay; risk of log harvesting or resale.')}</td>
+            <td>${bi('完全留在你自己的基础设施内部。', 'Fully inside your own infrastructure.')}</td>
           </tr>
           <tr>
-            <td><strong>Personal subscriptions &amp; Agent caps</strong></td>
-            <td>Native GitHub Copilot / ChatGPT OAuth hosting + per-key <code>budget_nanos</code> hard spend caps &amp; allowlists.</td>
-            <td>Basic key limits; cannot host personal subscriptions.</td>
-            <td>Shared relay keys with coarse quotas.</td>
-            <td>Requires custom OAuth plumbing &amp; quota plugins.</td>
+            <td><strong>${bi('个人订阅与 Agent 控费', 'Personal subscriptions & Agent caps')}</strong></td>
+            <td>${biRaw('原生支持 GitHub Copilot / ChatGPT OAuth 托管 + 钥匙级 <code>budget_nanos</code> 硬预算帽与白名单。', 'Native GitHub Copilot / ChatGPT OAuth hosting + per-key <code>budget_nanos</code> hard spend caps &amp; allowlists.')}</td>
+            <td>${bi('支持基础 Key 限额，不支持托管个人订阅。', 'Basic key limits; cannot host personal subscriptions.')}</td>
+            <td>${bi('通常是共享中转 Key 加粗粒度配额。', 'Shared relay keys with coarse quotas.')}</td>
+            <td>${bi('需自行拼装 OAuth 续期与配额插件。', 'Requires custom OAuth plumbing & quota plugins.')}</td>
           </tr>
           <tr>
-            <td><strong>Admin privileges</strong></td>
-            <td><strong>No admins, no ops panel, no vouchers</strong> — all accounts obey the same ledger rules.</td>
-            <td>Full operator custody &amp; discretionary account bans.</td>
-            <td>Arbitrary operator control.</td>
-            <td>You are the admin.</td>
+            <td><strong>${bi('特权与管理员', 'Admin privileges')}</strong></td>
+            <td>${biRaw('<strong>无管理员、无运营后台、无抵扣券</strong> — 全站账号遵守同一套账本守恒。', '<strong>No admins, no ops panel, no vouchers</strong> — all accounts obey the same ledger rules.')}</td>
+            <td>${bi('平台全权托管并拥有裁量封号权。', 'Full operator custody & discretionary account bans.')}</td>
+            <td>${bi('站长拥有任意控制权。', 'Arbitrary operator control.')}</td>
+            <td>${bi('你自己就是管理员。', 'You are the admin.')}</td>
           </tr>
         </tbody>
       </table>
@@ -621,19 +657,19 @@ export function renderComparePage(snap: SeoSnapshot): string {
 
 <section class="section">
   <div class="wrap">
-    <h2>Honest boundaries: when you should NOT pick Norm</h2>
+    <h2>${bi('坦诚边界：什么时候你不该选 Norm', 'Honest boundaries: when you should NOT pick Norm')}</h2>
     <div class="grid-3">
       <div class="card card-muted">
-        <h3>You need fiat invoices &amp; net-30 billing</h3>
-        <p>Norm settles P2P market calls in native USDC on Base / Arbitrum / OP / Polygon and has no billing department or VAT invoice desk. If corporate procurement requires credit card invoices, use a vendor directly or an enterprise aggregator.</p>
+        <h3>${bi('需要法币对公发票与账期结算', 'You need fiat invoices & net-30 billing')}</h3>
+        <p>${bi('Norm 的公开市场只通过 Base / Arbitrum / OP / Polygon 原生 USDC 结算，没有法币收单或开票部门。若公司采购流程必须走信用卡发票，请直接对接官方厂商或企业级聚合商。', 'Norm settles P2P market calls in native USDC on Base / Arbitrum / OP / Polygon and has no billing department or VAT invoice desk. If corporate procurement requires credit card invoices, use a vendor directly or an enterprise aggregator.')}</p>
       </div>
       <div class="card card-muted">
-        <h3>You need an enterprise SLA &amp; SOC-2 BAA</h3>
-        <p>Norm is a lean, single-Worker open protocol with no human support desk. If you require private VPC peering or legal BAAs, self-host the Norm codebase on your own Cloudflare account instead of using the shared instance.</p>
+        <h3>${bi('需要企业 SLA 与 SOC-2 / BAA 协议', 'You need an enterprise SLA & SOC-2 BAA')}</h3>
+        <p>${bi('Norm 是极简的单 Worker 开源协议，不设人工客服团队。如果你需要专有 VPC 或法律合规 BAA，请将 Norm 源码自部署到你自己的 Cloudflare 账号，而不是使用公共共享实例。', 'Norm is a lean, single-Worker open protocol with no human support desk. If you require private VPC peering or legal BAAs, self-host the Norm codebase on your own Cloudflare account instead of using the shared instance.')}</p>
       </div>
       <div class="card card-muted">
-        <h3>You refuse any hot signing key for large treasuries</h3>
-        <p>As documented in <a href="/security/">Security &amp; Vault</a>, off-chain micro-billing + Bearer UX + pure self-custody form an impossible triangle. <code>WITHDRAW_SIGNER_KEY</code> is an explicit trust exception; keep only working API balances in the vault.</p>
+        <h3>${bi('拒绝任何热签名密钥的大额资金托管', 'You refuse any hot signing key for large treasuries')}</h3>
+        <p>${biRaw('正如 <a href="/security/">安全与金库规格</a> 坦诚说明的，链下微计费 + 无感 Bearer + 纯去托管构成不可能三角，<code>WITHDRAW_SIGNER_KEY</code> 是显式信任例外；请只在金库中保留按需使用的 API 周转余额。', 'As documented in <a href="/security/">Security &amp; Vault</a>, off-chain micro-billing + Bearer UX + pure self-custody form an impossible triangle. <code>WITHDRAW_SIGNER_KEY</code> is an explicit trust exception; keep only working API balances in the vault.')}</p>
       </div>
     </div>
   </div>
@@ -641,13 +677,9 @@ export function renderComparePage(snap: SeoSnapshot): string {
 
 <section class="section">
   <div class="wrap">
-    <h2>FAQ</h2>
+    <h2>${bi('常见问题', 'FAQ')}</h2>
     <div class="faq-list">
-      ${faq
-        .map(
-          (item) => `<details class="faq"><summary>${esc(item.q)}</summary><p>${esc(item.a)}</p></details>`,
-        )
-        .join('\n      ')}
+      ${renderBilingualFaq(faq)}
     </div>
   </div>
 </section>
