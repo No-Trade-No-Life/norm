@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { PROTOCOLS, protocolFor } from '../src/protocols';
-import { withPromptCacheKey } from '../src/sessions';
+import { sessionIdFor, withPromptCacheKey } from '../src/sessions';
 
 /**
  * 池化上游（GitHub Copilot）靠请求体里一个稳定的字符串把同一段对话钉在同一台后端引擎上。
@@ -35,5 +35,34 @@ describe('prompt_cache_key 亲和键', () => {
     expect(withPromptCacheKey('not json', 'ses_a')).toBe('not json');
     expect(withPromptCacheKey('[1,2]', 'ses_a')).toBe('[1,2]');
     expect(withPromptCacheKey('null', 'ses_a')).toBe('null');
+  });
+});
+
+/**
+ * Responses 方言的 `input` 是整段对话的条目流：每轮都会在尾部追加。会话种子只能取
+ * **第一条用户消息**——取全量等于让会话 id 每轮都变，亲和键一次也命不中（线上实测：
+ * 加上键之后线程仍在 99% 与 2% 之间按 50/50 跳）。
+ */
+describe('Responses 方言的会话种子只认第一轮', () => {
+  const first = { type: 'message', role: 'user', content: [{ type: 'input_text', text: '开题：评估 Norm 赞助者身份' }] };
+  const later = { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '好，我先看账本。' }] };
+  const again = { type: 'message', role: 'user', content: [{ type: 'input_text', text: '继续' }] };
+  const seedOf = (input: unknown[]) =>
+    sessionIdFor({
+      address: '7Xq2cJmVbYyfzJ4yTn5wXoPVcUJ1kKZ9dGm4bQ3rS6hL',
+      headers: { get: () => null },
+      affinity: null,
+      body: { input },
+      model: 'gemini-4-neon',
+    });
+
+  it('同一段对话追加新条目后仍是同一个会话', () => {
+    expect(seedOf([first])).toBe(seedOf([first, later]));
+    expect(seedOf([first, later])).toBe(seedOf([first, later, again]));
+  });
+
+  it('换了第一轮就是另一个会话', () => {
+    const other = { ...first, content: [{ type: 'input_text', text: '另一条线程的开题' }] };
+    expect(seedOf([first])).not.toBe(seedOf([other, later]));
   });
 });

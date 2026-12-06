@@ -73,7 +73,12 @@ describe('sessionIdFor', () => {
 
   it('Responses 的 input 形状同样能派生出稳定的值', () => {
     const body = { input: [{ role: 'user', content: [{ type: 'input_text', text: '你好' }] }] };
-    expect(sessionIdFor({ ...base, body })).toMatch(/^ses_[0-9a-f]{64}$/);
-    expect(sessionIdFor({ ...base, body })).not.toBe(sessionIdFor(base));
+    const id = sessionIdFor({ ...base, body });
+    expect(id).toMatch(/^ses_[0-9a-f]{64}$/);
+    // 同一段对话换个方言说，种子应当一样：否则同一个会话会因为调用方换了入口而被拆成两个。
+    expect(id).toBe(sessionIdFor(base));
+    // 换了第一轮就是另一段对话。
+    const other = { input: [{ role: 'user', content: [{ type: 'input_text', text: '换一句' }] }] };
+    expect(sessionIdFor({ ...base, body: other })).not.toBe(id);
   });
 });

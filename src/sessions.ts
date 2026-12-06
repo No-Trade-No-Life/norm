@@ -60,7 +60,14 @@ function firstTurnText(body: Record<string, unknown>): string {
   const userTurn = messages.find((message) => recordOf(message).role === 'user') ?? messages[0];
   if (userTurn !== undefined) return textOf(recordOf(userTurn).content);
   if (typeof body.input === 'string') return body.input;
-  if (Array.isArray(body.input)) return textOf(body.input.map((item) => recordOf(item).content));
+  if (Array.isArray(body.input)) {
+    // Responses 的 `input` 是**整段对话的条目流**，每轮都在尾部追加。这里只能取第一条
+    // 用户消息：取全量等于把这一轮的追加也算进种子，会话 id 每轮都变，缓存亲和键于是
+    // 一次也命不中（实测：加了 `prompt_cache_key` 之后，线程仍在 99% 与 2% 之间按
+    // 50/50 跳，因为每轮发的都是一个「新会话」）。
+    const firstUser = body.input.find((item) => recordOf(item).role === 'user') ?? body.input[0];
+    return firstUser === undefined ? '' : textOf(recordOf(firstUser).content);
+  }
   return '';
 }
 
