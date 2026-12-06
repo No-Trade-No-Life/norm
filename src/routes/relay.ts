@@ -273,8 +273,9 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
 
     // 闸门 B（发往上游前预算检查）：如果写亲和或高成本路径后余额已不够覆盖本次执行与结算，
     // 在首次尝试阶段直接 402 中止——省掉 consumer_touch、上游 fetch 与 settle 写库。
-    // 调用他人/公共池上游时预留 1 行跨用户转账写库 Gas（失败时不会实际发生）。
-    const pendingTransfer = choice.via === 'pool' ? GAS_TOKEN_TRANSFER_NANOS : 0;
+    // 调用他人上游（公共池或 P2P 公开上架）时预留 1 行跨用户转账写库 Gas（失败时不会实际发生）。
+    // `via === 'owned'` 是自转自（Token 价值在自己名下打转），其余两种都会真的转账。
+    const pendingTransfer = choice.via !== 'owned' ? GAS_TOKEN_TRANSFER_NANOS : 0;
     const gateBNeeded = attemptCpu + pendingTouch + pendingTransfer + GAS_SETTLE_NANOS;
     if (attempt === 0 && !gas.canAfford(gateBNeeded)) {
       fail(
