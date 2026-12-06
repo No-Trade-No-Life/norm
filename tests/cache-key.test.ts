@@ -14,6 +14,12 @@ describe('prompt_cache_key 亲和键', () => {
     expect(PROTOCOLS.filter((protocol) => protocolFor(protocol).prompt_cache_key === true)).toEqual(['github-copilot']);
   });
 
+  it('只有 github-copilot 用请求头亲和键，头名是 CAPI 认的 X-Interaction-Id', () => {
+    const declared = PROTOCOLS.filter((protocol) => protocolFor(protocol).prompt_cache_header !== undefined);
+    expect(declared).toEqual(['github-copilot']);
+    expect(protocolFor('github-copilot').prompt_cache_header).toBe('X-Interaction-Id');
+  });
+
   it('补在请求体上，原有字段一个不动', () => {
     const out = JSON.parse(withPromptCacheKey(JSON.stringify({ model: 'gemini-4-neon', stream: true }), 'ses_abc'));
     expect(out).toEqual({ model: 'gemini-4-neon', stream: true, prompt_cache_key: 'ses_abc' });

@@ -230,6 +230,14 @@ export type ProtocolProfile = {
    */
   prompt_cache_key?: true;
   /**
+   * 上游把亲和键读在**请求头**里时，写它的头名（GitHub Copilot 的 `X-Interaction-Id`）。
+   * 值与会话头、`prompt_cache_key` 同源——都是 `sessions.ts` 派生的会话 id。
+   *
+   * 为什么单列一个字段：Copilot 的 CAPI 明确按 `X-Interaction-Id` 分缓存域（CAPI 的
+   * 提示词缓存键），而它收下 `prompt_cache_key` 却不用。两者可以同时声明。
+   */
+  prompt_cache_header?: string;
+  /**
    * 这条上游吃 `service_tier` 却不回显档位（`naive` 的 `ultrafast` 贵 10 倍）：声明在这里，
    * 转发层发出去之前把那个字段删掉。收下它等于让调用方一句话就把这条上游的成本乘十，
    * 而账本还按标准价收——不认识的档位不该被当成默认档位发出去。
@@ -255,6 +263,7 @@ export type ResolvedProtocol = {
   store_false?: true;
   drop_service_tier?: true;
   prompt_cache_key?: true;
+  prompt_cache_header?: string;
   audio?: AudioDialect;
   image?: ImageDialect;
   search?: SearchDialect;
@@ -428,6 +437,7 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
     headers: copilotHeaders,
     copilot: true,
     prompt_cache_key: true,
+    prompt_cache_header: 'X-Interaction-Id',
     oauth_flow: 'device',
   },
 };
@@ -451,6 +461,7 @@ function resolveProtocol(protocol: Protocol): ResolvedProtocol {
     ...(profile.stream_only === undefined ? {} : { stream_only: profile.stream_only }),
     ...(profile.store_false === undefined ? {} : { store_false: profile.store_false }),
     ...(profile.prompt_cache_key === undefined ? {} : { prompt_cache_key: profile.prompt_cache_key }),
+    ...(profile.prompt_cache_header === undefined ? {} : { prompt_cache_header: profile.prompt_cache_header }),
     ...(profile.drop_service_tier === undefined ? {} : { drop_service_tier: profile.drop_service_tier }),
     ...(profile.audio === undefined ? {} : { audio: profile.audio }),
     ...(profile.image === undefined ? {} : { image: profile.image }),
