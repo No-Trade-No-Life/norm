@@ -1046,8 +1046,8 @@ export const COPY = {
   },
   'ab.fee_title': { zh: '计费', en: 'Billing' },
   'ab.fee_body': {
-    zh: 'Gas 费与 Token 费分开结算：Gas 费由 Norm 收取，从 300 纳美元起步按实际资源付费点动态累加（自有上游稳态直通非流式基础 3,391 纳美元，含 250 纳 AE 分析抄送，另按出站体积 +663 纳/KB；正式模式余额低于 10,000 纳美元提前拒单），成功失败都收；Token 费是用户间的价值转移——调用自己的上游只付 Gas 费（Token 账单直接付给上游厂商，Norm 不收 Token 费）；调用公共池（他人上游）时，Token 费直接转入该上游提供者的账户，失败时免收 Token 费。',
-    en: 'Gas and token fees are billed separately. Gas is paid to Norm, metered dynamically from 300 nano-USD along actual execution steps (3,391 nano-USD base for own-upstream non-stream passthrough, including 250 nano-USD AE analytics sync, plus 663 nano-USD/KB of output volume; production pre-rejects below 10,000 nano-USD) and charged whether a call succeeds or fails. Token fees are a value transfer between users: calling your own upstream only costs Gas (you pay your vendor directly), while calling a public-pool upstream transfers the token fee directly to that provider owner’s account (waived on failure).',
+    zh: 'Gas 费与 Token 费分开结算：Gas 费由 Norm 收取，从 300 纳美元起步按实际资源付费点动态累加（自有上游稳态直通非流式基础 3,141 纳美元，含 250 纳 AE 分析抄送，另按出站体积 +462 纳/KB；正式模式余额低于 10,000 纳美元提前拒单），成功失败都收；Token 费是用户间的价值转移——调用自己的上游只付 Gas 费（Token 账单直接付给上游厂商，Norm 不收 Token 费）；调用公共池（他人上游）时，Token 费直接转入该上游提供者的账户，失败时免收 Token 费。',
+    en: 'Gas and token fees are billed separately. Gas is paid to Norm, metered dynamically from 300 nano-USD along actual execution steps (3,141 nano-USD base for own-upstream non-stream passthrough, including 250 nano-USD AE analytics sync, plus 462 nano-USD/KB of output volume; production pre-rejects below 10,000 nano-USD) and charged whether a call succeeds or fails. Token fees are a value transfer between users: calling your own upstream only costs Gas (you pay your vendor directly), while calling a public-pool upstream transfers the token fee directly to that provider owner’s account (waived on failure).',
   },
 
   'common.loading': { zh: '加载中…', en: 'Loading…' },
@@ -1176,8 +1176,8 @@ export const COPY = {
   'ld.fee_unit': { zh: '纳美元 / 次', en: 'nano-USD / call' },
   'ld.fee_base': { zh: 'Worker 调用起步', en: 'Worker invocation floor' },
   'ld.fee_steady': {
-    zh: '稳态直通基础（300 调用 + 10 日志 + 5 读 + 826 基础 CPU + 2,000 结算写 + 250 分析）',
-    en: 'steady passthrough base (300 invoke + 10 log + 5 read + 826 base CPU + 2,000 settle writes + 250 AE)',
+    zh: '稳态直通基础（300 调用 + 10 日志 + 5 读 + 576 基础 CPU + 2,000 结算写 + 250 分析）',
+    en: 'steady passthrough base (300 invoke + 10 log + 5 read + 576 base CPU + 2,000 settle writes + 250 AE)',
   },
   'ld.fee_output_cpu': { zh: '出站体积 CPU（按输出 token × 4B 折算）', en: 'output volume CPU (output tokens × 4B)' },
   'ld.fee_stream': { zh: '流式拆帧与用量嗅探', en: 'streaming frame parsing' },
