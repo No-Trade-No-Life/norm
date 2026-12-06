@@ -32,6 +32,17 @@ import type {
   TrustedHost,
   WithdrawalMode,
   WithdrawalRecord,
+  AnalyticsWindow,
+  BreakdownDimension,
+  EarningsAnalyticsResponse,
+  PublicAnalyticsWindow,
+  PublicHostsAnalyticsResponse,
+  PublicMarketAnalyticsResponse,
+  PublicModelAnalyticsResponse,
+  UsageBreakdownResponse,
+  UsageEfficiencyResponse,
+  UsageSeriesResponse,
+  UsageStabilityResponse,
 } from './types';
 
 /** 登录：签名走通一次即开户。没有 body，签的是空字节串的 sha256。 */
@@ -747,6 +758,111 @@ export function useApplyProviderModels() {
         body: JSON.stringify({ models }),
       }),
     onSuccess: (_data, variables) => invalidateModels(queryClient, variables.id),
+  });
+}
+
+
+/* ── Analytics Engine 只读查询（全部支持 enabled 懒加载） ───────────────────── */
+
+export function useAnalyticsUsageSeries(
+  enabled: boolean,
+  window: AnalyticsWindow,
+  filter?: { model?: string; consumerId?: string; providerId?: string },
+) {
+  const qs = new URLSearchParams({ window });
+  if (filter?.model) qs.set('model', filter.model);
+  if (filter?.consumerId) qs.set('consumer_id', filter.consumerId);
+  if (filter?.providerId) qs.set('provider_id', filter.providerId);
+  return useQuery({
+    queryKey: ['analytics-usage-series', window, filter?.model ?? '', filter?.consumerId ?? '', filter?.providerId ?? ''],
+    enabled,
+    staleTime: 60_000,
+    queryFn: ({ signal }) =>
+      requestJson<UsageSeriesResponse>({ path: `/api/v1/analytics/usage/series?${qs.toString()}`, signal }),
+  });
+}
+
+export function useAnalyticsUsageBreakdown(
+  enabled: boolean,
+  window: AnalyticsWindow,
+  by: BreakdownDimension,
+) {
+  return useQuery({
+    queryKey: ['analytics-usage-breakdown', window, by],
+    enabled,
+    staleTime: 60_000,
+    queryFn: ({ signal }) =>
+      requestJson<UsageBreakdownResponse>({
+        path: `/api/v1/analytics/usage/breakdown?window=${window}&by=${by}`,
+        signal,
+      }),
+  });
+}
+
+export function useAnalyticsUsageStability(enabled: boolean, window: AnalyticsWindow) {
+  return useQuery({
+    queryKey: ['analytics-usage-stability', window],
+    enabled,
+    staleTime: 60_000,
+    queryFn: ({ signal }) =>
+      requestJson<UsageStabilityResponse>({ path: `/api/v1/analytics/usage/stability?window=${window}`, signal }),
+  });
+}
+
+export function useAnalyticsUsageEfficiency(enabled: boolean, window: AnalyticsWindow) {
+  return useQuery({
+    queryKey: ['analytics-usage-efficiency', window],
+    enabled,
+    staleTime: 60_000,
+    queryFn: ({ signal }) =>
+      requestJson<UsageEfficiencyResponse>({ path: `/api/v1/analytics/usage/efficiency?window=${window}`, signal }),
+  });
+}
+
+export function useAnalyticsEarnings(enabled: boolean, window: AnalyticsWindow) {
+  return useQuery({
+    queryKey: ['analytics-earnings', window],
+    enabled,
+    staleTime: 60_000,
+    queryFn: ({ signal }) =>
+      requestJson<EarningsAnalyticsResponse>({ path: `/api/v1/analytics/earnings?window=${window}`, signal }),
+  });
+}
+
+export function usePublicHostsAnalytics(enabled: boolean, window: PublicAnalyticsWindow) {
+  return useQuery({
+    queryKey: ['analytics-public-hosts', window],
+    enabled,
+    staleTime: 180_000,
+    queryFn: ({ signal }) =>
+      publicJson<PublicHostsAnalyticsResponse>(`/api/v1/analytics/public/hosts?window=${window}`, signal),
+  });
+}
+
+export function usePublicMarketAnalytics(enabled: boolean, window: PublicAnalyticsWindow) {
+  return useQuery({
+    queryKey: ['analytics-public-market', window],
+    enabled,
+    staleTime: 180_000,
+    queryFn: ({ signal }) =>
+      publicJson<PublicMarketAnalyticsResponse>(`/api/v1/analytics/public/market?window=${window}`, signal),
+  });
+}
+
+export function usePublicModelAnalytics(
+  enabled: boolean,
+  model: string | null,
+  window: PublicAnalyticsWindow,
+) {
+  return useQuery({
+    queryKey: ['analytics-public-model', model ?? '', window],
+    enabled: enabled && Boolean(model),
+    staleTime: 180_000,
+    queryFn: ({ signal }) =>
+      publicJson<PublicModelAnalyticsResponse>(
+        `/api/v1/analytics/public/model?model=${encodeURIComponent(model ?? '')}&window=${window}`,
+        signal,
+      ),
   });
 }
 

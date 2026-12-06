@@ -1,5 +1,9 @@
 import {
+  ActivityIcon,
   ArrowDownUpIcon,
+  BarChart3Icon,
+  ChevronDownIcon,
+  ChevronUpIcon,
   CheckIcon,
   FlameIcon,
   PlusIcon,
@@ -10,10 +14,14 @@ import {
   Trash2Icon,
   XIcon,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 
+import { ChartSuspenseFallback } from '../components/analytics/chart-primitives';
 import { Empty, ErrorNote, PageHeader, Section, SkeletonRows } from '../components/page';
+
+const MarketPulsePanel = lazy(() => import('../components/analytics/market-pulse'));
+const ModelHostSlaPanel = lazy(() => import('../components/analytics/model-host-sla'));
 import { VendorLogo } from '../components/vendor-logo';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -76,6 +84,7 @@ export function MarketPage() {
   const [tab, setTab] = useState<MarketTab>('all');
   const [sortBy, setSortBy] = useState<MarketSortKey>('discount');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [pulseOpen, setPulseOpen] = useState(false);
 
   const board = useMemo(() => buildMarketBoard(catalog.data), [catalog.data]);
   const facets = useMemo(() => catalogFacets(board.rows.map((row) => row.model)), [board.rows]);
@@ -128,6 +137,10 @@ export function MarketPage() {
         description={t('mk.desc')}
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <Button variant={pulseOpen ? 'default' : 'outline'} size="sm" onClick={() => setPulseOpen((p) => !p)}>
+              <BarChart3Icon />
+              {pulseOpen ? t('an.mk_pulse_close') : t('an.mk_pulse_open')}
+            </Button>
             <Button variant="outline" size="sm" render={<Link to="/providers" />}>
               <PlusIcon />
               {t('mk.action_sell')}
@@ -196,6 +209,12 @@ export function MarketPage() {
           borderClass="col-span-2 border-t sm:col-span-2 lg:col-span-1 lg:border-t-0 lg:border-l"
         />
       </dl>
+
+      {pulseOpen ? (
+        <Suspense fallback={<ChartSuspenseFallback />}>
+          <MarketPulsePanel onSelectModel={(id) => setSelectedId(id)} />
+        </Suspense>
+      ) : null}
 
       {catalog.isError ? <ErrorNote title={t('md.load_failed')} message={(catalog.error as Error).message} /> : null}
 
@@ -549,6 +568,7 @@ function OrderBookPanel({ row, lang }: { row: MarketTickerRow | null; lang: Lang
   const [limitInput, setLimitInput] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [showHostSla, setShowHostSla] = useState(false);
 
   useEffect(() => {
     setFormError(null);
@@ -820,6 +840,25 @@ function OrderBookPanel({ row, lang }: { row: MarketTickerRow | null; lang: Lang
             ))}
           </ul>
         )}
+      </Section>
+
+      {/* 卡片 3：同模型跨主机实测速度与成功率（默认折叠，展开后按模型懒加载） */}
+      <Section bodyClassName="flex flex-col gap-3 p-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex items-center gap-1.5 text-xs font-medium">
+            <ActivityIcon className="size-3.5 text-muted-foreground" />
+            {t('an.mk_model_sla_open')}
+          </span>
+          <Button size="xs" variant="outline" onClick={() => setShowHostSla((prev) => !prev)}>
+            {showHostSla ? <ChevronUpIcon className="size-3.5" /> : <ChevronDownIcon className="size-3.5" />}
+            {showHostSla ? t('an.mk_model_sla_close') : t('an.mk_model_sla_open')}
+          </Button>
+        </div>
+        {showHostSla ? (
+          <Suspense fallback={<ChartSuspenseFallback />}>
+            <ModelHostSlaPanel model={row.model.id} />
+          </Suspense>
+        ) : null}
       </Section>
     </div>
   );
