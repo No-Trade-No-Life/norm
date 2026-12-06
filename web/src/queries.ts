@@ -10,6 +10,7 @@ import type {
   BuyLimit,
   PublicMarket,
   Consumer,
+  ConsumerPatch,
   ConsumerUsage,
   EarningRow,
   LedgerRow,
@@ -216,11 +217,23 @@ export function useRotateConsumer() {
   });
 }
 
-export function useRenameConsumer() {
+/**
+ * 改一把钥匙的策略：`PATCH` 只传要改的字段，其余由服务端原样保留。
+ *
+ * 预算的加减（`budget_delta_nanos`）也走这里，而不是「读当前值 → 加 → 写回」：那两步之间
+ * 另一次加减会丢掉，而服务端那一条是原子的。改名同样在这里——`name` 只是众多可改字段之一，
+ * 单独开一个「改名」接口只会让策略的写入面分成两套。
+ */
+export function useUpdateConsumer() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, name }: { id: string; name: string }) =>
-      requestJson<{ id: string; name: string }>({ path: `/api/v1/consumers/${id}/name`, method: 'POST', body: JSON.stringify({ name }) }),
+    mutationFn: ({ id, patch }: { id: string; patch: ConsumerPatch }) =>
+      requestJson<Consumer>({
+        path: `/api/v1/consumers/${id}`,
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      }),
+    // 服务端回的整条策略就是新的真相：列表一起刷新，弹窗里的「已用 / 上限」跟着动。
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['consumers'] }),
   });
 }
