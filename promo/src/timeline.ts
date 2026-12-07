@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 
-export type Lang = 'zh' | 'en';
+import rawTimeline from './data/timeline.json';
 
-export const DURATION = 65.0;
+export type Lang = 'zh' | 'en';
 
 export interface ActDef {
   readonly id: string;
@@ -12,16 +12,37 @@ export interface ActDef {
   readonly label: Record<Lang, string>;
 }
 
-export const ACTS: readonly ActDef[] = [
-  { id: 'blackbox', index: '01', start: 0.0, end: 8.0, label: { zh: '破局 · 黑盒', en: 'The Black Box' } },
-  { id: 'reveal', index: '02', start: 8.0, end: 16.0, label: { zh: '环 · 认识 Norm', en: 'Enter Norm' } },
-  { id: 'identity', index: '03', start: 16.0, end: 24.5, label: { zh: '双轨 · 身份隔离', en: 'Identity Isolation' } },
-  { id: 'dialects', index: '04', start: 24.5, end: 34.0, label: { zh: '互通 · 四方言桥', en: '4 + 4 Dialect Hub' } },
-  { id: 'market', index: '05', start: 34.0, end: 43.0, label: { zh: '市场 · 双边撮合', en: 'The Open Market' } },
-  { id: 'zdr', index: '06', start: 43.0, end: 50.5, label: { zh: '零留存 · 密文', en: 'Zero Data Retention' } },
-  { id: 'attest', index: '07', start: 50.5, end: 58.5, label: { zh: '守恒 · 可信构建', en: 'Economics & Attestation' } },
-  { id: 'finale', index: '08', start: 58.5, end: 65.0, label: { zh: '终章 · 穿过环', en: 'The Aperture' } },
-];
+export interface CueDef {
+  readonly id: string;
+  readonly actId: string;
+  readonly start: number;
+  readonly end: number;
+  readonly en: string;
+  readonly zh: string;
+}
+
+export const DURATION: number = rawTimeline.duration;
+export const ACTS: readonly ActDef[] = rawTimeline.acts;
+export const CUES: readonly CueDef[] = rawTimeline.cues;
+
+/** Key synchronized visual beat timestamps anchored to the English voiceover */
+export const BEATS = {
+  chaosSlice: 10.65,
+  ringReveal: 11.15,
+  allApisStart: ACTS[1].start,
+  subsStart: ACTS[2].start,
+  subsSnap: 35.95,
+  capsStart: ACTS[3].start,
+  capSlam: 49.65,
+  dialectsStart: ACTS[4].start,
+  marketStart: ACTS[5].start,
+  marketCompare: 74.15,
+  trustStart: ACTS[6].start,
+  zdrEnd: 85.65,
+  attestStart: 85.45,
+  attestLock: 88.2,
+  finaleStart: 89.75,
+} as const;
 
 export function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
@@ -42,8 +63,13 @@ export function easeOutCubic(x: number): number {
   return 1 - Math.pow(1 - t, 3);
 }
 
+export function easeInOutCubic(x: number): number {
+  const t = clamp01(x);
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
 /** Smooth trapezoidal visibility envelope: fades in [start, start+fadeIn], holds, fades out [end-fadeOut, end]. */
-export function envelope(t: number, start: number, end: number, fadeIn = 0.65, fadeOut = 0.65): number {
+export function envelope(t: number, start: number, end: number, fadeIn = 0.55, fadeOut = 0.55): number {
   if (t <= start || t >= end) return 0;
   const a = smootherstep(start, start + fadeIn, t);
   const b = 1 - smootherstep(end - fadeOut, end, t);
@@ -57,6 +83,14 @@ export function activeActAt(t: number): ActDef {
   return ACTS[0];
 }
 
+export function activeCueAt(t: number): CueDef | null {
+  for (let i = 0; i < CUES.length; i++) {
+    const c = CUES[i];
+    if (t >= c.start - 0.08 && t <= c.end + 0.14) return c;
+  }
+  return null;
+}
+
 interface CameraKey {
   t: number;
   pos: [number, number, number];
@@ -65,45 +99,47 @@ interface CameraKey {
 }
 
 const CAMERA_KEYS: readonly CameraKey[] = [
-  // Act 1 (0–8s): Tight ominous push-in on the Black Box monolith, then cleave through
-  { t: 0.0, pos: [2.9, 1.35, 7.1], look: [0.0, 0.12, 0.0], fov: 36 },
-  { t: 4.9, pos: [1.55, 0.68, 5.4], look: [0.0, 0.08, 0.0], fov: 35 },
-  { t: 6.8, pos: [0.3, 0.4, 8.2], look: [0.0, -0.1, 0.0], fov: 37 },
+  // Act 01 (0–17.69s): Chaotic .env shards floating, sudden razor slice at 10.65s, hero Ring reveal
+  { t: 0.0, pos: [2.8, 1.35, 8.6], look: [0.0, -0.1, 0.0], fov: 38 },
+  { t: 5.5, pos: [-1.4, 0.95, 7.6], look: [0.0, 0.05, 0.0], fov: 37 },
+  { t: 10.4, pos: [0.8, 0.55, 6.2], look: [0.0, 0.05, 0.0], fov: 36 },
+  { t: 11.8, pos: [-2.1, 0.85, 10.4], look: [0.0, -0.82, 0.0], fov: 36 },
+  { t: 17.2, pos: [1.8, 0.72, 10.2], look: [0.0, -0.82, 0.0], fov: 35 },
 
-  // Act 2 (8–16s): Heroic 3/4 reveal — Ring framed in upper-center so typography breathes cleanly below
-  { t: 8.5, pos: [-2.1, 0.95, 9.4], look: [0.0, -0.58, 0.0], fov: 37 },
-  { t: 13.0, pos: [2.0, 0.85, 9.2], look: [0.0, -0.58, 0.0], fov: 36 },
-  { t: 15.8, pos: [2.4, 1.55, 8.5], look: [0.0, -0.1, 0.0], fov: 36 },
+  // Act 02 (17.69–29.91s): All Paid AI APIs — wide 3/4 view showing single beam -> Ring -> 4 category modules
+  { t: 18.4, pos: [-0.8, 1.2, 12.2], look: [0.75, -0.15, 0.0], fov: 36 },
+  { t: 24.5, pos: [1.0, 1.05, 12.0], look: [0.85, -0.15, 0.0], fov: 36 },
+  { t: 29.4, pos: [0.5, 1.15, 10.6], look: [0.2, -0.1, 0.0], fov: 36 },
 
-  // Act 3 (16–24.5s): Elevated architectural split-plane view (Left = Ed25519 + Token; Right = Headline)
-  { t: 17.5, pos: [-2.4, 2.0, 8.8], look: [0.1, 0.05, 0.0], fov: 35 },
-  { t: 22.8, pos: [-1.1, 1.5, 9.0], look: [0.25, 0.05, 0.0], fov: 35 },
+  // Act 03 (29.91–43.15s): Subscriptions into Mode B Private Rail -> Claude Code, Cursor, Agents
+  { t: 30.8, pos: [-1.6, 1.45, 10.8], look: [-0.35, -0.05, 0.0], fov: 35 },
+  { t: 36.2, pos: [0.2, 1.05, 10.2], look: [0.15, -0.1, 0.0], fov: 35 },
+  { t: 42.6, pos: [1.5, 1.25, 10.6], look: [0.35, -0.05, 0.0], fov: 35 },
 
-  // Act 4 (24.5–34s): Wide architectural elevation — ample horizontal margin for all 9 spatial portal tags
-  { t: 25.0, pos: [0.0, 0.65, 12.6], look: [0.0, 0.28, 0.0], fov: 35 },
-  { t: 31.8, pos: [1.1, 0.72, 12.2], look: [0.0, 0.26, 0.0], fov: 35 },
+  // Act 04 (43.15–54.15s): Agent Hard Spend Caps — push in tight on the $5.00 meter & guillotine slam at 49.65s
+  { t: 44.0, pos: [-0.8, 1.35, 10.4], look: [0.1, -0.15, 0.0], fov: 35 },
+  { t: 48.8, pos: [0.25, 0.85, 8.6], look: [0.0, 0.05, 0.0], fov: 34 },
+  { t: 50.0, pos: [0.15, 0.72, 8.2], look: [0.0, 0.12, 0.0], fov: 34 },
+  { t: 53.7, pos: [-0.7, 1.15, 10.4], look: [0.0, -0.1, 0.0], fov: 35 },
 
-  // Act 5 (34–43s): The Open Market — wide elevated exchange overview showing Supply Slabs -> Whitelist Ring -> Demand
-  { t: 34.8, pos: [-0.85, 1.35, 12.6], look: [0.0, 0.18, 0.0], fov: 35 },
-  { t: 38.8, pos: [0.45, 1.15, 12.2], look: [0.0, 0.18, 0.0], fov: 35 },
-  { t: 42.6, pos: [0.2, 0.25, 7.6], look: [0.0, 0.0, 0.0], fov: 38 },
+  // Act 05 (54.15–67.33s): 4 Native Dialects Canonical Prism — clean architectural elevation
+  { t: 55.2, pos: [0.0, 0.75, 12.6], look: [0.0, 0.08, 0.0], fov: 35 },
+  { t: 62.0, pos: [1.15, 0.85, 12.2], look: [0.0, 0.08, 0.0], fov: 35 },
+  { t: 66.8, pos: [-0.6, 1.15, 12.4], look: [0.0, 0.05, 0.0], fov: 35 },
 
-  // Act 6 (43–50.5s): Zero Data Retention — dramatic macro fly-through straight into the hollow aperture
-  { t: 44.5, pos: [0.0, 0.05, 3.6], look: [0.0, 0.0, -3.5], fov: 46 },
-  { t: 47.2, pos: [0.0, -0.05, -0.6], look: [0.0, -0.08, -7.0], fov: 50 },
-  { t: 49.8, pos: [0.35, 0.5, 9.6], look: [0.0, 0.15, 0.0], fov: 36 },
+  // Act 06 (67.33–81.48s): 0% Markup P2P Market — exchange overview, then push cleanly to 0% comparison pillars
+  { t: 68.2, pos: [-0.9, 1.35, 12.4], look: [0.0, 0.05, 0.0], fov: 35 },
+  { t: 73.6, pos: [0.55, 1.15, 11.8], look: [0.0, 0.05, 0.0], fov: 35 },
+  { t: 75.5, pos: [-0.5, 0.95, 10.8], look: [0.0, 0.1, 0.0], fov: 35 },
+  { t: 80.8, pos: [0.25, 0.35, 7.6], look: [0.0, 0.0, 0.0], fov: 38 },
 
-  // Act 7-A (50.5–54.5s): Precision elevation for Value Conservation Pillars
-  { t: 51.2, pos: [-0.55, 0.72, 11.0], look: [0.0, 0.28, 0.0], fov: 35 },
-  { t: 54.2, pos: [0.25, 0.52, 10.0], look: [0.0, 0.15, 0.0], fov: 35 },
-
-  // Act 7-B (54.5–58.5s): Dramatic framing for SHA-256 Laser Sweep & Attestation Card
-  { t: 55.8, pos: [0.45, 0.42, 8.9], look: [0.0, -0.12, 0.0], fov: 35 },
-  { t: 58.2, pos: [0.1, 0.15, 9.4], look: [0.0, -0.35, 0.0], fov: 35 },
-
-  // Act 8 (58.5–65s): Regal centered dead-on hero lockup — Ring slightly above center, tagline cleanly beneath
-  { t: 60.0, pos: [0.0, 0.0, 10.4], look: [0.0, -0.42, 0.0], fov: 34 },
-  { t: 65.0, pos: [0.0, 0.0, 11.0], look: [0.0, -0.42, 0.0], fov: 33 },
+  // Act 07 (81.48–97.18s): ZDR Aperture Fly-Through -> SHA-256 Laser Sweep -> Centered Finale Hero Lockup
+  { t: 82.8, pos: [0.0, 0.04, 3.4], look: [0.0, 0.0, -3.5], fov: 46 },
+  { t: 84.5, pos: [0.0, -0.04, -0.8], look: [0.0, -0.06, -7.2], fov: 50 },
+  { t: 86.2, pos: [0.55, 0.48, 9.2], look: [0.0, -0.1, 0.0], fov: 35 },
+  { t: 89.2, pos: [0.12, 0.18, 9.6], look: [0.0, -0.25, 0.0], fov: 35 },
+  { t: 91.2, pos: [0.0, -0.05, 11.2], look: [0.0, -0.68, 0.0], fov: 34 },
+  { t: 97.18, pos: [0.0, -0.05, 11.7], look: [0.0, -0.68, 0.0], fov: 33 },
 ];
 
 export interface CameraState {
@@ -115,7 +151,7 @@ export interface CameraState {
 const _pos = new THREE.Vector3();
 const _look = new THREE.Vector3();
 
-/** Evaluates Hermite-smoothed camera state with subtle breathing micro-drift. */
+/** Evaluates Hermite-smoothed camera state with subtle cinema breathing and micro impact shake on Cap Slam. */
 export function evaluateCamera(t: number): CameraState {
   const clamped = Math.max(0, Math.min(DURATION, t));
   let idx = 0;
@@ -144,11 +180,23 @@ export function evaluateCamera(t: number): CameraState {
     return k1.look[axis] + (k2.look[axis] - k1.look[axis]) * u;
   };
 
-  const breathAmp = 0.04 * (1 - smootherstep(58.5, 61.5, clamped));
-  const bx = Math.sin(clamped * 0.41) * breathAmp;
-  const by = Math.cos(clamped * 0.33) * breathAmp * 0.6;
+  const breathAmp = 0.036 * (1 - smootherstep(BEATS.finaleStart, BEATS.finaleStart + 2.5, clamped));
+  const bx = Math.sin(clamped * 0.43) * breathAmp;
+  const by = Math.cos(clamped * 0.31) * breathAmp * 0.6;
 
-  _pos.set(blendPos(0) + bx, blendPos(1) + by, blendPos(2));
+  // Crisp tactile camera impulse right at Chaos Slice (10.65s) and Guillotine Slam (49.65s)
+  let shakeX = 0;
+  let shakeY = 0;
+  for (const hit of [BEATS.chaosSlice, BEATS.capSlam]) {
+    const dt = clamped - hit;
+    if (dt >= 0 && dt < 0.45) {
+      const decay = Math.exp(-dt * 11.5) * 0.14;
+      shakeX += Math.sin(dt * 95) * decay;
+      shakeY += Math.cos(dt * 118) * decay * 1.25;
+    }
+  }
+
+  _pos.set(blendPos(0) + bx + shakeX, blendPos(1) + by + shakeY, blendPos(2));
   _look.set(blendLook(0), blendLook(1), blendLook(2));
   const fov = k1.fov + (k2.fov - k1.fov) * u;
 

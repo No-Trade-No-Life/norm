@@ -89,9 +89,9 @@ export function createPromoEngine(canvas: HTMLCanvasElement): PromoEngine {
     for (let i = 0; i < world.anchors.length; i++) {
       const a = world.anchors[i];
       const out = projected[i];
-      out.opacity = a.visibleOpacity;
-      if (a.visibleOpacity > 0.01) {
-        tmpVec.copy(a.world).project(camera);
+      out.opacity = a.opacity;
+      if (a.opacity > 0.01) {
+        tmpVec.copy(a.worldPos).project(camera);
         out.x = (tmpVec.x * 0.5 + 0.5) * w;
         out.y = (-tmpVec.y * 0.5 + 0.5) * h;
       }
