@@ -7,6 +7,7 @@ import { logError } from '../log';
 import { PROTOCOLS, isProtocol, protocolFor, type ModelInfo, type Protocol } from '../protocols';
 import { hostOf } from '../base-urls';
 import { parseModalitiesInput, parseModalitiesText, probeErrorText, probeProviderModels } from '../models';
+import { balanceErrorText, probeProviderBalance } from '../balance';
 import { catalogFor, isUnitPrice, priceNanos, toNanos } from '../catalog';
 import { MAX_PRICE_RATE_BPS, applyBps, imageRateFor, imageRatesAtBps, rateBps } from '../pricing';
 import { normalizeModelName } from '../model-names';
@@ -345,6 +346,61 @@ function providerModelView(row: ProviderModelRow, protocol: Protocol) {
     image_rates: imageRate === null ? null : imageRatesAtBps(row.model, row.price_rate_bps),
   };
 }
+
+/**
+ * 问一次上游「现在还有多少余额 / 额度」，只答不写库（OAuth 凭据临近过期时会自动保鲜）。
+ *
+ * 与 `POST /:id/models/probe` 同一条边界：Norm 自身鉴权或找不到上游回 401 / 404；
+ * 一旦进入探测，始终回 HTTP 200 + 结构化体（`supported` / `ok` / `error`），避免把上游 401
+ * 混成 Norm 自身签名失效。响应显式带 `Cache-Control: no-store`。
+ */
+providerRoutes.get('/:id/balance', async (c) => {
+  const address = c.get('principal').address;
+  const provider = await findProvider(c.env, address, c.req.param('id'));
+  if (!provider) fail(404, 'provider_not_found', '上游提供商不存在或已撤销');
+  const probe = await probeProviderBalance({ env: c.env, address, provider });
+  const fetchedAt = nowSeconds();
+  if (probe.ok) {
+    return c.json(
+      {
+        id: provider.id,
+        protocol: provider.protocol,
+        supported: true,
+        ok: true,
+        fetched_at: fetchedAt,
+        latency_ms: probe.latency_ms,
+        available: probe.snapshot.available,
+        plan: probe.snapshot.plan,
+        unlimited: probe.snapshot.unlimited,
+        balances: probe.snapshot.balances,
+        windows: probe.snapshot.windows,
+        raw: probe.snapshot.raw,
+        error: null,
+      },
+      200,
+      { 'Cache-Control': 'no-store' },
+    );
+  }
+  return c.json(
+    {
+      id: provider.id,
+      protocol: provider.protocol,
+      supported: probe.supported,
+      ok: false,
+      fetched_at: fetchedAt,
+      latency_ms: 0,
+      available: null,
+      plan: null,
+      unlimited: false,
+      balances: [],
+      windows: [],
+      raw: null,
+      error: balanceErrorText(probe),
+    },
+    200,
+    { 'Cache-Control': 'no-store' },
+  );
+});
 
 providerRoutes.get('/:id/models', async (c) => {
   const address = c.get('principal').address;

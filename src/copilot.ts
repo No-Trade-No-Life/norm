@@ -34,6 +34,9 @@ import { nowSeconds } from './ids';
  */
 const TOKEN_URL = 'https://api.github.com/copilot_internal/v2/token';
 
+/** 查 Copilot 账号与配额快照的内部端点（与换令牌端点同源，均认长效 GitHub token）。 */
+export const COPILOT_USER_URL = 'https://api.github.com/copilot_internal/user';
+
 /**
  * 设备码授权的两个端点与那个**公共客户端 id**。
  *
@@ -201,6 +204,19 @@ export function copilotHeaders(credentialText: string): Record<string, string> {
   }
   return {
     Authorization: `Bearer ${token}`,
+    ...clientHeaders(),
+    'X-GitHub-Api-Version': API_VERSION,
+  };
+}
+
+/**
+ * 查 Copilot 账号与配额（`GET https://api.github.com/copilot_internal/user`）用的头：
+ * 用长效 GitHub token（`token <ghu_…>`），叠客户端身份与 CAPI 版本。
+ */
+export function copilotUserHeaders(githubToken: string): Record<string, string> {
+  return {
+    Authorization: `token ${githubToken}`,
+    Accept: 'application/json',
     ...clientHeaders(),
     'X-GitHub-Api-Version': API_VERSION,
   };

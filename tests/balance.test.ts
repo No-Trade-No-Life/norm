@@ -1,0 +1,579 @@
+import { Hono } from 'hono';
+import type { Identity } from '../src/auth';
+import { HttpError } from '../src/http';
+import { providerRoutes } from '../src/routes/providers';
+import type { ProviderRow } from '../src/store';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  balanceErrorText,
+  decodeCopilotBalance,
+  decodeDeepSeekBalance,
+  decodeOpenAIOAuthBalance,
+  decodeOpenCodeGoBalance,
+  probeProviderBalance,
+} from '../src/balance';
+import type { Env } from '../src/env';
+import { sealProviderKey } from '../src/seal';
+
+const TEST_MASTER_KEY = Buffer.alloc(32, 7).toString('base64');
+const TEST_ENV = { NORM_MASTER_KEY: TEST_MASTER_KEY } as unknown as Env;
+const TEST_ADDRESS = 'test_owner_address';
+
+function fakeOpenAIJwt(accountId: string, exp: number): string {
+  const encode = (obj: unknown) =>
+    Buffer.from(JSON.stringify(obj), 'utf8').toString('base64url');
+  return `${encode({ alg: 'RS256' })}.${encode({
+    exp,
+    'https://api.openai.com/auth': { chatgpt_account_id: accountId },
+  })}.sig`;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('DeepSeek 余额解码（decodeDeepSeekBalance）', () => {
+  it('解析多币种余额并保留原始字符串精度', () => {
+    const res = decodeDeepSeekBalance({
+      is_available: true,
+      balance_infos: [
+        { currency: 'CNY', total_balance: '110.00', granted_balance: '10.00', topped_up_balance: '100.00' },
+        { currency: 'USD', total_balance: '12.50', granted_balance: '0.00', topped_up_balance: '12.50' },
+      ],
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.snapshot.available).toBe(true);
+    expect(res.snapshot.balances).toEqual([
+      { currency: 'CNY', total: '110.00', granted: '10.00', topped_up: '100.00' },
+      { currency: 'USD', total: '12.50', granted: '0.00', topped_up: '12.50' },
+    ]);
+    expect(res.snapshot.windows).toEqual([]);
+  });
+
+  it('缺少预期字段时报错而非静默返回空对象', () => {
+    const res = decodeDeepSeekBalance({ foo: 'bar' });
+    expect(res.ok).toBe(false);
+  });
+});
+
+describe('OpenCode Go 额度解码（decodeOpenCodeGoBalance）', () => {
+  it('按 rolling / weekly / monthly 顺序解析窗口并识别 rate-limited', () => {
+    const res = decodeOpenCodeGoBalance({
+      usage: {
+        rolling: { status: 'ok', percent: 0.5, resetsAt: '2026-11-21T15:00:00.000Z' },
+        weekly: { status: 'rate-limited', percent: 100, resetsAt: '2026-11-23T00:00:00.000Z' },
+        monthly: { status: 'ok', percent: 50, resetsAt: '2026-12-01T00:00:00.000Z' },
+      },
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.snapshot.available).toBe(false);
+    expect(res.snapshot.windows).toEqual([
+      {
+        id: 'rolling',
+        used_percent: 0.5,
+        remaining_percent: 99.5,
+        entitlement: null,
+        remaining: null,
+        reset_at: Math.floor(Date.parse('2026-11-21T15:00:00.000Z') / 1000),
+        window_seconds: 18000,
+        unlimited: false,
+        limited: false,
+      },
+      {
+        id: 'weekly',
+        used_percent: 100,
+        remaining_percent: 0,
+        entitlement: null,
+        remaining: null,
+        reset_at: Math.floor(Date.parse('2026-11-23T00:00:00.000Z') / 1000),
+        window_seconds: 604800,
+        unlimited: false,
+        limited: true,
+      },
+      {
+        id: 'monthly',
+        used_percent: 50,
+        remaining_percent: 50,
+        entitlement: null,
+        remaining: null,
+        reset_at: Math.floor(Date.parse('2026-12-01T00:00:00.000Z') / 1000),
+        window_seconds: null,
+        unlimited: false,
+        limited: false,
+      },
+    ]);
+  });
+
+  it('缺 usage 字段时报错', () => {
+    expect(decodeOpenCodeGoBalance({}).ok).toBe(false);
+  });
+});
+
+describe('OpenAI OAuth（ChatGPT 订阅）额度解码（decodeOpenAIOAuthBalance）', () => {
+  it('解析套餐、主/次窗口与额外 credits 余额', () => {
+    const now = 1_765_000_000;
+    const res = decodeOpenAIOAuthBalance(
+      {
+        plan_type: 'pro',
+        rate_limit: {
+          allowed: true,
+          limit_reached: false,
+          primary_window: {
+            used_percent: 25.5,
+            limit_window_seconds: 18000,
+            reset_after_seconds: 3600,
+          },
+          secondary_window: {
+            used_percent: 40,
+            limit_window_seconds: 604800,
+            reset_at: 1_765_500_000,
+          },
+        },
+        credits: {
+          unlimited: false,
+          balance: '18.25',
+        },
+      },
+      now,
+    );
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.snapshot.available).toBe(true);
+    expect(res.snapshot.plan).toBe('pro');
+    expect(res.snapshot.unlimited).toBe(false);
+    expect(res.snapshot.balances).toEqual([{ currency: 'USD', total: '18.25' }]);
+    expect(res.snapshot.windows).toEqual([
+      {
+        id: 'primary',
+        used_percent: 25.5,
+        remaining_percent: 74.5,
+        entitlement: null,
+        remaining: null,
+        reset_at: now + 3600,
+        window_seconds: 18000,
+        unlimited: false,
+        limited: false,
+      },
+      {
+        id: 'secondary',
+        used_percent: 40,
+        remaining_percent: 60,
+        entitlement: null,
+        remaining: null,
+        reset_at: 1_765_500_000,
+        window_seconds: 604800,
+        unlimited: false,
+        limited: false,
+      },
+    ]);
+  });
+
+  it('limit_reached 为 true 时 available 为 false', () => {
+    const res = decodeOpenAIOAuthBalance(
+      {
+        plan_type: 'plus',
+        rate_limit: { limit_reached: true, primary_window: { used_percent: 100 } },
+      },
+      1_765_000_000,
+    );
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.snapshot.available).toBe(false);
+    expect(res.snapshot.windows[0]?.limited).toBe(true);
+  });
+});
+
+describe('GitHub Copilot 额度解码（decodeCopilotBalance）', () => {
+  it('解析付费账号 quota_snapshots：区分有限配额、无限桶与跳过空占位桶', () => {
+    const res = decodeCopilotBalance({
+      copilot_plan: 'pro',
+      quota_reset_date_utc: '2026-12-31T00:00:00Z',
+      quota_snapshots: {
+        premium_interactions: {
+          entitlement: 300,
+          remaining: 240,
+          percent_remaining: 80,
+          overage_count: 0,
+          overage_permitted: false,
+          unlimited: false,
+          has_quota: true,
+        },
+        chat: { unlimited: true },
+        completions: { has_quota: false, entitlement: 0, remaining: 0 },
+      },
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.snapshot.available).toBe(true);
+    expect(res.snapshot.plan).toBe('pro');
+    expect(res.snapshot.unlimited).toBe(false);
+    expect(res.snapshot.windows).toEqual([
+      {
+        id: 'premium_interactions',
+        used_percent: 20,
+        remaining_percent: 80,
+        entitlement: 300,
+        remaining: 240,
+        reset_at: Math.floor(Date.parse('2026-12-31T00:00:00Z') / 1000),
+        window_seconds: null,
+        unlimited: false,
+        limited: false,
+        overage_count: 0,
+        overage_permitted: false,
+      },
+      {
+        id: 'chat',
+        used_percent: null,
+        remaining_percent: null,
+        entitlement: null,
+        remaining: null,
+        reset_at: Math.floor(Date.parse('2026-12-31T00:00:00Z') / 1000),
+        window_seconds: null,
+        unlimited: true,
+        limited: false,
+      },
+    ]);
+  });
+
+  it('无 quota_snapshots 时回退读取 limited_user_quotas / monthly_quotas 与纯日期重置日', () => {
+    const res = decodeCopilotBalance({
+      copilot_plan: 'free',
+      quota_reset_date: '2026-12-15',
+      limited_user_quotas: { chat: 25, completions: 0 },
+      monthly_quotas: { chat: 50, completions: 2000 },
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.snapshot.plan).toBe('free');
+    expect(res.snapshot.available).toBe(true);
+    expect(res.snapshot.windows.map((w) => ({ id: w.id, remaining: w.remaining, used: w.used_percent, limited: w.limited }))).toEqual([
+      { id: 'chat', remaining: 25, used: 50, limited: false },
+      { id: 'completions', remaining: 0, used: 100, limited: true },
+    ]);
+    expect(res.snapshot.windows[0]?.reset_at).toBe(Math.floor(Date.parse('2026-12-15T00:00:00Z') / 1000));
+  });
+});
+
+describe('probeProviderBalance 协议分派与请求构造', () => {
+  it('不支持查余额的协议直接返回 supported=false，不发任何上游请求', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const probe = await probeProviderBalance({
+      env: TEST_ENV,
+      address: TEST_ADDRESS,
+      provider: {
+        id: 'prv_qwen',
+        base_url: 'https://dashscope.aliyuncs.com',
+        protocol: 'qwen',
+        sealed_key: 'unused',
+        sealed_proxy: '',
+      },
+    });
+    expect(probe.ok).toBe(false);
+    expect(probe.supported).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('deepseek：打 GET /user/balance 并带 Bearer 密钥', async () => {
+    const sealed = await sealProviderKey({
+      env: TEST_ENV,
+      address: TEST_ADDRESS,
+      providerId: 'prv_ds',
+      providerKey: 'sk-ds-secret',
+    });
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      expect(url).toBe('https://api.deepseek.com/user/balance');
+      expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer sk-ds-secret');
+      return new Response(
+        JSON.stringify({
+          is_available: true,
+          balance_infos: [{ currency: 'CNY', total_balance: '88.88', granted_balance: '0.00', topped_up_balance: '88.88' }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const probe = await probeProviderBalance({
+      env: TEST_ENV,
+      address: TEST_ADDRESS,
+      provider: {
+        id: 'prv_ds',
+        base_url: 'https://api.deepseek.com',
+        protocol: 'deepseek',
+        sealed_key: sealed,
+        sealed_proxy: '',
+      },
+    });
+    expect(probe.ok).toBe(true);
+    if (!probe.ok) return;
+    expect(probe.snapshot.balances[0]?.total).toBe('88.88');
+  });
+
+  it('opencode-go：打 GET /v1/usage 并带 Bearer 密钥', async () => {
+    const sealed = await sealProviderKey({
+      env: TEST_ENV,
+      address: TEST_ADDRESS,
+      providerId: 'prv_oc',
+      providerKey: 'oc_sk_secret',
+    });
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      expect(url).toBe('https://opencode.ai/inference/go/v1/usage');
+      expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer oc_sk_secret');
+      return new Response(
+        JSON.stringify({
+          usage: {
+            rolling: { status: 'ok', percent: 12, resetsAt: '2026-12-07T06:00:00.000Z' },
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const probe = await probeProviderBalance({
+      env: TEST_ENV,
+      address: TEST_ADDRESS,
+      provider: {
+        id: 'prv_oc',
+        base_url: 'https://opencode.ai/inference/go',
+        protocol: 'opencode-go',
+        sealed_key: sealed,
+        sealed_proxy: '',
+      },
+    });
+    expect(probe.ok).toBe(true);
+    if (!probe.ok) return;
+    expect(probe.snapshot.windows[0]?.used_percent).toBe(12);
+  });
+
+  it('openai-oauth：打 /backend-api/wham/usage 并带 Bearer + chatgpt-account-id + originator', async () => {
+    const futureExp = Math.floor(Date.now() / 1000) + 3600;
+    const accessToken = fakeOpenAIJwt('acct_123456', futureExp);
+    const sealed = await sealProviderKey({
+      env: TEST_ENV,
+      address: TEST_ADDRESS,
+      providerId: 'prv_oa',
+      providerKey: JSON.stringify({ access_token: accessToken, refresh_token: 'rt_xyz' }),
+    });
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      expect(url).toBe('https://chatgpt.com/backend-api/wham/usage');
+      const headers = init?.headers as Record<string, string>;
+      expect(headers.Authorization).toBe(`Bearer ${accessToken}`);
+      expect(headers['chatgpt-account-id']).toBe('acct_123456');
+      expect(headers.originator).toBe('codex_cli_rs');
+      return new Response(
+        JSON.stringify({
+          plan_type: 'team',
+          rate_limit: { primary_window: { used_percent: 33 } },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const probe = await probeProviderBalance({
+      env: TEST_ENV,
+      address: TEST_ADDRESS,
+      provider: {
+        id: 'prv_oa',
+        base_url: 'https://chatgpt.com/backend-api/codex',
+        protocol: 'openai-oauth',
+        sealed_key: sealed,
+        sealed_proxy: '',
+      },
+    });
+    expect(probe.ok).toBe(true);
+    if (!probe.ok) return;
+    expect(probe.snapshot.plan).toBe('team');
+    expect(probe.snapshot.windows[0]?.remaining_percent).toBe(67);
+  });
+
+  it('github-copilot：直接用长效 github_token 调 /copilot_internal/user（不额外换短命令牌）', async () => {
+    const sealed = await sealProviderKey({
+      env: TEST_ENV,
+      address: TEST_ADDRESS,
+      providerId: 'prv_cp',
+      providerKey: JSON.stringify({ github_token: 'ghu_longlivedtoken' }),
+    });
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      expect(url).toBe('https://api.github.com/copilot_internal/user');
+      const headers = init?.headers as Record<string, string>;
+      expect(headers.Authorization).toBe('token ghu_longlivedtoken');
+      expect(headers['Copilot-Integration-Id']).toBe('vscode-chat');
+      expect(headers['User-Agent']).toBeTruthy();
+      return new Response(
+        JSON.stringify({
+          copilot_plan: 'individual',
+          quota_snapshots: {
+            premium_interactions: { entitlement: 300, remaining: 150, percent_remaining: 50, unlimited: false },
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const probe = await probeProviderBalance({
+      env: TEST_ENV,
+      address: TEST_ADDRESS,
+      provider: {
+        id: 'prv_cp',
+        base_url: 'https://api.githubcopilot.com',
+        protocol: 'github-copilot',
+        sealed_key: sealed,
+        sealed_proxy: '',
+      },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(probe.ok).toBe(true);
+    if (!probe.ok) return;
+    expect(probe.snapshot.plan).toBe('individual');
+    expect(probe.snapshot.windows[0]?.remaining).toBe(150);
+  });
+
+  it('上游返回 401 时包装成 upstream 错误并用 balanceErrorText 格式化', async () => {
+    const sealed = await sealProviderKey({
+      env: TEST_ENV,
+      address: TEST_ADDRESS,
+      providerId: 'prv_ds_401',
+      providerKey: 'sk-bad',
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('{"error":{"message":"Authentication Fails"}}', { status: 401 })),
+    );
+    const probe = await probeProviderBalance({
+      env: TEST_ENV,
+      address: TEST_ADDRESS,
+      provider: {
+        id: 'prv_ds_401',
+        base_url: 'https://api.deepseek.com',
+        protocol: 'deepseek',
+        sealed_key: sealed,
+        sealed_proxy: '',
+      },
+    });
+    expect(probe.ok).toBe(false);
+    expect(probe.supported).toBe(true);
+    expect(balanceErrorText(probe)).toContain('上游回 401');
+  });
+});
+
+describe('GET /api/v1/providers/:id/balance 路由', () => {
+  function makeApp(row: ProviderRow | null) {
+    const app = new Hono<{ Bindings: Env; Variables: { principal: Identity } }>();
+    app.use('*', async (c, next) => {
+      c.set('principal', { address: TEST_ADDRESS, opened: false });
+      await next();
+    });
+    app.route('/providers', providerRoutes);
+    app.onError((err, c) => {
+      if (err instanceof HttpError) return c.json({ error: err.code, message: err.message }, err.status as 400);
+      return c.json({ error: 'internal_error', message: String(err) }, 500);
+    });
+    const db = {
+      prepare: () => ({
+        bind: () => ({
+          first: async () => row,
+        }),
+      }),
+    };
+    const env = { NORM_MASTER_KEY: TEST_MASTER_KEY, DB: db } as unknown as Env;
+    const ctx = { waitUntil: () => {} } as unknown as ExecutionContext;
+    return (path: string) => app.fetch(new Request(`https://norm.test${path}`), env, ctx);
+  }
+
+  it('找不到上游时回 404 provider_not_found', async () => {
+    const request = makeApp(null);
+    const res = await request('/providers/missing/balance');
+    expect(res.status).toBe(404);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe('provider_not_found');
+  });
+
+  it('不支持查余额的协议回 200 supported=false + no-store', async () => {
+    const request = makeApp({
+      id: 'prv_naive',
+      address: TEST_ADDRESS,
+      label: 'Naive',
+      base_url: 'https://api.naive.ai/v1',
+      key_hint: 'sk-n…1234',
+      sealed_key: 'sealed',
+      protocol: 'naive',
+      scope: 'private',
+      enabled: 1,
+      created_at: 1,
+      kdf: 'aes-256-gcm+worker-secret',
+      revoked_at: null,
+      models_fetched_at: 0,
+      sealed_proxy: '',
+      proxy_hint: '',
+    });
+    const res = await request('/providers/prv_naive/balance');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+    const body = (await res.json()) as { supported: boolean; ok: boolean; protocol: string };
+    expect(body.supported).toBe(false);
+    expect(body.ok).toBe(false);
+    expect(body.protocol).toBe('naive');
+  });
+
+  it('支持查余额的协议回 200 ok=true + 归一化余额 + no-store', async () => {
+    const sealed = await sealProviderKey({
+      env: TEST_ENV,
+      address: TEST_ADDRESS,
+      providerId: 'prv_ds_route',
+      providerKey: 'sk-ds-route',
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            is_available: true,
+            balance_infos: [{ currency: 'USD', total_balance: '42.00', granted_balance: '2.00', topped_up_balance: '40.00' }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    );
+    const request = makeApp({
+      id: 'prv_ds_route',
+      address: TEST_ADDRESS,
+      label: 'DeepSeek',
+      base_url: 'https://api.deepseek.com',
+      key_hint: 'sk-d…oute',
+      sealed_key: sealed,
+      protocol: 'deepseek',
+      scope: 'private',
+      enabled: 1,
+      created_at: 1,
+      kdf: 'aes-256-gcm+worker-secret',
+      revoked_at: null,
+      models_fetched_at: 0,
+      sealed_proxy: '',
+      proxy_hint: '',
+    });
+    const res = await request('/providers/prv_ds_route/balance');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+    const body = (await res.json()) as {
+      id: string;
+      protocol: string;
+      supported: boolean;
+      ok: boolean;
+      available: boolean;
+      balances: Array<{ currency: string; total: string }>;
+    };
+    expect(body.id).toBe('prv_ds_route');
+    expect(body.protocol).toBe('deepseek');
+    expect(body.supported).toBe(true);
+    expect(body.ok).toBe(true);
+    expect(body.available).toBe(true);
+    expect(body.balances).toEqual([{ currency: 'USD', total: '42.00', granted: '2.00', topped_up: '40.00' }]);
+  });
+});

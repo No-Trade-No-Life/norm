@@ -239,6 +239,46 @@ export type ApplyModel = {
 };
 
 /** 把勾中的型号补进清单的答复（`POST /api/v1/providers/:id/models/apply`）。 */
+/** 上游返回的一条金额余额（保留字符串精度）。 */
+export type ProviderBalanceAmount = {
+  currency: string;
+  total: string;
+  granted?: string;
+  topped_up?: string;
+};
+
+/** 上游返回的一条订阅额度 / 限流窗口。 */
+export type ProviderQuotaWindow = {
+  id: string;
+  used_percent: number | null;
+  remaining_percent: number | null;
+  entitlement: number | null;
+  remaining: number | null;
+  reset_at: number | null;
+  window_seconds: number | null;
+  unlimited: boolean;
+  limited: boolean;
+  overage_count?: number;
+  overage_permitted?: boolean;
+};
+
+/** 问一次上游余额 / 额度的答复（`GET /api/v1/providers/:id/balance`）。 */
+export type ProviderBalance = {
+  id: string;
+  protocol: Protocol;
+  supported: boolean;
+  ok: boolean;
+  fetched_at: number;
+  latency_ms: number;
+  available: boolean | null;
+  plan: string | null;
+  unlimited: boolean;
+  balances: ProviderBalanceAmount[];
+  windows: ProviderQuotaWindow[];
+  raw: Record<string, unknown> | null;
+  error: string | null;
+};
+
 export type ProviderModelApply = ProviderModelList & {
   /** 这次真的插进去了几行。勾的全是已有的就是 0。 */
   added: number;
@@ -583,6 +623,8 @@ export type ProtocolSchema = {
   stream_only: boolean;
   /** 这条协议还能接的音频调用；空数组 = 它没有音频能力。 */
   audio: Array<'transcriptions' | 'speech'>;
+  /** 这条协议支不支持查询上游余额 / 额度（兼容旧缓存响应，按可选读）。 */
+  balance?: boolean;
 };
 
 /** 管理面看到的模型：一行一个模型名，providers 是提供它的上游提供商 id。 */

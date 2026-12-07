@@ -1,4 +1,4 @@
-import { PlusIcon } from 'lucide-react';
+import { PlusIcon, RefreshCwIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 
@@ -25,6 +25,7 @@ import {
   useExchangeOAuth,
   usePollCopilotDevice,
   useProtocols,
+  useProviderBalance,
   useProviders,
   useRemoveTrustedHost,
   useRevokeProvider,
@@ -34,13 +35,15 @@ import {
   useStartOAuth,
   useUpdateProvider,
 } from '../queries';
-import type { Provider } from '../types';
-import { providerName, safeHost } from '../lib/format';
+import type { CopyKey } from '../copy';
+import type { Provider, ProviderQuotaWindow } from '../types';
+import { latency, providerName, safeHost, when } from '../lib/format';
 import { protocolLabel, trustLabel } from '../lib/labels';
 
 export function ProvidersPage() {
   const { t, lang } = useI18n();
   const providers = useProviders(true);
+  const protocols = useProtocols();
   const setEnabled = useSetEnabled();
   const setScope = useSetScope();
   const revoke = useRevokeProvider();
@@ -48,9 +51,11 @@ export function ProvidersPage() {
   const removeTrustedHost = useRemoveTrustedHost();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<Provider | null>(null);
+  const [balanceTarget, setBalanceTarget] = useState<Provider | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
 
   const items = providers.data?.items ?? [];
+  const balanceSupported = new Set((protocols.data ?? []).filter((schema) => schema.balance === true).map((schema) => schema.protocol));
   // 「公开」只有一个开关：进公共池。能不能拨它由站点地址清单决定，前端只负责置灰。
   const canOwnPool = providers.data?.can_own_pool === true;
 
@@ -97,6 +102,8 @@ export function ProvidersPage() {
                   confirming={confirmId === item.id}
                   canOwnPool={canOwnPool}
                   onConfirm={(value) => setConfirmId(value ? item.id : null)}
+                  canCheckBalance={balanceSupported.has(item.protocol)}
+                  onCheckBalance={() => setBalanceTarget(item)}
                   onEdit={() => setEditing(item)}
                   onToggleEnabled={(value) => setEnabled.mutate({ id: item.id, enabled: value })}
                   onTogglePool={(value) => setScope.mutate({ id: item.id, scope: value ? 'pool' : 'private' })}
@@ -134,6 +141,7 @@ export function ProvidersPage() {
 
       {/* 以 key 重挂载：换一条就重新读一次已保存的配置，不残留上一条的草稿。 */}
       {editing ? <EditProviderDialog key={editing.id} provider={editing} onClose={() => setEditing(null)} /> : null}
+      {balanceTarget ? <ProviderBalanceDialog key={balanceTarget.id} provider={balanceTarget} onClose={() => setBalanceTarget(null)} /> : null}
 
     </div>
   );
@@ -144,8 +152,10 @@ function ProviderRow({
   lang,
   confirming,
   canOwnPool,
+  canCheckBalance,
   trustBusy,
   onConfirm,
+  onCheckBalance,
   onEdit,
   onToggleEnabled,
   onTogglePool,
@@ -156,8 +166,10 @@ function ProviderRow({
   lang: 'zh' | 'en';
   confirming: boolean;
   canOwnPool: boolean;
+  canCheckBalance: boolean;
   trustBusy: boolean;
   onConfirm: (value: boolean) => void;
+  onCheckBalance: () => void;
   onEdit: () => void;
   onToggleEnabled: (value: boolean) => void;
   onTogglePool: (value: boolean) => void;
@@ -233,6 +245,11 @@ function ProviderRow({
       <TableCell className="text-right">
         {item.mine ? (
           <div className="flex items-center justify-end gap-1">
+            {canCheckBalance ? (
+              <Button variant="ghost" size="sm" className="whitespace-nowrap" onClick={onCheckBalance}>
+                {t('pr.balance_action')}
+              </Button>
+            ) : null}
             {/* 清单是单独一页：几百个模型名与勾选屏不该挤在这张表的一个格子里。 */}
             <Button
               variant="ghost"
@@ -884,5 +901,221 @@ function EditProviderDialog({ provider, onClose }: { provider: Provider; onClose
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+const WINDOW_LABEL_KEY: Record<string, CopyKey> = {
+  rolling: 'pr.window_rolling',
+  weekly: 'pr.window_weekly',
+  monthly: 'pr.window_monthly',
+  primary: 'pr.window_primary',
+  secondary: 'pr.window_secondary',
+  premium_interactions: 'pr.window_premium_interactions',
+  chat: 'pr.window_chat',
+  completions: 'pr.window_completions',
+};
+
+function windowLabel(id: string, t: (key: CopyKey) => string): string {
+  const key = WINDOW_LABEL_KEY[id];
+  return key ? t(key) : id;
+}
+
+/**
+ * 实时查看一条上游提供商的余额或订阅额度。
+ *
+ * 按需打开时查询（`GET /api/v1/providers/:id/balance`），不缓存、不落库；
+ * 金额余额与订阅额度窗口按各自诚实口径渲染，并附带原始上游 JSON 供核对。
+ */
+function ProviderBalanceDialog({ provider, onClose }: { provider: Provider; onClose: () => void }) {
+  const { t, lang } = useI18n();
+  const query = useProviderBalance(provider.id);
+  const data = query.data;
+  const title = providerName(provider.label, safeHost(provider.base_url));
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(value) => {
+        if (!value) onClose();
+      }}
+    >
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle className="flex flex-wrap items-center gap-2">
+            <span>{t('pr.balance_title')}</span>
+            <Badge variant="outline" className="font-normal">
+              {protocolLabel(provider.protocol, lang)}
+            </Badge>
+          </DialogTitle>
+          <DialogDescription>
+            <span className="font-medium text-foreground">{title}</span> · {t('pr.balance_desc')}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="flex flex-col gap-3">
+          {query.isPending ? (
+            <div className="flex flex-col gap-2 py-2">
+              <p className="text-xs text-muted-foreground">{t('pr.balance_loading')}</p>
+              <SkeletonRows rows={3} cols={2} />
+            </div>
+          ) : query.isError ? (
+            <ErrorNote title={t('common.error')} message={(query.error as Error).message} />
+          ) : data === undefined ? null : !data.supported ? (
+            <Empty>{t('pr.balance_unsupported')}</Empty>
+          ) : !data.ok ? (
+            <ErrorNote title={t('common.error')} message={data.error ?? t('common.error')} />
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {data.available !== null ? (
+                  <Badge variant={data.available ? 'secondary' : 'destructive'} className="font-normal">
+                    {data.available ? t('pr.balance_status_available') : t('pr.balance_status_limited')}
+                  </Badge>
+                ) : null}
+                {data.plan ? (
+                  <Badge variant="outline" className="font-normal">
+                    {t('pr.balance_plan', { plan: data.plan })}
+                  </Badge>
+                ) : null}
+                {data.unlimited ? (
+                  <Badge variant="outline" className="font-normal">
+                    {t('pr.balance_unlimited')}
+                  </Badge>
+                ) : null}
+              </div>
+
+              {data.balances.length > 0 ? (
+                <div className="flex flex-col gap-1.5">
+                  <div className="text-xs font-medium text-muted-foreground">{t('pr.balance_balances')}</div>
+                  <div className="grid gap-2">
+                    {data.balances.map((entry, idx) => (
+                      <div
+                        key={`${entry.currency}-${idx}`}
+                        className="flex flex-wrap items-baseline justify-between gap-2 rounded-md border border-border px-3 py-2"
+                      >
+                        <div className="flex items-baseline gap-2">
+                          <span className="font-mono text-xs text-muted-foreground">{entry.currency}</span>
+                          <span className="font-mono text-base font-semibold tabular-nums">{entry.total}</span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground font-mono tabular-nums">
+                          {entry.topped_up !== undefined ? (
+                            <span>{t('pr.balance_topped_up', { value: entry.topped_up })}</span>
+                          ) : null}
+                          {entry.granted !== undefined ? (
+                            <span>{t('pr.balance_granted', { value: entry.granted })}</span>
+                          ) : null}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {data.windows.length > 0 ? (
+                <div className="flex flex-col gap-1.5">
+                  <div className="text-xs font-medium text-muted-foreground">{t('pr.balance_windows')}</div>
+                  <div className="grid gap-2">
+                    {data.windows.map((win) => (
+                      <QuotaWindowCard key={win.id} win={win} />
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {data.balances.length === 0 && data.windows.length === 0 && !data.unlimited ? (
+                <Empty>{t('pr.balance_empty')}</Empty>
+              ) : null}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                <span>
+                  {t('pr.balance_fetched', {
+                    latency: latency(data.latency_ms),
+                    time: when(data.fetched_at),
+                  })}
+                </span>
+              </div>
+
+              {data.raw ? (
+                <details className="rounded-md border border-border px-3 py-2 text-xs">
+                  <summary className="cursor-pointer select-none text-muted-foreground">
+                    {t('pr.balance_raw')}
+                  </summary>
+                  <pre className="mt-2 max-h-56 overflow-auto font-mono text-[11px] leading-relaxed text-foreground">
+                    {JSON.stringify(data.raw, null, 2)}
+                  </pre>
+                </details>
+              ) : null}
+            </>
+          )}
+        </div>
+
+        <DialogFooter>
+          <Button
+            variant="outline"
+            onClick={() => void query.refetch()}
+            disabled={query.isFetching}
+          >
+            <RefreshCwIcon className={query.isFetching ? 'animate-spin' : undefined} />
+            {t('pr.balance_refresh')}
+          </Button>
+          <Button onClick={onClose}>{t('pr.balance_close')}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function QuotaWindowCard({ win }: { win: ProviderQuotaWindow }) {
+  const { t } = useI18n();
+  const used = win.used_percent;
+  const barWidth = used === null ? 0 : Math.min(100, Math.max(0, used));
+
+  return (
+    <div className="flex flex-col gap-1.5 rounded-md border border-border px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-medium">{windowLabel(win.id, t)}</span>
+        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums">
+          {win.unlimited ? (
+            <Badge variant="outline" className="font-normal">
+              {t('pr.balance_unlimited')}
+            </Badge>
+          ) : (
+            <>
+              {win.remaining !== null && win.entitlement !== null ? (
+                <span className="text-foreground">
+                  {t('pr.balance_count', { remaining: win.remaining, entitlement: win.entitlement })}
+                </span>
+              ) : null}
+              {win.used_percent !== null ? (
+                <span className={win.limited ? 'text-destructive font-medium' : 'text-muted-foreground'}>
+                  {t('pr.balance_used', { percent: win.used_percent })}
+                </span>
+              ) : null}
+              {win.remaining_percent !== null ? (
+                <span className="text-muted-foreground">
+                  · {t('pr.balance_remaining', { percent: win.remaining_percent })}
+                </span>
+              ) : null}
+            </>
+          )}
+        </div>
+      </div>
+
+      {!win.unlimited && used !== null ? (
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+          <div
+            className={win.limited ? 'h-full bg-destructive' : 'h-full bg-foreground'}
+            style={{ width: `${barWidth}%` }}
+          />
+        </div>
+      ) : null}
+
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+        <span>{win.reset_at ? t('pr.balance_reset_at', { time: when(win.reset_at) }) : '—'}</span>
+        {win.overage_count !== undefined && win.overage_count > 0 ? (
+          <span className="font-mono tabular-nums">{t('pr.balance_overage', { count: win.overage_count })}</span>
+        ) : null}
+      </div>
+    </div>
   );
 }
