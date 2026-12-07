@@ -128,7 +128,7 @@ export function renderLlmsTxt(snap: SeoSnapshot): string {
   return [
     '# Norm',
     '',
-    `> Norm (${SITE_URL}) is an open-source, zero-data-retention (ZDR) P2P AI model exchange and private BYOK API gateway running on a single Cloudflare Worker and D1 database. 0% token markup, BUY LIMIT order matching, 4 native API dialects bridged across ${snap.protocols.length} upstream protocols, local Ed25519 identity, Base native USDC settlement, and byte-for-byte reproducible builds.`,
+    `> Norm (${SITE_URL}) — AI API Gateway for everyone. An open-source, zero-data-retention (ZDR) gateway aggregating LLMs, web search, image, and audio APIs alongside a 0% markup P2P exchange on one Cloudflare Worker + D1: BUY LIMIT matching, 4 native dialects bridged across ${snap.protocols.length} upstream protocols, Agent spend caps, local Ed25519 identity, Base native USDC settlement, and byte-for-byte reproducible builds.`,
     '',
     'Norm serves two cleanly separated modes under one browser-local Ed25519 identity and one `sk-norm-…` consumer API key:',
     '- **Mode A — P2P AI Model Exchange**: Sellers list spare API quota or subscriptions per model at discounts up to 100% of official retail prices (`price_rate_bps <= 10000`). Buyers whitelist trusted hosts and set per-model `BUY LIMIT` caps. Token fees transfer 100% directly to sellers (0% platform markup); dynamic Gas covers Cloudflare execution at 1.0× cost.',

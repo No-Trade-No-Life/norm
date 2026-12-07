@@ -108,10 +108,10 @@ export function renderZhOverviewPage(snap: SeoSnapshot): string {
   const bodyHtml = `
 <section class="hero">
   <div class="wrap">
-    <p class="eyebrow mono">P2P 模型交易所 · 个人托管网关 · 开源零留存</p>
-    <h1>可验证的 P2P AI 模型市场。</h1>
+    <p class="eyebrow mono">大模型 · 联网搜索 · 多模态 API · P2P 交易市场</p>
+    <h1>人人可用的 AI API 网关。</h1>
     <p class="lead">
-      公开挂牌撮合的 P2P 算力市场——同时也是你私人的订阅与 API Key 托管网关。想省钱可直接按 <code>BUY LIMIT</code> 买入低于官方价的折扣模型，想自用可接入个人订阅与 API Key 保持完全私有。0% 平台抽成、零留存（ZDR），单个 Cloudflare Worker + D1，构建哈希公开可复算。
+      免买服务器、免注册账号。60 秒把你手里的订阅、大模型与联网搜索、图像、语音等付费 API 变成统一网关——支持四方言互通、Claude Code / Codex 与 Agent 硬预算帽，也能通过 <code>BUY LIMIT</code> 零抽成买卖闲置额度。开源零留存（ZDR），单个 Cloudflare Worker + D1，构建哈希公开可复算。
     </p>
     <div class="cta-row">
       <a class="btn btn-primary" href="/#/market">进入实时盘口 →</a>

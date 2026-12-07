@@ -16,9 +16,9 @@ import {
 } from './data';
 import { esc, jsonLdScript, orgSchemaNode } from './layout';
 
-export const ROOT_TITLE = 'Norm · Verifiable P2P AI Model Market & Private BYOK Gateway';
+export const ROOT_TITLE = 'Norm · AI API Gateway for Everyone (LLMs, Web Search & P2P Exchange)';
 export const ROOT_DESCRIPTION =
-  'Open-source, zero-data-retention (ZDR) P2P AI model exchange and private BYOK API gateway on one Cloudflare Worker + D1. 0% token markup, BUY LIMIT order book, 4 native API dialects (OpenAI, Anthropic, Gemini), and byte-for-byte verifiable builds.';
+  'No servers, no signup. Open-source, zero-data-retention (ZDR) AI API gateway for LLMs, web search, image, and audio APIs — plus a 0% markup P2P exchange on one Cloudflare Worker + D1 with 4 native dialects, Agent spend caps, and verifiable builds.';
 
 export function buildRootJsonLd(snap: SeoSnapshot) {
   const faq = [
@@ -162,10 +162,10 @@ export function renderRootFallbackHtml(snap: SeoSnapshot): string {
       </header>
       <main style="padding:40px 0;">
         <p style="font-family:ui-monospace,monospace;font-size:12px;letter-spacing:0.2em;text-transform:uppercase;opacity:0.65;">
-          P2P MODEL EXCHANGE · PRIVATE BYOK GATEWAY · OPEN SOURCE ZDR
+          LLMS · WEB SEARCH · MULTIMODAL APIS · P2P EXCHANGE
         </p>
         <h1 style="font-size:44px;line-height:1.08;letter-spacing:-0.04em;margin:14px 0 18px;">
-          A verifiable P2P AI model market &amp; private BYOK gateway.
+          AI API Gateway for everyone.
         </h1>
         <p style="font-size:18px;max-width:740px;opacity:0.8;">
           ${esc(ROOT_DESCRIPTION)}

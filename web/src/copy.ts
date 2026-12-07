@@ -1268,11 +1268,11 @@ export const COPY = {
   'ld.cta_gateway': { zh: '60 秒接入自用网关', en: 'Start private gateway (60s)' },
   'ld.cta_source': { zh: '查看源码', en: 'View source' },
   'ld.hero_cases_jump': { zh: '先看 3 个零门槛上手场景', en: 'See 3 zero-friction use cases' },
-  'ld.eyebrow': { zh: '个人 BYOK 网关 · P2P 算力市场 · 开源零留存', en: 'PRIVATE BYOK GATEWAY · P2P MODEL EXCHANGE · OPEN SOURCE ZDR' },
-  'ld.title': { zh: 'AI 算力路由，不该是黑盒生意。', en: 'AI routing shouldn’t be a black box.' },
+  'ld.eyebrow': { zh: '大模型 · 联网搜索 · 多模态 API · P2P 交易市场', en: 'LLMS · WEB SEARCH · MULTIMODAL APIS · P2P EXCHANGE' },
+  'ld.title': { zh: '人人可用的 AI API 网关。', en: 'AI API Gateway for everyone.' },
   'ld.lead': {
-    zh: '60 秒把你手里的 Copilot / ChatGPT 订阅或 API Key 接进 Claude Code、Codex 与任意 SDK，顺手给 AI Agent 加上硬预算帽——同时也是一个 0% 抽成、按 BUY LIMIT 撮合的开源 P2P 算力市场。零留存、无管理员，构建哈希公开可复算。',
-    en: 'Plug your GitHub Copilot, ChatGPT subscription, or API keys into Claude Code, Codex, and any SDK in 60 seconds with hard Agent spend caps — backed by a 0% markup, BUY LIMIT P2P model exchange. Zero retention, no admins, byte-for-byte verifiable builds.',
+    zh: '免买服务器、免注册账号。60 秒把你手里的订阅、大模型与联网搜索等付费 API 变成统一网关——支持四方言互通、Claude Code / Codex 与 Agent 硬预算帽，也能零抽成买卖闲置额度。',
+    en: 'No servers, no signup. Turn your subscriptions, LLM keys, web search, image, and audio APIs into one unified gateway in 60 seconds — with 4-dialect bridging, Agent spend caps, and a 0% markup P2P exchange.',
   },
   'ld.cta_note': {
     zh: '免注册、免邮箱、免预存：浏览器本地生成 Ed25519 密钥，自有上游自用默认不上架且 Gas 由站点垫付。',
@@ -1392,8 +1392,8 @@ export const COPY = {
   'ld.footer_security': { zh: '安全与链上金库', en: 'Security & Vault' },
   'ld.footer_zh': { zh: '中文概览', en: '中文概览 (ZH)' },
   'ld.doc_title': {
-    zh: 'Norm · 可验证的 P2P AI 模型市场与个人托管网关',
-    en: 'Norm · Verifiable P2P AI Model Market & Private BYOK Gateway',
+    zh: 'Norm · 人人可用的 AI API 网关（大模型 · 联网搜索 · P2P 市场）',
+    en: 'Norm · AI API Gateway for Everyone (LLMs, Web Search & P2P Exchange)',
   },
   'ld.mk_kicker': { zh: 'LIVE ORDER BOOK · 0% 平台抽成', en: 'LIVE ORDER BOOK · 0% MARKUP' },
   'ld.mk_title': { zh: '实时模型报价与卖单盘口', en: 'Live model quotes & ask book' },
