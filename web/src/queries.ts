@@ -21,6 +21,7 @@ import type {
   Provider,
   ProviderModelApply,
   ProviderModelList,
+  ProviderBalance,
   ProviderModelProbe,
   ProviderUsage,
   ModelCatalog,
@@ -733,6 +734,21 @@ export function useRemoveProviderModels() {
  * 不进缓存（`gcTime: 0`）：这是「此刻上游说了什么」，弹窗关掉就该忘掉；下次按下拉取
  * 重新问，不拿上回那份过期答复铺一张看起来一样的表。
  */
+/**
+ * 实时查一条上游的余额 / 额度（`GET /api/v1/providers/:id/balance`）。
+ * 与 `useProbeProviderModels` 同口径：只在弹窗挂载时问一次、关掉就忘（`gcTime: 0`），
+ * 不把上游实时余额缓存成陈旧快照。
+ */
+export function useProviderBalance(id: string) {
+  return useQuery({
+    queryKey: ['provider-balance', id],
+    retry: false,
+    gcTime: 0,
+    staleTime: 0,
+    queryFn: () => requestJson<ProviderBalance>({ path: `/api/v1/providers/${id}/balance` }),
+  });
+}
+
 export function useProbeProviderModels(id: string) {
   return useQuery({
     queryKey: ['provider-model-probe', id],

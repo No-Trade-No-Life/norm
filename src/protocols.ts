@@ -30,6 +30,7 @@ import {
 } from './codecs';
 import { audioCodecFor, type AudioDialect, type AudioKind } from './audio';
 import type { SearchDialect } from './search';
+import type { BalanceDialect } from './balance';
 import type { ImageDialect } from './images';
 import { DEEPSEEK_HOLIDAYS, DEEPSEEK_PEAK_WEEKDAYS, DEEPSEEK_PEAK_WINDOWS_UTC, DEEPSEEK_TARIFFS } from './deepseek';
 import { OAUTH_CLIENT_VERSION, openaiHeaders } from './oauth';
@@ -146,6 +147,11 @@ export type ProtocolSchema = {
    * 方言」——方言是上游自己的事。
    */
   search: boolean;
+  /**
+   * 这条协议支不支持查询上游余额 / 额度（`GET /api/v1/providers/:id/balance`）。
+   * 前端据此决定是否展示「余额 / 额度」入口，不在界面层写死协议名判断。
+   */
+  balance: boolean;
 };
 
 /**
@@ -215,6 +221,11 @@ export type ProtocolProfile = {
    */
   image?: ImageDialect;
   /**
+   * 这条协议的上游余额 / 额度查询方言（见 `src/balance.ts`）。
+   * 不写 = 这条上游没有凭据可查的余额或额度端点。
+   */
+  balance?: BalanceDialect;
+  /**
    * 上游只认 `store: false`（同一个端点：带上 `store` 为真、或干脆没写，回
    * `400 Store must be set to false`）。声明在这里，转发层发出去之前补上这一个字段——
    * 它是这条上游的请求契约，不是方言翻译。
@@ -267,6 +278,7 @@ export type ResolvedProtocol = {
   audio?: AudioDialect;
   image?: ImageDialect;
   search?: SearchDialect;
+  balance?: BalanceDialect;
 };
 
 const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
@@ -285,6 +297,7 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
     base_url: 'https://api.deepseek.com',
     // 同一条基址上还挂着 Search API（`/v1/tools/search`）：搜索不走模型，直连就是一次调用。
     search: 'deepseek-search',
+    balance: 'deepseek',
     pricing: {
       mode: {
         kind: 'time-tiered',
@@ -308,6 +321,7 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
     path: () => '/openai/v1/chat/completions',
     modelsPath: () => '/openai/v1/models',
     session_header: SESSION_HEADER,
+    balance: 'opencode-go',
   },
 
   /**
@@ -353,6 +367,7 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
     // 同一条方言两种上游：`openai-search` 协议把信封做好卖给我们，这条自己包工具（见第 5 条）。
     search: 'openai-search',
     audio: 'chatgpt-desktop',
+    balance: 'openai-oauth',
   },
 
   /**
@@ -441,6 +456,7 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
     prompt_cache_key: true,
     prompt_cache_header: 'X-Interaction-Id',
     oauth_flow: 'device',
+    balance: 'github-copilot',
   },
 };
 
@@ -468,6 +484,7 @@ function resolveProtocol(protocol: Protocol): ResolvedProtocol {
     ...(profile.audio === undefined ? {} : { audio: profile.audio }),
     ...(profile.image === undefined ? {} : { image: profile.image }),
     ...(profile.search === undefined ? {} : { search: profile.search }),
+    ...(profile.balance === undefined ? {} : { balance: profile.balance }),
   };
 }
 
@@ -507,6 +524,7 @@ export function schemaOf(protocol: Protocol): ProtocolSchema {
     audio: profile.audio === undefined ? [] : audioCodecFor(profile.audio).kinds,
     image: profile.image !== undefined,
     search: profile.search !== undefined,
+    balance: profile.balance !== undefined,
   };
 }
 

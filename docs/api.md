@@ -138,7 +138,7 @@ tps = Σoutput_tokens / Σlatency_ms   // 含首字，算上全部真正产出�
 |---|---|---|
 | GET | `/api/v1/pricing` | 公开价目表：`{unit, default, models, protocols, gas_fee}`，单位是**纳美元 / 每百万 token** |
 | GET | `/api/v1/model-catalog` | 公开的模型资料（模态 + 官方价）：`{version, updated_at, sha256, count, models:[{match, billing, input, output, price?, nanos?, source, checked_at, note?}]}`；`billing` 是 `token` / `duration` / `other`（价目按计费方式分两种形态：按 token 的 `{input, cached, output}` 只挂在 `token` 上，按单位的 `{unit, amount}` 只挂在 `duration`（`second`）/ `other`（`character`）上）；`nanos` 是同一价目的账本单位（纳美元 / 1M token 或纳美元 / 单位）；带 `ETag`，内容没变回 `304` |
-| GET | `/api/v1/protocols` | 协议契约：`{items:[{protocol, dialect, base_url, fields}]}`，前端据此「先选协议、再渲染字段」 |
+| GET | `/api/v1/protocols` | 协议契约：`{items:[{protocol, dialect, base_url, fields, oauth, oauth_flow, stream_only, audio, image, search, balance}]}`，前端据此「先选协议、再渲染字段与能力入口」 |
 
 `models` 是通用平表（一个型号一个价）；`protocols` 是协议自带的定价模式——目前只有
 `deepseek`：同一批型号两档价（`peak` / `off_peak`），外加 `peak_windows_utc`、
@@ -154,6 +154,7 @@ tps = Σoutput_tokens / Σlatency_ms   // 含首字，算上全部真正产出�
 | PATCH | `/api/v1/providers/:id` | 编辑已保存的配置，body 同下（全部可选，密钥留空即不改） |
 | POST | `/api/v1/providers/:id/scope` | `{scope: 'private' \| 'pool'}`，进 / 出公共池（只有站点地址能写 `pool`） |
 | POST | `/api/v1/providers/:id/enabled` | `{enabled: bool}`，禁用/启用 |
+| GET | `/api/v1/providers/:id/balance` | 按协议实时查询上游余额 / 额度，**只答不写**（带 `Cache-Control: no-store`）：`{id, protocol, supported, ok, fetched_at, latency_ms, available, plan, unlimited, balances, windows, raw, error}`；当前支持 `deepseek`（`GET /user/balance`）、`opencode-go`（`GET /v1/usage`）、`openai-oauth`（`GET /backend-api/wham/usage`，自动刷新 OAuth 凭据并复用代理）、`github-copilot`（`GET https://api.github.com/copilot_internal/user`，直用长效 `github_token`）；其余协议回 `supported: false` |
 | GET | `/api/v1/providers/:id/models` | 这条上游的清单：`{id, models:[{model, modalities, fetched_at}], models_fetched_at}` |
 | POST | `/api/v1/providers/:id/models` | `{model: string}`，手动加一行（已在清单里 → `409 model_exists`） |
 | DELETE | `/api/v1/providers/:id/models/{model}` | 手动删一行（不在清单里 → `404 model_not_found`） |

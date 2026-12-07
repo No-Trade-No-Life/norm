@@ -26,6 +26,7 @@ describe('协议契约（protocol schema）', () => {
       audio: [],
       image: false,
       search: true,
+      balance: true,
     });
   });
 
@@ -50,6 +51,7 @@ describe('协议契约（protocol schema）', () => {
       audio: [],
       image: false,
       search: false,
+      balance: true,
     });
   });
 
@@ -65,6 +67,7 @@ describe('协议契约（protocol schema）', () => {
       audio: ['transcriptions'],
       image: true,
       search: true,
+      balance: true,
     });
   });
 
@@ -83,6 +86,15 @@ describe('协议契约（protocol schema）', () => {
   it('图像能力只落在 openai-oauth 上：订阅上游没有 Images 端点，出图走 image_generation 工具', () => {
     expect(PROTOCOL_SCHEMAS.filter((schema) => schema.image).map((schema) => schema.protocol)).toEqual(['openai-oauth']);
     expect(protocolFor('openai-oauth').image).toBe('openai-image-tool');
+  });
+
+  it('余额 / 额度查询能力只落在四条有上游接口的协议上：deepseek、opencode-go、openai-oauth 与 github-copilot', () => {
+    expect(PROTOCOL_SCHEMAS.filter((schema) => schema.balance).map((schema) => schema.protocol)).toEqual([
+      'deepseek',
+      'opencode-go',
+      'openai-oauth',
+      'github-copilot',
+    ]);
   });
 
   it('搜索能力落在三条协议上：deepseek 直连、openai-search 的信封、openai-oauth 自己包工具', () => {
@@ -117,6 +129,7 @@ describe('协议契约（protocol schema）', () => {
       audio: ['transcriptions', 'speech'],
       image: false,
       search: false,
+      balance: false,
     });
     expect(protocolUrlFor('qwen', 'https://dashscope.aliyuncs.com/', 'qwen-max', false)).toBe(
       'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',
@@ -136,6 +149,7 @@ describe('协议契约（protocol schema）', () => {
       audio: ['transcriptions', 'speech'],
       image: false,
       search: false,
+      balance: false,
     });
   });
 
@@ -151,6 +165,7 @@ describe('协议契约（protocol schema）', () => {
       audio: [],
       image: false,
       search: false,
+      balance: false,
     });
     expect(protocolUrlFor('naive', 'https://api.naive.ai/v1', 'naive-n0.5-flash', false)).toBe(
       'https://api.naive.ai/v1/chat/completions',
@@ -325,6 +340,7 @@ describe('github-copilot 协议', () => {
       audio: [],
       image: false,
       search: false,
+      balance: true,
     });
   });
 
