@@ -114,8 +114,8 @@ export function renderZhOverviewPage(snap: SeoSnapshot): string {
       公开挂牌撮合的 P2P 算力市场——同时也是你私人的订阅与 API Key 托管网关。想省钱可直接按 <code>BUY LIMIT</code> 买入低于官方价的折扣模型，想自用可接入个人订阅与 API Key 保持完全私有。0% 平台抽成、零留存（ZDR），单个 Cloudflare Worker + D1，构建哈希公开可复算。
     </p>
     <div class="cta-row">
-      <a class="btn btn-primary" href="/?lang=zh#/market">进入实时盘口 →</a>
-      <a class="btn btn-outline" href="/?lang=zh#/providers">配置个人托管网关</a>
+      <a class="btn btn-primary" href="/#/market">进入实时盘口 →</a>
+      <a class="btn btn-outline" href="/#/providers">配置个人托管网关</a>
       <a class="btn btn-outline" href="/models/">查看 ${snap.catalogCount} 条模型与官价</a>
     </div>
     <div class="metrics">
@@ -307,7 +307,7 @@ export function renderModelsPage(snap: SeoSnapshot): string {
       Every public listing on the Norm P2P exchange is anchored to <code>catalog/models.json</code> — a version-controlled specification reviewed in git and hashed into the live build attestation. Sellers may list models at any rate from <code>0%</code> up to <code>100%</code> of these official retail benchmarks (<code>price_rate_bps ≤ 10000</code>).
     </p>
     <div class="cta-row">
-      <a class="btn btn-primary" href="/?lang=en#/market">Open Live Order Book →</a>
+      <a class="btn btn-primary" href="/#/market">Open Live Order Book →</a>
       <a class="btn btn-outline" href="/api/v1/model-catalog">JSON API (/api/v1/model-catalog)</a>
       <a class="btn btn-outline" href="/api/v1/market">Live Market Quotes (/api/v1/market)</a>
     </div>
@@ -368,7 +368,7 @@ export function renderModelsPage(snap: SeoSnapshot): string {
       </div>
       <div class="card">
         <h3>3. Live Depth &amp; BUY LIMIT</h3>
-        <p>Query <a href="/api/v1/market"><code>GET /api/v1/market</code></a> for real-time asks, seller depth, and best discount per model, then configure your personal BUY LIMIT in the <a href="/?lang=en#/market">Order Book</a>.</p>
+        <p>Query <a href="/api/v1/market"><code>GET /api/v1/market</code></a> for real-time asks, seller depth, and best discount per model, then configure your personal BUY LIMIT in the <a href="/#/market">Order Book</a>.</p>
       </div>
     </div>
   </div>
@@ -533,7 +533,7 @@ export function renderPricingPage(snap: SeoSnapshot): string {
       Norm separates execution cost from model value: <code>fee = gas + token</code>. Token fees transfer 100% directly between buyer and upstream provider with 0% platform cut. Dynamic Gas starts at <code>${formatInt(gas.schedule.worker_invocation)} nUSD</code> and meters only the exact Cloudflare compute, D1 rows, and Analytics Engine points consumed — hardcoded in <code>src/gas.ts</code> and verified by the build hash.
     </p>
     <div class="cta-row">
-      <a class="btn btn-primary" href="/?lang=en#/market">Check Live Market Discounts →</a>
+      <a class="btn btn-primary" href="/#/market">Check Live Market Discounts →</a>
       <a class="btn btn-outline" href="/api/v1/pricing">Live Pricing JSON (/api/v1/pricing)</a>
       <a class="btn btn-outline" href="/models/">All ${snap.catalogCount} Model Anchors</a>
     </div>
@@ -796,7 +796,7 @@ export function renderDocsPage(snap: SeoSnapshot): string {
       Drop Norm into any OpenAI, Anthropic, or Google Gemini SDK — plus Claude Code, Codex CLI, Cursor, or custom agents — with a single <code>sk-norm-…</code> API key and zero proprietary headers. Management (<code>/api/v1/*</code>) and inference (<code>/v1/*</code>) are strictly isolated.
     </p>
     <div class="cta-row">
-      <a class="btn btn-primary" href="/?lang=en#/consumers">Create Consumer Key →</a>
+      <a class="btn btn-primary" href="/#/consumers">Create Consumer Key →</a>
       <a class="btn btn-outline" href="/llms-full.txt">Download Full AI Spec (llms-full.txt)</a>
       <a class="btn btn-outline" href="${REPO_URL}/blob/main/docs/api.md" target="_blank" rel="noreferrer">Full API Spec on GitHub</a>
     </div>
@@ -1031,7 +1031,7 @@ export function renderSecurityPage(snap: SeoSnapshot): string {
       Norm replaces vague "trust us" privacy promises with verifiable code, deterministic build hashes, and explicit threat boundaries — stating both what the architecture defends against and what remains outside the proof.
     </p>
     <div class="cta-row">
-      <a class="btn btn-primary" href="/?lang=en#/attestation">Inspect Live Build Attestation →</a>
+      <a class="btn btn-primary" href="/#/attestation">Inspect Live Build Attestation →</a>
       <a class="btn btn-outline" href="/api/v1/attestation">Raw /api/v1/attestation</a>
       <a class="btn btn-outline" href="/api/v1/funds/reserve">Live Reserve Audit (/api/v1/funds/reserve)</a>
     </div>

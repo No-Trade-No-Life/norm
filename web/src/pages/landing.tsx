@@ -1348,7 +1348,6 @@ const FOOTER_LINKS: Array<{
       { labelKey: 'ld.footer_pricing', href: '/pricing/' },
       { labelKey: 'ld.footer_api', href: '/docs/' },
       { labelKey: 'ld.footer_security', href: '/security/' },
-      { labelKey: 'ld.footer_zh', href: '/zh/' },
     ],
   },
   {

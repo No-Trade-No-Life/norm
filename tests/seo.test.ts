@@ -181,6 +181,28 @@ describe('HTML 元信息、结构化数据、语义首屏与社交卡片', () =>
     expect(rootHtml).toContain('href="/zh/"');
   });
 
+  it('全局 i18n 统一走 localStorage(norm.lang) + IconButton 下拉切换，绝不出现 ?lang= URL 控语言', () => {
+    const i18nSrc = readFileSync(join(repoRoot, 'web', 'src', 'i18n.tsx'), 'utf8');
+    expect(i18nSrc).not.toContain("get('lang')");
+    expect(i18nSrc).not.toContain('readLangFromQuery');
+
+    for (const { path, html } of renderedPages) {
+      expect(html, `${path} 不应包含 ?lang= URL 参数`).not.toContain('?lang=');
+      if (path !== '/') {
+        expect(html, `${path} 缺少全局 norm.lang 初始化脚本`).toContain("localStorage.getItem(k)");
+        expect(html, `${path} 缺少 IconButton 语言下拉菜单`).toContain('data-lang-menu');
+        expect(html, `${path} 缺少中文切换项`).toContain('data-set-lang="zh"');
+        expect(html, `${path} 缺少英文切换项`).toContain('data-set-lang="en"');
+      }
+    }
+
+    for (const p of ['/use-cases/', '/use-cases/claude-code-copilot/', '/use-cases/agent-spend-cap/', '/compare/']) {
+      const page = renderedPages.find((item) => item.path === p);
+      expect(page?.html, `${p} 缺少中文双语内容`).toContain('class="i18n-zh"');
+      expect(page?.html, `${p} 缺少英文双语内容`).toContain('class="i18n-en"');
+    }
+  });
+
   it('web/public/og-card.png 存在且为合法的 1200×630 PNG', () => {
     const bytes = readFileSync(join(repoRoot, 'web', 'public', 'og-card.png'));
     const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
