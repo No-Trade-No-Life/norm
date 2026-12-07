@@ -1,0 +1,168 @@
+{
+  "voice": "en-US-AndrewMultilingualNeural",
+  "rate": "+14%",
+  "pitch": "+0Hz",
+  "acts": [
+    {
+      "id": "chaos",
+      "index": "01",
+      "label": { "zh": "破局 · 告别碎片", "en": "Escape Key Chaos" },
+      "leadIn": 0.40,
+      "cues": [
+        {
+          "id": "01a",
+          "tts": "Be honest — how many API keys are rotting in your dot-env right now?",
+          "en": "Be honest — how many API keys are rotting in your .env right now?",
+          "zh": "说实话，你的 .env 里现在烂着多少把 API Key？",
+          "gapAfter": 0.25
+        },
+        {
+          "id": "01b",
+          "tts": "Five SDKs, three dusty subscriptions, and one runaway agent speed-running your credit card.",
+          "en": "Five SDKs, three dusty subscriptions, and one runaway agent speed-running your credit card.",
+          "zh": "五套 SDK、三份吃灰订阅，外加一个随时速通你信用卡的 Agent。",
+          "gapAfter": 1.05
+        },
+        {
+          "id": "01c",
+          "tts": "Stop babysitting YAML servers. Meet Norm — AI API gateway for everyone.",
+          "en": "Stop babysitting YAML servers. Meet Norm — AI API Gateway for everyone.",
+          "zh": "别给 YAML 网关当保姆了。认识 Norm —— 年轻人的第一个 API 网关。",
+          "gapAfter": 0.70
+        }
+      ]
+    },
+    {
+      "id": "allapis",
+      "index": "02",
+      "label": { "zh": "聚合 · 全品类 API", "en": "Every Paid AI API" },
+      "leadIn": 0.20,
+      "cues": [
+        {
+          "id": "02a",
+          "tts": "Not just an LLM wrapper. One key, one endpoint, every paid AI API you ship with.",
+          "en": "Not just an LLM wrapper. One key, one endpoint, every paid AI API you ship with.",
+          "zh": "不只是大模型套壳。一把钥匙、一个入口，接管你真正要用的所有付费 AI API。",
+          "gapAfter": 0.25
+        },
+        {
+          "id": "02b",
+          "tts": "LLMs, web search, image gen, audio — all through one clean ring.",
+          "en": "LLMs, web search, image gen, audio — all through one clean ring.",
+          "zh": "大模型、联网搜索、图像生成、语音 —— 全部穿过这一个干净的环。",
+          "gapAfter": 0.70
+        }
+      ]
+    },
+    {
+      "id": "subs",
+      "index": "03",
+      "label": { "zh": "订阅 · 变身 API", "en": "Subscriptions to API" },
+      "leadIn": 0.20,
+      "cues": [
+        {
+          "id": "03a",
+          "tts": "Paying twenty bucks a month for ChatGPT Plus or Copilot, just to watch half of it collect dust?",
+          "en": "Paying $20/mo for ChatGPT Plus or Copilot, just to watch half of it collect dust?",
+          "zh": "每月交 20 刀买 ChatGPT Plus 或 Copilot，结果一半额度都在吃灰？",
+          "gapAfter": 0.25
+        },
+        {
+          "id": "03b",
+          "tts": "Plug them into Norm. Instant power-up for Claude Code, Cursor, and your agents. Private by default, gas on the house.",
+          "en": "Plug them into Norm. Instant power-up for Claude Code, Cursor & your agents. Private by default, gas on the house.",
+          "zh": "插进 Norm，Claude Code、Cursor 和 Agent 直接原地起飞。默认私有，自用 Gas 站点请客。",
+          "gapAfter": 0.70
+        }
+      ]
+    },
+    {
+      "id": "caps",
+      "index": "04",
+      "label": { "zh": "限额 · 硬预算熔断", "en": "Hard Spend Caps" },
+      "leadIn": 0.20,
+      "cues": [
+        {
+          "id": "04a",
+          "tts": "Wanna let an agent cook overnight without a four-hundred-dollar jump scare?",
+          "en": "Wanna let an agent cook overnight without a $400 jump scare?",
+          "zh": "想让 Agent 通宵干活，又怕醒来喜提 400 刀账单跳脸杀？",
+          "gapAfter": 0.25
+        },
+        {
+          "id": "04b",
+          "tts": "Mint a five-dollar sub-key. Hit the ceiling — slam, instant cutoff. Master keys never leave the vault.",
+          "en": "Mint a $5 sub-key. Hit the ceiling — slam, instant cutoff. Master keys never leave the vault.",
+          "zh": "发一把 5 刀硬上限子钥匙。撞线瞬间 —— 咔嚓，物理拉闸。主 Key 稳锁金库，安心睡觉。",
+          "gapAfter": 0.70
+        }
+      ]
+    },
+    {
+      "id": "dialects",
+      "index": "05",
+      "label": { "zh": "互通 · 四方言棱镜", "en": "4 Native Dialects" },
+      "leadIn": 0.20,
+      "cues": [
+        {
+          "id": "05a",
+          "tts": "OpenAI Chat, Responses, Anthropic, Gemini — four native dialects, one prism.",
+          "en": "OpenAI Chat, Responses, Anthropic, Gemini — four native dialects, one prism.",
+          "zh": "OpenAI Chat、Responses、Anthropic、Gemini —— 四大原生方言，一块棱镜通吃。",
+          "gapAfter": 0.25
+        },
+        {
+          "id": "05b",
+          "tts": "Same dialect? Raw bytes straight through. Switching models at two A.M.? Change one string, zero code touched.",
+          "en": "Same dialect? Raw bytes straight through. Switching models at 2 AM? Change one string, zero code touched.",
+          "zh": "同协议原始字节直通；凌晨两点换模型？改一个字符串，一行代码不动。",
+          "gapAfter": 0.70
+        }
+      ]
+    },
+    {
+      "id": "market",
+      "index": "06",
+      "label": { "zh": "市场 · 0% 抽成 P2P", "en": "0% Markup P2P Market" },
+      "leadIn": 0.20,
+      "cues": [
+        {
+          "id": "06a",
+          "tts": "Got spare quota? Flip a switch and sell it. Need cheaper tokens? Drop a buy limit and whitelist hosts you trust.",
+          "en": "Got spare quota? Flip a switch and sell it. Need cheaper tokens? Set a buy limit & whitelist trusted hosts.",
+          "zh": "额度用不完？一键上架回血。想买便宜算力？挂限价单，只挑白名单里的可信主机。",
+          "gapAfter": 0.25
+        },
+        {
+          "id": "06b",
+          "tts": "Zero percent token markup. Not twenty, not five — literally zero. Just one-X cloud-cost gas.",
+          "en": "0% token markup. Not 20%, not 5% — literally 0%. Just 1× transparent cloud-cost gas.",
+          "zh": "0% Token 抽成。不是 20%，不是 5%，就是实打实的 0%。只收 1.0 倍透明云成本 Gas。",
+          "gapAfter": 0.70
+        }
+      ]
+    },
+    {
+      "id": "trust",
+      "index": "07",
+      "label": { "zh": "终章 · 开源可复算", "en": "Verifiable Finale" },
+      "leadIn": 0.25,
+      "cues": [
+        {
+          "id": "07a",
+          "tts": "No admins, no voucher games, zero logs kept. Open-source builds and on-chain Base U-S-D-C reserves anyone can audit.",
+          "en": "No admins, no vouchers, zero logs kept. Open-source builds & on-chain Base USDC reserves anyone can audit.",
+          "zh": "无管理员、无抵扣券套路、对话零留存。开源构建加链上 Base USDC 储备，人人可复算。",
+          "gapAfter": 0.55
+        },
+        {
+          "id": "07b",
+          "tts": "Ready in sixty seconds. Go get yours at norm dot N-T-N-L dot I-O.",
+          "en": "Ready in 60 seconds. Go get yours at norm.ntnl.io.",
+          "zh": "60 秒上手，现在来 norm.ntnl.io 领走年轻人的第一个 API 网关。",
+          "gapAfter": 2.80
+        }
+      ]
+    }
+  ]
+}

@@ -3,7 +3,7 @@
   --fg: #f3f3f4;
   --muted: #989ca3;
   --line: rgba(255, 255, 255, 0.14);
-  --surface: rgba(10, 10, 12, 0.74);
+  --surface: rgba(8, 8, 11, 0.78);
   --alert: #e5483b;
   --sans: Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", sans-serif;
   --mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -54,8 +54,13 @@ body {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background:
-    linear-gradient(to bottom, rgba(5, 5, 6, 0.56) 0%, transparent 18%, transparent 74%, rgba(5, 5, 6, 0.78) 100%);
+  background: linear-gradient(
+    to bottom,
+    rgba(5, 5, 6, 0.62) 0%,
+    transparent 20%,
+    transparent 74%,
+    rgba(5, 5, 6, 0.84) 100%
+  );
 }
 
 #hud {
@@ -74,27 +79,27 @@ body {
 
 .hud-corner {
   position: absolute;
-  top: clamp(20px, 3.2vh, 38px);
+  top: clamp(18px, 2.5vh, 30px);
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: clamp(10px, 0.78vw, 12px);
-  letter-spacing: 0.2em;
+  font-size: clamp(10px, 0.72vw, 12px);
+  letter-spacing: 0.18em;
   color: rgba(243, 243, 244, 0.72);
   text-transform: uppercase;
 }
 
 .hud-tl {
-  left: clamp(24px, 3.6vw, 56px);
+  left: clamp(24px, 3.4vw, 52px);
 }
 
 .hud-tr {
-  right: clamp(24px, 3.6vw, 56px);
+  right: clamp(24px, 3.4vw, 52px);
 }
 
 .hud-logo {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   color: #ffffff;
 }
 
@@ -104,20 +109,20 @@ body {
 
 .hud-progress-track {
   position: absolute;
-  left: clamp(24px, 3.6vw, 56px);
-  right: clamp(24px, 3.6vw, 56px);
-  bottom: clamp(16px, 2.4vh, 28px);
-  height: 1px;
+  left: clamp(24px, 3.4vw, 52px);
+  right: clamp(24px, 3.4vw, 52px);
+  bottom: 10px;
+  height: 2px;
   background: rgba(255, 255, 255, 0.12);
 }
 
 .hud-progress-fill {
   height: 100%;
   width: 0%;
-  background: rgba(255, 255, 255, 0.78);
+  background: rgba(255, 255, 255, 0.82);
 }
 
-/* ── Editorial Act Typography Layers ────────────────────────────────────── */
+/* ── Editorial Act Typography Layers (strictly clear of Subtitle Dock) ──── */
 .act-layer {
   position: absolute;
   opacity: 0;
@@ -125,97 +130,46 @@ body {
   will-change: opacity, transform;
 }
 
-.act-bottom-left {
-  left: clamp(28px, 4.5vw, 76px);
-  bottom: clamp(46px, 7.2vh, 88px);
-  max-width: min(760px, 58vw);
-}
-
-.act-bottom-center {
-  left: 50%;
-  bottom: clamp(42px, 6.4vh, 78px);
-  width: min(980px, 90vw);
-  margin-left: calc(min(980px, 90vw) * -0.5);
-  text-align: center;
-}
-
-.act-top-right {
-  right: clamp(28px, 4.5vw, 76px);
-  top: clamp(78px, 11vh, 128px);
-  max-width: min(560px, 44vw);
-  text-align: right;
-}
-
 .act-top-center {
   left: 50%;
-  top: clamp(44px, 5.8vh, 68px);
-  width: min(880px, 88vw);
-  margin-left: calc(min(880px, 88vw) * -0.5);
+  top: clamp(54px, 6.2vh, 72px);
+  width: min(1040px, 90vw);
+  margin-left: calc(min(1040px, 90vw) * -0.5);
   text-align: center;
 }
 
-.act-bottom-badge {
-  left: 50%;
-  bottom: clamp(38px, 5.8vh, 66px);
-  width: 340px;
-  margin-left: -170px;
-  text-align: center;
-  padding: 8px 16px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--surface);
-  backdrop-filter: blur(12px);
-  font-size: clamp(10px, 0.78vw, 12px);
-  letter-spacing: 0.2em;
-  color: rgba(255, 255, 255, 0.86);
+.act-top-left {
+  left: clamp(32px, 4.2vw, 72px);
+  top: clamp(68px, 8.5vh, 96px);
+  max-width: min(620px, 46vw);
+  text-align: left;
 }
 
-.act-bottom-pills {
+.act-hero-lower {
   left: 50%;
-  bottom: clamp(36px, 5.5vh, 64px);
+  bottom: clamp(142px, 14.2vh, 168px);
+  width: min(1040px, 90vw);
+  margin-left: calc(min(1040px, 90vw) * -0.5);
+  text-align: center;
+}
+
+.act-finale-lockup {
+  left: 50%;
+  bottom: clamp(138px, 13.8vh, 162px);
   width: min(920px, 90vw);
   margin-left: calc(min(920px, 90vw) * -0.5);
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 10px;
-}
-
-.spatial-rate {
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.92);
-  color: #050506;
-  font-weight: 700;
-  font-size: clamp(9px, 0.68vw, 11px);
-  letter-spacing: 0.04em;
-}
-
-.spatial-column-head {
-  position: absolute;
-  transform: translate(-50%, -100%);
-  padding: 5px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: 999px;
-  background: rgba(8, 8, 10, 0.82);
-  backdrop-filter: blur(10px);
-  font-size: clamp(9px, 0.7vw, 11px);
-  letter-spacing: 0.14em;
-  color: rgba(243, 243, 244, 0.86);
-  white-space: nowrap;
-  opacity: 0;
-  visibility: hidden;
+  text-align: center;
 }
 
 .eyebrow {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: clamp(10px, 0.78vw, 12px);
-  letter-spacing: 0.24em;
+  font-size: clamp(10px, 0.76vw, 12px);
+  letter-spacing: 0.22em;
   text-transform: uppercase;
   color: var(--muted);
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 
 .eyebrow.is-alert {
@@ -232,76 +186,60 @@ body {
 
 .headline {
   margin: 0;
-  font-size: clamp(32px, 4.2vw, 68px);
   font-weight: 600;
-  line-height: 1.04;
-  letter-spacing: -0.04em;
+  line-height: 1.08;
+  letter-spacing: -0.035em;
   color: #ffffff;
-  text-shadow: 0 8px 40px rgba(0, 0, 0, 0.72);
+  text-shadow: 0 8px 40px rgba(0, 0, 0, 0.85);
 }
 
 .headline-hero {
-  font-size: clamp(36px, 4.7vw, 76px);
+  font-size: clamp(38px, 4.4vw, 72px);
 }
 
 .headline-md {
-  font-size: clamp(28px, 3.3vw, 52px);
-  white-space: pre-line;
-  line-height: 1.14;
+  font-size: clamp(26px, 2.8vw, 48px);
 }
 
 .subline {
-  margin: 14px auto 0;
-  max-width: 840px;
-  font-size: clamp(13px, 1.05vw, 17px);
-  line-height: 1.55;
-  color: rgba(235, 237, 240, 0.74);
-  font-weight: 400;
+  margin: 10px auto 0;
+  max-width: 860px;
+  font-size: clamp(13px, 1.0vw, 17px);
+  line-height: 1.5;
+  color: rgba(235, 237, 240, 0.78);
 }
 
-.subline-left {
-  margin-left: 0;
-  margin-right: 0;
+.inline-pill {
+  display: inline-block;
+  margin-top: 12px;
+  padding: 6px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 999px;
+  background: var(--surface);
+  backdrop-filter: blur(12px);
+  font-size: clamp(10px, 0.74vw, 12px);
+  letter-spacing: 0.16em;
+  color: rgba(245, 246, 250, 0.9);
 }
 
-/* ── Act I Struck Warning Chips ─────────────────────────────────────────── */
-.strike-row {
-  margin-top: 20px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.strike-chip {
-  padding: 6px 12px;
-  border: 1px solid rgba(229, 72, 59, 0.36);
-  background: rgba(229, 72, 59, 0.08);
-  color: rgba(246, 173, 166, 0.94);
-  border-radius: 6px;
-  font-size: clamp(10px, 0.8vw, 12px);
-  letter-spacing: 0.08em;
-  text-decoration: line-through;
-  text-decoration-color: rgba(229, 72, 59, 0.85);
-}
-
-/* ── Act II Stats Strip ─────────────────────────────────────────────────── */
+/* ── Hero Stats Strip ───────────────────────────────────────────────────── */
 .stat-strip {
-  margin: 24px auto 0;
+  margin: 18px auto 0;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  max-width: 780px;
+  max-width: 760px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: rgba(8, 8, 10, 0.72);
+  background: rgba(8, 8, 11, 0.76);
   backdrop-filter: blur(14px);
   overflow: hidden;
 }
 
 .stat-cell {
-  padding: 14px 12px;
+  padding: 11px 10px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   border-right: 1px solid var(--line);
 }
 
@@ -310,7 +248,7 @@ body {
 }
 
 .stat-val {
-  font-size: clamp(20px, 2vw, 30px);
+  font-size: clamp(18px, 1.75vw, 26px);
   font-weight: 600;
   letter-spacing: -0.03em;
   color: #ffffff;
@@ -318,56 +256,55 @@ body {
 
 .stat-label {
   font-size: clamp(9px, 0.68vw, 11px);
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
   color: var(--muted);
-}
-
-/* ── Act V ZDR Pills ────────────────────────────────────────────────────── */
-.pill-row {
-  margin-top: 20px;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 10px;
-}
-
-.zdr-pill {
-  padding: 7px 14px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--surface);
-  backdrop-filter: blur(12px);
-  font-size: clamp(10px, 0.78vw, 12px);
-  letter-spacing: 0.1em;
-  color: rgba(243, 243, 244, 0.88);
 }
 
 /* ── 3D-Projected Spatial Tags ──────────────────────────────────────────── */
 .spatial-node {
   position: absolute;
+  transform: translate(-50%, -50%);
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 6px;
-  background: rgba(6, 6, 8, 0.76);
-  backdrop-filter: blur(8px);
-  font-size: clamp(10px, 0.74vw, 12px);
-  letter-spacing: 0.08em;
-  color: rgba(248, 248, 250, 0.9);
+  padding: 5px 11px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 7px;
+  background: rgba(6, 6, 9, 0.82);
+  backdrop-filter: blur(10px);
+  font-size: clamp(10px, 0.74vw, 13px);
+  letter-spacing: 0.06em;
+  color: rgba(246, 247, 250, 0.92);
   white-space: nowrap;
   opacity: 0;
   visibility: hidden;
 }
 
 .spatial-node.align-right {
-  transform: translate(calc(-100% - 16px), -50%);
+  transform: translate(calc(-100% - 18px), -50%);
   flex-direction: row-reverse;
 }
 
 .spatial-node.align-left {
-  transform: translate(16px, -50%);
+  transform: translate(18px, -50%);
+}
+
+.spatial-node.is-bright-node {
+  border-color: rgba(255, 255, 255, 0.42);
+  color: #ffffff;
+}
+
+.spatial-node.is-chaos {
+  border-color: rgba(255, 255, 255, 0.16);
+  color: rgba(220, 224, 232, 0.86);
+}
+
+.spatial-node.is-alert-node {
+  border-color: rgba(229, 72, 59, 0.78);
+  background: rgba(45, 10, 9, 0.88);
+  color: #ffb8b2;
+  font-weight: 600;
+  box-shadow: 0 0 24px rgba(229, 72, 59, 0.35);
 }
 
 .spatial-dot {
@@ -378,65 +315,86 @@ body {
   box-shadow: 0 0 8px rgba(255, 255, 255, 0.9);
 }
 
+.spatial-dot.is-alert-dot {
+  background: var(--alert);
+  box-shadow: 0 0 10px var(--alert);
+}
+
+.spatial-rate {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #ffffff;
+  color: #050506;
+  font-weight: 700;
+  font-size: 11px;
+}
+
 .spatial-card {
   position: absolute;
   transform: translate(-50%, -50%);
-  padding: 12px 16px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 10px;
-  background: rgba(8, 8, 10, 0.82);
-  backdrop-filter: blur(14px);
-  max-width: 340px;
+  padding: 9px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 9px;
+  background: rgba(8, 8, 11, 0.86);
+  backdrop-filter: blur(12px);
+  white-space: nowrap;
   opacity: 0;
   visibility: hidden;
 }
 
 .spatial-card-title {
-  font-size: clamp(10px, 0.78vw, 12px);
-  letter-spacing: 0.12em;
+  font-size: clamp(11px, 0.8vw, 13px);
+  letter-spacing: 0.06em;
   color: #ffffff;
   font-weight: 600;
 }
 
 .spatial-card-sub {
-  margin-top: 4px;
-  font-size: clamp(11px, 0.84vw, 13px);
-  line-height: 1.45;
+  margin-top: 2px;
+  font-size: clamp(10px, 0.68vw, 11px);
   color: var(--muted);
 }
 
 .spatial-pillar-tag {
   position: absolute;
   transform: translate(-50%, -100%);
-  padding: 10px 14px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 8px;
-  background: rgba(8, 8, 10, 0.8);
+  padding: 9px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 9px;
+  background: rgba(8, 8, 11, 0.86);
   backdrop-filter: blur(12px);
-  font-size: clamp(10px, 0.75vw, 12px);
-  line-height: 1.55;
-  letter-spacing: 0.08em;
+  font-size: clamp(10px, 0.76vw, 13px);
+  line-height: 1.5;
+  letter-spacing: 0.05em;
   white-space: pre-line;
   text-align: center;
-  color: rgba(235, 238, 242, 0.88);
+  color: rgba(235, 238, 242, 0.9);
   opacity: 0;
   visibility: hidden;
 }
 
 .spatial-pillar-tag.is-bright {
-  border-color: rgba(255, 255, 255, 0.42);
+  border-color: rgba(255, 255, 255, 0.5);
   color: #ffffff;
+  font-weight: 600;
 }
 
-/* ── Act VI-B Attestation Card ──────────────────────────────────────────── */
+.spatial-pillar-tag.is-alert-pill {
+  border-color: rgba(229, 72, 59, 0.9);
+  background: rgba(54, 11, 10, 0.92);
+  color: #ffd0cc;
+  box-shadow: 0 0 28px rgba(229, 72, 59, 0.42);
+}
+
+/* ── Act 07-B Attestation Card ──────────────────────────────────────────── */
 .attest-panel {
   position: absolute;
-  right: clamp(28px, 4.5vw, 76px);
-  bottom: clamp(46px, 7.2vh, 88px);
+  right: clamp(32px, 4.2vw, 72px);
+  top: clamp(78px, 10vh, 112px);
   width: min(440px, 38vw);
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.24);
   border-radius: 12px;
-  background: rgba(7, 7, 9, 0.86);
+  background: rgba(7, 7, 10, 0.88);
   backdrop-filter: blur(16px);
   overflow: hidden;
   font-size: clamp(10px, 0.78vw, 12px);
@@ -451,13 +409,13 @@ body {
   gap: 8px;
   padding: 11px 14px;
   border-bottom: 1px solid var(--line);
-  color: rgba(255, 255, 255, 0.84);
+  color: rgba(255, 255, 255, 0.88);
 }
 
 .attest-badge {
-  padding: 3px 8px;
+  padding: 3px 9px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.24);
   font-size: 10px;
   letter-spacing: 0.1em;
   color: var(--muted);
@@ -485,10 +443,10 @@ body {
 
 .attest-row span:last-child {
   color: #ffffff;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
 }
 
-/* ── Act VII Finale Hero Lockup ─────────────────────────────────────────── */
+/* ── Act 07-C Finale Hero Lockup ────────────────────────────────────────── */
 .finale-ring-wordmark {
   position: absolute;
   transform: translate(-50%, -50%);
@@ -497,48 +455,84 @@ body {
   letter-spacing: -0.04em;
   line-height: 1;
   color: #ffffff;
-  text-shadow: 0 0 42px rgba(255, 255, 255, 0.16);
+  text-shadow: 0 0 42px rgba(255, 255, 255, 0.18);
   opacity: 0;
   visibility: hidden;
 }
 
-.act-finale {
-  left: 50%;
-  bottom: clamp(44px, 6.8vh, 84px);
-  width: min(760px, 90vw);
-  margin-left: calc(min(760px, 90vw) * -0.5);
-  text-align: center;
+.finale-tagline-zh {
+  font-size: clamp(28px, 2.8vw, 44px);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  color: #ffffff;
+  text-shadow: 0 8px 36px rgba(0, 0, 0, 0.85);
 }
 
-.finale-tagline {
-  font-size: clamp(22px, 2.2vw, 34px);
-  font-weight: 500;
-  letter-spacing: -0.02em;
-  color: #ffffff;
+.finale-tagline-en {
+  margin-top: 6px;
+  font-size: clamp(16px, 1.4vw, 22px);
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  color: rgba(235, 238, 245, 0.82);
 }
 
 .finale-meta {
   margin-top: 14px;
-  font-size: clamp(11px, 0.82vw, 13px);
-  letter-spacing: 0.22em;
+  font-size: clamp(11px, 0.8vw, 13px);
+  letter-spacing: 0.2em;
   color: var(--muted);
+}
+
+/* ── Cinema Bilingual Subtitle Dock (Burned into every frame) ───────────── */
+.subtitle-dock {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  max-width: min(1240px, 88vw);
+  padding: 11px 24px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  background: rgba(5, 5, 8, 0.84);
+  backdrop-filter: blur(14px);
+  text-align: center;
+  opacity: 0;
+  visibility: hidden;
+  z-index: 12;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
+}
+
+.subtitle-zh {
+  font-size: clamp(17px, 1.38vw, 25px);
+  font-weight: 500;
+  line-height: 1.38;
+  letter-spacing: 0.01em;
+  color: #ffffff;
+}
+
+.subtitle-en {
+  margin-top: 4px;
+  font-size: clamp(12px, 0.94vw, 17px);
+  font-weight: 400;
+  line-height: 1.35;
+  color: rgba(215, 220, 230, 0.86);
 }
 
 /* ── Interactive Studio Controls (hidden in ?capture=1 mode) ────────────── */
 #controls {
   position: absolute;
   left: 50%;
-  bottom: 24px;
+  top: 18px;
   transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 14px;
+  gap: 8px;
+  padding: 6px 12px;
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 999px;
-  background: rgba(10, 10, 12, 0.82);
+  background: rgba(10, 10, 12, 0.84);
   backdrop-filter: blur(18px);
-  z-index: 20;
+  z-index: 30;
   transition: opacity 220ms ease;
 }
 
@@ -547,7 +541,7 @@ body.is-capture #controls {
 }
 
 body.controls-idle #controls {
-  opacity: 0.14;
+  opacity: 0.12;
 }
 
 body.controls-idle #controls:hover {
@@ -559,23 +553,22 @@ body.controls-idle #controls:hover {
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.06);
   color: #f4f4f5;
-  height: 30px;
-  padding: 0 12px;
+  height: 28px;
+  padding: 0 11px;
   border-radius: 999px;
   font-family: var(--mono);
   font-size: 11px;
   letter-spacing: 0.08em;
   cursor: pointer;
-  transition: background 140ms ease, border-color 140ms ease;
 }
 
 .ctrl-btn:hover {
-  background: rgba(255, 255, 255, 0.16);
-  border-color: rgba(255, 255, 255, 0.34);
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.36);
 }
 
 .ctrl-scrubber {
-  width: min(320px, 34vw);
+  width: min(260px, 28vw);
   accent-color: #ffffff;
   cursor: pointer;
 }

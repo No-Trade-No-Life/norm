@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 
 import {
+  ACTS,
+  BEATS,
   clamp01,
+  easeInOutCubic,
   easeOutCubic,
   easeOutExpo,
   envelope,
@@ -14,9 +17,9 @@ import {
 } from './shaders';
 
 export interface SpatialAnchor {
-  id: string;
-  world: THREE.Vector3;
-  visibleOpacity: number;
+  readonly id: string;
+  readonly worldPos: THREE.Vector3;
+  opacity: number;
 }
 
 export interface WorldController {
@@ -30,7 +33,6 @@ function seededRandom(seed: number): number {
   return x - Math.floor(x);
 }
 
-/** Soft circular bokeh dot sprite texture so spatial dust never renders as harsh squares. */
 function createCircularDotTexture(): THREE.CanvasTexture {
   const size = 64;
   const c = document.createElement('canvas');
@@ -40,7 +42,8 @@ function createCircularDotTexture(): THREE.CanvasTexture {
   if (ctx) {
     const grad = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
     grad.addColorStop(0.0, 'rgba(255,255,255,1.0)');
-    grad.addColorStop(0.32, 'rgba(255,255,255,0.65)');
+    grad.addColorStop(0.32, 'rgba(255,255,255,0.75)');
+    grad.addColorStop(0.7, 'rgba(255,255,255,0.16)');
     grad.addColorStop(1.0, 'rgba(255,255,255,0.0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);
@@ -50,189 +53,120 @@ function createCircularDotTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-interface ShatterPiece {
-  origin: THREE.Vector3;
-  velocity: THREE.Vector3;
-  spin: THREE.Vector3;
-}
-
 interface StreamCurve {
   curve: THREE.CatmullRomCurve3;
   speed: number;
   phase: number;
 }
 
+interface ChaosCard {
+  mesh: THREE.Mesh;
+  basePos: THREE.Vector3;
+  rotSpeed: THREE.Vector3;
+  orbitSpeed: number;
+  orbitRadius: number;
+  phase: number;
+  anchor?: SpatialAnchor;
+}
+
 export function createWorld(envMap: THREE.Texture): WorldController {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x050506);
-  scene.fog = new THREE.FogExp2(0x050506, 0.032);
+  scene.fog = new THREE.FogExp2(0x050506, 0.024);
   scene.environment = envMap;
 
-  // ── Architectural Studio Lighting ──────────────────────────────────────────
-  const keyLight = new THREE.DirectionalLight(0xffffff, 3.0);
-  keyLight.position.set(5.5, 8.5, 6.5);
+  // ── 1. Architectural Monochrome Lighting Rig ────────────────────────────────
+  const keyLight = new THREE.DirectionalLight(0xffffff, 3.1);
+  keyLight.position.set(5.5, 9.0, 6.5);
   scene.add(keyLight);
 
-  const rimLight = new THREE.DirectionalLight(0xeef2f7, 2.2);
-  rimLight.position.set(-7.0, 3.5, -5.5);
+  const rimLight = new THREE.DirectionalLight(0xeef2f7, 2.3);
+  rimLight.position.set(-7.0, 3.5, -6.5);
   scene.add(rimLight);
 
-  const frontFill = new THREE.DirectionalLight(0xdce1ea, 0.75);
-  frontFill.position.set(-3.5, 1.8, 7.5);
+  const frontFill = new THREE.DirectionalLight(0xdce1ea, 0.8);
+  frontFill.position.set(0.0, 1.5, 9.0);
   scene.add(frontFill);
 
-  const underFill = new THREE.PointLight(0xffffff, 1.4, 16, 1.6);
-  underFill.position.set(0, -2.2, 2.2);
+  const underFill = new THREE.PointLight(0xffffff, 1.4, 18, 1.5);
+  underFill.position.set(0, -3.2, 2.5);
   scene.add(underFill);
 
-  const alertLight = new THREE.PointLight(0xd93829, 0, 14, 1.4);
-  alertLight.position.set(0, 0.2, 1.6);
+  const alertLight = new THREE.PointLight(0xe5483b, 0, 16, 1.4);
+  alertLight.position.set(0, 0.6, 2.6);
   scene.add(alertLight);
 
-  // ── 1. Infinite Architectural Blueprint Floor ──────────────────────────────
+  // ── 2. Infinite Blueprint Grid Floor + Ambient Dust ─────────────────────────
   const gridMat = createBlueprintGridMaterial();
-  const gridFloor = new THREE.Mesh(new THREE.PlaneGeometry(64, 64, 1, 1), gridMat);
+  const gridFloor = new THREE.Mesh(new THREE.PlaneGeometry(70, 70, 1, 1), gridMat);
   gridFloor.rotation.x = -Math.PI / 2;
-  gridFloor.position.y = -2.45;
+  gridFloor.position.y = -2.85;
   scene.add(gridFloor);
 
-  // ── 2. Ambient Spatial Calibration Bokeh Dust Field ────────────────────────
-  const dustCount = 380;
+  const dustCount = 340;
   const dustPositions = new Float32Array(dustCount * 3);
   for (let i = 0; i < dustCount; i++) {
-    const r = 3.2 + seededRandom(i * 3 + 1) * 14.5;
+    const r = 3.4 + seededRandom(i * 3 + 1) * 15.0;
     const theta = seededRandom(i * 3 + 2) * Math.PI * 2;
-    const y = (seededRandom(i * 3 + 3) - 0.5) * 9.0;
+    const y = (seededRandom(i * 3 + 3) - 0.5) * 9.5;
     dustPositions[i * 3] = Math.cos(theta) * r;
     dustPositions[i * 3 + 1] = y;
-    dustPositions[i * 3 + 2] = Math.sin(theta) * r;
+    dustPositions[i * 3 + 2] = Math.sin(theta) * r - 1.5;
   }
   const dustGeo = new THREE.BufferGeometry();
   dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPositions, 3));
   const dotTex = createCircularDotTexture();
   const dustMat = new THREE.PointsMaterial({
-    color: 0xdce0e8,
+    color: 0xd8dce4,
+    size: 0.06,
     map: dotTex,
-    size: 0.08,
     transparent: true,
-    opacity: 0.42,
+    opacity: 0.34,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
   });
   const dustField = new THREE.Points(dustGeo, dustMat);
   scene.add(dustField);
 
-  // ── 3. ACT I: The Black-Box Monolith (64 shattering obsidian sub-cubes) ────
-  const blackBoxGroup = new THREE.Group();
-  scene.add(blackBoxGroup);
+  // Anchor Registry
+  const anchors: SpatialAnchor[] = [];
+  const makeAnchor = (id: string, x = 0, y = 0, z = 0): SpatialAnchor => {
+    const a: SpatialAnchor = { id, worldPos: new THREE.Vector3(x, y, z), opacity: 0 };
+    anchors.push(a);
+    return a;
+  };
 
-  const pieceCount = 64;
-  const pieces: ShatterPiece[] = [];
-  const subSize = 0.46;
-  const gap = 0.535;
-  for (let ix = 0; ix < 4; ix++) {
-    for (let iy = 0; iy < 4; iy++) {
-      for (let iz = 0; iz < 4; iz++) {
-        const ox = (ix - 1.5) * gap;
-        const oy = (iy - 1.5) * gap;
-        const oz = (iz - 1.5) * gap;
-        const origin = new THREE.Vector3(ox, oy, oz);
-        const seed = ix * 16 + iy * 4 + iz + 1;
-        const radial = origin.clone().normalize();
-        const speed = 2.6 + seededRandom(seed * 7) * 3.8;
-        pieces.push({
-          origin,
-          velocity: radial
-            .multiplyScalar(speed)
-            .add(
-              new THREE.Vector3(
-                (seededRandom(seed * 11) - 0.5) * 1.6,
-                (seededRandom(seed * 13) - 0.5) * 1.6,
-                (seededRandom(seed * 17) - 0.5) * 1.6,
-              ),
-            ),
-          spin: new THREE.Vector3(
-            (seededRandom(seed * 19) - 0.5) * 4.2,
-            (seededRandom(seed * 23) - 0.5) * 4.2,
-            (seededRandom(seed * 29) - 0.5) * 4.2,
-          ),
-        });
-      }
-    }
-  }
+  // Shared helper for optical flow curves
+  const addFlowCurve = (
+    parent: THREE.Group,
+    points: THREE.Vector3[],
+    matList: THREE.ShaderMaterial[],
+    curveList: StreamCurve[],
+    radius: number,
+    speed: number,
+    phase: number,
+    baseAlpha = 0.22,
+    color?: THREE.Color,
+  ): THREE.ShaderMaterial => {
+    const curve = new THREE.CatmullRomCurve3(points);
+    const mat = createOpticalBeamMaterial({ speed, phase, baseAlpha, color });
+    matList.push(mat);
+    curveList.push({ curve, speed, phase });
+    parent.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 64, radius, 8, false), mat));
+    return mat;
+  };
 
-  const shardGeo = new THREE.BoxGeometry(subSize, subSize, subSize);
-  const shardMat = new THREE.MeshPhysicalMaterial({
-    color: 0x17181c,
-    metalness: 0.82,
-    roughness: 0.22,
-    clearcoat: 0.85,
-    clearcoatRoughness: 0.14,
-    emissive: new THREE.Color(0x3a0705),
-    emissiveIntensity: 0.65,
-    transparent: true,
-    opacity: 1,
+  // Shared titanium & glass materials
+  const darkMetalMat = new THREE.MeshPhysicalMaterial({
+    color: 0x16171a,
+    metalness: 0.92,
+    roughness: 0.16,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.08,
+    envMapIntensity: 1.5,
   });
-  const shardMesh = new THREE.InstancedMesh(shardGeo, shardMat, pieceCount);
-  blackBoxGroup.add(shardMesh);
 
-  const coreMat = new THREE.MeshBasicMaterial({
-    color: 0xe5483b,
-    transparent: true,
-    opacity: 0.85,
-    blending: THREE.AdditiveBlending,
-  });
-  const crimsonCore = new THREE.Mesh(new THREE.BoxGeometry(1.42, 1.42, 1.42), coreMat);
-  blackBoxGroup.add(crimsonCore);
-
-  const cageGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(2.3, 2.3, 2.3));
-  const cageMat = new THREE.LineBasicMaterial({
-    color: 0xe5483b,
-    transparent: true,
-    opacity: 0.9,
-  });
-  const cageLines = new THREE.LineSegments(cageGeo, cageMat);
-  blackBoxGroup.add(cageLines);
-
-  const crimsonBeams: THREE.ShaderMaterial[] = [];
-  const leakGroup = new THREE.Group();
-  blackBoxGroup.add(leakGroup);
-  const leakDirs: Array<[number, number, number]> = [
-    [-4.8, 1.2, -0.5],
-    [-4.4, -1.1, 0.7],
-    [4.6, 1.4, 0.3],
-    [4.9, -0.9, -0.6],
-    [0.5, 3.3, -0.8],
-    [-0.7, -2.3, 0.8],
-  ];
-  for (let i = 0; i < leakDirs.length; i++) {
-    const [dx, dy, dz] = leakDirs[i];
-    const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(dx * 0.45, dy * 0.55 + (i % 2 === 0 ? 0.35 : -0.35), dz * 0.5),
-      new THREE.Vector3(dx, dy, dz),
-    ]);
-    const mat = createOpticalBeamMaterial({
-      speed: 0.85 + i * 0.11,
-      phase: i * 0.23,
-      baseAlpha: 0.18,
-      color: new THREE.Color(0xe5483b),
-    });
-    crimsonBeams.push(mat);
-    leakGroup.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 36, 0.015, 8, false), mat));
-  }
-
-  const slicerMat = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  const slicerRing = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.022, 16, 128), slicerMat);
-  scene.add(slicerRing);
-
-  // ── 4. HERO SCULPTURE: The Norm Ring (○) ───────────────────────────────────
+  // ── 3. HERO SCULPTURE: The Norm Ring (○) ────────────────────────────────────
   const ringGroup = new THREE.Group();
   scene.add(ringGroup);
 
@@ -243,8 +177,8 @@ export function createWorld(envMap: THREE.Texture): WorldController {
     clearcoat: 1.0,
     clearcoatRoughness: 0.08,
     emissive: new THREE.Color(0xffffff),
-    emissiveIntensity: 0.02,
-    envMapIntensity: 1.55,
+    emissiveIntensity: 0.025,
+    envMapIntensity: 1.6,
   });
   const ringBody = new THREE.Mesh(new THREE.TorusGeometry(1.88, 0.34, 64, 180), ringBodyMat);
   ringGroup.add(ringBody);
@@ -252,9 +186,9 @@ export function createWorld(envMap: THREE.Texture): WorldController {
   const innerRimMat = new THREE.MeshBasicMaterial({
     color: 0xffffff,
     transparent: true,
-    opacity: 0.92,
+    opacity: 0.94,
   });
-  const innerRim = new THREE.Mesh(new THREE.TorusGeometry(1.535, 0.014, 16, 160), innerRimMat);
+  const innerRim = new THREE.Mesh(new THREE.TorusGeometry(1.535, 0.015, 16, 160), innerRimMat);
   ringGroup.add(innerRim);
 
   const chamferMat = new THREE.MeshBasicMaterial({
@@ -311,948 +245,976 @@ export function createWorld(envMap: THREE.Texture): WorldController {
   const attestWire = new THREE.Mesh(new THREE.TorusGeometry(1.88, 0.352, 20, 64), attestWireMat);
   ringGroup.add(attestWire);
 
-  // ── 5. ACT II: Hero Flow Beams ("进来 -> 穿过环 -> 出去") ──────────────────
+  const ringCenterAnchor = makeAnchor('finale_center', 0, 0, 0);
+
+  // ── 4. ACT 01: .env Key Chaos + Razor Ring Collapse ─────────────────────────
+  const chaosGroup = new THREE.Group();
+  scene.add(chaosGroup);
+
+  const chaosCards: ChaosCard[] = [];
+  const chaosAnchorConfigs: Array<{ id: string; pos: [number, number, number]; alert?: boolean }> = [
+    { id: 'chaos_1', pos: [-3.1, 1.55, 0.6] },
+    { id: 'chaos_2', pos: [3.2, 1.35, -0.4] },
+    { id: 'chaos_3', pos: [-2.7, -0.85, 0.9] },
+    { id: 'chaos_4', pos: [2.85, -0.95, 0.5], alert: true },
+    { id: 'chaos_5', pos: [-0.25, 2.05, -0.6] },
+    { id: 'chaos_6', pos: [0.35, -1.55, 0.7] },
+  ];
+
+  const cardGeo = new THREE.BoxGeometry(1.32, 0.76, 0.06);
+  const cardEdgeGeo = new THREE.EdgesGeometry(cardGeo);
+
+  for (let i = 0; i < 14; i++) {
+    const isHero = i < chaosAnchorConfigs.length;
+    const isAlert = isHero && Boolean(chaosAnchorConfigs[i].alert);
+    const mat = new THREE.MeshPhysicalMaterial({
+      color: isAlert ? 0x260c0c : 0x111215,
+      metalness: 0.75,
+      roughness: 0.25,
+      clearcoat: 0.9,
+      transparent: true,
+      opacity: 0.92,
+      emissive: new THREE.Color(isAlert ? 0xe5483b : 0x333842),
+      emissiveIntensity: isAlert ? 0.45 : 0.08,
+    });
+    const mesh = new THREE.Mesh(cardGeo, mat);
+    const edgeMat = new THREE.LineBasicMaterial({
+      color: isAlert ? 0xe5483b : 0x707684,
+      transparent: true,
+      opacity: isAlert ? 0.85 : 0.35,
+    });
+    mesh.add(new THREE.LineSegments(cardEdgeGeo, edgeMat));
+
+    const bx = isHero
+      ? chaosAnchorConfigs[i].pos[0]
+      : (seededRandom(i * 11 + 1) - 0.5) * 8.2;
+    const by = isHero
+      ? chaosAnchorConfigs[i].pos[1]
+      : (seededRandom(i * 11 + 2) - 0.5) * 4.4;
+    const bz = isHero
+      ? chaosAnchorConfigs[i].pos[2]
+      : (seededRandom(i * 11 + 3) - 0.5) * 3.8 - 0.5;
+    if (!isHero) {
+      mesh.scale.setScalar(0.58 + seededRandom(i * 5) * 0.32);
+    }
+    mesh.position.set(bx, by, bz);
+    chaosGroup.add(mesh);
+
+    chaosCards.push({
+      mesh,
+      basePos: new THREE.Vector3(bx, by, bz),
+      rotSpeed: new THREE.Vector3(
+        (seededRandom(i * 3 + 1) - 0.5) * 0.8,
+        (seededRandom(i * 3 + 2) - 0.5) * 1.1,
+        (seededRandom(i * 3 + 3) - 0.5) * 0.6,
+      ),
+      orbitSpeed: 0.45 + seededRandom(i * 7) * 0.5,
+      orbitRadius: 0.22 + seededRandom(i * 9) * 0.25,
+      phase: seededRandom(i * 13) * Math.PI * 2,
+      anchor: isHero ? makeAnchor(chaosAnchorConfigs[i].id, bx, by, bz) : undefined,
+    });
+  }
+
+  // Tangled crimson chaos wires connecting the center mess
+  const chaosBeams: THREE.ShaderMaterial[] = [];
+  const chaosBeamCurves: StreamCurve[] = [];
+  for (let i = 0; i < 6; i++) {
+    const a = chaosCards[i].basePos;
+    const b = chaosCards[(i + 2) % 6].basePos;
+    const mid = new THREE.Vector3(
+      (a.x + b.x) * 0.25 + Math.sin(i * 2.1) * 0.9,
+      (a.y + b.y) * 0.25 + Math.cos(i * 1.7) * 0.7,
+      (a.z + b.z) * 0.35,
+    );
+    addFlowCurve(
+      chaosGroup,
+      [a.clone(), mid, b.clone()],
+      chaosBeams,
+      chaosBeamCurves,
+      0.018,
+      0.7 + i * 0.08,
+      i * 0.21,
+      0.2,
+      new THREE.Color(i % 2 === 0 ? 0xe5483b : 0x9aa0aa),
+    );
+  }
+
+  // White razor slicer ring at 10.65s
+  const slicerMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const slicerRing = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.025, 16, 128), slicerMat);
+  scene.add(slicerRing);
+
+  // Subtle hero reveal ambient beams (Act 01c)
   const revealBeamsGroup = new THREE.Group();
   scene.add(revealBeamsGroup);
   const revealBeamMats: THREE.ShaderMaterial[] = [];
   const revealCurves: StreamCurve[] = [];
-
-  const addFlowCurve = (
-    parent: THREE.Group,
-    points: THREE.Vector3[],
-    matList: THREE.ShaderMaterial[],
-    curveList: StreamCurve[],
-    radius: number,
-    speed: number,
-    phase: number,
-    baseAlpha = 0.2,
-  ): void => {
-    const curve = new THREE.CatmullRomCurve3(points);
-    const mat = createOpticalBeamMaterial({ speed, phase, baseAlpha });
-    matList.push(mat);
-    curveList.push({ curve, speed, phase });
-    parent.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 64, radius, 8, false), mat));
-  };
-
-  addFlowCurve(
-    revealBeamsGroup,
-    [new THREE.Vector3(-6.2, 0.95, 0), new THREE.Vector3(-3.2, 0.92, 0), new THREE.Vector3(-1.3, 0.12, 0), new THREE.Vector3(0, 0, 0)],
-    revealBeamMats,
-    revealCurves,
-    0.016,
-    0.44,
-    0.0,
-    0.24,
-  );
-  addFlowCurve(
-    revealBeamsGroup,
-    [new THREE.Vector3(-6.2, -0.95, 0), new THREE.Vector3(-3.2, -0.92, 0), new THREE.Vector3(-1.3, -0.12, 0), new THREE.Vector3(0, 0, 0)],
-    revealBeamMats,
-    revealCurves,
-    0.016,
-    0.44,
-    0.32,
-    0.24,
-  );
-
-  const revealOutY = [1.55, 0.52, -0.52, -1.55];
-  revealOutY.forEach((y, idx) => {
+  for (let i = 0; i < 3; i++) {
+    const y = (i - 1) * 1.1;
     addFlowCurve(
       revealBeamsGroup,
-      [new THREE.Vector3(0, 0, 0), new THREE.Vector3(1.5, y * 0.25, 0), new THREE.Vector3(3.4, y * 0.96, 0), new THREE.Vector3(6.2, y, 0)],
+      [
+        new THREE.Vector3(-6.2, y * 0.55, 0),
+        new THREE.Vector3(-2.4, y * 0.25, 0),
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(2.4, -y * 0.35, 0),
+        new THREE.Vector3(6.2, -y * 0.95, 0),
+      ],
       revealBeamMats,
       revealCurves,
-      0.014,
-      0.48 + idx * 0.04,
-      0.16 * idx,
-      0.2,
+      0.022,
+      0.56 + i * 0.06,
+      i * 0.31,
+      0.18,
     );
-  });
-
-  // ── 6. ACT III: Dual-Plane Identity Isolation (Ed25519 vs sk-norm-…) ────────
-  const identityGroup = new THREE.Group();
-  scene.add(identityGroup);
-
-  const dividerMat = new THREE.MeshPhysicalMaterial({
-    color: 0xffffff,
-    roughness: 0.08,
-    metalness: 0.1,
-    transparent: true,
-    opacity: 0,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
-  const dividerPlane = new THREE.Mesh(new THREE.PlaneGeometry(11.6, 5.2), dividerMat);
-  dividerPlane.rotation.x = -Math.PI / 2;
-  identityGroup.add(dividerPlane);
-
-  const dividerEdgeMat = new THREE.LineBasicMaterial({
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0,
-  });
-  const dividerEdge = new THREE.LineSegments(
-    new THREE.EdgesGeometry(new THREE.PlaneGeometry(11.6, 5.2)),
-    dividerEdgeMat,
-  );
-  dividerEdge.rotation.x = -Math.PI / 2;
-  identityGroup.add(dividerEdge);
-
-  const edKeyGroup = new THREE.Group();
-  edKeyGroup.position.set(-3.1, 1.32, 0.4);
-  identityGroup.add(edKeyGroup);
-
-  const edBitCount = 64;
-  const edBitMat = new THREE.MeshStandardMaterial({
-    color: 0xf0f2f5,
-    metalness: 0.85,
-    roughness: 0.18,
-    emissive: new THREE.Color(0xffffff),
-    emissiveIntensity: 0.35,
-    transparent: true,
-    opacity: 0,
-  });
-  const edBits = new THREE.InstancedMesh(new THREE.BoxGeometry(0.032, 0.18, 0.032), edBitMat, edBitCount);
-  for (let i = 0; i < edBitCount; i++) {
-    const a = (i / edBitCount) * Math.PI * 2;
-    const h = 0.55 + seededRandom(i * 5 + 3) * 1.15;
-    dummy.position.set(Math.cos(a) * 0.82, 0, Math.sin(a) * 0.82);
-    dummy.rotation.set(0, -a, 0);
-    dummy.scale.set(1, h, 1);
-    dummy.updateMatrix();
-    edBits.setMatrixAt(i, dummy.matrix);
   }
-  edBits.instanceMatrix.needsUpdate = true;
-  edKeyGroup.add(edBits);
 
-  const edHaloMat = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0,
-  });
-  const edHalo = new THREE.Mesh(new THREE.TorusGeometry(0.82, 0.012, 12, 96), edHaloMat);
-  edHalo.rotation.x = Math.PI / 2;
-  edKeyGroup.add(edHalo);
+  // ── 5. ACT 02: Every Paid AI API (4 Distinct Geometric Modules) ─────────────
+  const allApisGroup = new THREE.Group();
+  scene.add(allApisGroup);
+  const allApisBeamMats: THREE.ShaderMaterial[] = [];
+  const allApisCurves: StreamCurve[] = [];
 
-  const mgmtBeamMats: THREE.ShaderMaterial[] = [];
-  const mgmtCurves: StreamCurve[] = [];
-  addFlowCurve(
-    identityGroup,
-    [
-      new THREE.Vector3(-2.3, 1.32, 0.4),
-      new THREE.Vector3(-1.2, 1.85, 0.2),
-      new THREE.Vector3(0.0, 1.88, 0.0),
-    ],
-    mgmtBeamMats,
-    mgmtCurves,
-    0.02,
-    0.55,
-    0.1,
-    0.26,
+  // Single incoming key beam from left
+  const keyNodeMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), darkMetalMat);
+  keyNodeMesh.position.set(-4.9, 0.0, 0.0);
+  const keyWire = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.35, 0),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true, transparent: true, opacity: 0.65 }),
   );
+  keyNodeMesh.add(keyWire);
+  allApisGroup.add(keyNodeMesh);
+  const apiKeyInAnchor = makeAnchor('api_key_in', -4.9, 0.0, 0.0);
 
-  const tokenBeamMats: THREE.ShaderMaterial[] = [];
-  const tokenCurves: StreamCurve[] = [];
   addFlowCurve(
-    identityGroup,
-    [
-      new THREE.Vector3(-5.8, -0.92, 0),
-      new THREE.Vector3(-1.8, -0.92, 0),
-      new THREE.Vector3(0.0, -0.92, 0),
-      new THREE.Vector3(5.8, -0.92, 0),
-    ],
-    tokenBeamMats,
-    tokenCurves,
-    0.024,
+    allApisGroup,
+    [new THREE.Vector3(-4.9, 0, 0), new THREE.Vector3(-2.6, 0, 0), new THREE.Vector3(0, 0, 0)],
+    allApisBeamMats,
+    allApisCurves,
+    0.036,
     0.72,
     0.0,
     0.34,
   );
 
-  const tokenGateMat = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0,
-  });
-  const tokenGate = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.015, 12, 64), tokenGateMat);
-  tokenGate.position.set(-3.1, -0.92, 0);
-  tokenGate.rotation.y = Math.PI / 2;
-  identityGroup.add(tokenGate);
+  // Four precision category modules on the right
+  const modY = [1.85, 0.62, -0.62, -1.85];
+  const modAnchors = [
+    makeAnchor('api_llm', 3.95, modY[0], 0.0),
+    makeAnchor('api_search', 3.95, modY[1], 0.0),
+    makeAnchor('api_image', 3.95, modY[2], 0.0),
+    makeAnchor('api_audio', 3.95, modY[3], 0.0),
+  ];
 
-  // ── 7. ACT IV: 4 + 4 Dialect Canonical Bridge & Crystal Octahedron Hub ────
-  const dialectGroup = new THREE.Group();
-  scene.add(dialectGroup);
+  // Module 1: LLMs — Stacked faceted crystal layers
+  const llmMod = new THREE.Group();
+  llmMod.position.set(3.95, modY[0], 0);
+  for (let k = 0; k < 3; k++) {
+    const slab = new THREE.Mesh(new THREE.CylinderGeometry(0.36 - k * 0.06, 0.36 - k * 0.06, 0.12, 6), darkMetalMat);
+    slab.position.y = (k - 1) * 0.18;
+    const edge = new THREE.LineSegments(
+      new THREE.EdgesGeometry(slab.geometry),
+      new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.72 }),
+    );
+    slab.add(edge);
+    llmMod.add(slab);
+  }
+  allApisGroup.add(llmMod);
 
-  const prismGroup = new THREE.Group();
-  dialectGroup.add(prismGroup);
+  // Module 2: Web Search — Geodesic globe + tilted orbital radar ring
+  const searchMod = new THREE.Group();
+  searchMod.position.set(3.95, modY[1], 0);
+  const globeWire = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(0.36, 1),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true, transparent: true, opacity: 0.72 }),
+  );
+  const globeRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.5, 0.012, 8, 64),
+    new THREE.MeshBasicMaterial({ color: 0xd8dce4, transparent: true, opacity: 0.65 }),
+  );
+  globeRing.rotation.x = Math.PI * 0.36;
+  searchMod.add(globeWire, globeRing);
+  allApisGroup.add(searchMod);
 
-  const prismMat = new THREE.MeshPhysicalMaterial({
-    color: 0xeaf0ff,
-    metalness: 0.25,
-    roughness: 0.06,
-    transmission: 0.72,
-    ior: 1.55,
-    thickness: 1.4,
-    clearcoat: 1.0,
-    emissive: new THREE.Color(0xffffff),
-    emissiveIntensity: 0.14,
-    transparent: true,
-    opacity: 0,
-  });
-  const prismGeo = new THREE.OctahedronGeometry(0.84, 0);
-  const prismMesh = new THREE.Mesh(prismGeo, prismMat);
-  prismGroup.add(prismMesh);
+  // Module 3: Image Gen — Layered optical lens frames
+  const imageMod = new THREE.Group();
+  imageMod.position.set(3.95, modY[2], 0);
+  for (let k = 0; k < 3; k++) {
+    const frameGeo = new THREE.BoxGeometry(0.62 - k * 0.12, 0.44 - k * 0.08, 0.025);
+    const frame = new THREE.LineSegments(
+      new THREE.EdgesGeometry(frameGeo),
+      new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 - k * 0.18 }),
+    );
+    frame.position.z = (k - 1) * 0.16;
+    imageMod.add(frame);
+  }
+  const lensCore = new THREE.Mesh(
+    new THREE.RingGeometry(0.08, 0.14, 32),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }),
+  );
+  imageMod.add(lensCore);
+  allApisGroup.add(imageMod);
 
-  const prismEdgesMat = new THREE.LineBasicMaterial({
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0,
-  });
-  const prismEdges = new THREE.LineSegments(new THREE.EdgesGeometry(prismGeo), prismEdgesMat);
-  prismGroup.add(prismEdges);
+  // Module 4: Audio — 7 kinetic titanium waveform bars
+  const audioMod = new THREE.Group();
+  audioMod.position.set(3.95, modY[3], 0);
+  const audioBars: THREE.Mesh[] = [];
+  for (let k = 0; k < 7; k++) {
+    const bar = new THREE.Mesh(
+      new THREE.BoxGeometry(0.06, 0.55, 0.06),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.88 }),
+    );
+    bar.position.x = (k - 3) * 0.11;
+    audioMod.add(bar);
+    audioBars.push(bar);
+  }
+  allApisGroup.add(audioMod);
 
-  const prismCoreMat = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0,
-    blending: THREE.AdditiveBlending,
-  });
-  const prismCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), prismCoreMat);
-  prismGroup.add(prismCore);
-
-  const portalX = 4.15;
-  const inYs = [1.55, 0.52, -0.52, -1.55];
-  const outYs = [1.75, 0.875, 0.0, -0.875, -1.75];
-  const dialectBeamMats: THREE.ShaderMaterial[] = [];
-  const dialectCurves: StreamCurve[] = [];
-
-  const portalRingGeo = new THREE.TorusGeometry(0.13, 0.015, 10, 36);
-  const portalMat = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0,
-  });
-
-  inYs.forEach((y, i) => {
-    const portal = new THREE.Mesh(portalRingGeo, portalMat);
-    portal.position.set(-portalX, y, 0);
-    portal.rotation.y = Math.PI / 2;
-    dialectGroup.add(portal);
-
+  const apiModules = [llmMod, searchMod, imageMod, audioMod];
+  for (let i = 0; i < 4; i++) {
     addFlowCurve(
-      dialectGroup,
+      allApisGroup,
       [
-        new THREE.Vector3(-portalX, y, 0),
-        new THREE.Vector3(-2.5, y * 0.88, (i % 2 === 0 ? 1 : -1) * 0.2),
-        new THREE.Vector3(-1.05, y * 0.2, 0),
         new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(1.9, modY[i] * 0.55, 0),
+        new THREE.Vector3(3.3, modY[i] * 0.96, 0),
+        new THREE.Vector3(3.55, modY[i], 0),
       ],
-      dialectBeamMats,
-      dialectCurves,
-      0.016,
-      0.56 + i * 0.04,
+      allApisBeamMats,
+      allApisCurves,
+      0.024,
+      0.62 + i * 0.06,
       i * 0.24,
       0.24,
     );
+  }
+
+  // ── 6. ACT 03: Subscriptions -> Standard API (Mode B Private Rail) ──────────
+  const subsGroup = new THREE.Group();
+  scene.add(subsGroup);
+  const subsBeamMats: THREE.ShaderMaterial[] = [];
+  const subsCurves: StreamCurve[] = [];
+
+  const subCardGeo = new THREE.BoxGeometry(1.48, 0.86, 0.09);
+  const subCardEdgeGeo = new THREE.EdgesGeometry(subCardGeo);
+
+  const makeSubCard = (): THREE.Mesh => {
+    const m = new THREE.Mesh(subCardGeo, darkMetalMat.clone());
+    const edges = new THREE.LineSegments(
+      subCardEdgeGeo,
+      new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.82 }),
+    );
+    const chip = new THREE.Mesh(
+      new THREE.BoxGeometry(0.26, 0.18, 0.105),
+      new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    );
+    chip.position.set(-0.44, 0.14, 0);
+    m.add(edges, chip);
+    return m;
+  };
+
+  const subCard1 = makeSubCard();
+  const subCard2 = makeSubCard();
+  subsGroup.add(subCard1, subCard2);
+
+  const sub1Anchor = makeAnchor('sub_chatgpt', -4.8, 1.05, 0);
+  const sub2Anchor = makeAnchor('sub_copilot', -4.8, -1.05, 0);
+
+  // Inner Mode B Private Ring glow
+  const modeBRailMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+  });
+  const modeBRail = new THREE.Mesh(new THREE.TorusGeometry(1.66, 0.026, 16, 160), modeBRailMat);
+  subsGroup.add(modeBRail);
+
+  // Right-side dev tool target nodes: Claude Code, Cursor, Agents
+  const toolY = [1.45, 0.0, -1.45];
+  const toolAnchors = [
+    makeAnchor('tool_claude', 4.65, toolY[0], 0),
+    makeAnchor('tool_cursor', 4.65, toolY[1], 0),
+    makeAnchor('tool_agents', 4.65, toolY[2], 0),
+  ];
+  const toolNodes: THREE.Mesh[] = [];
+  for (let i = 0; i < 3; i++) {
+    const node = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.46), darkMetalMat);
+    node.position.set(4.65, toolY[i], 0);
+    node.add(
+      new THREE.LineSegments(
+        new THREE.EdgesGeometry(node.geometry),
+        new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.78 }),
+      ),
+    );
+    subsGroup.add(node);
+    toolNodes.push(node);
+
+    addFlowCurve(
+      subsGroup,
+      [
+        new THREE.Vector3(1.55, toolY[i] * 0.25, 0),
+        new THREE.Vector3(2.9, toolY[i] * 0.85, 0),
+        new THREE.Vector3(4.35, toolY[i], 0),
+      ],
+      subsBeamMats,
+      subsCurves,
+      0.026,
+      0.74 + i * 0.07,
+      i * 0.28,
+      0.25,
+    );
+  }
+
+  // ── 7. ACT 04: Agent Hard Spend Caps ($5.00 Guillotine Cutoff) ──────────────
+  const capsGroup = new THREE.Group();
+  scene.add(capsGroup);
+
+  const glassTubeMat = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    metalness: 0.05,
+    roughness: 0.08,
+    transmission: 0.82,
+    transparent: true,
+    opacity: 0.34,
+    thickness: 0.4,
+    envMapIntensity: 1.4,
   });
 
-  outYs.forEach((y, i) => {
-    const portal = new THREE.Mesh(portalRingGeo, portalMat);
-    portal.position.set(portalX, y, 0);
-    portal.rotation.y = Math.PI / 2;
-    dialectGroup.add(portal);
+  const makeMeterColumn = (x: number, radius: number, height: number, isHero: boolean) => {
+    const col = new THREE.Group();
+    col.position.set(x, -2.05, isHero ? 0.6 : -0.4);
 
+    // Base plinth
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.24, radius * 1.32, 0.16, 36), darkMetalMat);
+    base.position.y = 0.08;
+    col.add(base);
+
+    // Outer glass cylinder
+    const glass = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, height, 36, 1, true), glassTubeMat);
+    glass.position.y = 0.16 + height / 2;
+    col.add(glass);
+
+    // Ceiling limit ring
+    const ceilMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: isHero ? 0.95 : 0.55,
+    });
+    const ceilRing = new THREE.Mesh(new THREE.TorusGeometry(radius * 1.06, isHero ? 0.028 : 0.016, 16, 64), ceilMat);
+    ceilRing.rotation.x = Math.PI / 2;
+    ceilRing.position.y = 0.16 + height;
+    col.add(ceilRing);
+
+    // Luminous inner liquid fill core (scaleY driven dynamically)
+    const fillGeo = new THREE.CylinderGeometry(radius * 0.78, radius * 0.78, 1.0, 32);
+    fillGeo.translate(0, 0.5, 0);
+    const fillMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: isHero ? 0.92 : 0.55,
+    });
+    const fillMesh = new THREE.Mesh(fillGeo, fillMat);
+    fillMesh.position.y = 0.16;
+    col.add(fillMesh);
+
+    capsGroup.add(col);
+    return { col, fillMesh, fillMat, ceilRing, ceilMat, height };
+  };
+
+  const meterLeft = makeMeterColumn(-3.15, 0.36, 2.75, false);
+  const meterHero = makeMeterColumn(0.0, 0.54, 3.2, true);
+  const meterRight = makeMeterColumn(3.15, 0.36, 2.45, false);
+
+  // Heavy machined titanium Guillotine Gate Blade over Hero Meter
+  const gateGroup = new THREE.Group();
+  const gateBlade = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.22, 1.25), darkMetalMat);
+  const gateEdgeMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 });
+  gateBlade.add(new THREE.LineSegments(new THREE.EdgesGeometry(gateBlade.geometry), gateEdgeMat));
+  const gateAlertStripMat = new THREE.MeshBasicMaterial({ color: 0xe5483b, transparent: true, opacity: 0 });
+  const gateAlertStrip = new THREE.Mesh(new THREE.BoxGeometry(2.18, 0.045, 1.28), gateAlertStripMat);
+  gateAlertStrip.position.y = -0.105;
+  gateBlade.add(gateAlertStrip);
+  gateGroup.add(gateBlade);
+  gateGroup.position.set(0.0, 3.5, 0.6);
+  capsGroup.add(gateGroup);
+
+  // Runaway top beam feeding Hero Meter until cutoff at 49.65s
+  const runawayBeamMat = createOpticalBeamMaterial({
+    speed: 1.6,
+    phase: 0,
+    baseAlpha: 0.45,
+    color: new THREE.Color(0xffffff),
+  });
+  const runawayCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 4.4, 0.6),
+    new THREE.Vector3(0, 1.4, 0.6),
+  ]);
+  const runawayBeam = new THREE.Mesh(new THREE.TubeGeometry(runawayCurve, 32, 0.08, 12, false), runawayBeamMat);
+  capsGroup.add(runawayBeam);
+
+  // Crimson shockwave ring triggered at Cap Slam
+  const slamWaveMat = new THREE.MeshBasicMaterial({
+    color: 0xe5483b,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const slamWave = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.032, 12, 96), slamWaveMat);
+  slamWave.rotation.x = Math.PI / 2;
+  slamWave.position.set(0, 1.32, 0.6);
+  capsGroup.add(slamWave);
+
+  const capLeftAnchor = makeAnchor('cap_agent2', -3.15, 1.15, -0.4);
+  const capHeroAnchor = makeAnchor('cap_hero', 0.0, 1.85, 0.6);
+  const capRightAnchor = makeAnchor('cap_bot3', 3.15, 0.85, -0.4);
+
+  // ── 8. ACT 05: 4 Native Dialects Canonical Prism ────────────────────────────
+  const dialectGroup = new THREE.Group();
+  scene.add(dialectGroup);
+  const dialectBeamMats: THREE.ShaderMaterial[] = [];
+  const dialectCurves: StreamCurve[] = [];
+
+  const prismGeo = new THREE.OctahedronGeometry(0.92, 0);
+  const prismMat = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    metalness: 0.1,
+    roughness: 0.06,
+    transmission: 0.88,
+    thickness: 1.2,
+    ior: 1.52,
+    transparent: true,
+    opacity: 0.9,
+  });
+  const prismMesh = new THREE.Mesh(prismGeo, prismMat);
+  const prismWire = new THREE.LineSegments(
+    new THREE.EdgesGeometry(prismGeo),
+    new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 }),
+  );
+  prismMesh.add(prismWire);
+  dialectGroup.add(prismMesh);
+
+  const leftDialectY = [1.8, 0.6, -0.6, -1.8];
+  const rightUpstreamY = [2.0, 1.0, 0.0, -1.0, -2.0];
+  const dialectLeftAnchors = leftDialectY.map((y, i) => makeAnchor(`dial_l_${i}`, -5.3, y, 0));
+  const dialectRightAnchors = rightUpstreamY.map((y, i) => makeAnchor(`dial_r_${i}`, 5.3, y, 0));
+
+  for (let i = 0; i < 4; i++) {
+    const node = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 16), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    node.position.set(-5.3, leftDialectY[i], 0);
+    dialectGroup.add(node);
+    addFlowCurve(
+      dialectGroup,
+      [
+        new THREE.Vector3(-5.3, leftDialectY[i], 0),
+        new THREE.Vector3(-2.7, leftDialectY[i] * 0.72, 0),
+        new THREE.Vector3(0, 0, 0),
+      ],
+      dialectBeamMats,
+      dialectCurves,
+      0.022,
+      0.66 + i * 0.05,
+      i * 0.25,
+      0.24,
+    );
+  }
+  for (let i = 0; i < 5; i++) {
+    const node = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 16), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    node.position.set(5.3, rightUpstreamY[i], 0);
+    dialectGroup.add(node);
     addFlowCurve(
       dialectGroup,
       [
         new THREE.Vector3(0, 0, 0),
-        new THREE.Vector3(1.05, y * 0.22, 0),
-        new THREE.Vector3(2.55, y * 0.88, (i % 2 === 0 ? -1 : 1) * 0.2),
-        new THREE.Vector3(portalX, y, 0),
+        new THREE.Vector3(2.7, rightUpstreamY[i] * 0.72, 0),
+        new THREE.Vector3(5.3, rightUpstreamY[i], 0),
       ],
       dialectBeamMats,
       dialectCurves,
-      0.016,
-      0.58 + i * 0.035,
-      0.1 + i * 0.19,
+      0.022,
+      0.66 + i * 0.04,
+      0.15 + i * 0.2,
       0.24,
     );
-  });
+  }
 
-  // ── 8. ACT V: P2P Open Market Under Specifications ─────────────────────────
-  // Left: Upstream Provider Peer Nodes (listing per-model at <= 100% official price)
-  // Center (inside Ring): Open Specification Caliper Frame + Whitelist Optical Lens
-  // Right: Downstream Consumer Peer Nodes (calling & settling 100% Token value directly P2P)
+  // ── 9. ACT 06: 0% Markup P2P Market + Comparison Pillars ────────────────────
   const marketGroup = new THREE.Group();
   scene.add(marketGroup);
+  const marketBeamMats: THREE.ShaderMaterial[] = [];
+  const marketCurves: StreamCurve[] = [];
 
-  const mktPeerX = 4.25;
-  const mktSupplyYs = [1.35, 0.45, -0.45, -1.35];
-  const mktRates = [0.85, 0.8, 0.7, 0.65]; // price_rate_bps / 10000 (all <= 100% official)
-  const mktConsumerYs = [1.05, 0.0, -1.05];
-
-  const mktSlabMat = new THREE.MeshPhysicalMaterial({
-    color: 0x15161a,
-    metalness: 0.78,
-    roughness: 0.2,
-    clearcoat: 0.9,
-    transparent: true,
-    opacity: 0,
-  });
-  const mktEdgeMat = new THREE.LineBasicMaterial({
+  // Outer calibrated Mode A Exchange Ring
+  const exchangeDialMat = new THREE.MeshBasicMaterial({
     color: 0xffffff,
     transparent: true,
-    opacity: 0,
+    opacity: 0.45,
   });
-  const mktRateFillMat = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0,
-  });
-  const mktPeerRingMat = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0,
-  });
+  const exchangeDial = new THREE.Mesh(new THREE.TorusGeometry(2.96, 0.016, 12, 180), exchangeDialMat);
+  marketGroup.add(exchangeDial);
 
-  // Left: 4 sculptural per-model listing slabs with calibrated <=100% price gauge bars
-  const mktSlabs: THREE.Group[] = [];
-  mktSupplyYs.forEach((y, i) => {
-    const slab = new THREE.Group();
-    slab.position.set(-mktPeerX, y, (i % 2 === 0 ? 1 : -1) * 0.22);
+  const marketOrderGroup = new THREE.Group();
+  marketGroup.add(marketOrderGroup);
 
-    const frameMesh = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.34, 0.08), mktSlabMat);
-    slab.add(frameMesh);
-    slab.add(new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.2, 0.36, 0.1)), mktEdgeMat));
+  const offerY = [1.45, 0.0, -1.45];
+  const supplyAnchors = offerY.map((y, i) => makeAnchor(`mkt_s_${i}`, -4.9, y, 0));
+  const demandAnchors = offerY.map((y, i) => makeAnchor(`mkt_d_${i}`, 4.9, y, 0));
 
-    // Calibrated rate fill bar inside the slab (width proportional to official price %)
-    const fillW = 1.04 * mktRates[i];
-    const fillBar = new THREE.Mesh(new THREE.BoxGeometry(fillW, 0.075, 0.095), mktRateFillMat);
-    fillBar.position.set(-0.52 + fillW * 0.5, -0.07, 0);
-    slab.add(fillBar);
-
-    marketGroup.add(slab);
-    mktSlabs.push(slab);
-  });
-
-  // Right: 3 sculptural downstream consumer peer nodes (octahedral + orbital ring)
-  const mktConsumerNodes: THREE.Group[] = [];
-  mktConsumerYs.forEach((y, i) => {
-    const node = new THREE.Group();
-    node.position.set(mktPeerX, y, (i - 1) * 0.28);
-
-    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.2, 0), mktSlabMat);
-    node.add(core);
-    node.add(new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.OctahedronGeometry(0.21, 0)), mktEdgeMat));
-
-    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.012, 10, 48), mktPeerRingMat);
-    halo.rotation.y = Math.PI / 2;
-    node.add(halo);
-
-    marketGroup.add(node);
-    mktConsumerNodes.push(node);
-  });
-
-  // Center inside Ring: Precision Open Specification Frame (dual counter-rotating caliper rings + crosshair grid)
-  const specLensGroup = new THREE.Group();
-  marketGroup.add(specLensGroup);
-
-  const specRingMat = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0,
-    blending: THREE.AdditiveBlending,
-  });
-  const specRingOuter = new THREE.Mesh(new THREE.TorusGeometry(1.18, 0.012, 12, 96), specRingMat);
-  specLensGroup.add(specRingOuter);
-
-  const specRingInner = new THREE.Mesh(new THREE.TorusGeometry(0.82, 0.01, 12, 64), specRingMat);
-  specRingInner.rotation.y = Math.PI / 6;
-  specLensGroup.add(specRingInner);
-
-  // Subtle horizontal specification boundary lines (<= 100% ceiling & trusted whitelist frame)
-  const specFrameGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.75, 1.75, 0.02));
-  const specFrameMat = new THREE.LineBasicMaterial({
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0,
-  });
-  const specFrame = new THREE.LineSegments(specFrameGeo, specFrameMat);
-  specLensGroup.add(specFrame);
-
-  // Bidirectional P2P Arcs passing cleanly through the Specification Aperture:
-  // Upper arcs: Inference (Provider -> Consumer); Lower arcs: Direct 100% Value Settlement (Consumer -> Provider)
-  const mktBeamMats: THREE.ShaderMaterial[] = [];
-  const mktCurves: StreamCurve[] = [];
-
-  const p2pPairs: Array<[number, number, number]> = [
-    [0, 0, 0.38],
-    [1, 0, 0.14],
-    [2, 1, -0.14],
-    [3, 2, -0.38],
-  ];
-  p2pPairs.forEach(([si, ci, zArc], idx) => {
-    const sy = mktSupplyYs[si];
-    const cy = mktConsumerYs[ci];
-    // Forward P2P inference arc: Supply -> Spec Aperture -> Consumer
-    addFlowCurve(
-      marketGroup,
-      [
-        new THREE.Vector3(-mktPeerX + 0.62, sy, 0),
-        new THREE.Vector3(-1.85, sy * 0.55 + 0.25, zArc),
-        new THREE.Vector3(0.0, (sy + cy) * 0.22 + 0.18, zArc * 0.6),
-        new THREE.Vector3(1.85, cy * 0.55 + 0.22, zArc),
-        new THREE.Vector3(mktPeerX - 0.34, cy + 0.08, 0),
-      ],
-      mktBeamMats,
-      mktCurves,
-      0.015,
-      0.56 + idx * 0.04,
-      idx * 0.22,
-      0.22,
+  for (let i = 0; i < 3; i++) {
+    const sSlab = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.56, 0.08), darkMetalMat);
+    sSlab.position.set(-4.9, offerY[i], 0);
+    sSlab.add(
+      new THREE.LineSegments(
+        new THREE.EdgesGeometry(sSlab.geometry),
+        new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: i === 0 ? 0.95 : 0.55 }),
+      ),
     );
-  });
+    marketOrderGroup.add(sSlab);
 
-  // Direct P2P Value Return Arcs: Consumer -> Spec Aperture -> Supply (100% Token Value, 0% Cut)
-  [
-    [0, 0, -0.35],
-    [1, 2, 0.0],
-    [2, 3, 0.35],
-  ].forEach(([ci, si, zArc], idx) => {
-    const cy = mktConsumerYs[ci];
-    const sy = mktSupplyYs[si];
-    addFlowCurve(
-      marketGroup,
-      [
-        new THREE.Vector3(mktPeerX - 0.34, cy - 0.08, 0),
-        new THREE.Vector3(1.9, cy * 0.55 - 0.35, zArc),
-        new THREE.Vector3(0.0, (sy + cy) * 0.22 - 0.28, zArc * 0.6),
-        new THREE.Vector3(-1.9, sy * 0.55 - 0.35, zArc),
-        new THREE.Vector3(-mktPeerX + 0.62, sy - 0.08, 0),
-      ],
-      mktBeamMats,
-      mktCurves,
-      0.017,
-      0.66 + idx * 0.05,
-      0.15 + idx * 0.31,
-      0.28,
+    const dNode = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), darkMetalMat);
+    dNode.position.set(4.9, offerY[i], 0);
+    dNode.add(
+      new THREE.LineSegments(
+        new THREE.EdgesGeometry(dNode.geometry),
+        new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 }),
+      ),
     );
-  });
+    marketOrderGroup.add(dNode);
 
-  // Evenly-spaced glowing photon packets (shared cleanly across Act II, Act IV, and Act V)
-  const packetCount = 42;
-  const packetGeo = new THREE.SphereGeometry(0.032, 10, 10);
-  const packetMat = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  const packetMesh = new THREE.InstancedMesh(packetGeo, packetMat, packetCount);
-  scene.add(packetMesh);
+    addFlowCurve(
+      marketOrderGroup,
+      [
+        new THREE.Vector3(-4.4, offerY[i], 0),
+        new THREE.Vector3(-1.9, offerY[i] * 0.35, 0.25),
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(1.9, offerY[i] * 0.35, -0.25),
+        new THREE.Vector3(4.5, offerY[i], 0),
+      ],
+      marketBeamMats,
+      marketCurves,
+      0.025,
+      0.68 + i * 0.07,
+      i * 0.31,
+      0.24,
+    );
+  }
 
-  // ── 9. ACT VI: Zero Data Retention Tunnel + AES-256-GCM Seal + D1 Slab ─────
+  // Act 06-B: 0% Markup Comparison Pillars (rise at 74.15s)
+  const compareGroup = new THREE.Group();
+  scene.add(compareGroup);
+
+  const ghostPillarGeo = new THREE.BoxGeometry(1.15, 1.0, 1.15);
+  ghostPillarGeo.translate(0, 0.5, 0);
+  const ghostPillar = new THREE.Mesh(
+    ghostPillarGeo,
+    new THREE.MeshPhysicalMaterial({
+      color: 0x252830,
+      metalness: 0.4,
+      roughness: 0.4,
+      transparent: true,
+      opacity: 0.42,
+    }),
+  );
+  ghostPillar.add(
+    new THREE.LineSegments(
+      new THREE.EdgesGeometry(ghostPillarGeo),
+      new THREE.LineBasicMaterial({ color: 0x8a909d, transparent: true, opacity: 0.55 }),
+    ),
+  );
+  ghostPillar.position.set(-2.45, -2.55, 0.8);
+  compareGroup.add(ghostPillar);
+
+  const heroPillarGeo = new THREE.BoxGeometry(1.15, 1.0, 1.15);
+  heroPillarGeo.translate(0, 0.5, 0);
+  const heroPillar = new THREE.Mesh(
+    heroPillarGeo,
+    new THREE.MeshPhysicalMaterial({
+      color: 0xf4f6fa,
+      metalness: 0.15,
+      roughness: 0.12,
+      emissive: new THREE.Color(0xffffff),
+      emissiveIntensity: 0.28,
+      clearcoat: 1.0,
+    }),
+  );
+  heroPillar.position.set(2.45, -2.55, 0.8);
+  compareGroup.add(heroPillar);
+
+  const cmpLeftAnchor = makeAnchor('cmp_left', -2.45, 0.35, 0.8);
+  const cmpRightAnchor = makeAnchor('cmp_right', 2.45, 1.65, 0.8);
+
+  // ── 10. ACT 07: ZDR Aperture Tunnel + SHA-256 Laser Sweep ───────────────────
   const zdrGroup = new THREE.Group();
   scene.add(zdrGroup);
+  const zdrBeamMats: THREE.ShaderMaterial[] = [];
+  const zdrCurves: StreamCurve[] = [];
 
-  const streakCount = 130;
-  const streakMeta: Array<{ r: number; angle: number; z0: number; speed: number; len: number }> = [];
-  for (let i = 0; i < streakCount; i++) {
-    streakMeta.push({
-      r: 0.18 + seededRandom(i * 11 + 1) * 1.18,
-      angle: seededRandom(i * 11 + 2) * Math.PI * 2,
-      z0: (seededRandom(i * 11 + 3) - 0.5) * 18.0,
-      speed: 5.5 + seededRandom(i * 11 + 4) * 5.0,
-      len: 0.45 + seededRandom(i * 11 + 5) * 1.25,
-    });
+  for (let i = 0; i < 14; i++) {
+    const angle = (i / 14) * Math.PI * 2;
+    const rad = 0.55 + (i % 3) * 0.28;
+    const x = Math.cos(angle) * rad;
+    const y = Math.sin(angle) * rad;
+    addFlowCurve(
+      zdrGroup,
+      [
+        new THREE.Vector3(x * 1.4, y * 1.4, 6.0),
+        new THREE.Vector3(x, y, 0.0),
+        new THREE.Vector3(x * 1.6, y * 1.6, -9.5),
+      ],
+      zdrBeamMats,
+      zdrCurves,
+      0.015,
+      1.35 + (i % 4) * 0.18,
+      i * 0.19,
+      0.16,
+    );
   }
-  const streakMat = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  const streakMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.012, 0.012, 1.0), streakMat, streakCount);
-  zdrGroup.add(streakMesh);
 
-  const sealGeo = new THREE.IcosahedronGeometry(0.76, 1);
-  const sealMat = new THREE.LineBasicMaterial({
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0,
-    blending: THREE.AdditiveBlending,
-  });
-  const sealCage = new THREE.LineSegments(new THREE.EdgesGeometry(sealGeo), sealMat);
-  zdrGroup.add(sealCage);
-
-  const d1Group = new THREE.Group();
-  d1Group.position.set(0, -2.28, -1.2);
-  zdrGroup.add(d1Group);
-
-  const d1Mat = new THREE.MeshPhysicalMaterial({
-    color: 0x0f1012,
-    metalness: 0.85,
-    roughness: 0.16,
-    clearcoat: 1.0,
-    transparent: true,
-    opacity: 0,
-  });
-  const d1Slab = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.12, 3.2), d1Mat);
-  d1Group.add(d1Slab);
-
-  const d1EdgeMat = new THREE.LineBasicMaterial({
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0,
-  });
-  d1Group.add(new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(4.42, 0.14, 3.22)), d1EdgeMat));
-
-  const dropCount = 12;
-  const dropMat = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0,
-    blending: THREE.AdditiveBlending,
-  });
-  const dropMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.016, 0.24, 0.016), dropMat, dropCount);
-  zdrGroup.add(dropMesh);
-
-  // ── 10. ACT VII: Nano-USD Conservation Pillars & SHA-256 Laser Scanner ─────
-  const econGroup = new THREE.Group();
-  scene.add(econGroup);
-
-  const gasPillarMat = new THREE.MeshPhysicalMaterial({
-    color: 0xc8ccd4,
-    metalness: 0.65,
-    roughness: 0.18,
-    emissive: new THREE.Color(0xffffff),
-    emissiveIntensity: 0.28,
-    transparent: true,
-    opacity: 0,
-  });
-  const gasPillar = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.52, 0.36), gasPillarMat);
-  gasPillar.position.set(-4.1, -2.16, 0);
-  econGroup.add(gasPillar);
-
-  const gasPillarWireMat = new THREE.LineBasicMaterial({
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0,
-  });
-  const gasPillarWire = new THREE.LineSegments(
-    new THREE.EdgesGeometry(new THREE.BoxGeometry(0.4, 0.56, 0.4)),
-    gasPillarWireMat,
-  );
-  gasPillarWire.position.copy(gasPillar.position);
-  econGroup.add(gasPillarWire);
-
-  const tokenPillarMat = new THREE.MeshPhysicalMaterial({
-    color: 0xffffff,
-    metalness: 0.3,
-    roughness: 0.1,
-    emissive: new THREE.Color(0xffffff),
-    emissiveIntensity: 0.52,
-    transparent: true,
-    opacity: 0,
-  });
-  const tokenPillar = new THREE.Mesh(new THREE.BoxGeometry(0.56, 3.1, 0.56), tokenPillarMat);
-  tokenPillar.position.set(4.1, -0.87, 0);
-  econGroup.add(tokenPillar);
-
-  const tokenPillarWireMat = new THREE.LineBasicMaterial({
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0,
-  });
-  const tokenPillarWire = new THREE.LineSegments(
-    new THREE.EdgesGeometry(new THREE.BoxGeometry(0.62, 3.14, 0.62)),
-    tokenPillarWireMat,
-  );
-  tokenPillarWire.position.copy(tokenPillar.position);
-  econGroup.add(tokenPillarWire);
-
-  const econArcMats: THREE.ShaderMaterial[] = [];
-  const econCurves: StreamCurve[] = [];
-  addFlowCurve(
-    econGroup,
-    [
-      new THREE.Vector3(-4.1, -1.85, 0),
-      new THREE.Vector3(-1.9, -0.8, 0),
-      new THREE.Vector3(0.0, 0.0, 0),
-      new THREE.Vector3(2.1, 0.35, 0),
-      new THREE.Vector3(4.1, 0.55, 0),
-    ],
-    econArcMats,
-    econCurves,
-    0.015,
-    0.62,
-    0.0,
-    0.26,
-  );
-
-  const scanMat = createScanPlaneMaterial();
-  const scanPlane = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 5.8), scanMat);
+  const scanPlaneMat = createScanPlaneMaterial();
+  const scanPlane = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 5.6), scanPlaneMat);
   scanPlane.rotation.y = Math.PI / 2;
   scene.add(scanPlane);
 
-  // ── 11. Projected 3D Spatial Anchors ───────────────────────────────────────
-  const anchors: SpatialAnchor[] = [
-    // Act IV Dialects
-    { id: 'in-chat', world: new THREE.Vector3(-portalX - 0.12, inYs[0], 0), visibleOpacity: 0 },
-    { id: 'in-responses', world: new THREE.Vector3(-portalX - 0.12, inYs[1], 0), visibleOpacity: 0 },
-    { id: 'in-anthropic', world: new THREE.Vector3(-portalX - 0.12, inYs[2], 0), visibleOpacity: 0 },
-    { id: 'in-gemini', world: new THREE.Vector3(-portalX - 0.12, inYs[3], 0), visibleOpacity: 0 },
-    { id: 'out-openai', world: new THREE.Vector3(portalX + 0.12, outYs[0], 0), visibleOpacity: 0 },
-    { id: 'out-anthropic', world: new THREE.Vector3(portalX + 0.12, outYs[1], 0), visibleOpacity: 0 },
-    { id: 'out-gemini', world: new THREE.Vector3(portalX + 0.12, outYs[2], 0), visibleOpacity: 0 },
-    { id: 'out-deepseek', world: new THREE.Vector3(portalX + 0.12, outYs[3], 0), visibleOpacity: 0 },
-    { id: 'out-qwen', world: new THREE.Vector3(portalX + 0.12, outYs[4], 0), visibleOpacity: 0 },
-    // Act III Identity
-    { id: 'id-ed25519', world: new THREE.Vector3(-3.1, 2.22, 0.4), visibleOpacity: 0 },
-    { id: 'id-token', world: new THREE.Vector3(-3.1, -1.58, 0), visibleOpacity: 0 },
-    // Act V P2P Open Market
-    { id: 'mkt-supply-head', world: new THREE.Vector3(-mktPeerX, 2.02, 0), visibleOpacity: 0 },
-    { id: 'mkt-m0', world: new THREE.Vector3(-mktPeerX - 0.65, mktSupplyYs[0], 0), visibleOpacity: 0 },
-    { id: 'mkt-m1', world: new THREE.Vector3(-mktPeerX - 0.65, mktSupplyYs[1], 0), visibleOpacity: 0 },
-    { id: 'mkt-m2', world: new THREE.Vector3(-mktPeerX - 0.65, mktSupplyYs[2], 0), visibleOpacity: 0 },
-    { id: 'mkt-m3', world: new THREE.Vector3(-mktPeerX - 0.65, mktSupplyYs[3], 0), visibleOpacity: 0 },
-    { id: 'mkt-consumer-head', world: new THREE.Vector3(mktPeerX, 1.85, 0), visibleOpacity: 0 },
-    { id: 'mkt-c0', world: new THREE.Vector3(mktPeerX + 0.4, mktConsumerYs[0], 0), visibleOpacity: 0 },
-    { id: 'mkt-c1', world: new THREE.Vector3(mktPeerX + 0.4, mktConsumerYs[1], 0), visibleOpacity: 0 },
-    { id: 'mkt-c2', world: new THREE.Vector3(mktPeerX + 0.4, mktConsumerYs[2], 0), visibleOpacity: 0 },
-    // Act VII Economics
-    { id: 'econ-gas', world: new THREE.Vector3(-4.1, -1.42, 0), visibleOpacity: 0 },
-    { id: 'econ-token', world: new THREE.Vector3(4.1, 1.05, 0), visibleOpacity: 0 },
-    // Act VIII Finale
-    { id: 'finale-center', world: new THREE.Vector3(0, 0, 0), visibleOpacity: 0 },
-  ];
+  // ── 11. Shared Photons Travelling Across Active Optical Curves ──────────────
+  const photonCount = 48;
+  const photonGeo = new THREE.SphereGeometry(0.052, 10, 10);
+  const photonMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.95,
+    blending: THREE.AdditiveBlending,
+  });
+  const photonMesh = new THREE.InstancedMesh(photonGeo, photonMat, photonCount);
+  scene.add(photonMesh);
+  const pPos = new THREE.Vector3();
 
-  // ── Frame Update (100% deterministic pure function of time `t`) ────────────
+  // ── MASTER DETERMINISTIC UPDATE(t) ──────────────────────────────────────────
   const update = (t: number): void => {
-    // 1. Blueprint Grid Floor
     gridMat.uniforms.uTime.value = t;
-    const alertPhase = 1 - smootherstep(4.9, 6.2, t);
-    gridMat.uniforms.uAlertMix.value = alertPhase;
-    gridMat.uniforms.uOpacity.value =
-      (0.55 + 0.45 * smootherstep(6.0, 9.0, t)) * (1 - 0.65 * smootherstep(60.5, 64.2, t));
-
-    if (t >= 5.1 && t < 11.5) {
-      const p = clamp01((t - 5.1) / 3.2);
-      gridMat.uniforms.uPulseRadius.value = p * 12.0;
-      gridMat.uniforms.uPulseStrength.value = (1 - p) * 1.1;
-    } else if (t >= 34.4 && t < 38.0) {
-      const p = clamp01((t - 34.4) / 2.8);
-      gridMat.uniforms.uPulseRadius.value = p * 11.5;
-      gridMat.uniforms.uPulseStrength.value = (1 - p) * 0.72;
-    } else if (t >= 55.8 && t < 60.0) {
-      const p = clamp01((t - 55.8) / 2.6);
-      gridMat.uniforms.uPulseRadius.value = p * 12.5;
-      gridMat.uniforms.uPulseStrength.value = (1 - p) * 1.25;
-    } else {
-      gridMat.uniforms.uPulseStrength.value = 0;
-    }
-
     dustField.rotation.y = t * 0.025;
-    dustMat.opacity = 0.4 * (1 - 0.55 * smootherstep(60.0, 64.5, t));
 
-    // 2. Act I: Black-Box Monolith & Shatter (0–8.4s)
-    const boxVisible = t < 8.4;
-    blackBoxGroup.visible = boxVisible;
-    alertLight.intensity = alertPhase * (3.2 + Math.sin(t * 7.5) * 0.75);
+    // Reset all anchors cleanly every frame
+    for (let i = 0; i < anchors.length; i++) {
+      anchors[i].opacity = 0;
+    }
 
-    if (boxVisible) {
-      const shatterP = clamp01((t - 5.05) / 2.55);
-      const shatterEase = easeOutExpo(shatterP);
-      const fadeOut = 1 - smootherstep(6.2, 8.1, t);
-
-      blackBoxGroup.rotation.y = t * 0.24 + shatterEase * 0.45;
-      blackBoxGroup.rotation.x = Math.sin(t * 0.35) * 0.14;
-
-      shardMat.opacity = fadeOut;
-      shardMat.emissiveIntensity = (0.55 + 0.25 * Math.sin(t * 6.0)) * (1 - shatterP);
-      coreMat.opacity = (0.75 + 0.2 * Math.sin(t * 6.5)) * (1 - smootherstep(4.8, 5.3, t));
-      cageMat.opacity = 0.9 * (1 - smootherstep(4.85, 5.45, t));
-
-      for (let i = 0; i < pieceCount; i++) {
-        const piece = pieces[i];
-        dummy.position.copy(piece.origin).addScaledVector(piece.velocity, shatterEase * 1.65);
-        dummy.rotation.set(piece.spin.x * shatterEase, piece.spin.y * shatterEase, piece.spin.z * shatterEase);
-        const s = Math.max(0.001, 1 - shatterP * 0.82);
-        dummy.scale.setScalar(s);
-        dummy.updateMatrix();
-        shardMesh.setMatrixAt(i, dummy.matrix);
-      }
-      shardMesh.instanceMatrix.needsUpdate = true;
-
-      const leakOp = 1 - smootherstep(4.9, 5.6, t);
-      for (const m of crimsonBeams) {
-        m.uniforms.uTime.value = t;
-        m.uniforms.uOpacity.value = leakOp;
+    // Compute synchronized grid radial shockwaves on key beat hits
+    let pulseRadius = 0;
+    let pulseStrength = 0;
+    let alertMix = 0;
+    for (const hit of [BEATS.chaosSlice, BEATS.subsSnap, BEATS.capSlam, BEATS.marketCompare, BEATS.attestLock]) {
+      const dt = t - hit;
+      if (dt >= 0 && dt < 2.2) {
+        pulseRadius = dt * 7.8;
+        pulseStrength = Math.max(pulseStrength, (1 - dt / 2.2) * 1.45);
       }
     }
 
-    const sliceP = clamp01((t - 4.95) / 1.9);
-    const sliceActive = t >= 4.95 && t <= 7.4;
-    slicerRing.visible = sliceActive;
-    if (sliceActive) {
-      const r = 0.12 + easeOutExpo(sliceP) * 5.8;
-      slicerRing.scale.setScalar(r);
-      slicerMat.opacity = Math.sin(sliceP * Math.PI) * 1.15;
-    }
+    // ── ACT 01: Chaos -> Razor Slice -> Norm Ring Reveal (0 -> 17.69s) ────────
+    const chaosVis = 1 - smootherstep(BEATS.chaosSlice + 0.35, BEATS.chaosSlice + 0.95, t);
+    chaosGroup.visible = chaosVis > 0.002;
+    if (chaosGroup.visible) {
+      const collapse = easeInOutCubic(smootherstep(BEATS.chaosSlice - 0.15, BEATS.chaosSlice + 0.72, t));
+      const spikePulse = 0.5 + 0.5 * Math.sin(t * 7.5);
+      alertMix = (1 - collapse) * (0.45 + 0.45 * spikePulse);
+      alertLight.intensity = (1 - collapse) * (1.8 + 1.6 * spikePulse);
 
-    // 3. HERO SCULPTURE: The Norm Ring
-    const ringAppear = easeOutCubic(clamp01((t - 5.35) / 2.1));
-    ringGroup.visible = ringAppear > 0.001;
-    if (ringGroup.visible) {
-      const finaleMix = smootherstep(58.5, 62.2, t);
-      const scale = 0.25 + ringAppear * 0.75;
-      ringGroup.scale.setScalar(scale);
-
-      let targetRotY = Math.sin(t * 0.26) * 0.24;
-      let targetRotX = Math.cos(t * 0.21) * 0.08;
-
-      const act4Mix = envelope(t, 24.0, 34.2, 1.2, 1.0);
-      targetRotY = THREE.MathUtils.lerp(targetRotY, 0.22, act4Mix * 0.7);
-
-      const act5Mix = envelope(t, 33.8, 43.2, 1.0, 1.0);
-      targetRotY = THREE.MathUtils.lerp(targetRotY, -0.14, act5Mix * 0.75);
-      targetRotX = THREE.MathUtils.lerp(targetRotX, 0.04, act5Mix * 0.75);
-
-      const act6Mix = envelope(t, 42.8, 50.2, 1.0, 1.0);
-      targetRotY = THREE.MathUtils.lerp(targetRotY, 0.0, act6Mix);
-      targetRotX = THREE.MathUtils.lerp(targetRotX, 0.0, act6Mix);
-
-      ringGroup.rotation.y = THREE.MathUtils.lerp(targetRotY, 0.0, finaleMix);
-      ringGroup.rotation.x = THREE.MathUtils.lerp(targetRotX, 0.0, finaleMix);
-
-      vernierTicks.rotation.z = t * 0.045 * (1 - finaleMix * 0.85);
-      tickMat.opacity = 0.52 * ringAppear * (1 - finaleMix * 0.82);
-      outerHaloMat.opacity = 0.24 * ringAppear * (1 - finaleMix * 0.78);
-
-      ringBodyMat.emissiveIntensity = 0.025 + finaleMix * 0.42;
-      ringBodyMat.roughness = THREE.MathUtils.lerp(0.14, 0.18, finaleMix);
-      innerRimMat.opacity = 0.9 + finaleMix * 0.1;
-      chamferMat.opacity = 0.38 * (1 - finaleMix * 0.45);
-    }
-
-    // 4. Act II Hero Flow Beams + subtle Finale ambient echo
-    const revealActEnv = envelope(t, 7.6, 16.5, 1.1, 0.9);
-    const finaleEchoEnv = envelope(t, 59.2, 65.5, 1.8, 0.01) * 0.28;
-    const revealEnv = Math.max(revealActEnv, finaleEchoEnv);
-    revealBeamsGroup.visible = revealEnv > 0.002;
-    if (revealBeamsGroup.visible) {
-      for (const m of revealBeamMats) {
-        m.uniforms.uTime.value = t;
-        m.uniforms.uOpacity.value = revealEnv;
-      }
-    }
-
-    // 5. Act III: Dual-Plane Identity Isolation (16–24.5s)
-    const idEnv = envelope(t, 15.8, 24.8, 0.9, 0.9);
-    identityGroup.visible = idEnv > 0.002;
-    if (identityGroup.visible) {
-      dividerMat.opacity = idEnv * 0.055;
-      dividerEdgeMat.opacity = idEnv * 0.34;
-      edBitMat.opacity = idEnv * 0.92;
-      edHaloMat.opacity = idEnv * 0.75;
-      tokenGateMat.opacity = idEnv * 0.85;
-
-      edKeyGroup.rotation.y = t * 0.42;
-      edKeyGroup.position.y = 1.32 + Math.sin(t * 1.4) * 0.06;
-      tokenGate.rotation.z = -t * 0.85;
-
-      for (const m of mgmtBeamMats) {
-        m.uniforms.uTime.value = t;
-        m.uniforms.uOpacity.value = idEnv;
-      }
-      for (const m of tokenBeamMats) {
-        m.uniforms.uTime.value = t;
-        m.uniforms.uOpacity.value = idEnv;
-      }
-    }
-
-    // 6. Act IV: 4 + 4 Dialect Canonical Bridge (24.5–34s)
-    const dxEnv = envelope(t, 24.3, 34.2, 0.9, 0.8);
-    dialectGroup.visible = dxEnv > 0.002;
-    if (dialectGroup.visible) {
-      prismMat.opacity = dxEnv * 0.96;
-      prismEdgesMat.opacity = dxEnv * 0.92;
-      prismCoreMat.opacity = dxEnv * (0.62 + 0.18 * Math.sin(t * 4.0));
-      portalMat.opacity = dxEnv * 0.9;
-
-      prismGroup.rotation.y = t * 0.55;
-      prismGroup.rotation.x = Math.sin(t * 0.4) * 0.25;
-      const pScale = 0.6 + 0.4 * easeOutCubic(clamp01((t - 24.4) / 1.1));
-      prismGroup.scale.setScalar(pScale);
-
-      for (const m of dialectBeamMats) {
-        m.uniforms.uTime.value = t;
-        m.uniforms.uOpacity.value = dxEnv;
-      }
-    }
-
-    // 7. Act V: P2P Open Market Under Specifications (34.0–43.0s)
-    const mktEnv = envelope(t, 33.8, 43.2, 0.9, 0.85);
-    marketGroup.visible = mktEnv > 0.002;
-    if (marketGroup.visible) {
-      mktSlabMat.opacity = mktEnv * 0.88;
-      mktEdgeMat.opacity = mktEnv * 0.72;
-      mktRateFillMat.opacity = mktEnv * 0.95;
-      mktPeerRingMat.opacity = mktEnv * 0.85;
-      specRingMat.opacity = mktEnv * 0.72;
-      specFrameMat.opacity = mktEnv * 0.36;
-
-      // Subtle architectural levitation on supply slabs & consumer nodes
-      mktSlabs.forEach((slab, i) => {
-        const enter = easeOutCubic(clamp01((t - (34.0 + i * 0.14)) / 0.85));
-        slab.position.x = -mktPeerX - (1 - enter) * 1.2;
-        slab.position.y = mktSupplyYs[i] + Math.sin(t * 1.1 + i * 1.2) * 0.04;
-      });
-      mktConsumerNodes.forEach((node, i) => {
-        const enter = easeOutCubic(clamp01((t - (34.1 + i * 0.16)) / 0.85));
-        node.position.x = mktPeerX + (1 - enter) * 1.2;
-        node.rotation.y = t * 0.48 + i;
-      });
-
-      specRingOuter.rotation.z = t * 0.25;
-      specRingInner.rotation.z = -t * 0.42;
-      specRingInner.rotation.x = Math.sin(t * 0.5) * 0.35;
-      specFrame.rotation.z = Math.sin(t * 0.18) * 0.08;
-
-      for (const m of mktBeamMats) {
-        m.uniforms.uTime.value = t;
-        m.uniforms.uOpacity.value = mktEnv;
-      }
-    }
-
-    // Evenly-spaced photon packets across whichever stream act is dominant (Act II, IV, or V)
-    let activeCurves = revealCurves;
-    let activePacketEnv = revealActEnv;
-    if (dxEnv >= activePacketEnv) {
-      activeCurves = dialectCurves;
-      activePacketEnv = dxEnv;
-    }
-    if (mktEnv >= activePacketEnv) {
-      activeCurves = mktCurves;
-      activePacketEnv = mktEnv;
-    }
-    packetMesh.visible = activePacketEnv > 0.01;
-    if (packetMesh.visible && activeCurves.length > 0) {
-      packetMat.opacity = activePacketEnv * 0.9;
-      const perCurve = Math.max(1, Math.floor(packetCount / activeCurves.length));
-      let idx = 0;
-      for (let c = 0; c < activeCurves.length; c++) {
-        const entry = activeCurves[c];
-        for (let k = 0; k < perCurve && idx < packetCount; k++, idx++) {
-          const u = (t * entry.speed * 0.65 + entry.phase + k / perCurve) % 1;
-          entry.curve.getPointAt(u, dummy.position);
-          const edgeScale = Math.sin(u * Math.PI);
-          dummy.scale.setScalar(0.35 + edgeScale * 0.9);
-          dummy.rotation.set(0, 0, 0);
-          dummy.updateMatrix();
-          packetMesh.setMatrixAt(idx, dummy.matrix);
+      for (let i = 0; i < chaosCards.length; i++) {
+        const c = chaosCards[i];
+        const ox = c.basePos.x + Math.sin(t * c.orbitSpeed + c.phase) * c.orbitRadius;
+        const oy = c.basePos.y + Math.cos(t * c.orbitSpeed * 1.15 + c.phase) * c.orbitRadius * 0.75;
+        const oz = c.basePos.z + Math.sin(t * 0.7 + c.phase) * 0.18;
+        c.mesh.position.set(ox * (1 - collapse), oy * (1 - collapse), oz * (1 - collapse));
+        c.mesh.rotation.set(
+          Math.sin(t * 0.6 + c.phase) * 0.25 + c.rotSpeed.x * collapse * 3.5,
+          Math.cos(t * 0.5 + c.phase) * 0.32 + c.rotSpeed.y * collapse * 3.5,
+          c.rotSpeed.z * 0.4,
+        );
+        const s = (i < 6 ? 1.0 : 0.72) * (1 - collapse * 0.92);
+        c.mesh.scale.setScalar(Math.max(0.001, s));
+        if (c.anchor) {
+          c.anchor.worldPos.copy(c.mesh.position);
+          c.anchor.opacity = envelope(t, 0.3 + i * 0.28, BEATS.chaosSlice + 0.1, 0.45, 0.35);
         }
       }
-      for (; idx < packetCount; idx++) {
-        dummy.scale.setScalar(0.0001);
-        dummy.updateMatrix();
-        packetMesh.setMatrixAt(idx, dummy.matrix);
-      }
-      packetMesh.instanceMatrix.needsUpdate = true;
-    }
-
-    // 8. Act VI: Zero Data Retention Tunnel (43.0–50.5s)
-    const zdrEnv = envelope(t, 42.8, 50.8, 0.8, 0.8);
-    zdrGroup.visible = zdrEnv > 0.002;
-    if (zdrGroup.visible) {
-      streakMat.opacity = zdrEnv * 0.76;
-      for (let i = 0; i < streakCount; i++) {
-        const s = streakMeta[i];
-        const z = ((((s.z0 - t * s.speed) % 18) + 18) % 18) - 9;
-        dummy.position.set(Math.cos(s.angle) * s.r, Math.sin(s.angle) * s.r, z);
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.set(1, 1, s.len);
-        dummy.updateMatrix();
-        streakMesh.setMatrixAt(i, dummy.matrix);
-      }
-      streakMesh.instanceMatrix.needsUpdate = true;
-
-      const sealPulse = envelope(t, 44.5, 48.6, 0.75, 0.9);
-      sealMat.opacity = sealPulse * 0.82;
-      sealCage.rotation.y = t * 0.9;
-      sealCage.rotation.x = t * 0.5;
-      sealCage.scale.setScalar(0.85 + Math.sin(t * 2.5) * 0.08);
-
-      d1Mat.opacity = zdrEnv * 0.92;
-      d1EdgeMat.opacity = zdrEnv * 0.45;
-      dropMat.opacity = zdrEnv * 0.78;
-      for (let i = 0; i < dropCount; i++) {
-        const phase = (t * 0.95 + i * 0.23) % 1;
-        const x = ((i % 4) - 1.5) * 0.85;
-        const z = -1.2 + (Math.floor(i / 4) - 1) * 0.65;
-        const y = -0.35 - phase * 1.9;
-        dummy.position.set(x, y, z);
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.set(1, 0.4 + Math.sin(phase * Math.PI) * 1.1, 1);
-        dummy.updateMatrix();
-        dropMesh.setMatrixAt(i, dummy.matrix);
-      }
-      dropMesh.instanceMatrix.needsUpdate = true;
-    }
-
-    // 9. Act VII: Nano-USD Conservation Pillars (50.5–54.8s) & SHA-256 Laser Sweep (54.3–58.5s)
-    const econEnv = envelope(t, 50.3, 54.8, 0.65, 0.6);
-    econGroup.visible = econEnv > 0.002;
-    if (econGroup.visible) {
-      const grow = easeOutCubic(clamp01((t - 50.4) / 1.05));
-      gasPillarMat.opacity = econEnv * 0.92;
-      gasPillarWireMat.opacity = econEnv * 0.65;
-      tokenPillarMat.opacity = econEnv * 0.9;
-      tokenPillarWireMat.opacity = econEnv * 0.58;
-
-      gasPillar.scale.y = Math.max(0.01, grow);
-      gasPillar.position.y = -2.42 + 0.26 * grow;
-      gasPillarWire.scale.y = gasPillar.scale.y;
-      gasPillarWire.position.y = gasPillar.position.y;
-
-      tokenPillar.scale.y = Math.max(0.01, grow);
-      tokenPillar.position.y = -2.42 + 1.55 * grow;
-      tokenPillarWire.scale.y = tokenPillar.scale.y;
-      tokenPillarWire.position.y = tokenPillar.position.y;
-
-      for (const m of econArcMats) {
+      for (const m of chaosBeams) {
         m.uniforms.uTime.value = t;
-        m.uniforms.uOpacity.value = econEnv;
+        m.uniforms.uOpacity.value = (1 - collapse) * 0.75;
+      }
+    } else {
+      alertLight.intensity = 0;
+    }
+
+    // Slicer Ring burst at 10.65s
+    const sliceDt = t - BEATS.chaosSlice;
+    if (sliceDt >= 0 && sliceDt < 1.35) {
+      slicerRing.visible = true;
+      const u = easeOutExpo(sliceDt / 1.35);
+      slicerRing.scale.setScalar(0.35 + u * 13.5);
+      slicerMat.opacity = (1 - u) * 0.95;
+    } else {
+      slicerRing.visible = false;
+    }
+
+    // Hero Norm Ring visibility, positioning & rotation across Acts 01c -> 07
+    const ringBorn = easeOutExpo(smootherstep(BEATS.chaosSlice + 0.05, BEATS.chaosSlice + 1.15, t));
+    ringGroup.visible = ringBorn > 0.002;
+
+    // Position the Norm Ring cleanly per act
+    const capsRecede = envelope(t, BEATS.capsStart - 0.2, BEATS.dialectsStart + 0.3, 0.7, 0.7);
+    const marketScaleDown = envelope(t, BEATS.marketCompare - 0.1, BEATS.trustStart + 0.2, 0.65, 0.65);
+    const baseRingScale = ringBorn * (1 - capsRecede * 0.22 - marketScaleDown * 0.25);
+    ringGroup.scale.setScalar(Math.max(0.001, baseRingScale));
+    ringGroup.position.set(0, 0, -capsRecede * 3.1 - marketScaleDown * 2.4);
+
+    const finaleLock = smootherstep(BEATS.finaleStart - 0.4, BEATS.finaleStart + 1.8, t);
+    const zdrAlign = envelope(t, BEATS.trustStart - 0.3, BEATS.zdrEnd + 0.3, 0.7, 0.7);
+    const lockFactor = Math.max(finaleLock, zdrAlign);
+    ringGroup.rotation.y = Math.sin(t * 0.34) * 0.28 * (1 - lockFactor);
+    ringGroup.rotation.x = Math.cos(t * 0.27) * 0.12 * (1 - lockFactor);
+    vernierTicks.rotation.z = t * 0.08 * (1 - finaleLock * 0.7);
+
+    // Act 01c hero ambient beams
+    const revVis = envelope(t, BEATS.ringReveal, ACTS[1].start + 0.4, 0.65, 0.65);
+    revealBeamsGroup.visible = revVis > 0.002;
+    for (const m of revealBeamMats) {
+      m.uniforms.uTime.value = t;
+      m.uniforms.uOpacity.value = revVis * 0.88;
+    }
+
+    // ── ACT 02: Every Paid AI API (17.69 -> 29.914s) ──────────────────────────
+    const allApisVis = envelope(t, ACTS[1].start - 0.2, ACTS[1].end + 0.3, 0.65, 0.65);
+    allApisGroup.visible = allApisVis > 0.002;
+    if (allApisGroup.visible) {
+      keyNodeMesh.rotation.y = t * 1.1;
+      keyNodeMesh.rotation.x = t * 0.6;
+      keyNodeMesh.scale.setScalar(easeOutCubic(smootherstep(ACTS[1].start, ACTS[1].start + 0.9, t)));
+      apiKeyInAnchor.opacity = allApisVis;
+
+      llmMod.rotation.y = t * 0.55;
+      searchMod.rotation.y = t * 0.65;
+      globeRing.rotation.z = t * 0.9;
+      imageMod.rotation.y = Math.sin(t * 0.9) * 0.35;
+      for (let b = 0; b < audioBars.length; b++) {
+        const h = 0.28 + 0.72 * Math.abs(Math.sin(t * 4.2 + b * 0.72));
+        audioBars[b].scale.y = h;
+      }
+
+      for (let i = 0; i < 4; i++) {
+        const appear = easeOutCubic(smootherstep(ACTS[1].start + 0.5 + i * 0.75, ACTS[1].start + 1.3 + i * 0.75, t));
+        apiModules[i].scale.setScalar(Math.max(0.001, appear * allApisVis));
+        modAnchors[i].opacity = appear * allApisVis;
+      }
+      for (let i = 0; i < allApisBeamMats.length; i++) {
+        allApisBeamMats[i].uniforms.uTime.value = t;
+        allApisBeamMats[i].uniforms.uOpacity.value = allApisVis * 0.95;
       }
     }
 
-    const scanEnv = envelope(t, 54.3, 58.4, 0.35, 0.55);
-    scanPlane.visible = scanEnv > 0.002;
+    // ── ACT 03: Subscriptions -> Standard API (29.914 -> 43.146s) ─────────────
+    const subsVis = envelope(t, ACTS[2].start - 0.2, ACTS[2].end + 0.3, 0.65, 0.65);
+    subsGroup.visible = subsVis > 0.002;
+    if (subsGroup.visible) {
+      const snap1 = easeInOutCubic(smootherstep(BEATS.subsSnap - 0.55, BEATS.subsSnap + 0.08, t));
+      const snap2 = easeInOutCubic(smootherstep(BEATS.subsSnap - 0.25, BEATS.subsSnap + 0.38, t));
+
+      // Cards glide from idle left (-5.0) straight into Mode B private docking slots (-2.45)
+      subCard1.position.set(-5.0 + snap1 * 2.45, 1.05 - snap1 * 0.22 + Math.sin(t * 1.4) * (1 - snap1) * 0.1, 0.15);
+      subCard1.rotation.set(0.1 * (1 - snap1), 0.25 - snap1 * 0.18, -0.06 * (1 - snap1));
+      subCard1.scale.setScalar(subsVis);
+
+      subCard2.position.set(-5.0 + snap2 * 2.45, -1.05 + snap2 * 0.22 + Math.cos(t * 1.3) * (1 - snap2) * 0.1, 0.15);
+      subCard2.rotation.set(-0.1 * (1 - snap2), 0.25 - snap2 * 0.18, 0.06 * (1 - snap2));
+      subCard2.scale.setScalar(subsVis);
+
+      sub1Anchor.worldPos.set(subCard1.position.x - 0.95, subCard1.position.y + 0.72, subCard1.position.z);
+      sub1Anchor.opacity = subsVis;
+      sub2Anchor.worldPos.set(subCard2.position.x - 0.95, subCard2.position.y - 0.72, subCard2.position.z);
+      sub2Anchor.opacity = subsVis;
+
+      const ignited = easeOutCubic(smootherstep(BEATS.subsSnap, BEATS.subsSnap + 0.9, t));
+      modeBRailMat.opacity = subsVis * (0.2 + ignited * 0.72);
+
+      for (let i = 0; i < 3; i++) {
+        toolNodes[i].rotation.y = t * 0.8 + i;
+        toolNodes[i].rotation.x = t * 0.45;
+        toolNodes[i].scale.setScalar(Math.max(0.001, subsVis * (0.35 + ignited * 0.65)));
+        toolAnchors[i].opacity = subsVis * ignited;
+      }
+      for (const m of subsBeamMats) {
+        m.uniforms.uTime.value = t;
+        m.uniforms.uOpacity.value = subsVis * ignited * 0.95;
+      }
+    }
+
+    // ── ACT 04: Agent Hard Spend Caps ($5.00 Guillotine Cutoff) ───────────────
+    const capsVis = envelope(t, ACTS[3].start - 0.2, ACTS[3].end + 0.3, 0.65, 0.65);
+    capsGroup.visible = capsVis > 0.002;
+    if (capsGroup.visible) {
+      // Calm neighbor agents
+      meterLeft.fillMesh.scale.y = meterLeft.height * (0.32 + 0.04 * Math.sin(t * 2.1));
+      meterRight.fillMesh.scale.y = meterRight.height * (0.24 + 0.03 * Math.cos(t * 1.8));
+      capLeftAnchor.opacity = capsVis * 0.9;
+      capRightAnchor.opacity = capsVis * 0.9;
+
+      // Hero Agent #1 runaway spend surge -> slammed at 49.65s!
+      const surge = smootherstep(ACTS[3].start + 0.6, BEATS.capSlam, t);
+      const slammed = t >= BEATS.capSlam;
+      const slamDt = t - BEATS.capSlam;
+
+      meterHero.fillMesh.scale.y = Math.max(0.08, meterHero.height * (0.14 + surge * 0.86));
+
+      // Flash warning crimson right on ceiling impact, then settle to clean hard-locked state
+      const postFlash = slammed ? Math.exp(-Math.max(0, slamDt) * 1.4) : 0;
+      const preHeat = smootherstep(BEATS.capSlam - 1.4, BEATS.capSlam, t) * (slammed ? 0 : 1);
+      const redMix = Math.max(preHeat * 0.65, postFlash);
+
+      meterHero.fillMat.color.setRGB(1.0, 1.0 - redMix * 0.72, 1.0 - redMix * 0.77);
+      meterHero.ceilMat.color.setRGB(1.0, 1.0 - redMix * 0.72, 1.0 - redMix * 0.77);
+      gateAlertStripMat.opacity = slammed ? 0.95 : preHeat * 0.45;
+      alertMix = Math.max(alertMix, postFlash * 0.95);
+      alertLight.intensity = Math.max(alertLight.intensity, postFlash * 4.2);
+
+      // Guillotine gate drops brutally from y=3.6 -> y=1.42 in 120ms!
+      const dropU = easeOutExpo(clamp01((t - (BEATS.capSlam - 0.1)) / 0.14));
+      gateGroup.position.y = 3.6 - dropU * 2.18;
+
+      // Runaway top feed beam cuts dead instantaneously at slam!
+      runawayBeam.visible = !slammed && capsVis > 0.05;
+      runawayBeamMat.uniforms.uTime.value = t;
+      runawayBeamMat.uniforms.uOpacity.value = capsVis * (0.5 + preHeat * 0.5);
+
+      // Horizontal crimson shockwave ring on slam
+      if (slammed && slamDt < 1.5) {
+        slamWave.visible = true;
+        const wu = easeOutExpo(slamDt / 1.5);
+        slamWave.scale.setScalar(0.65 + wu * 4.8);
+        slamWaveMat.opacity = (1 - wu) * 0.95;
+      } else {
+        slamWave.visible = false;
+      }
+
+      capHeroAnchor.opacity = capsVis;
+    }
+
+    // ── ACT 05: 4 Native Dialects Canonical Prism (54.15 -> 67.33s) ───────────
+    const dialVis = envelope(t, ACTS[4].start - 0.2, ACTS[4].end + 0.3, 0.65, 0.65);
+    dialectGroup.visible = dialVis > 0.002;
+    if (dialectGroup.visible) {
+      prismMesh.rotation.y = t * 0.75;
+      prismMesh.rotation.x = Math.sin(t * 0.5) * 0.35;
+      prismMesh.scale.setScalar(Math.max(0.001, dialVis));
+      for (const a of dialectLeftAnchors) a.opacity = dialVis;
+      for (const a of dialectRightAnchors) a.opacity = dialVis;
+      for (const m of dialectBeamMats) {
+        m.uniforms.uTime.value = t;
+        m.uniforms.uOpacity.value = dialVis * 0.92;
+      }
+    }
+
+    // ── ACT 06: 0% Markup P2P Market + Pillars (67.33 -> 81.48s) ──────────────
+    const mktVis = envelope(t, ACTS[5].start - 0.2, ACTS[5].end + 0.3, 0.65, 0.65);
+    marketGroup.visible = mktVis > 0.002;
+    if (marketGroup.visible) {
+      exchangeDial.rotation.z = -t * 0.22;
+      exchangeDialMat.opacity = mktVis * 0.55;
+
+      const orderVis = envelope(t, ACTS[5].start - 0.1, BEATS.marketCompare + 0.75, 0.6, 0.65);
+      marketOrderGroup.visible = orderVis > 0.002;
+      for (let i = 0; i < 3; i++) {
+        supplyAnchors[i].opacity = orderVis;
+        demandAnchors[i].opacity = orderVis;
+      }
+      for (const m of marketBeamMats) {
+        m.uniforms.uTime.value = t;
+        m.uniforms.uOpacity.value = orderVis * 0.9;
+      }
+    }
+
+    const cmpVis = envelope(t, BEATS.marketCompare - 0.15, ACTS[5].end + 0.3, 0.65, 0.6);
+    compareGroup.visible = cmpVis > 0.002;
+    if (compareGroup.visible) {
+      const rise = easeOutCubic(smootherstep(BEATS.marketCompare, BEATS.marketCompare + 1.25, t));
+      ghostPillar.scale.y = Math.max(0.01, rise * 2.35);
+      heroPillar.scale.y = Math.max(0.01, rise * 3.85);
+      cmpLeftAnchor.worldPos.set(-2.45, -2.55 + ghostPillar.scale.y + 0.35, 0.8);
+      cmpRightAnchor.worldPos.set(2.45, -2.55 + heroPillar.scale.y + 0.35, 0.8);
+      cmpLeftAnchor.opacity = cmpVis * rise;
+      cmpRightAnchor.opacity = cmpVis * rise;
+    }
+
+    // ── ACT 07: ZDR Aperture Tunnel -> SHA-256 Laser Sweep -> Finale ──────────
+    const zdrVis = envelope(t, ACTS[6].start - 0.2, BEATS.zdrEnd + 0.35, 0.55, 0.65);
+    zdrGroup.visible = zdrVis > 0.002;
+    for (const m of zdrBeamMats) {
+      m.uniforms.uTime.value = t;
+      m.uniforms.uOpacity.value = zdrVis * 0.92;
+    }
+
+    const scanVis = envelope(t, BEATS.attestStart, BEATS.finaleStart + 0.2, 0.4, 0.55);
+    scanPlane.visible = scanVis > 0.002;
     if (scanPlane.visible) {
-      const sweepP = clamp01((t - 54.4) / 3.4);
-      scanPlane.position.x = -4.2 + sweepP * 8.4;
-      scanMat.uniforms.uTime.value = t;
-      scanMat.uniforms.uOpacity.value = scanEnv * 0.95;
+      const sweepU = smootherstep(BEATS.attestStart + 0.1, BEATS.attestLock + 0.5, t);
+      scanPlane.position.set(-3.1 + sweepU * 6.2, 0, 0);
+      scanPlaneMat.uniforms.uTime.value = t;
+      scanPlaneMat.uniforms.uOpacity.value = scanVis * 0.95;
+      attestWireMat.opacity = scanVis * (0.38 + 0.22 * Math.sin(t * 14));
+    } else {
+      attestWireMat.opacity = 0;
     }
-    attestWireMat.opacity = envelope(t, 54.8, 58.5, 0.7, 0.9) * 0.42;
 
-    // 10. Update projected spatial anchor visibilities
-    const finaleWordEnv = smootherstep(59.3, 61.0, t) * (1 - smootherstep(64.4, 65.0, t));
-    for (const a of anchors) {
-      if (a.id.startsWith('in-') || a.id.startsWith('out-')) {
-        a.visibleOpacity = dxEnv;
-      } else if (a.id.startsWith('id-')) {
-        a.visibleOpacity = idEnv;
-      } else if (a.id.startsWith('mkt-')) {
-        a.visibleOpacity = mktEnv;
-      } else if (a.id.startsWith('econ-')) {
-        a.visibleOpacity = econEnv;
-      } else if (a.id === 'finale-center') {
-        a.visibleOpacity = finaleWordEnv;
-      }
+    // Finale center anchor
+    ringCenterAnchor.worldPos.set(0, 0, 0);
+    ringCenterAnchor.opacity = smootherstep(BEATS.finaleStart, BEATS.finaleStart + 1.35, t);
+
+    // ── Update Shared Photons along whichever Stream Act is active ────────────
+    let activeCurves: StreamCurve[] = [];
+    let activeStreamOpacity = 0;
+    if (allApisVis > 0.15) {
+      activeCurves = allApisCurves;
+      activeStreamOpacity = allApisVis;
+    } else if (subsVis > 0.15 && t >= BEATS.subsSnap) {
+      activeCurves = subsCurves;
+      activeStreamOpacity = subsVis;
+    } else if (dialVis > 0.15) {
+      activeCurves = dialectCurves;
+      activeStreamOpacity = dialVis;
+    } else if (mktVis > 0.15 && t < BEATS.marketCompare + 0.3) {
+      activeCurves = marketCurves;
+      activeStreamOpacity = mktVis;
+    } else if (revVis > 0.15) {
+      activeCurves = revealCurves;
+      activeStreamOpacity = revVis;
     }
+
+    photonMesh.visible = activeCurves.length > 0 && activeStreamOpacity > 0.05;
+    if (photonMesh.visible) {
+      photonMat.opacity = activeStreamOpacity * 0.92;
+      for (let i = 0; i < photonCount; i++) {
+        const sc = activeCurves[i % activeCurves.length];
+        const frac = (t * sc.speed * 0.8 + sc.phase + (i / photonCount)) % 1.0;
+        sc.curve.getPointAt(clamp01(frac), pPos);
+        dummy.position.copy(pPos);
+        const edgeScale = Math.sin(frac * Math.PI);
+        dummy.scale.setScalar(0.45 + edgeScale * 0.85);
+        dummy.rotation.set(0, 0, 0);
+        dummy.updateMatrix();
+        photonMesh.setMatrixAt(i, dummy.matrix);
+      }
+      photonMesh.instanceMatrix.needsUpdate = true;
+    }
+
+    // Update Grid Shader Uniforms
+    gridMat.uniforms.uPulseRadius.value = pulseRadius;
+    gridMat.uniforms.uPulseStrength.value = pulseStrength;
+    gridMat.uniforms.uAlertMix.value = alertMix;
   };
 
   return { scene, anchors, update };

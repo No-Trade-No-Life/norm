@@ -3,7 +3,7 @@ import './styles.css';
 import { synthesizeScore } from './audio/score';
 import { createHud } from './hud';
 import { createPromoEngine } from './scene/engine';
-import { ACTS, DURATION, activeActAt, type Lang } from './timeline';
+import { ACTS, BEATS, CUES, DURATION, activeActAt, type Lang } from './timeline';
 
 declare global {
   interface Window {
@@ -36,150 +36,143 @@ let playing = !isCaptureMode;
 let lang: Lang = initialLang;
 let lastRafMs = performance.now();
 
-// ── Synchronized Web Audio Score Player (live interactive mode only) ─────────
+// ── Synchronized Score + English Narration Player (live interactive mode) ────
 let audioCtx: AudioContext | null = null;
 let audioBuffer: AudioBuffer | null = null;
 let audioSource: AudioBufferSourceNode | null = null;
+let voAudio: HTMLAudioElement | null = null;
 let audioMuted = true;
 
-function ensureAudioBuffer(): AudioContext {
+function ensureAudio(): AudioContext {
   if (!audioCtx) {
     audioCtx = new AudioContext({ sampleRate: 48000 });
-    const pcm = synthesizeScore(DURATION, 48000);
+    const pcm = synthesizeScore(DURATION, 48000, CUES, BEATS);
     audioBuffer = audioCtx.createBuffer(2, pcm.left.length, pcm.sampleRate);
     audioBuffer.copyToChannel(pcm.left, 0);
     audioBuffer.copyToChannel(pcm.right, 1);
   }
+  if (!voAudio) {
+    voAudio = new Audio('/audio/narration.mp3');
+    voAudio.preload = 'auto';
+  }
   return audioCtx;
 }
 
-function stopAudioSource(): void {
+function stopAudio(): void {
   if (audioSource) {
     try {
       audioSource.stop();
     } catch {
-      // Source may already have ended.
+      // ignore
     }
     audioSource.disconnect();
     audioSource = null;
   }
+  if (voAudio) {
+    voAudio.pause();
+  }
 }
 
 function syncAudioAt(t: number): void {
-  stopAudioSource();
+  stopAudio();
   if (audioMuted || !playing || isCaptureMode) return;
-  const ctx = ensureAudioBuffer();
-  if (!audioBuffer) return;
+  const ctx = ensureAudio();
   if (ctx.state === 'suspended') {
     void ctx.resume();
   }
   const offset = Math.max(0, Math.min(DURATION - 0.05, t));
-  const src = ctx.createBufferSource();
-  src.buffer = audioBuffer;
-  src.connect(ctx.destination);
-  src.start(0, offset);
-  audioSource = src;
+  if (audioBuffer) {
+    const src = ctx.createBufferSource();
+    src.buffer = audioBuffer;
+    const gain = ctx.createGain();
+    gain.gain.value = 0.55;
+    src.connect(gain).connect(ctx.destination);
+    src.start(0, offset);
+    audioSource = src;
+  }
+  if (voAudio) {
+    voAudio.currentTime = offset;
+    void voAudio.play().catch(() => {});
+  }
 }
 
-// ── Render Single Deterministic Frame ────────────────────────────────────────
 function renderFrame(t: number): void {
   currentTime = Math.max(0, Math.min(DURATION, t));
   const anchors = engine.renderAt(currentTime);
   hud.update(currentTime, anchors);
-  syncControlsUi();
 }
 
 // ── Interactive Studio Controls ──────────────────────────────────────────────
 let playBtn: HTMLButtonElement | null = null;
-let soundBtn: HTMLButtonElement | null = null;
+let muteBtn: HTMLButtonElement | null = null;
 let langBtn: HTMLButtonElement | null = null;
 let scrubber: HTMLInputElement | null = null;
-const chapterButtons: HTMLButtonElement[] = [];
-
-function syncControlsUi(): void {
-  if (isCaptureMode) return;
-  if (playBtn) playBtn.textContent = playing ? 'PAUSE' : 'PLAY';
-  if (soundBtn) soundBtn.textContent = audioMuted ? 'SOUND OFF' : 'SOUND ON';
-  if (langBtn) langBtn.textContent = lang === 'zh' ? 'EN' : '中文';
-  if (scrubber) scrubber.value = currentTime.toFixed(2);
-  const act = activeActAt(currentTime);
-  for (const btn of chapterButtons) {
-    btn.classList.toggle('is-active', btn.dataset.actId === act.id);
-  }
-}
+const dotEls: HTMLButtonElement[] = [];
 
 if (!isCaptureMode) {
   controlsRoot.innerHTML = `
-    <button class="ctrl-btn" data-role="play">PAUSE</button>
-    <input class="ctrl-scrubber" data-role="scrub" type="range" min="0" max="${DURATION}" step="0.05" value="0" />
-    <div class="ctrl-chapters" data-role="chapters"></div>
-    <button class="ctrl-btn" data-role="sound">SOUND OFF</button>
-    <button class="ctrl-btn" data-role="lang">${lang === 'zh' ? 'EN' : '中文'}</button>
+    <button class="ctrl-btn" data-ctrl="play">PAUSE</button>
+    <input class="ctrl-scrubber" data-ctrl="scrub" type="range" min="0" max="${DURATION.toFixed(2)}" step="0.01" value="${currentTime.toFixed(2)}" />
+    <div class="ctrl-chapters" data-ctrl="chapters"></div>
+    <button class="ctrl-btn" data-ctrl="mute">AUDIO: OFF</button>
+    <button class="ctrl-btn" data-ctrl="lang">${lang.toUpperCase()}</button>
   `;
 
-  playBtn = controlsRoot.querySelector<HTMLButtonElement>('[data-role="play"]');
-  soundBtn = controlsRoot.querySelector<HTMLButtonElement>('[data-role="sound"]');
-  langBtn = controlsRoot.querySelector<HTMLButtonElement>('[data-role="lang"]');
-  scrubber = controlsRoot.querySelector<HTMLInputElement>('[data-role="scrub"]');
-  const chaptersWrap = controlsRoot.querySelector<HTMLElement>('[data-role="chapters"]');
+  playBtn = controlsRoot.querySelector<HTMLButtonElement>('[data-ctrl="play"]');
+  muteBtn = controlsRoot.querySelector<HTMLButtonElement>('[data-ctrl="mute"]');
+  langBtn = controlsRoot.querySelector<HTMLButtonElement>('[data-ctrl="lang"]');
+  scrubber = controlsRoot.querySelector<HTMLInputElement>('[data-ctrl="scrub"]');
+  const chaptersBox = controlsRoot.querySelector<HTMLElement>('[data-ctrl="chapters"]');
 
-  for (const act of ACTS) {
-    const btn = document.createElement('button');
-    btn.className = 'ctrl-dot';
-    btn.textContent = act.index;
-    btn.title = act.label[lang];
-    btn.dataset.actId = act.id;
-    btn.addEventListener('click', () => {
+  ACTS.forEach((act) => {
+    const dot = document.createElement('button');
+    dot.className = 'ctrl-dot';
+    dot.textContent = act.index;
+    dot.title = `${act.index} · ${act.label[lang]}`;
+    dot.addEventListener('click', () => {
       renderFrame(act.start + 0.05);
       syncAudioAt(currentTime);
     });
-    chaptersWrap?.appendChild(btn);
-    chapterButtons.push(btn);
-  }
-
-  playBtn?.addEventListener('click', () => {
-    if (currentTime >= DURATION - 0.1) currentTime = 0;
-    playing = !playing;
-    lastRafMs = performance.now();
-    if (playing) syncAudioAt(currentTime);
-    else stopAudioSource();
-    syncControlsUi();
+    chaptersBox?.appendChild(dot);
+    dotEls.push(dot);
   });
 
-  soundBtn?.addEventListener('click', () => {
+  playBtn?.addEventListener('click', () => {
+    playing = !playing;
+    if (playBtn) playBtn.textContent = playing ? 'PAUSE' : 'PLAY';
+    if (playing) {
+      lastRafMs = performance.now();
+      syncAudioAt(currentTime);
+    } else {
+      stopAudio();
+    }
+  });
+
+  scrubber?.addEventListener('input', () => {
+    if (!scrubber) return;
+    renderFrame(Number(scrubber.value));
+    syncAudioAt(currentTime);
+  });
+
+  muteBtn?.addEventListener('click', () => {
     audioMuted = !audioMuted;
-    if (!audioMuted) syncAudioAt(currentTime);
-    else stopAudioSource();
-    syncControlsUi();
+    if (muteBtn) muteBtn.textContent = audioMuted ? 'AUDIO: OFF' : 'AUDIO: ON';
+    if (audioMuted) stopAudio();
+    else syncAudioAt(currentTime);
   });
 
   langBtn?.addEventListener('click', () => {
     lang = lang === 'zh' ? 'en' : 'zh';
     hud.setLang(lang);
+    if (langBtn) langBtn.textContent = lang.toUpperCase();
     renderFrame(currentTime);
   });
 
-  scrubber?.addEventListener('input', () => {
-    const next = Number(scrubber?.value ?? '0');
-    renderFrame(next);
-    syncAudioAt(currentTime);
-  });
-
-  window.addEventListener('keydown', (e) => {
-    if (e.code === 'Space') {
-      e.preventDefault();
-      playBtn?.click();
-    } else if (e.key === 'm' || e.key === 'M') {
-      soundBtn?.click();
-    }
-  });
-
-  // Auto-dim controls after idle pointer
-  let idleTimer = window.setTimeout(() => document.body.classList.add('controls-idle'), 2600);
+  let idleTimer = window.setTimeout(() => document.body.classList.add('controls-idle'), 2800);
   window.addEventListener('pointermove', () => {
     document.body.classList.remove('controls-idle');
     window.clearTimeout(idleTimer);
-    idleTimer = window.setTimeout(() => document.body.classList.add('controls-idle'), 2600);
+    idleTimer = window.setTimeout(() => document.body.classList.add('controls-idle'), 2800);
   });
 }
 
@@ -189,40 +182,39 @@ window.addEventListener('resize', () => {
   renderFrame(currentTime);
 });
 
-// Deterministic automation API used by scripts/render.mjs
 window.__NORM_PROMO__ = {
   duration: DURATION,
-  seek(t: number) {
+  seek(t: number): void {
     playing = false;
     renderFrame(t);
   },
-  setLang(next: Lang) {
-    lang = next;
-    hud.setLang(next);
+  setLang(nextLang: Lang): void {
+    lang = nextLang;
+    hud.setLang(lang);
     renderFrame(currentTime);
   },
-  resize(width: number, height: number, dpr = 1) {
+  resize(width: number, height: number, dpr = 1): void {
     engine.resize(width, height, dpr);
     renderFrame(currentTime);
   },
 };
 
-// Initial frame
 renderFrame(currentTime);
 
-// Live playback loop (disabled in deterministic ?capture=1 mode)
 if (!isCaptureMode) {
   const tick = (nowMs: number): void => {
-    const dt = Math.min(0.1, (nowMs - lastRafMs) / 1000);
+    const dt = Math.min(0.05, (nowMs - lastRafMs) / 1000);
     lastRafMs = nowMs;
     if (playing) {
-      const next = currentTime + dt;
+      let next = currentTime + dt;
       if (next >= DURATION) {
-        renderFrame(0);
+        next = 0;
         syncAudioAt(0);
-      } else {
-        renderFrame(next);
       }
+      renderFrame(next);
+      if (scrubber) scrubber.value = currentTime.toFixed(2);
+      const act = activeActAt(currentTime);
+      dotEls.forEach((d, idx) => d.classList.toggle('is-active', ACTS[idx].id === act.id));
     }
     requestAnimationFrame(tick);
   };

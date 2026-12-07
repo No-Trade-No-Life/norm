@@ -1,8 +1,10 @@
 import type { ProjectedAnchor } from './scene/engine';
 import {
   ACTS,
+  BEATS,
   DURATION,
   activeActAt,
+  activeCueAt,
   clamp01,
   envelope,
   smootherstep,
@@ -16,12 +18,12 @@ export interface HudController {
 
 const HASH_HEX = '0123456789abcdef';
 const VERIFIED_SOURCE_SHA = 'e4f8a291c07d4b3e9a521f80d3c6e1b4927a05d8f3c1e2a74b6890d1f4a2c8e3';
-const VERIFIED_ASSETS_SHA = '7b31d9c408e2a6f519d0c4b87e32a15f6c94d0e82a71b5c39f406e18d2a7c5b1';
+const VERIFIED_RESERVE_TX = '0x94c1a8e27f03b5d6c812e4f9a3d7b019c2e8a4f1';
 
-function deterministicHashDisplay(finalHash: string, progress: number, seedOffset: number): string {
-  const locked = Math.floor(clamp01(progress) * 16);
+function deterministicHash(finalHash: string, progress: number, seedOffset: number): string {
+  const locked = Math.floor(clamp01(progress) * 14);
   let out = '';
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 14; i++) {
     if (i < locked) {
       out += finalHash[i];
     } else {
@@ -44,467 +46,447 @@ function formatTimecode(t: number): string {
 
 interface CopyBundle {
   topBrand: string;
-  act1Eyebrow: string;
-  act1Title: string;
-  act1Tags: [string, string, string, string];
-  act2Eyebrow: string;
-  act2Title: string;
-  act2Sub: string;
-  act2Stats: Array<{ val: string; label: string }>;
-  act3Eyebrow: string;
-  act3Title: string;
-  act3EdTitle: string;
-  act3EdSub: string;
-  act3TokTitle: string;
-  act3TokSub: string;
-  act4Eyebrow: string;
-  act4Title: string;
-  act4Sub: string;
-  act4Badge: string;
-  act5mEyebrow: string;
-  act5mTitle: string;
-  act5mSub: string;
-  act5mSupplyHead: string;
-  act5mConsumerHead: string;
-  act5mRules: [string, string, string];
-  act6Eyebrow: string;
-  act6Title: string;
-  act6Pills: [string, string, string];
-  act7aEyebrow: string;
-  act7aTitle: string;
-  act7aSub: string;
-  act7aGas: string;
-  act7aToken: string;
-  act7bEyebrow: string;
-  act7bTitle: string;
-  act7bSub: string;
-  act7bStatusScanning: string;
-  act7bStatusVerified: string;
-  act8Tagline: string;
-  act8Meta: string;
+  chaosEyebrow: string;
+  chaosTitle: string;
+  revealEyebrow: string;
+  revealTitle: string;
+  revealSub: string;
+  revealStats: Array<{ val: string; label: string }>;
+  allApisEyebrow: string;
+  allApisTitle: string;
+  subsEyebrow: string;
+  subsTitle: string;
+  subsBadge: string;
+  capsEyebrow: string;
+  capsTitle: string;
+  dialectsEyebrow: string;
+  dialectsTitle: string;
+  dialectsBadge: string;
+  marketEyebrow: string;
+  marketTitleA: string;
+  marketTitleB: string;
+  zdrEyebrow: string;
+  zdrTitle: string;
+  attestEyebrow: string;
+  attestTitle: string;
+  attestScanning: string;
+  attestVerified: string;
+  finaleZh: string;
+  finaleEn: string;
+  finaleMeta: string;
 }
 
 const COPY: Record<Lang, CopyBundle> = {
   zh: {
-    topBrand: 'NORM · VERIFIABLE AI RELAY & P2P MARKET',
-    act1Eyebrow: 'TRADITIONAL AI RELAYS',
-    act1Title: '黑盒不该承载信任。',
-    act1Tags: ['留存对话内容', '黑盒倍率抽成', '上游模型掺水', '常驻运维开销'],
-    act2Eyebrow: 'CLOUDFLARE WORKER + D1 · OPEN SOURCE',
-    act2Title: '可验证的 AI 中转。',
-    act2Sub: '一份开源、零留存、构建哈希与计费规则公开可复算的转发规则。',
-    act2Stats: [
-      { val: '4', label: '种原生协议' },
-      { val: '0', label: '条内容留存' },
-      { val: '0%', label: 'Token 抽成' },
-      { val: '≤100%', label: '官方价公开挂牌' },
+    topBrand: 'NORM · AI API GATEWAY FOR EVERYONE',
+    chaosEyebrow: 'THE .ENV NIGHTMARE',
+    chaosTitle: '十几个 Key，五套 SDK，还要自建网关？',
+    revealEyebrow: '免服务器 · 免注册 · 60 秒上手',
+    revealTitle: '年轻人的第一个 API 网关。',
+    revealSub: 'AI API Gateway for everyone.  大模型 · 联网搜索 · 多模态 API · P2P 交易市场',
+    revealStats: [
+      { val: '60s', label: '免服务器开跑' },
+      { val: 'All', label: '付费 AI API 通吃' },
+      { val: '$Cap', label: '子钥匙硬预算帽' },
+      { val: '0%', label: 'P2P Token 抽成' },
     ],
-    act3Eyebrow: '01 · IDENTITY ISOLATION',
-    act3Title: '钥匙各管一段，\n互不越界。',
-    act3EdTitle: '管理身份 · /api/v1/*',
-    act3EdSub: 'Ed25519 逐请求签名 · 私钥永不离开浏览器',
-    act3TokTitle: '消费凭据 · /v1/*',
-    act3TokSub: 'sk-norm-… Token · 仅调模型 · 库中仅存 SHA-256',
-    act4Eyebrow: '02 · CANONICAL DIALECT HUB',
-    act4Title: '四种原生协议，统一中间层。',
-    act4Sub: '同协议原始字节直通 · 跨协议流式与工具调用无损桥接',
-    act4Badge: 'COMPLEXITY  4 + 4  ≠  4 × N',
-    act5mEyebrow: '03 · PEER-TO-PEER COMPUTE MARKET',
-    act5mTitle: '在公开规格下，P2P 直接交易。',
-    act5mSub: '上游逐型号按官方价倍率挂牌，下游按白名单自动撮合 · Token 价值 100% 点对点直结',
-    act5mSupplyHead: '上游提供商 · 逐型号挂牌',
-    act5mConsumerHead: '下游消费者 · 白名单撮合',
-    act5mRules: ['报价上限 ≤ 100% 官方零售价', '信任主机白名单自主筛选', 'Base USDC 不可升级金库结算'],
-    act6Eyebrow: '04 · ZERO DATA RETENTION',
-    act6Title: '过眼即空，不留一字。',
-    act6Pills: ['请求 / 响应体 0 留存', 'AES-256-GCM 内存现解现用', 'base_url 钉死入库'],
-    act7aEyebrow: '05 · NANO-USD CONSERVATION',
-    act7aTitle: 'Token 零抽成，Gas 按成本。',
-    act7aSub: 'fee = gas + token · 净值 = 供给 − 消费 · Base USDC 公开账本验资',
-    act7aGas: 'GAS · 300 nUSD 起步\n1.0× 实际执行成本',
-    act7aToken: 'TOKEN · 100% P2P 直达上游\nNORM 0% 抽成',
-    act7bEyebrow: '06 · REPRODUCIBLE ATTESTATION',
-    act7bTitle: '眼见为实，逐字节复算。',
-    act7bSub: '线上跑的不是一句承诺，而是一份任何人都能本地复算的 SHA-256 构建证明。',
-    act7bStatusScanning: 'HASHING BUILD TREE…',
-    act7bStatusVerified: 'SHA-256 MATCH · VERIFIED',
-    act8Tagline: '可验证的 AI 中转与 P2P 市场。',
-    act8Meta: 'norm.ntnl.io  ·  开源 · 零留存 · P2P 规格交易 · 可复算构建',
+    allApisEyebrow: '02 · NOT JUST AN LLM WRAPPER',
+    allApisTitle: '一把钥匙，接管所有付费 AI API。',
+    subsEyebrow: '03 · MODE B · PRIVATE BY DEFAULT',
+    subsTitle: '吃灰订阅，直接变身标准 API。',
+    subsBadge: '默认私有不上架 · 自用 GAS 站点请客',
+    capsEyebrow: '04 · PER-KEY HARD SPEND CAP',
+    capsTitle: '放手跑 Agent，再也不怕刷爆账单。',
+    dialectsEyebrow: '05 · CANONICAL DIALECT PRISM',
+    dialectsTitle: '四大方言互通，换模型不改一行代码。',
+    dialectsBadge: '4 + 4 ≠ 4 × N  ·  同协议原始字节直通',
+    marketEyebrow: '06 · MODE A · 0% MARKUP P2P EXCHANGE',
+    marketTitleA: '用不完一键上架，不够用限价捡漏。',
+    marketTitleB: '0% Token 抽成，只收 1.0× 云成本 Gas。',
+    zdrEyebrow: '07 · ZERO DATA RETENTION',
+    zdrTitle: '过眼即空，对话零留存。',
+    attestEyebrow: 'NO ADMINS · NO VOUCHERS · OPEN SOURCE',
+    attestTitle: '源码与链上资金，人人可复算。',
+    attestScanning: 'VERIFYING',
+    attestVerified: 'VERIFIED',
+    finaleZh: '年轻人的第一个 API 网关。',
+    finaleEn: 'AI API Gateway for everyone.',
+    finaleMeta: 'norm.ntnl.io  ·  OPEN SOURCE  ·  CLOUDFLARE WORKER + BASE USDC',
   },
   en: {
-    topBrand: 'NORM · VERIFIABLE AI RELAY & P2P MARKET',
-    act1Eyebrow: 'TRADITIONAL AI RELAYS',
-    act1Title: 'Never trust a black box.',
-    act1Tags: ['Logged prompts', 'Opaque markups', 'Downgraded models', 'Standing ops overhead'],
-    act2Eyebrow: 'CLOUDFLARE WORKER + D1 · OPEN SOURCE',
-    act2Title: 'A verifiable AI relay.',
-    act2Sub: 'Open source, zero data retention, with publicly reproducible build hashes and billing.',
-    act2Stats: [
-      { val: '4', label: 'Native Dialects' },
-      { val: '0', label: 'Bodies Retained' },
-      { val: '0%', label: 'Token Markup' },
-      { val: '≤100%', label: 'Official Price Cap' },
+    topBrand: 'NORM · AI API GATEWAY FOR EVERYONE',
+    chaosEyebrow: 'THE .ENV NIGHTMARE',
+    chaosTitle: 'A dozen keys, five SDKs, and another YAML server?',
+    revealEyebrow: 'NO SERVERS · NO SIGNUP · READY IN 60S',
+    revealTitle: 'AI API Gateway for everyone.',
+    revealSub: 'LLMs · Web Search · Image · Audio · 0% Markup P2P Exchange',
+    revealStats: [
+      { val: '60s', label: 'Zero-server start' },
+      { val: 'All', label: 'Paid AI APIs' },
+      { val: '$Cap', label: 'Hard spend caps' },
+      { val: '0%', label: 'Token markup' },
     ],
-    act3Eyebrow: '01 · IDENTITY ISOLATION',
-    act3Title: 'Separate keys for\ncontrol and spend.',
-    act3EdTitle: 'Management · /api/v1/*',
-    act3EdSub: 'Ed25519 per-request signatures · Private key stays in browser',
-    act3TokTitle: 'Consumption · /v1/*',
-    act3TokSub: 'sk-norm-… token · Inference only · Stored as SHA-256',
-    act4Eyebrow: '02 · CANONICAL DIALECT HUB',
-    act4Title: 'Four native protocols, one canonical hub.',
-    act4Sub: 'Byte-for-byte passthrough on match · Lossless streaming & tool-calling bridge',
-    act4Badge: 'COMPLEXITY  4 + 4  ≠  4 × N',
-    act5mEyebrow: '03 · PEER-TO-PEER COMPUTE MARKET',
-    act5mTitle: 'Peer-to-peer trading, under open specs.',
-    act5mSub: 'Providers list per model at transparent official-price rates; callers route via trusted host whitelists with 100% direct settlement.',
-    act5mSupplyHead: 'UPSTREAM PROVIDERS · PER-MODEL LISTINGS',
-    act5mConsumerHead: 'CONSUMERS · WHITELIST ROUTING',
-    act5mRules: ['Capped ≤ 100% Official Retail Price', 'User-Owned Trusted Host Whitelist', 'Immutable Base USDC NormVault'],
-    act6Eyebrow: '04 · ZERO DATA RETENTION',
-    act6Title: 'Passes cleanly. Retains nothing.',
-    act6Pills: ['0 B Body Retention', 'AES-256-GCM Unsealed in Memory', 'Pinned Upstream base_url'],
-    act7aEyebrow: '05 · NANO-USD CONSERVATION',
-    act7aTitle: '0% token cut. 1.0× cost gas.',
-    act7aSub: 'fee = gas + token · net = supply − spend · Public Base USDC reserve audit',
-    act7aGas: 'GAS · 300 nUSD FLOOR\n1.0× INFRA COST',
-    act7aToken: 'TOKEN · 100% P2P TO UPSTREAM\n0% PLATFORM CUT',
-    act7bEyebrow: '06 · REPRODUCIBLE ATTESTATION',
-    act7bTitle: 'Don’t trust. Recompute the build.',
-    act7bSub: 'Production trust is not a slogan — it is a byte-for-byte reproducible SHA-256 proof.',
-    act7bStatusScanning: 'HASHING BUILD TREE…',
-    act7bStatusVerified: 'SHA-256 MATCH · VERIFIED',
-    act8Tagline: 'Verifiable AI relay & P2P compute market.',
-    act8Meta: 'norm.ntnl.io  ·  Open Source · ZDR · P2P Under Specs · Reproducible Build',
+    allApisEyebrow: '02 · NOT JUST AN LLM WRAPPER',
+    allApisTitle: 'One key for every paid AI API.',
+    subsEyebrow: '03 · MODE B · PRIVATE BY DEFAULT',
+    subsTitle: 'Turn idle subscriptions into standard APIs.',
+    subsBadge: 'PRIVATE BY DEFAULT · PERSONAL GAS ON THE HOUSE',
+    capsEyebrow: '04 · PER-KEY HARD SPEND CAP',
+    capsTitle: 'Unleash agents. Never blow your bill.',
+    dialectsEyebrow: '05 · CANONICAL DIALECT PRISM',
+    dialectsTitle: 'Four native dialects. Zero code changes.',
+    dialectsBadge: '4 + 4 ≠ 4 × N  ·  RAW BYTES ON MATCH',
+    marketEyebrow: '06 · MODE A · 0% MARKUP P2P EXCHANGE',
+    marketTitleA: 'Sell spare quota. Buy below retail.',
+    marketTitleB: '0% token markup. 1.0× cloud-cost gas.',
+    zdrEyebrow: '07 · ZERO DATA RETENTION',
+    zdrTitle: 'Zero chat logs stored. Ever.',
+    attestEyebrow: 'NO ADMINS · NO VOUCHERS · OPEN SOURCE',
+    attestTitle: 'Verifiable builds & on-chain reserves.',
+    attestScanning: 'VERIFYING',
+    attestVerified: 'VERIFIED',
+    finaleZh: '年轻人的第一个 API 网关。',
+    finaleEn: 'AI API Gateway for everyone.',
+    finaleMeta: 'norm.ntnl.io  ·  OPEN SOURCE  ·  CLOUDFLARE WORKER + BASE USDC',
   },
 };
 
-const SPATIAL_NODE_LABELS: Record<string, { text: string; align: 'left' | 'right'; pill?: string }> = {
-  // Act IV Dialects
-  'in-chat': { text: 'OpenAI Chat', align: 'right' },
-  'in-responses': { text: 'Responses API', align: 'right' },
-  'in-anthropic': { text: 'Anthropic Messages', align: 'right' },
-  'in-gemini': { text: 'Google Gemini', align: 'right' },
-  'out-openai': { text: 'OpenAI', align: 'left' },
-  'out-anthropic': { text: 'Anthropic', align: 'left' },
-  'out-gemini': { text: 'Gemini', align: 'left' },
-  'out-deepseek': { text: 'DeepSeek', align: 'left' },
-  'out-qwen': { text: 'Qwen', align: 'left' },
-  // Act V P2P Market
-  'mkt-m0': { text: 'claude-sonnet-4', pill: '85%', align: 'right' },
-  'mkt-m1': { text: 'gpt-5', pill: '80%', align: 'right' },
-  'mkt-m2': { text: 'gemini-2.5-pro', pill: '70%', align: 'right' },
-  'mkt-m3': { text: 'deepseek-r1', pill: '65%', align: 'right' },
-  'mkt-c0': { text: 'AI Agent / CLI', align: 'left' },
-  'mkt-c1': { text: 'App SDK', align: 'left' },
-  'mkt-c2': { text: 'Team Gateway', align: 'left' },
-};
-
-function setLayer(el: HTMLElement, opacity: number, yPx = 0): void {
+function applyLayer(el: HTMLElement, opacity: number, translateY = 0): void {
   if (opacity <= 0.004) {
     el.style.opacity = '0';
     el.style.visibility = 'hidden';
-    return;
+  } else {
+    el.style.visibility = 'visible';
+    el.style.opacity = opacity.toFixed(3);
+    el.style.transform = `translate3d(0, ${translateY.toFixed(1)}px, 0)`;
   }
-  el.style.visibility = 'visible';
-  el.style.opacity = opacity.toFixed(4);
-  el.style.transform = `translate3d(0, ${yPx.toFixed(2)}px, 0)`;
 }
 
-export function createHud(root: HTMLElement, initialLang: Lang = 'zh'): HudController {
+export function createHud(root: HTMLElement, initialLang: Lang): HudController {
   let lang: Lang = initialLang;
+  let c = COPY[lang];
 
   root.innerHTML = `
-    <div class="hud-chrome">
+    <div class="hud-chrome" data-el="chrome">
       <div class="hud-corner hud-tl">
-        <svg class="hud-logo" viewBox="0 0 64 64" aria-hidden="true">
-          <circle cx="32" cy="32" r="19.5" fill="none" stroke="currentColor" stroke-width="9" />
+        <svg class="hud-logo" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="8.2" fill="none" stroke="currentColor" stroke-width="3.2" />
         </svg>
-        <span class="mono" data-k="topBrand"></span>
+        <span class="mono" data-bind="topBrand"></span>
       </div>
       <div class="hud-corner hud-tr mono">
-        <span data-k="actMeta"></span>
+        <span data-el="actIndex">01</span>
+        <span class="hud-sep">/</span>
+        <span>07</span>
+        <span class="hud-sep">·</span>
+        <span data-el="actLabel"></span>
         <span class="hud-sep">|</span>
-        <span data-k="timecode">00:00.00</span>
+        <span data-el="timecode">00:00.00</span>
       </div>
       <div class="hud-progress-track">
-        <div class="hud-progress-fill" data-k="progress"></div>
+        <div class="hud-progress-fill" data-el="progress"></div>
       </div>
     </div>
 
-    <!-- ACT I: Black Box -->
-    <section class="act-layer act-bottom-left" data-act="1">
-      <div class="eyebrow mono is-alert"><span class="alert-dot"></span><span data-k="act1Eyebrow"></span></div>
-      <h1 class="headline" data-k="act1Title"></h1>
-      <div class="strike-row mono" data-k="act1Tags"></div>
+    <!-- Act 01-A: Chaos Header -->
+    <section class="act-layer act-top-center" data-el="act1a">
+      <div class="eyebrow is-alert mono"><span class="alert-dot"></span><span data-bind="chaosEyebrow"></span></div>
+      <h1 class="headline headline-md" data-bind="chaosTitle"></h1>
     </section>
 
-    <!-- ACT II: Enter Norm -->
-    <section class="act-layer act-bottom-center" data-act="2">
-      <div class="eyebrow mono" data-k="act2Eyebrow"></div>
-      <h1 class="headline headline-hero" data-k="act2Title"></h1>
-      <p class="subline" data-k="act2Sub"></p>
-      <div class="stat-strip" data-k="act2Stats"></div>
+    <!-- Act 01-B: Hero Reveal (Young people's first API gateway) -->
+    <section class="act-layer act-hero-lower" data-el="act1b">
+      <div class="eyebrow mono" data-bind="revealEyebrow"></div>
+      <h1 class="headline headline-hero" data-bind="revealTitle"></h1>
+      <p class="subline" data-bind="revealSub"></p>
+      <div class="stat-strip" data-el="revealStats"></div>
     </section>
 
-    <!-- ACT III: Identity Isolation -->
-    <section class="act-layer act-top-right" data-act="3">
-      <div class="eyebrow mono" data-k="act3Eyebrow"></div>
-      <h2 class="headline headline-md" data-k="act3Title"></h2>
-    </section>
-    <div class="spatial-card" data-anchor="id-ed25519">
-      <div class="spatial-card-title mono" data-k="act3EdTitle"></div>
-      <div class="spatial-card-sub" data-k="act3EdSub"></div>
-    </div>
-    <div class="spatial-card" data-anchor="id-token">
-      <div class="spatial-card-title mono" data-k="act3TokTitle"></div>
-      <div class="spatial-card-sub" data-k="act3TokSub"></div>
-    </div>
-
-    <!-- ACT IV: 4+4 Dialect Bridge -->
-    <section class="act-layer act-top-center" data-act="4">
-      <div class="eyebrow mono" data-k="act4Eyebrow"></div>
-      <h2 class="headline headline-md" data-k="act4Title"></h2>
-      <p class="subline" data-k="act4Sub"></p>
-    </section>
-    <div class="act-layer act-bottom-badge mono" data-act="4-badge" data-k="act4Badge"></div>
-
-    <!-- ACT V: P2P Open Market Under Specifications -->
-    <section class="act-layer act-top-center" data-act="5m">
-      <div class="eyebrow mono" data-k="act5mEyebrow"></div>
-      <h2 class="headline headline-md" data-k="act5mTitle"></h2>
-      <p class="subline" data-k="act5mSub"></p>
-    </section>
-    <div class="spatial-column-head mono" data-anchor="mkt-supply-head" data-k="act5mSupplyHead"></div>
-    <div class="spatial-column-head mono" data-anchor="mkt-consumer-head" data-k="act5mConsumerHead"></div>
-    <div class="act-layer act-bottom-pills mono" data-act="5m-rules" data-k="act5mRules"></div>
-
-    <div class="spatial-nodes" data-k="spatialNodes"></div>
-
-    <!-- ACT VI: Zero Data Retention -->
-    <section class="act-layer act-bottom-center" data-act="6">
-      <div class="eyebrow mono" data-k="act6Eyebrow"></div>
-      <h2 class="headline headline-hero" data-k="act6Title"></h2>
-      <div class="pill-row mono" data-k="act6Pills"></div>
+    <!-- Act 02: All Paid AI APIs -->
+    <section class="act-layer act-top-center" data-el="act2">
+      <div class="eyebrow mono" data-bind="allApisEyebrow"></div>
+      <h2 class="headline headline-md" data-bind="allApisTitle"></h2>
     </section>
 
-    <!-- ACT VII-A: Economics -->
-    <section class="act-layer act-top-center" data-act="7a">
-      <div class="eyebrow mono" data-k="act7aEyebrow"></div>
-      <h2 class="headline headline-md" data-k="act7aTitle"></h2>
-      <p class="subline" data-k="act7aSub"></p>
+    <!-- Act 03: Subscriptions to Standard API -->
+    <section class="act-layer act-top-center" data-el="act3">
+      <div class="eyebrow mono" data-bind="subsEyebrow"></div>
+      <h2 class="headline headline-md" data-bind="subsTitle"></h2>
+      <div class="inline-pill mono" data-bind="subsBadge"></div>
     </section>
-    <div class="spatial-pillar-tag mono" data-anchor="econ-gas" data-k="act7aGas"></div>
-    <div class="spatial-pillar-tag mono is-bright" data-anchor="econ-token" data-k="act7aToken"></div>
 
-    <!-- ACT VII-B: Reproducible Attestation -->
-    <section class="act-layer act-bottom-left" data-act="7b">
-      <div class="eyebrow mono" data-k="act7bEyebrow"></div>
-      <h2 class="headline headline-md" data-k="act7bTitle"></h2>
-      <p class="subline subline-left" data-k="act7bSub"></p>
+    <!-- Act 04: Agent Hard Spend Caps -->
+    <section class="act-layer act-top-center" data-el="act4">
+      <div class="eyebrow mono" data-bind="capsEyebrow"></div>
+      <h2 class="headline headline-md" data-bind="capsTitle"></h2>
     </section>
-    <aside class="attest-panel mono" data-act="7b-card">
+
+    <!-- Act 05: 4 Native Dialects -->
+    <section class="act-layer act-top-center" data-el="act5">
+      <div class="eyebrow mono" data-bind="dialectsEyebrow"></div>
+      <h2 class="headline headline-md" data-bind="dialectsTitle"></h2>
+      <div class="inline-pill mono" data-bind="dialectsBadge"></div>
+    </section>
+
+    <!-- Act 06: 0% Markup P2P Market -->
+    <section class="act-layer act-top-center" data-el="act6a">
+      <div class="eyebrow mono" data-bind="marketEyebrow"></div>
+      <h2 class="headline headline-md" data-bind="marketTitleA"></h2>
+    </section>
+    <section class="act-layer act-top-center" data-el="act6b">
+      <div class="eyebrow mono" data-bind="marketEyebrow"></div>
+      <h2 class="headline headline-md" data-bind="marketTitleB"></h2>
+    </section>
+
+    <!-- Act 07-A: ZDR Tunnel -->
+    <section class="act-layer act-top-center" data-el="act7a">
+      <div class="eyebrow mono" data-bind="zdrEyebrow"></div>
+      <h2 class="headline headline-md" data-bind="zdrTitle"></h2>
+    </section>
+
+    <!-- Act 07-B: Attestation Header + Card -->
+    <section class="act-layer act-top-left" data-el="act7b">
+      <div class="eyebrow mono" data-bind="attestEyebrow"></div>
+      <h2 class="headline headline-md" data-bind="attestTitle"></h2>
+    </section>
+    <aside class="attest-panel mono" data-el="attestCard">
       <div class="attest-head">
-        <span>$ pnpm build &amp;&amp; pnpm attest</span>
-        <span class="attest-badge" data-k="attestStatus"></span>
+        <span>GET /api/v1/attestation</span>
+        <span class="attest-badge" data-el="attestBadge">VERIFYING</span>
       </div>
-      <div class="attest-row"><span>source_sha256</span><span data-k="sourceSha"></span></div>
-      <div class="attest-row"><span>assets_sha256</span><span data-k="assetsSha"></span></div>
-      <div class="attest-row"><span>endpoint</span><span>/api/v1/attestation</span></div>
+      <div class="attest-row"><span>ADMINS / VOUCHERS</span><span>NONE (0)</span></div>
+      <div class="attest-row"><span>CHAT RETENTION</span><span>0 BYTES (ZDR)</span></div>
+      <div class="attest-row"><span>SOURCE SHA-256</span><span data-el="srcHash"></span></div>
+      <div class="attest-row"><span>BASE USDC VAULT</span><span data-el="vaultHash"></span></div>
     </aside>
 
-    <!-- ACT VIII: Finale Lockup -->
-    <div class="finale-ring-wordmark" data-anchor="finale-center">Norm</div>
-    <section class="act-layer act-finale" data-act="8">
-      <div class="finale-tagline" data-k="act8Tagline"></div>
-      <div class="finale-meta mono" data-k="act8Meta"></div>
+    <!-- Act 07-C: Finale Hero Lockup -->
+    <div class="finale-ring-wordmark" data-anchor="finale_center">Norm</div>
+    <section class="act-layer act-finale-lockup" data-el="finale">
+      <div class="finale-tagline-zh" data-bind="finaleZh"></div>
+      <div class="finale-tagline-en" data-bind="finaleEn"></div>
+      <div class="finale-meta mono" data-bind="finaleMeta"></div>
     </section>
+
+    <!-- 3D-Projected Spatial Tags -->
+    <div class="spatial-node mono is-chaos" data-anchor="chaos_1"><span class="spatial-dot"></span>OPENAI_API_KEY</div>
+    <div class="spatial-node mono is-chaos" data-anchor="chaos_2"><span class="spatial-dot"></span>ANTHROPIC_API_KEY</div>
+    <div class="spatial-node mono is-chaos" data-anchor="chaos_3"><span class="spatial-dot"></span>SEARCH_API_KEY</div>
+    <div class="spatial-node mono is-alert-node" data-anchor="chaos_4"><span class="spatial-dot is-alert-dot"></span>AGENT SPIKE · $412.80!</div>
+    <div class="spatial-node mono is-chaos" data-anchor="chaos_5"><span class="spatial-dot"></span>YAML_GATEWAY · $20/mo</div>
+    <div class="spatial-node mono is-chaos" data-anchor="chaos_6"><span class="spatial-dot"></span>ChatGPT Plus (idle)</div>
+
+    <div class="spatial-node align-right mono is-bright-node" data-anchor="api_key_in"><span class="spatial-dot"></span>sk-norm-… · /v1</div>
+    <div class="spatial-node align-left mono" data-anchor="api_llm"><span class="spatial-dot"></span>LLMs · GPT / Claude / Gemini / DeepSeek</div>
+    <div class="spatial-node align-left mono" data-anchor="api_search"><span class="spatial-dot"></span>Web Search · 联网搜索 API</div>
+    <div class="spatial-node align-left mono" data-anchor="api_image"><span class="spatial-dot"></span>Image Gen · 图像生成</div>
+    <div class="spatial-node align-left mono" data-anchor="api_audio"><span class="spatial-dot"></span>Audio · 语音转写 &amp; 合成</div>
+
+    <div class="spatial-card mono" data-anchor="sub_chatgpt">
+      <div class="spatial-card-title">ChatGPT Plus · OAuth</div>
+      <div class="spatial-card-sub">Mode B · Private Rail</div>
+    </div>
+    <div class="spatial-card mono" data-anchor="sub_copilot">
+      <div class="spatial-card-title">GitHub Copilot · Device Flow</div>
+      <div class="spatial-card-sub">Mode B · Private Rail</div>
+    </div>
+    <div class="spatial-node align-left mono is-bright-node" data-anchor="tool_claude"><span class="spatial-dot"></span>Claude Code</div>
+    <div class="spatial-node align-left mono is-bright-node" data-anchor="tool_cursor"><span class="spatial-dot"></span>Cursor</div>
+    <div class="spatial-node align-left mono is-bright-node" data-anchor="tool_agents"><span class="spatial-dot"></span>Your Agents</div>
+
+    <div class="spatial-pillar-tag mono" data-anchor="cap_agent2">Agent #2 · $10.00 CAP&#10;OK · 32% USED</div>
+    <div class="spatial-pillar-tag mono is-bright" data-anchor="cap_hero" data-el="capHeroTag">Agent #1 · $5.00 CAP&#10;$0.40 / $5.00</div>
+    <div class="spatial-pillar-tag mono" data-anchor="cap_bot3">Bot #3 · $2.00 CAP&#10;OK · 24% USED</div>
+
+    <div class="spatial-node align-right mono" data-anchor="dial_l_0"><span class="spatial-dot"></span>OpenAI Chat</div>
+    <div class="spatial-node align-right mono" data-anchor="dial_l_1"><span class="spatial-dot"></span>OpenAI Responses</div>
+    <div class="spatial-node align-right mono" data-anchor="dial_l_2"><span class="spatial-dot"></span>Anthropic Messages</div>
+    <div class="spatial-node align-right mono" data-anchor="dial_l_3"><span class="spatial-dot"></span>Google Gemini</div>
+
+    <div class="spatial-node align-left mono" data-anchor="dial_r_0"><span class="spatial-dot"></span>api.openai.com</div>
+    <div class="spatial-node align-left mono" data-anchor="dial_r_1"><span class="spatial-dot"></span>api.anthropic.com</div>
+    <div class="spatial-node align-left mono" data-anchor="dial_r_2"><span class="spatial-dot"></span>googleapis.com</div>
+    <div class="spatial-node align-left mono" data-anchor="dial_r_3"><span class="spatial-dot"></span>api.deepseek.com</div>
+    <div class="spatial-node align-left mono" data-anchor="dial_r_4"><span class="spatial-dot"></span>Custom / Local</div>
+
+    <div class="spatial-node align-right mono" data-anchor="mkt_s_0"><span class="spatial-rate">0.72×</span>OpenAI · List</div>
+    <div class="spatial-node align-right mono" data-anchor="mkt_s_1"><span class="spatial-rate">0.80×</span>Claude · List</div>
+    <div class="spatial-node align-right mono" data-anchor="mkt_s_2"><span class="spatial-rate">0.85×</span>Search · List</div>
+
+    <div class="spatial-node align-left mono is-bright-node" data-anchor="mkt_d_0"><span class="spatial-dot"></span>BUY LIMIT ≤ 0.80×</div>
+    <div class="spatial-node align-left mono is-bright-node" data-anchor="mkt_d_1"><span class="spatial-dot"></span>HOST WHITELIST</div>
+    <div class="spatial-node align-left mono is-bright-node" data-anchor="mkt_d_2"><span class="spatial-dot"></span>100% P2P SETTLE</div>
+
+    <div class="spatial-pillar-tag mono" data-anchor="cmp_left">商业中转 / Typical Relays&#10;5%–30% 隐性加价</div>
+    <div class="spatial-pillar-tag mono is-bright" data-anchor="cmp_right">Norm P2P Market&#10;0% Token 抽成 · 1.0× 云成本 Gas</div>
+
+    <!-- Bilingual Subtitle Dock (always bottom-center, zero overlap with headlines) -->
+    <div class="subtitle-dock" data-el="subDock">
+      <div class="subtitle-zh" data-el="subZh"></div>
+      <div class="subtitle-en" data-el="subEn"></div>
+    </div>
   `;
 
-  const q = <T extends HTMLElement>(sel: string): T => {
-    const node = root.querySelector<T>(sel);
-    if (!node) throw new Error(`HUD element missing: ${sel}`);
-    return node;
-  };
+  const q = <T extends HTMLElement>(sel: string): T => root.querySelector(sel) as T;
+  const chrome = q<HTMLElement>('[data-el="chrome"]');
+  const actIndexEl = q<HTMLElement>('[data-el="actIndex"]');
+  const actLabelEl = q<HTMLElement>('[data-el="actLabel"]');
+  const timecodeEl = q<HTMLElement>('[data-el="timecode"]');
+  const progressEl = q<HTMLElement>('[data-el="progress"]');
 
-  const chromeEl = q<HTMLElement>('.hud-chrome');
-  const actMetaEl = q<HTMLElement>('[data-k="actMeta"]');
-  const timecodeEl = q<HTMLElement>('[data-k="timecode"]');
-  const progressEl = q<HTMLElement>('[data-k="progress"]');
+  const act1a = q<HTMLElement>('[data-el="act1a"]');
+  const act1b = q<HTMLElement>('[data-el="act1b"]');
+  const revealStatsEl = q<HTMLElement>('[data-el="revealStats"]');
+  const act2 = q<HTMLElement>('[data-el="act2"]');
+  const act3 = q<HTMLElement>('[data-el="act3"]');
+  const act4 = q<HTMLElement>('[data-el="act4"]');
+  const act5 = q<HTMLElement>('[data-el="act5"]');
+  const act6a = q<HTMLElement>('[data-el="act6a"]');
+  const act6b = q<HTMLElement>('[data-el="act6b"]');
+  const act7a = q<HTMLElement>('[data-el="act7a"]');
+  const act7b = q<HTMLElement>('[data-el="act7b"]');
+  const attestCard = q<HTMLElement>('[data-el="attestCard"]');
+  const attestBadge = q<HTMLElement>('[data-el="attestBadge"]');
+  const srcHashEl = q<HTMLElement>('[data-el="srcHash"]');
+  const vaultHashEl = q<HTMLElement>('[data-el="vaultHash"]');
+  const finaleEl = q<HTMLElement>('[data-el="finale"]');
+  const capHeroTag = q<HTMLElement>('[data-el="capHeroTag"]');
 
-  const layer1 = q<HTMLElement>('[data-act="1"]');
-  const layer2 = q<HTMLElement>('[data-act="2"]');
-  const layer3 = q<HTMLElement>('[data-act="3"]');
-  const layer4 = q<HTMLElement>('[data-act="4"]');
-  const layer4Badge = q<HTMLElement>('[data-act="4-badge"]');
-  const layer5m = q<HTMLElement>('[data-act="5m"]');
-  const layer5mRules = q<HTMLElement>('[data-act="5m-rules"]');
-  const layer6 = q<HTMLElement>('[data-act="6"]');
-  const layer7a = q<HTMLElement>('[data-act="7a"]');
-  const layer7b = q<HTMLElement>('[data-act="7b"]');
-  const layer7bCard = q<HTMLElement>('[data-act="7b-card"]');
-  const layer8 = q<HTMLElement>('[data-act="8"]');
+  const subDock = q<HTMLElement>('[data-el="subDock"]');
+  const subZh = q<HTMLElement>('[data-el="subZh"]');
+  const subEn = q<HTMLElement>('[data-el="subEn"]');
 
-  const attestStatusEl = q<HTMLElement>('[data-k="attestStatus"]');
-  const sourceShaEl = q<HTMLElement>('[data-k="sourceSha"]');
-  const assetsShaEl = q<HTMLElement>('[data-k="assetsSha"]');
-
-  const spatialNodesRoot = q<HTMLElement>('[data-k="spatialNodes"]');
   const anchorEls = new Map<string, HTMLElement>();
-
-  for (const [id, spec] of Object.entries(SPATIAL_NODE_LABELS)) {
-    const el = document.createElement('div');
-    el.className = `spatial-node mono align-${spec.align}`;
-    const rateHtml = spec.pill ? `<span class="spatial-rate">${spec.pill}</span>` : '';
-    el.innerHTML = `<span class="spatial-dot"></span><span>${spec.text}</span>${rateHtml}`;
-    spatialNodesRoot.appendChild(el);
-    anchorEls.set(id, el);
-  }
-  for (const cardId of [
-    'id-ed25519',
-    'id-token',
-    'mkt-supply-head',
-    'mkt-consumer-head',
-    'econ-gas',
-    'econ-token',
-    'finale-center',
-  ]) {
-    anchorEls.set(cardId, q<HTMLElement>(`[data-anchor="${cardId}"]`));
-  }
+  root.querySelectorAll<HTMLElement>('[data-anchor]').forEach((el) => {
+    const id = el.dataset.anchor;
+    if (id) anchorEls.set(id, el);
+  });
 
   const applyCopy = (): void => {
-    const c = COPY[lang];
-    q('[data-k="topBrand"]').textContent = c.topBrand;
-    q('[data-k="act1Eyebrow"]').textContent = c.act1Eyebrow;
-    q('[data-k="act1Title"]').textContent = c.act1Title;
-    q('[data-k="act1Tags"]').innerHTML = c.act1Tags.map((item) => `<span class="strike-chip">${item}</span>`).join('');
-
-    q('[data-k="act2Eyebrow"]').textContent = c.act2Eyebrow;
-    q('[data-k="act2Title"]').textContent = c.act2Title;
-    q('[data-k="act2Sub"]').textContent = c.act2Sub;
-    q('[data-k="act2Stats"]').innerHTML = c.act2Stats
+    c = COPY[lang];
+    root.querySelectorAll<HTMLElement>('[data-bind]').forEach((el) => {
+      const key = el.dataset.bind as keyof CopyBundle | undefined;
+      if (key && typeof c[key] === 'string') {
+        el.textContent = c[key] as string;
+      }
+    });
+    revealStatsEl.innerHTML = c.revealStats
       .map(
         (s) =>
-          `<div class="stat-cell"><span class="stat-val">${s.val}</span><span class="stat-label mono">${s.label}</span></div>`,
+          `<div class="stat-cell"><span class="stat-val mono">${s.val}</span><span class="stat-label">${s.label}</span></div>`,
       )
       .join('');
-
-    q('[data-k="act3Eyebrow"]').textContent = c.act3Eyebrow;
-    q('[data-k="act3Title"]').textContent = c.act3Title;
-    q('[data-k="act3EdTitle"]').textContent = c.act3EdTitle;
-    q('[data-k="act3EdSub"]').textContent = c.act3EdSub;
-    q('[data-k="act3TokTitle"]').textContent = c.act3TokTitle;
-    q('[data-k="act3TokSub"]').textContent = c.act3TokSub;
-
-    q('[data-k="act4Eyebrow"]').textContent = c.act4Eyebrow;
-    q('[data-k="act4Title"]').textContent = c.act4Title;
-    q('[data-k="act4Sub"]').textContent = c.act4Sub;
-    q('[data-k="act4Badge"]').textContent = c.act4Badge;
-
-    q('[data-k="act5mEyebrow"]').textContent = c.act5mEyebrow;
-    q('[data-k="act5mTitle"]').textContent = c.act5mTitle;
-    q('[data-k="act5mSub"]').textContent = c.act5mSub;
-    q('[data-k="act5mSupplyHead"]').textContent = c.act5mSupplyHead;
-    q('[data-k="act5mConsumerHead"]').textContent = c.act5mConsumerHead;
-    q('[data-k="act5mRules"]').innerHTML = c.act5mRules.map((p) => `<span class="zdr-pill">${p}</span>`).join('');
-
-    q('[data-k="act6Eyebrow"]').textContent = c.act6Eyebrow;
-    q('[data-k="act6Title"]').textContent = c.act6Title;
-    q('[data-k="act6Pills"]').innerHTML = c.act6Pills.map((p) => `<span class="zdr-pill">${p}</span>`).join('');
-
-    q('[data-k="act7aEyebrow"]').textContent = c.act7aEyebrow;
-    q('[data-k="act7aTitle"]').textContent = c.act7aTitle;
-    q('[data-k="act7aSub"]').textContent = c.act7aSub;
-    q('[data-k="act7aGas"]').textContent = c.act7aGas;
-    q('[data-k="act7aToken"]').textContent = c.act7aToken;
-
-    q('[data-k="act7bEyebrow"]').textContent = c.act7bEyebrow;
-    q('[data-k="act7bTitle"]').textContent = c.act7bTitle;
-    q('[data-k="act7bSub"]').textContent = c.act7bSub;
-
-    q('[data-k="act8Tagline"]').textContent = c.act8Tagline;
-    q('[data-k="act8Meta"]').textContent = c.act8Meta;
   };
-
   applyCopy();
 
-  const update = (t: number, anchors: readonly ProjectedAnchor[]): void => {
-    const act = activeActAt(t);
-    actMetaEl.textContent = `${act.index} / 0${ACTS.length} · ${act.label[lang]}`;
-    timecodeEl.textContent = formatTimecode(t);
-    progressEl.style.width = `${(clamp01(t / DURATION) * 100).toFixed(3)}%`;
-
-    const chromeOp = (1 - smootherstep(59.2, 61.0, t)) * smootherstep(0.0, 0.7, t);
-    chromeEl.style.opacity = chromeOp.toFixed(4);
-
-    // Act I (0.35s -> 5.1s)
-    const e1 = envelope(t, 0.35, 5.1, 0.65, 0.45);
-    setLayer(layer1, e1, (1 - smootherstep(0.35, 1.1, t)) * 18);
-
-    // Act II (8.1s -> 15.8s)
-    const e2 = envelope(t, 8.1, 15.8, 0.8, 0.75);
-    setLayer(layer2, e2, (1 - smootherstep(8.1, 9.0, t)) * 20);
-
-    // Act III (16.2s -> 24.3s)
-    const e3 = envelope(t, 16.2, 24.3, 0.7, 0.7);
-    setLayer(layer3, e3, (1 - smootherstep(16.2, 17.0, t)) * 16);
-
-    // Act IV (24.7s -> 33.7s)
-    const e4 = envelope(t, 24.7, 33.7, 0.75, 0.7);
-    setLayer(layer4, e4, (1 - smootherstep(24.7, 25.5, t)) * 16);
-    setLayer(layer4Badge, e4, (1 - smootherstep(24.7, 25.6, t)) * 12);
-
-    // Act V: P2P Open Market (34.2s -> 42.8s)
-    const e5m = envelope(t, 34.2, 42.8, 0.75, 0.7);
-    setLayer(layer5m, e5m, (1 - smootherstep(34.2, 35.0, t)) * 16);
-    setLayer(layer5mRules, e5m, (1 - smootherstep(34.2, 35.1, t)) * 14);
-
-    // Act VI: ZDR (43.4s -> 50.3s)
-    const e6 = envelope(t, 43.4, 50.3, 0.75, 0.7);
-    setLayer(layer6, e6, (1 - smootherstep(43.4, 44.3, t)) * 18);
-
-    // Act VII-A: Economics (50.6s -> 54.6s)
-    const e7a = envelope(t, 50.6, 54.6, 0.65, 0.55);
-    setLayer(layer7a, e7a, (1 - smootherstep(50.6, 51.3, t)) * 16);
-
-    // Act VII-B: Attestation (54.6s -> 58.6s)
-    const e7b = envelope(t, 54.6, 58.6, 0.55, 0.65);
-    setLayer(layer7b, e7b, (1 - smootherstep(54.6, 55.3, t)) * 16);
-    setLayer(layer7bCard, e7b, (1 - smootherstep(54.6, 55.4, t)) * 16);
-    if (e7b > 0.01) {
-      const scanProgress = clamp01((t - 54.65) / 1.75);
-      const isVerified = scanProgress >= 0.98;
-      sourceShaEl.textContent = deterministicHashDisplay(VERIFIED_SOURCE_SHA, scanProgress, Math.floor(t * 24));
-      assetsShaEl.textContent = deterministicHashDisplay(VERIFIED_ASSETS_SHA, scanProgress, Math.floor(t * 24) + 7);
-      attestStatusEl.textContent = isVerified ? COPY[lang].act7bStatusVerified : COPY[lang].act7bStatusScanning;
-      attestStatusEl.classList.toggle('is-verified', isVerified);
-    }
-
-    // Act VIII: Finale Lockup (59.3s -> 65.0s)
-    const e8 = smootherstep(59.3, 61.0, t) * (1 - smootherstep(64.4, 65.0, t));
-    setLayer(layer8, e8, (1 - smootherstep(59.3, 61.2, t)) * 14);
-
-    // Update 3D-projected spatial anchors
-    for (const a of anchors) {
-      const el = anchorEls.get(a.id);
-      if (!el) continue;
-      if (a.opacity <= 0.01) {
-        el.style.opacity = '0';
-        el.style.visibility = 'hidden';
-      } else {
-        el.style.visibility = 'visible';
-        el.style.opacity = a.opacity.toFixed(4);
-        el.style.left = `${a.x.toFixed(1)}px`;
-        el.style.top = `${a.y.toFixed(1)}px`;
-      }
-    }
-  };
-
   return {
-    setLang(next: Lang) {
-      lang = next;
+    setLang(nextLang: Lang): void {
+      lang = nextLang;
       applyCopy();
     },
-    update,
+
+    update(t: number, anchors: readonly ProjectedAnchor[]): void {
+      const act = activeActAt(t);
+      const chromeOp = envelope(t, 0.2, DURATION - 0.1, 0.6, 0.8);
+      chrome.style.opacity = chromeOp.toFixed(3);
+      actIndexEl.textContent = act.index;
+      actLabelEl.textContent = act.label[lang];
+      timecodeEl.textContent = formatTimecode(t);
+      progressEl.style.width = `${(clamp01(t / DURATION) * 100).toFixed(2)}%`;
+
+      // Act 01-A (Chaos) vs Act 01-B (Hero Reveal)
+      const op1a = envelope(t, 0.35, BEATS.chaosSlice + 0.15, 0.5, 0.35);
+      applyLayer(act1a, op1a, (1 - op1a) * -10);
+
+      const op1b = envelope(t, BEATS.ringReveal + 0.15, ACTS[1].start - 0.1, 0.55, 0.5);
+      applyLayer(act1b, op1b, (1 - op1b) * 14);
+
+      // Act 02: All Paid AI APIs
+      const op2 = envelope(t, ACTS[1].start + 0.1, ACTS[1].end - 0.1, 0.5, 0.5);
+      applyLayer(act2, op2, (1 - op2) * -10);
+
+      // Act 03: Subscriptions
+      const op3 = envelope(t, ACTS[2].start + 0.1, ACTS[2].end - 0.1, 0.5, 0.5);
+      applyLayer(act3, op3, (1 - op3) * -10);
+
+      // Act 04: Hard Spend Caps + Live Dollar Meter Counter -> 429 CUTOFF!
+      const op4 = envelope(t, ACTS[3].start + 0.1, ACTS[3].end - 0.1, 0.5, 0.5);
+      applyLayer(act4, op4, (1 - op4) * -10);
+
+      if (t >= ACTS[3].start - 0.2 && t <= ACTS[3].end + 0.3) {
+        const slammed = t >= BEATS.capSlam;
+        if (slammed) {
+          capHeroTag.textContent = '429 BUDGET_EXCEEDED\n$5.00 CAP · INSTANT CUTOFF';
+          capHeroTag.classList.add('is-alert-pill');
+        } else {
+          const surge = smootherstep(ACTS[3].start + 0.6, BEATS.capSlam, t);
+          const dollars = (0.4 + surge * 4.6).toFixed(2);
+          capHeroTag.textContent = `Agent #1 · $5.00 HARD CAP\n$${dollars} / $5.00`;
+          capHeroTag.classList.remove('is-alert-pill');
+        }
+      }
+
+      // Act 05: Dialects
+      const op5 = envelope(t, ACTS[4].start + 0.1, ACTS[4].end - 0.1, 0.5, 0.5);
+      applyLayer(act5, op5, (1 - op5) * -10);
+
+      // Act 06: Market (Part A Orderbook, Part B 0% Comparison)
+      const op6a = envelope(t, ACTS[5].start + 0.1, BEATS.marketCompare + 0.15, 0.5, 0.45);
+      applyLayer(act6a, op6a, (1 - op6a) * -10);
+
+      const op6b = envelope(t, BEATS.marketCompare + 0.05, ACTS[5].end - 0.1, 0.5, 0.5);
+      applyLayer(act6b, op6b, (1 - op6b) * -10);
+
+      // Act 07-A: ZDR Tunnel
+      const op7a = envelope(t, ACTS[6].start + 0.1, BEATS.zdrEnd, 0.45, 0.45);
+      applyLayer(act7a, op7a, (1 - op7a) * -10);
+
+      // Act 07-B: Attestation Scan
+      const op7b = envelope(t, BEATS.attestStart + 0.05, BEATS.finaleStart + 0.15, 0.45, 0.5);
+      applyLayer(act7b, op7b, (1 - op7b) * -10);
+      applyLayer(attestCard, op7b, (1 - op7b) * 12);
+
+      if (op7b > 0.01) {
+        const prog = clamp01((t - (BEATS.attestStart + 0.25)) / (BEATS.attestLock - (BEATS.attestStart + 0.25)));
+        const verified = t >= BEATS.attestLock;
+        srcHashEl.textContent = deterministicHash(VERIFIED_SOURCE_SHA, prog, t * 24) + '…';
+        vaultHashEl.textContent = verified ? VERIFIED_RESERVE_TX.slice(0, 14) + '…' : 'AUDITING…';
+        attestBadge.textContent = verified ? c.attestVerified : c.attestScanning;
+        attestBadge.classList.toggle('is-verified', verified);
+      }
+
+      // Act 07-C: Finale Lockup
+      const opFin = smootherstep(BEATS.finaleStart + 0.2, BEATS.finaleStart + 1.35, t);
+      applyLayer(finaleEl, opFin, (1 - opFin) * 14);
+
+      // Bilingual Subtitle Dock
+      const cue = activeCueAt(t);
+      if (cue) {
+        const subOp = envelope(t, cue.start - 0.08, cue.end + 0.14, 0.14, 0.16);
+        subDock.style.opacity = subOp.toFixed(3);
+        subDock.style.visibility = subOp > 0.01 ? 'visible' : 'hidden';
+        subZh.textContent = cue.zh;
+        subEn.textContent = cue.en;
+      } else {
+        subDock.style.opacity = '0';
+        subDock.style.visibility = 'hidden';
+      }
+
+      // Position 3D-Projected Spatial Tags
+      for (let i = 0; i < anchors.length; i++) {
+        const a = anchors[i];
+        const el = anchorEls.get(a.id);
+        if (!el) continue;
+        if (a.opacity <= 0.005) {
+          el.style.opacity = '0';
+          el.style.visibility = 'hidden';
+        } else {
+          el.style.visibility = 'visible';
+          el.style.opacity = a.opacity.toFixed(3);
+          el.style.left = `${a.x.toFixed(1)}px`;
+          el.style.top = `${a.y.toFixed(1)}px`;
+        }
+      }
+    },
   };
 }
