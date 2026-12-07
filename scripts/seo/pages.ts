@@ -109,7 +109,7 @@ export function renderZhOverviewPage(snap: SeoSnapshot): string {
 <section class="hero">
   <div class="wrap">
     <p class="eyebrow mono">大模型 · 联网搜索 · 多模态 API · P2P 交易市场</p>
-    <h1>人人可用的 AI API 网关。</h1>
+    <h1>年轻人的第一个 API 网关。</h1>
     <p class="lead">
       免买服务器、免注册账号。60 秒把你手里的订阅、大模型与联网搜索、图像、语音等付费 API 变成统一网关——支持四方言互通、Claude Code / Codex 与 Agent 硬预算帽，也能通过 <code>BUY LIMIT</code> 零抽成买卖闲置额度。开源零留存（ZDR），单个 Cloudflare Worker + D1，构建哈希公开可复算。
     </p>
