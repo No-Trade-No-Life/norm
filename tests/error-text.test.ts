@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { errorText } from '../web/src/lib/error-text';
+import { errorText, localizedErrorMessage } from '../web/src/lib/error-text';
 
 describe('errorText', () => {
   it('取上游提供商 error.message（OpenAI / DeepSeek 兼容的形状）', () => {
@@ -45,5 +45,18 @@ describe('errorText', () => {
     const out = errorText({ blob: 'x'.repeat(1000) });
     expect(out.length).toBeLessThanOrEqual(401);
     expect(out.endsWith('…')).toBe(true);
+  });
+});
+
+describe('localizedErrorMessage', () => {
+  it('把常见后端错误码映射为当前语言的可操作提示', () => {
+    expect(localizedErrorMessage('buy_limit_exceeded', '后端中文', 'en')).toContain('buy limit');
+    expect(localizedErrorMessage('buy_limit_exceeded', 'raw', 'zh')).toContain('最高买价');
+    expect(localizedErrorMessage('insufficient_balance', '余额不足', 'en')).toContain('Funds');
+  });
+
+  it('未收录的错误码保留原始文案（不吞掉上游报错）', () => {
+    expect(localizedErrorMessage('some_upstream_code', 'Model overloaded', 'zh')).toBe('Model overloaded');
+    expect(localizedErrorMessage(undefined, 'Network error', 'en')).toBe('Network error');
   });
 });

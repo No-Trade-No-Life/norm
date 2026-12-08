@@ -289,10 +289,10 @@ function ProofStrip() {
           <p className="text-destructive">{t('ld.proof_failed')}</p>
         ) : (
           <>
-            <Row label="source" value={data ? shortHash(data.source_sha256) : t('ld.proof_pending')} title={data?.source_sha256 ?? undefined} />
-            <Row label="assets" value={data ? shortHash(data.assets_sha256) : t('ld.proof_pending')} title={data?.assets_sha256 ?? undefined} />
-            <Row label="commit" value={data?.commit ? data.commit.slice(0, 7) : t('ld.proof_pending')} title={data?.commit ?? undefined} />
-            <Row label="built" value={data?.built_at ?? t('ld.proof_pending')} />
+            <Row label={t('ld.proof_source')} value={data ? shortHash(data.source_sha256) : t('ld.proof_pending')} title={data?.source_sha256 ?? undefined} />
+            <Row label={t('ld.proof_assets')} value={data ? shortHash(data.assets_sha256) : t('ld.proof_pending')} title={data?.assets_sha256 ?? undefined} />
+            <Row label={t('ld.proof_commit')} value={data?.commit ? data.commit.slice(0, 7) : t('ld.proof_pending')} title={data?.commit ?? undefined} />
+            <Row label={t('ld.proof_built')} value={data?.built_at ?? t('ld.proof_pending')} />
           </>
         )}
       </dl>
@@ -1240,19 +1240,19 @@ function TrustSection() {
             </pre>
             <dl className="mono grid gap-2 rounded-xl border border-white/10 px-5 py-4 text-[13px]">
               <div className="flex items-baseline justify-between gap-4">
-                <dt className="text-white/40">source_sha256</dt>
+                <dt className="text-white/40">{t('ld.proof_source')}</dt>
                 <dd className="truncate text-white/85" title={data?.source_sha256 ?? undefined}>
                   {attestation.isError ? t('ld.proof_failed') : (data?.source_sha256 ?? t('ld.proof_pending'))}
                 </dd>
               </div>
               <div className="flex items-baseline justify-between gap-4">
-                <dt className="text-white/40">assets_sha256</dt>
+                <dt className="text-white/40">{t('ld.proof_assets')}</dt>
                 <dd className="truncate text-white/85" title={data?.assets_sha256 ?? undefined}>
                   {attestation.isError ? t('ld.proof_failed') : (data?.assets_sha256 ?? t('ld.proof_pending'))}
                 </dd>
               </div>
               <div className="flex items-baseline justify-between gap-4">
-                <dt className="text-white/40">built_at</dt>
+                <dt className="text-white/40">{t('ld.proof_built')}</dt>
                 <dd className="text-white/85">{data?.built_at ?? t('ld.proof_pending')}</dd>
               </div>
             </dl>
@@ -1262,7 +1262,7 @@ function TrustSection() {
         <div className="mt-14 rounded-2xl border border-white/12 bg-white/[0.03] p-7 lg:p-8">
           <div className="flex flex-wrap items-end justify-between gap-6">
             <div className="max-w-3xl">
-              <p className="mono text-[12px] tracking-[0.2em] text-white/45 uppercase">NO-ADMIN ARCHITECTURE</p>
+              <p className="mono text-[12px] tracking-[0.2em] text-white/45 uppercase">{t('ld.stance_kicker')}</p>
               <h3 className="mt-2.5 text-[clamp(1.25rem,2vw,1.6rem)] leading-tight font-semibold tracking-[-0.02em]">
                 {t('ld.stance_title')}
               </h3>
@@ -1397,7 +1397,7 @@ function Footer() {
       </div>
       <div className="border-t border-border">
         <div className="mono mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-3 px-6 py-5 text-[13px] text-muted-foreground sm:px-8 lg:px-10">
-          <span>© 2026 Norm · NormAI Next</span>
+          <span>© 2026 Norm</span>
           <span className="flex items-center gap-3"><a href="/llms.txt" className="hover:text-foreground hover:underline">llms.txt</a><span>·</span><span>norm.ntnl.io</span></span>
         </div>
       </div>

@@ -1,17 +1,35 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { base58 } from '@scure/base';
 
-import { errorText } from './lib/error-text';
+import type { Lang } from './copy';
+import { errorText, localizedErrorMessage } from './lib/error-text';
 import { loadStoredIdentity, sign } from './identity';
 
 /** docs/api.md 的错误形状：{ error, message }。 */
+function activeLang(): Lang {
+  try {
+    const attr = document.documentElement?.dataset?.lang;
+    if (attr === 'zh' || attr === 'en') return attr;
+    const stored = localStorage.getItem('norm.lang');
+    if (stored === 'zh' || stored === 'en') return stored;
+    if (typeof navigator !== 'undefined' && navigator.language?.toLowerCase().startsWith('zh')) return 'zh';
+  } catch {
+    // 非浏览器或受限环境回退英文
+  }
+  return 'en';
+}
+
 export class ApiError extends Error {
+  readonly rawMessage: string;
+
   constructor(
     readonly status: number,
     readonly code: string,
     message: string,
+    rawMessage?: string,
   ) {
     super(message);
+    this.rawMessage = rawMessage ?? message;
   }
 }
 
@@ -56,7 +74,10 @@ export type SignedRequest = {
  */
 export async function signedFetch({ path, method = 'GET', body, headers, signal }: SignedRequest): Promise<Response> {
   const stored = loadStoredIdentity(localStorage);
-  if (!stored) throw new ApiError(0, 'no_identity', '本地没有身份密钥');
+  if (!stored) {
+    const lang = activeLang();
+    throw new ApiError(0, 'no_identity', localizedErrorMessage('no_identity', 'No local identity key', lang));
+  }
 
   const bodyBytes = body === undefined ? new Uint8Array(0) : encoder.encode(body);
   const timestamp = String(Math.floor(Date.now() / 1000));
@@ -92,15 +113,15 @@ export async function signedFetch({ path, method = 'GET', body, headers, signal 
  */
 async function readError(response: Response): Promise<ApiError> {
   let code = 'http_error';
-  let message = `${response.status} ${response.statusText}`;
+  let raw = `${response.status} ${response.statusText}`;
   try {
     const data = (await response.json()) as { error?: unknown };
     if (typeof data.error === 'string' && data.error) code = data.error;
-    message = errorText(data, message);
+    raw = errorText(data, raw);
   } catch {
     // 不是 JSON：保持默认文案
   }
-  return new ApiError(response.status, code, message);
+  return new ApiError(response.status, code, localizedErrorMessage(code, raw, activeLang()), raw);
 }
 
 /** 签名请求 + 解析 JSON。非 2xx 统一抛 ApiError，页面只处理一种错误形状。 */
@@ -151,12 +172,21 @@ export function consumerFetch({ path, consumerKey, method = 'GET', body, headers
 export async function consumerError(response: Response): Promise<ApiError> {
   const text = await response.text();
   let parsed: unknown = text;
+  let code = 'relay_failed';
   try {
     parsed = JSON.parse(text) as unknown;
+    if (parsed && typeof parsed === 'object') {
+      const err = (parsed as { error?: unknown }).error;
+      if (typeof err === 'string' && err) code = err;
+      else if (err && typeof err === 'object' && typeof (err as { code?: unknown }).code === 'string') {
+        code = (err as { code: string }).code;
+      }
+    }
   } catch {
     // 不是 JSON 就按纯文本用
   }
-  return new ApiError(response.status, 'relay_failed', errorText(parsed, `${response.status} ${response.statusText}`));
+  const raw = errorText(parsed, `${response.status} ${response.statusText}`);
+  return new ApiError(response.status, code, localizedErrorMessage(code, raw, activeLang()), raw);
 }
 
 /** 消费者请求 + 解析 JSON。401 的处置（换钥匙重试）在 `./consumer-key` 里。 */
