@@ -1,3 +1,48 @@
+import { translate, type CopyKey, type Lang } from '../copy';
+
+const ERROR_CODE_COPY: Record<string, CopyKey> = {
+  no_identity: 'err.no_identity',
+  insufficient_balance: 'err.insufficient_balance',
+  buy_limit_exceeded: 'err.buy_limit_exceeded',
+  upstream_untrusted: 'err.upstream_untrusted',
+  provider_unreachable: 'err.provider_unreachable',
+  provider_credential_unavailable: 'err.provider_credential_unavailable',
+  provider_exhausted: 'err.provider_exhausted',
+  provider_candidates_exhausted: 'err.provider_candidates_exhausted',
+  consumer_key_invalid: 'err.consumer_key_invalid',
+  consumer_disabled: 'err.consumer_disabled',
+  consumer_expired: 'err.consumer_expired',
+  consumer_budget_exceeded: 'err.consumer_budget_exceeded',
+  consumer_model_denied: 'err.consumer_model_denied',
+  model_not_found: 'err.model_not_found',
+  model_exists: 'err.model_exists',
+  provider_not_found: 'err.provider_not_found',
+  consumer_not_found: 'err.consumer_not_found',
+  rate_limited: 'err.rate_limited',
+  stream_required: 'err.stream_required',
+  pool_forbidden: 'err.pool_forbidden',
+  host_invalid: 'err.host_invalid',
+  base_url_invalid: 'err.base_url_invalid',
+  proxy_url_invalid: 'err.proxy_url_invalid',
+  signature_invalid: 'err.signature_invalid',
+  timestamp_out_of_window: 'err.timestamp_out_of_window',
+  internal_error: 'err.internal_error',
+  audio_not_served: 'err.audio_not_served',
+  image_not_served: 'err.image_not_served',
+};
+
+/**
+ * 将后端稳定的错误码映射为当前语言的自解释、可操作提示。
+ * 未收录的错误码（如上游厂商原始报错）保留原始文案，不吞掉排障信息。
+ */
+export function localizedErrorMessage(code: string | undefined, rawMessage: string, lang: Lang): string {
+  if (code) {
+    const key = ERROR_CODE_COPY[code];
+    if (key) return translate(lang, key);
+  }
+  return rawMessage;
+}
+
 /**
  * 把任何「错误的形状」压成一句能显示的话。
  *

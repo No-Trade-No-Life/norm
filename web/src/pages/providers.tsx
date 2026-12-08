@@ -40,6 +40,20 @@ import type { Provider, ProviderQuotaWindow } from '../types';
 import { latency, providerName, safeHost, when } from '../lib/format';
 import { protocolLabel, trustLabel } from '../lib/labels';
 
+const PROTOCOL_HINTS: Record<string, CopyKey> = {
+  deepseek: 'pr.protocol_hint_deepseek',
+  'opencode-go': 'pr.protocol_hint_opencode-go',
+  'openai-oauth': 'pr.protocol_hint_openai-oauth',
+  qwen: 'pr.protocol_hint_qwen',
+  naive: 'pr.protocol_hint_naive',
+  'github-copilot': 'pr.protocol_hint_github-copilot',
+  'openai-audio': 'pr.protocol_hint_openai-audio',
+};
+
+function protocolHintKey(protocol: string): CopyKey {
+  return PROTOCOL_HINTS[protocol] ?? 'pr.protocol_hint_generic';
+}
+
 export function ProvidersPage() {
   const { t, lang } = useI18n();
   const providers = useProviders(true);
@@ -228,19 +242,25 @@ function ProviderRow({
         </div>
       </TableCell>
       <TableCell>
-        {/* 「公开」只有一个意思：进公共池。能拨它的只有站点地址，别人看到的是置灰的现状。 */}
-        <div className="flex items-center gap-2">
-          <Switch
-            checked={item.scope === 'pool'}
-            onCheckedChange={onTogglePool}
-            disabled={!item.mine || !canOwnPool}
-            aria-label={t('pr.col_pool')}
-            title={item.mine && !canOwnPool ? t('pr.pool_admin_only') : undefined}
-          />
-          <span className="hidden text-[11px] whitespace-nowrap text-muted-foreground xl:inline">
+        {item.mine && canOwnPool ? (
+          <div className="flex items-center gap-2">
+            <Switch
+              checked={item.scope === 'pool'}
+              onCheckedChange={onTogglePool}
+              aria-label={t('pr.col_pool')}
+            />
+            <span className="hidden text-[11px] whitespace-nowrap text-muted-foreground xl:inline">
+              {item.scope === 'pool' ? t('pr.pool_on') : t('pr.pool_off')}
+            </span>
+          </div>
+        ) : (
+          <span
+            className="text-xs whitespace-nowrap text-muted-foreground"
+            title={item.mine ? t('pr.pool_market_hint') : undefined}
+          >
             {item.scope === 'pool' ? t('pr.pool_on') : t('pr.pool_off')}
           </span>
-        </div>
+        )}
       </TableCell>
       <TableCell className="text-right">
         {item.mine ? (
@@ -582,7 +602,7 @@ function NewProviderDialog({
                 ))}
               </SelectContent>
             </Select>
-            <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_protocol_hint')}</p>
+            <p className="text-[11px] leading-relaxed text-muted-foreground">{t(protocolHintKey(protocol))}</p>
             {/*
               音频能力是协议的事实（`GET /api/v1/protocols` 的 audio），前端不留第二份判断。
               `?? []` 不是防御性编程：那条公开读带 `max-age=60`，浏览器手里的响应可能比这份
@@ -782,7 +802,7 @@ function EditProviderDialog({ provider, onClose }: { provider: Provider; onClose
                 ))}
               </SelectContent>
             </Select>
-            <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_protocol_hint')}</p>
+            <p className="text-[11px] leading-relaxed text-muted-foreground">{t(protocolHintKey(protocol))}</p>
             {/*
               音频能力是协议的事实（`GET /api/v1/protocols` 的 audio），前端不留第二份判断。
               `?? []` 不是防御性编程：那条公开读带 `max-age=60`，浏览器手里的响应可能比这份

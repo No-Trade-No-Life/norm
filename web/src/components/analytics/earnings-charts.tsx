@@ -140,7 +140,7 @@ export default function EarningsChartsPanel() {
                 <TableHead className="text-right">{t('an.col_requests')}</TableHead>
                 <TableHead className="text-right">{t('an.col_success')}</TableHead>
                 <TableHead className="text-right">{t('an.col_rate_429')}</TableHead>
-                <TableHead className="hidden text-right md:table-cell">P95 TTFT</TableHead>
+                <TableHead className="hidden text-right md:table-cell">{t('an.col_p95_ttft')}</TableHead>
                 <TableHead className="hidden text-right lg:table-cell">{t('an.col_avg_rate')}</TableHead>
                 <TableHead className="text-right">{t('an.col_earned')}</TableHead>
               </TableRow>

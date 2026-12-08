@@ -38,6 +38,17 @@ describe('COPY 字典', () => {
     expect(nested.map(([key]) => key)).toEqual([]);
   });
 
+
+  it('没有误写的双花括号占位符（{{name}} 不会被单花括号模板替换）', () => {
+    const bad: string[] = [];
+    for (const [key, value] of entries) {
+      for (const lang of LANGS) {
+        if (/\{\{\w+\}\}/.test(String(value[lang]))) bad.push(`${key}.${lang}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
   it('中英两侧的占位符完全一致', () => {
     const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
     const problems: string[] = [];
