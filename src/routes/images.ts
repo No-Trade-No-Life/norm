@@ -14,7 +14,7 @@ import {
   GAS_TOKEN_TRANSFER_NANOS,
   GasMeter,
 } from '../gas';
-import { fail } from '../http';
+import { HttpError, fail } from '../http';
 import { uuidv7 } from '../ids';
 import { logError } from '../log';
 import { MAX_HOST_ATTEMPTS } from '../hosts';
@@ -25,7 +25,7 @@ import { protocolFor } from '../protocols';
 import { affinityKeyOf } from '../routing';
 import { resolveProvider } from '../store';
 import { sendUpstream } from '../tunnel';
-import { failureHeaders, receiptHeaders, recordFailure, settleBill, type Accounting } from './billing';
+import { failureHeaders, receiptHeaders, recordClientError, recordFailure, settleBill, type Accounting } from './billing';
 
 /**
  * 图像转发面：`POST /v1/images/generations`。
@@ -52,9 +52,18 @@ imageRoutes.post('/images/generations', async (c: ImageContext) => {
   // 策略守卫（暂停 / 过期 / 预算耗尽）：入口第一件事，0 次 D1 读、0 次写库、0 次上游。
   assertConsumerUsable(c.env, principal);
 
-  const ask = readImageAsk(await c.req.text());
+  const requestId = uuidv7();
+  const startedAt = Date.now();
+  let model = '';
+  let gas: GasMeter | undefined;
+  let providerId: string | null = null;
+  let providerUser: string | null = null;
 
-  // 图像没有兜底价：认不出的型号在这里就拒，0 次 D1 写、0 次上游请求、0 笔记账。
+  try {
+  const ask = readImageAsk(await c.req.text());
+  model = ask.model;
+
+  // 图像没有兜底价：认不出的型号直接 400（由外层结算 Gas），不打上游。
   if (quoteImage(ask.model, { count: 1, pixels: 0, quality: 'medium' }) === null) {
     fail(
       400,
@@ -64,13 +73,11 @@ imageRoutes.post('/images/generations', async (c: ImageContext) => {
   }
 
   const affinity = affinityKeyOf(c.req.raw.headers);
-  const requestId = uuidv7();
-  const startedAt = Date.now();
   // 免费垫付闸门：只有真的需要动用垫付（余额低于安全阈值）才消耗 GAS_FRONT_LIMITER，
   // 有余额的账户一次都不经过这个桶。策略守卫生效、请求体解析完成之后才判，坏请求不白耗桶。
   const minBalance = minBalanceNanos(c.env);
   const allowSelfFronting = await allowGasFronting(c.env, principal.balanceNanos, minBalance);
-  const gas = new GasMeter({
+  gas = new GasMeter({
     availableNanos: principal.balanceNanos,
     minBalanceNanos: minBalance,
     allowSelfFronting,
@@ -114,6 +121,8 @@ imageRoutes.post('/images/generations', async (c: ImageContext) => {
     consumerMaxRateBps: principal.maxRateBps,
   });
   const provider = choice.provider;
+  providerId = provider.id;
+  providerUser = provider.address;
   // 闸门 A′（选址之后复核）：归属已钉住，按真实归属再判一次入口阈值——自有上游（自转自）
   // 可动用 Gas 垫付额度，他人/公共池一律按真实余额；闸门 B 比闸门 A 松，少了这一道就会
   // 把「余额低于安全阈值」的请求放进他人上游。
@@ -320,6 +329,24 @@ imageRoutes.post('/images/generations', async (c: ImageContext) => {
     200,
     receiptHeaders(meta),
   );
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 400) {
+      return recordClientError({
+        env: c.env,
+        principal,
+        requestId,
+        startedAt,
+        gas,
+        kind: 'image',
+        dialect: 'images-generations',
+        model,
+        providerId,
+        providerUser,
+        error,
+      });
+    }
+    throw error;
+  }
 });
 
 /** `WIDTHxHEIGHT` → 像素数；`auto` 或读不出来就是 null（上游没回显尺寸时按 1K 方图算）。 */

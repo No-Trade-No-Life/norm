@@ -204,11 +204,10 @@ describe('deepseek：直连 Search API，一句话、一页条数、要不要正
     expect(answer.usage).toEqual(NO_USAGE);
   });
 
-  it('一条结果都没有 = 这次搜索不算成功（上游按成功调用计费）', async () => {
-    const empty = await asyncRejection(() =>
-      deepseek.read(new Response(JSON.stringify({ results: [] }))),
-    );
-    expect(empty).toMatchObject({ status: 502, code: 'search_empty' });
+  it('上游正常回 200 空 results：是合法空结果（不报 502），Token 调用费记 0', async () => {
+    const empty = await deepseek.read(new Response(JSON.stringify({ results: [] })));
+    expect(empty).toEqual({ sources: [], usage: NO_USAGE });
+    expect(deepseek.quote(empty)).toBe(0);
   });
 
   it('上游回的不是搜索信封，是上游违约', async () => {
@@ -281,11 +280,11 @@ describe('openai：上游把宿主模型 + web_search 包成同一条信封', ()
     expect(answer.usage).toEqual({ input: 1200, cached: 200, output: 80 });
   });
 
-  it('一条来源都没有 = 这次搜索不算成功', async () => {
-    const empty = await asyncRejection(() =>
-      openai.read(new Response(JSON.stringify({ data: [{ action: { sources: [] } }] }))),
+  it('上游正常回 200 空来源：返回空 sources 与真实 usage（不报 502）', async () => {
+    const empty = await openai.read(
+      new Response(JSON.stringify({ data: [{ action: { sources: [] } }], usage: { input_tokens: 100, output_tokens: 10 } })),
     );
-    expect(empty).toMatchObject({ status: 502, code: 'search_empty' });
+    expect(empty).toEqual({ sources: [], usage: { input: 100, cached: 0, output: 10 } });
   });
 });
 
@@ -434,20 +433,27 @@ describe('openai-oauth：订阅上游没有搜索端点，Norm 自己把 web_sea
     expect(answer.usage).toEqual({ input: 300, cached: 0, output: 20 });
   });
 
-  it('一条来源都没有 = 这次搜索不算成功；不是事件流的响应是上游违约', async () => {
-    const empty = await asyncRejection(() =>
+  it('正常空流返回空 sources；带上游 error 的空流与非事件流仍报 502', async () => {
+    const empty = await oauth.read(
+      new Response(
+        [
+          'data: {"type":"response.output_item.done","item":{"type":"message","content":[{"type":"output_text","text":"没搜到"}]}}',
+          '',
+          'data: {"type":"response.completed","response":{"usage":{"input_tokens":10,"output_tokens":2}}}',
+          '',
+        ].join('\n'),
+      ),
+    );
+    expect(empty).toEqual({ sources: [], usage: { input: 10, cached: 0, output: 2 } });
+
+    const upstreamFailed = await asyncRejection(() =>
       oauth.read(
         new Response(
-          [
-            'data: {"type":"response.output_item.done","item":{"type":"message","content":[{"type":"output_text","text":"没搜到"}]}}',
-            '',
-            'data: {"type":"response.completed","response":{"usage":{"input_tokens":10,"output_tokens":2}}}',
-            '',
-          ].join('\n'),
+          ['data: {"type":"error","message":"upstream tool failed"}', ''].join('\n'),
         ),
       ),
     );
-    expect(empty).toMatchObject({ status: 502, code: 'search_empty' });
+    expect(upstreamFailed).toMatchObject({ status: 502, code: 'search_empty' });
 
     const notStream = await asyncRejection(() => oauth.read(new Response('<html>bad gateway</html>')));
     expect(notStream).toMatchObject({ status: 502, code: 'search_data_missing' });

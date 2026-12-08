@@ -7,10 +7,12 @@
  * 按秒、字符或 token——所以折算留在各自的路由里，记账的三个动作（写出请求行、结算余额、
  * 说出这次扣了多少）留在这里，一处只有一份。
  */
-import type { RequestTelemetry } from '../analytics';
+import type { RequestKind, RequestTelemetry } from '../analytics';
+import type { Principal } from '../auth';
 import type { NormMeta } from '../dialects';
-import type { Env } from '../env';
-import { D1_ROW_WRITES, D1_SETTLE_WRITES, GAS_SCHEDULE, type GasMeter } from '../gas';
+import { minBalanceNanos, type Env } from '../env';
+import { D1_ROW_WRITES, D1_SETTLE_WRITES, GAS_SCHEDULE, GasMeter } from '../gas';
+import type { HttpError } from '../http';
 import { nowSeconds } from '../ids';
 import {
   ZERO_AUDIO_USAGE,
@@ -26,9 +28,9 @@ import { chargeSettlement, writeSettlement, type RequestRecord, type Settled } f
 export type Accounting = {
   env: Env;
   address: string;
-  providerId: string;
-  /** 收钱的那一方的地址：公共池时是站点的地址，不是调用方的。 */
-  providerUser: string;
+  providerId: string | null;
+  /** 收钱的那一方的地址：公共池时是站点的地址，不是调用方的；未选址的本地 400 为 null。 */
+  providerUser: string | null;
   /** 花钱的那一方的地址：消费者密钥属于谁；签名直连时为空。 */
   consumerUser: string | null;
   /** true = 公共池兜底，false = 自己名下的上游。 */
@@ -98,7 +100,7 @@ export function normMeta(accounting: Accounting, receipt: Receipt, billed: Settl
     gas_billed_nanos: billed.gasBilledNanos,
     token_nanos: receipt.tokenNanos,
     token_billed_nanos: billed.tokenBilledNanos,
-    token_self_nanos: accounting.providerUser === accounting.address ? billed.tokenBilledNanos : 0,
+    token_self_nanos: accounting.providerUser !== null && accounting.providerUser === accounting.address ? billed.tokenBilledNanos : 0,
     input_tokens: receipt.usage.input,
     cached_tokens: receipt.usage.cached,
     output_tokens: receipt.usage.output,
@@ -245,4 +247,95 @@ function requestRecord(accounting: Accounting, parts: Receipt): RequestRecord {
     at: nowSeconds(),
     telemetry: accounting.telemetry,
   };
+}
+
+/**
+ * 转发面已鉴权后的客户端 400 错误统一结算 Gas。
+ *
+ * 请求一旦进入 Worker 并通过鉴权，就已经消耗了 Worker 调用与 D1 鉴权读成本；
+ * 由犯错方承担这次执行与记账的 Gas，不让站点或公共摊销池为坏请求买单。
+ *
+ * 唯一保护：当账户余额为 0 且未进入自有上游垫付（`!selfHosted`）时，实扣必为 0，
+ * 若仍写 D1/AE 只会放大站点成本（2,250 纳/次），此时直接返回 400 不写库。
+ *
+ * `baseUrl` / `host` / `protocol` / `via` 一律留空：请求从未发往上游，不能污染
+ * 全站公开的上游主机成功率与协议流向统计，但会完整写入 D1 `requests` 与个人分析。
+ */
+export async function recordClientError({
+  env,
+  principal,
+  requestId,
+  startedAt,
+  gas,
+  kind,
+  dialect,
+  model = '',
+  providerId = null,
+  providerUser = null,
+  stream = false,
+  error,
+}: {
+  env: Env;
+  principal: Principal;
+  requestId: string;
+  startedAt: number;
+  gas?: GasMeter;
+  kind: RequestKind;
+  dialect: string;
+  model?: string;
+  providerId?: string | null;
+  providerUser?: string | null;
+  stream?: boolean;
+  error: HttpError;
+}): Promise<Response> {
+  const selfHosted = providerUser !== null && providerUser === principal.address;
+  if (principal.balanceNanos <= 0 && !selfHosted) {
+    return new Response(JSON.stringify({ error: error.code, message: error.message }), {
+      status: error.status,
+      headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+    });
+  }
+  const meter =
+    gas ??
+    new GasMeter({
+      availableNanos: principal.balanceNanos,
+      minBalanceNanos: minBalanceNanos(env),
+      allowSelfFronting: false,
+    });
+  const accounting: Accounting = {
+    env,
+    address: principal.address,
+    providerId,
+    providerUser,
+    consumerUser: principal.consumerId ? principal.address : null,
+    pool: false,
+    consumerId: principal.consumerId,
+    baseUrl: '',
+    requestId,
+    startedAt,
+    gas: meter,
+    host: '',
+    model,
+    rate: null,
+    listingRateBps: null,
+    trackConsumerBudget: principal.budgetNanos !== null,
+    telemetry: {
+      kind,
+      dialect,
+      protocol: '',
+      via: '',
+      stream,
+      bridged: false,
+      sticky: false,
+      attempts: 0,
+    },
+  };
+  const settled = await recordFailure(accounting, error.code, error.status);
+  return new Response(JSON.stringify({ error: error.code, message: error.message }), {
+    status: error.status,
+    headers: {
+      'Content-Type': 'application/json; charset=UTF-8',
+      ...failureHeaders(requestId, settled),
+    },
+  });
 }

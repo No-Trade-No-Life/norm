@@ -314,9 +314,9 @@ describe('统一策略守卫：403/402，0 写库、0 上游', () => {
     const pointQueries = counters.sql.filter((sql) => /FROM consumer_models WHERE consumer_id = \? AND model = \?/i.test(sql));
     expect(pointQueries).toHaveLength(1);
 
-    // 命中白名单：守卫放行，随后因为没有上游而 provider_missing（证明它确实走到了选址）。
+    // 命中白名单：守卫放行，随后因为没有上游而 provider_missing（证明它确实走到了选址，并由转发面统一结算 400 Gas）。
     const passed = await chat(app, env, key, 'allowed-model');
-    expect(passed).toMatchObject({ error: { status: 400, code: 'provider_missing' } });
+    expect(passed).toMatchObject({ status: 400, body: { error: 'provider_missing' } });
   });
 
   it('models_mode = all 时 0 次 consumer_models 查询', async () => {
