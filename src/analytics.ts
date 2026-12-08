@@ -105,8 +105,9 @@ export type RequestKind = 'chat' | 'audio' | 'image' | 'search';
 export type RequestTelemetry = {
   kind: RequestKind;
   dialect: string;
-  protocol: Protocol;
-  via: ProviderChoice['via'];
+  /** 尚未发往上游就被本地 400 拒掉时为空串，不进入按协议/主机的公开聚合。 */
+  protocol: Protocol | '';
+  via: ProviderChoice['via'] | '';
   stream: boolean;
   bridged: boolean;
   sticky: boolean;

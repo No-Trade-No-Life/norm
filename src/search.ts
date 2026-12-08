@@ -280,11 +280,12 @@ const DEEPSEEK_SEARCH: SearchCodec = {
       fail(502, 'search_data_missing', '联网搜索失败：上游的回答里没有 results 数组');
     }
     const sources = results.map(sourceOf).filter((source): source is SearchSource => source !== null);
-    requireOneSource(sources);
+    // 0 条结果是合法搜索结果（不是上游故障），正常返回 200 空列表；Token 费按下方 quote 记 0。
     return { sources, usage: NO_USAGE };
   },
-  // 上游按**成功调用**计费：一次 750,000 纳美元（每 1,000 次 0.75 美元），与搜到什么无关。
-  quote: () => DEEPSEEK_SEARCH_CALL_NANOS,
+  // 上游按**有结果的成功调用**计费：一次 750,000 纳美元（每 1,000 次 0.75 美元）；
+  // 0 条结果不收 Token 调用费（与 src/deepseek.ts 发票口径一致），Gas 照收。
+  quote: (answer) => (answer.sources.length === 0 ? 0 : DEEPSEEK_SEARCH_CALL_NANOS),
 };
 
 // ─────────────────────────── openai-search ───────────────────────────
@@ -314,7 +315,6 @@ const OPENAI_SEARCH: SearchCodec = {
   read: async (reply) => {
     const body = recordOf(await jsonOf(reply));
     const sources = collectOpenAiSources(body);
-    requireOneSource(sources);
     const usage = recordOf(body?.usage);
     return {
       sources,
@@ -497,14 +497,13 @@ export function readSearchStream(text: string): SearchAnswer {
   if (byUrl.size === 0) for (const item of completedOutput) takeItem(item);
 
   const sources = [...byUrl.values()];
-  if (sources.length === 0) {
-    if (eventCount === 0) {
-      fail(502, 'search_data_missing', '联网搜索失败：上游的回答不是一条事件流（一条可读事件都没有）');
-    }
-    const detail = upstreamError === null ? '' : ` 上游的原话：${upstreamError}。`;
+  if (eventCount === 0) {
+    fail(502, 'search_data_missing', '联网搜索失败：上游的回答不是一条事件流（一条可读事件都没有）');
+  }
+  if (sources.length === 0 && upstreamError !== null) {
     const summary =
       lastEvent === null ? '' : `最后一条事件是 ${lastEvent}，整段响应里有 ${eventCount} 条可读事件。`;
-    fail(502, 'search_empty', `联网搜索失败：这次搜索一条来源都没有。${detail}${summary}`);
+    fail(502, 'search_empty', `联网搜索失败：这次搜索一条来源都没有。 上游的原话：${upstreamError}。${summary}`);
   }
   return { sources, usage };
 }
@@ -534,11 +533,16 @@ async function jsonOf(reply: Response): Promise<unknown> {
   }
 }
 
-/** 一条结果都没有 = 这次搜索不算成功：上游按成功计费，账本不能比发票贵。 */
-function requireOneSource(sources: SearchSource[]): void {
-  if (sources.length === 0) {
-    fail(502, 'search_empty', '联网搜索失败：这次搜索一条结果都没有（上游按成功的调用计费，这一笔不收 Token 费）');
+/**
+ * 在选址与发往上游之前，校验不依赖上游的搜索方言参数（如 query ≤ 128 字符、参数白名单、域名过滤冲突）。
+ * 这样坏请求在进入上游选址与代理发送之前就能直接以 400 结算 Gas，不会把参数错混进上游失败里。
+ */
+export function validateSearchAsk(ask: SearchAsk): void {
+  if (ask.model === 'deepseek-search') {
+    DEEPSEEK_SEARCH.encode(ask);
+    return;
   }
+  OPENAI_SEARCH.encode(ask);
 }
 
 /**

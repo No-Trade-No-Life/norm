@@ -45,6 +45,7 @@ import {
   failureHeaders,
   normMeta,
   receiptHeaders,
+  recordClientError,
   recordFailure,
   settleBill,
   type Accounting,
@@ -173,6 +174,16 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
   // 放在读请求体之前，被挡下的请求连一次解析都不做。
   assertConsumerUsable(c.env, principal);
 
+  // UUID v7：字典序即时间序，账本按时间翻页就是按主键翻页。
+  const requestId = uuidv7();
+  const startedAt = Date.now();
+  let model = entry.model ?? '';
+  let stream = entry.stream === true;
+  let gas: GasMeter | undefined;
+  let providerId: string | null = null;
+  let providerUser: string | null = null;
+
+  try {
   // 原始字节先留住：同格式直通要把它一个字节不改地发出去。模型名也要在选址之前读出来
   // ——路由按模型筛候选，不先知道跑什么，就等于没筛。
   const rawBody = await c.req.text();
@@ -185,29 +196,26 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
     fail(400, 'body_invalid', '请求体必须是 JSON');
   }
 
-  const model = entry.model ?? (typeof raw.model === 'string' ? raw.model : '');
+  model = entry.model ?? (typeof raw.model === 'string' ? raw.model : '');
   // 搜索是一种型号，但不在这条路上：它有自己的一次调用（`POST /v1/web-search`）。
   // 按聊天调它只会把 `deepseek-search` 当一个聊天型号发给上游，换来一句不相关的 400。
   if (isSearchModel(model)) {
     fail(400, 'model_is_search', `${model} 是搜索型号：走 POST /v1/web-search，别按聊天调它`);
   }
-  const stream = entry.stream ?? raw.stream === true;
+  stream = entry.stream ?? raw.stream === true;
   // 客户端有没有要求用量：OpenAI 兼容的流默认**不**回 usage，要它得显式 include_usage。
   const wantsUsage = obj(raw.stream_options).include_usage === true;
 
   // 亲和键只取一次：选址用它，要会话 id 的协议（OpenCode Go）也用它。
   const affinity = affinityKeyOf(c.req.raw.headers);
 
-  // UUID v7：字典序即时间序，账本按时间翻页就是按主键翻页。
-  const requestId = uuidv7();
-  const startedAt = Date.now();
   // 动态 Gas 计量器：从 300 纳（Worker 调用）起累加所有实际经过的付费点，
   // 余额快照来自鉴权阶段 consumers JOIN principals（零额外 D1 读）。
   // 免费垫付闸门：只有真的需要动用垫付（余额低于安全阈值）才消耗 GAS_FRONT_LIMITER，
   // 有余额的账户一次都不经过这个桶。策略守卫生效、请求体解析完成之后才判，坏请求不白耗桶。
   const minBalance = minBalanceNanos(c.env);
   const allowSelfFronting = await allowGasFronting(c.env, principal.balanceNanos, minBalance);
-  const gas = new GasMeter({
+  gas = new GasMeter({
     availableNanos: principal.balanceNanos,
     minBalanceNanos: minBalance,
     allowSelfFronting,
@@ -269,6 +277,8 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
       throw error;
     }
     const provider = choice.provider;
+    providerId = provider.id;
+    providerUser = provider.address;
     tried.push(provider.id);
 
     // 闸门 A′（选址之后复核）：归属已钉住，按真实归属再判一次入口阈值——自有上游（自转自）
@@ -548,6 +558,25 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
 
   // 循环正常走完说明每一条候选都试过了（最后一条的失败本该在上面返回）。
   fail(502, 'provider_candidates_exhausted', '试过的上游都没跑通这次调用');
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 400) {
+      return recordClientError({
+        env: c.env,
+        principal,
+        requestId,
+        startedAt,
+        gas,
+        kind: 'chat',
+        dialect: entry.dialect,
+        model,
+        providerId,
+        providerUser,
+        stream,
+        error,
+      });
+    }
+    throw error;
+  }
 }
 
 /** 失败响应：上游的原话原样回（它不是记账数据），这一笔扣了多少挂在响应头上。 */

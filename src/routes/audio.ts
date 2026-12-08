@@ -16,14 +16,14 @@ import {
   GAS_TOKEN_TRANSFER_NANOS,
   GasMeter,
 } from '../gas';
-import { fail } from '../http';
+import { HttpError, fail } from '../http';
 import { uuidv7 } from '../ids';
 import { logError } from '../log';
 import { MAX_PRICE_RATE_BPS, audioRateFor, quoteAudio } from '../pricing';
 import { protocolFor } from '../protocols';
 import { affinityKeyOf } from '../routing';
 import { resolveProvider } from '../store';
-import { failureHeaders, receiptHeaders, recordFailure, settleBill, type Accounting } from './billing';
+import { failureHeaders, receiptHeaders, recordClientError, recordFailure, settleBill, type Accounting } from './billing';
 
 /**
  * 音频转发面：`POST /v1/audio/transcriptions` 与 `POST /v1/audio/speech`。
@@ -40,27 +40,78 @@ export const audioRoutes = new Hono<{ Bindings: Env; Variables: { principal: Pri
 
 type AudioContext = Context<{ Bindings: Env; Variables: { principal: Principal } }>;
 
-audioRoutes.post('/audio/transcriptions', async (c: AudioContext) => {
-  const { ask, wire } = await readTranscriptionAsk(c.req.raw);
-  return proxyAudio(c, ask, wire);
-});
+type AudioBillingState = {
+  requestId: string;
+  startedAt: number;
+  model: string;
+  gas?: GasMeter;
+  providerId: string | null;
+  providerUser: string | null;
+};
 
-audioRoutes.post('/audio/speech', async (c: AudioContext) => {
-  const { ask, wire } = readSpeechAsk({
-    rawBody: await c.req.text(),
-    contentType: c.req.header('Content-Type') ?? '',
-  });
-  return proxyAudio(c, ask, wire);
-});
-
-async function proxyAudio(c: AudioContext, ask: AudioAsk, wire: AudioWire): Promise<Response> {
+async function handleAudio(
+  c: AudioContext,
+  dialect: 'audio-transcriptions' | 'audio-speech',
+  parse: () => Promise<{ ask: AudioAsk; wire: AudioWire }>,
+): Promise<Response> {
   const principal = c.get('principal');
-  const address = principal.address;
-
   // 策略守卫（暂停 / 过期 / 预算耗尽）：入口第一件事，0 次 D1 读、0 次写库、0 次上游。
   assertConsumerUsable(c.env, principal);
 
-  // 音频没有兜底价：认不出的型号在这里就拒，0 次 D1 写、0 次上游请求、0 笔记账。
+  const state: AudioBillingState = {
+    requestId: uuidv7(),
+    startedAt: Date.now(),
+    model: '',
+    providerId: null,
+    providerUser: null,
+  };
+  try {
+    const { ask, wire } = await parse();
+    state.model = ask.model;
+    return await proxyAudio(c, ask, wire, state);
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 400) {
+      return recordClientError({
+        env: c.env,
+        principal,
+        requestId: state.requestId,
+        startedAt: state.startedAt,
+        gas: state.gas,
+        kind: 'audio',
+        dialect,
+        model: state.model,
+        providerId: state.providerId,
+        providerUser: state.providerUser,
+        error,
+      });
+    }
+    throw error;
+  }
+}
+
+audioRoutes.post('/audio/transcriptions', (c: AudioContext) =>
+  handleAudio(c, 'audio-transcriptions', () => readTranscriptionAsk(c.req.raw)),
+);
+
+audioRoutes.post('/audio/speech', (c: AudioContext) =>
+  handleAudio(c, 'audio-speech', async () =>
+    readSpeechAsk({
+      rawBody: await c.req.text(),
+      contentType: c.req.header('Content-Type') ?? '',
+    }),
+  ),
+);
+
+async function proxyAudio(
+  c: AudioContext,
+  ask: AudioAsk,
+  wire: AudioWire,
+  state: AudioBillingState,
+): Promise<Response> {
+  const principal = c.get('principal');
+  const address = principal.address;
+
+  // 音频没有兜底价：认不出的型号直接 400（由外层结算 Gas），不打上游。
   if (audioRateFor(ask.model) === null) {
     fail(
       400,
@@ -70,8 +121,7 @@ async function proxyAudio(c: AudioContext, ask: AudioAsk, wire: AudioWire): Prom
   }
 
   const affinity = affinityKeyOf(c.req.raw.headers);
-  const requestId = uuidv7();
-  const startedAt = Date.now();
+  const { requestId, startedAt } = state;
   // 免费垫付闸门：只有真的需要动用垫付（余额低于安全阈值）才消耗 GAS_FRONT_LIMITER，
   // 有余额的账户一次都不经过这个桶。策略守卫生效、请求体解析完成之后才判，坏请求不白耗桶。
   const minBalance = minBalanceNanos(c.env);
@@ -81,6 +131,7 @@ async function proxyAudio(c: AudioContext, ask: AudioAsk, wire: AudioWire): Prom
     minBalanceNanos: minBalance,
     allowSelfFronting,
   });
+  state.gas = gas;
   // 闸门 A：低于安全阈值直接 402，0 次 D1 写、0 次上游请求。
   if (!gas.canStart()) {
     fail(
@@ -119,6 +170,8 @@ async function proxyAudio(c: AudioContext, ask: AudioAsk, wire: AudioWire): Prom
     consumerMaxRateBps: principal.maxRateBps,
   });
   const provider = choice.provider;
+  state.providerId = provider.id;
+  state.providerUser = provider.address;
   // 闸门 A′（选址之后复核）：归属已钉住，按真实归属再判一次入口阈值——自有上游（自转自）
   // 可动用 Gas 垫付额度，他人/公共池一律按真实余额；闸门 B 比闸门 A 松，少了这一道就会
   // 把「余额低于安全阈值」的请求放进他人上游。

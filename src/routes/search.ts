@@ -22,9 +22,9 @@ import { isModelNotServed } from '../models';
 import { applyBps, ZERO_AUDIO_USAGE } from '../pricing';
 import { protocolFor } from '../protocols';
 import { affinityKeyOf } from '../routing';
-import { readSearchAsk, searchCodecForProtocol, searchDialectForModel, type SearchAnswer } from '../search';
+import { readSearchAsk, searchCodecForProtocol, searchDialectForModel, validateSearchAsk, type SearchAnswer } from '../search';
 import { resolveProvider } from '../store';
-import { failureHeaders, receiptHeaders, recordFailure, settleBill, type Accounting } from './billing';
+import { failureHeaders, receiptHeaders, recordClientError, recordFailure, settleBill, type Accounting } from './billing';
 
 /**
  * 联网搜索转发面：`POST /v1/web-search`。
@@ -53,24 +53,36 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
   const principal = c.get('principal');
   const address = principal.address;
 
-  // 解析在任何记账之前：坏请求 0 次 D1 写、0 次上游请求、0 笔记账。
-  const ask = readSearchAsk(await c.req.text());
-  // 下游选的是**型号**（`deepseek-search` / `openai-search`）：搜索在 Norm 里就是一种型号，
-  // 与聊天型号同一张清单、同一道选址、同一条上架。型号决定「要哪条方言」；具体跟谁说、
-  // 怎么说，要等选出上游之后按**协议**取编解码（`openai-search` 这条方言有两条上游：
-  // 做好信封的服务，与 Norm 自己包工具的订阅）。
-  const dialect = searchDialectForModel(ask.model);
-
   // 策略守卫（暂停 / 过期 / 预算耗尽）：入口第一件事，0 次 D1 读、0 次写库、0 次上游。
   assertConsumerUsable(c.env, principal);
 
   const requestId = uuidv7();
   const startedAt = Date.now();
+  let model = '';
+  let dialectName = 'web-search';
+  let gas: GasMeter | undefined;
+  let providerId: string | null = null;
+  let providerUser: string | null = null;
+
+  try {
+  const ask = readSearchAsk(await c.req.text());
+  model = ask.model;
+  // 下游选的是**型号**（`deepseek-search` / `openai-search`）：搜索在 Norm 里就是一种型号，
+  // 与聊天型号同一张清单、同一道选址、同一条上架。型号决定「要哪条方言」；具体跟谁说、
+  // 怎么说，要等选出上游之后按**协议**取编解码（`openai-search` 这条方言有两条上游：
+  // 做好信封的服务，与 Norm 自己包工具的订阅）。
+  const dialect = searchDialectForModel(ask.model);
+  dialectName = dialect;
+
+  // 在选址、touchConsumer 与解封上游密钥之前先校验不依赖上游的方言参数（如 query ≤ 128 字符），
+  // 坏请求直接落到外层 400 结算 Gas，不打上游、也不污染上游主机健康度。
+  validateSearchAsk(ask);
+
   // 免费垫付闸门：只有真的需要动用垫付（余额低于安全阈值）才消耗 GAS_FRONT_LIMITER，
   // 有余额的账户一次都不经过这个桶。策略守卫生效、请求体解析完成之后才判，坏请求不白耗桶。
   const minBalance = minBalanceNanos(c.env);
   const allowSelfFronting = await allowGasFronting(c.env, principal.balanceNanos, minBalance);
-  const gas = new GasMeter({
+  gas = new GasMeter({
     availableNanos: principal.balanceNanos,
     minBalanceNanos: minBalance,
     allowSelfFronting,
@@ -114,6 +126,8 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
     consumerMaxRateBps: principal.maxRateBps,
   });
   const provider = choice.provider;
+  providerId = provider.id;
+  providerUser = provider.address;
   // 闸门 A′（选址之后复核）：归属已钉住，按真实归属再判一次入口阈值——自有上游（自转自）
   // 可动用 Gas 垫付额度，他人/公共池一律按真实余额；闸门 B 比闸门 A 松，少了这一道就会
   // 把「余额低于安全阈值」的请求放进他人上游。
@@ -206,6 +220,8 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
   for (let index = 0; index < hosts.length; index += 1) {
     telemetry.attempts = index + 1;
     const host = hosts[index];
+    // 编码/参数校验必须在 sendUpstream 的 try/catch 之外：400 参数错绝不能被误捕为 502 网络错。
+    const body = codec.encode(ask, host);
     let reply: Response;
     try {
       reply = await sendUpstream({
@@ -216,7 +232,7 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
         init: {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...profile.headers(providerKey) },
-          body: codec.encode(ask, host),
+          body,
         },
       });
     } catch (error) {
@@ -315,4 +331,22 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
     200,
     receiptHeaders(meta),
   );
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 400) {
+      return recordClientError({
+        env: c.env,
+        principal,
+        requestId,
+        startedAt,
+        gas,
+        kind: 'search',
+        dialect: dialectName,
+        model,
+        providerId,
+        providerUser,
+        error,
+      });
+    }
+    throw error;
+  }
 });
