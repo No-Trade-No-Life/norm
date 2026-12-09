@@ -311,6 +311,12 @@ describe('opencode-go 协议', () => {
     expect(others.filter((protocol) => protocolFor(protocol).session_header !== undefined)).toEqual([]);
   });
 
+  it('声明了 safety_identifier 出站补全，其余协议一个都不声明', () => {
+    expect(protocolFor('opencode-go').safety_identifier).toBe(true);
+    const others = PROTOCOLS.filter((protocol) => protocol !== 'opencode-go');
+    expect(others.filter((protocol) => protocolFor(protocol).safety_identifier === true)).toEqual([]);
+  });
+
   it('鉴权仍是 Bearer，与 openai-chat 同一套', () => {
     expect(protocolFor('opencode-go').headers('oc_sk_x')).toEqual(protocolFor('openai-chat').headers('oc_sk_x'));
   });

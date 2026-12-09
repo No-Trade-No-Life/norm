@@ -51,7 +51,7 @@ import {
   type Accounting,
 } from './billing';
 import { affinityHash, affinityKeyOf } from '../routing';
-import { sessionIdFor, withPromptCacheKey } from '../sessions';
+import { safetyIdentifierFor, sessionIdFor, withPromptCacheKey, withSafetyIdentifier } from '../sessions';
 import { protocolFor, protocolUrlFor, rateAt } from '../protocols';
 
 type RelayContext = Context<{ Bindings: Env; Variables: { principal: Principal } }>;
@@ -406,17 +406,22 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
           )
         : JSON.stringify(codec.encodeRequest(parseInbound(entry.dialect, raw, model, stream), model, encodeOptions));
 
-    // 两处请求契约都作用在「即将发出去的那份字节」上，所以只在这一层写一次：
-    //   1. 这条上游不认的档位先剥掉（`naive` 的 `ultrafast` 贵 10 倍且不回显，见 `withoutServiceTier`）；
-    //   2. 有的上游只认 `store: false`（ChatGPT 的 responses 端点：写 true 或干脆不写，回的都是
+    // 各条协议的请求体契约都作用在「即将发出去的那份字节」上，所以只在这一层写一次：
+    //   1. 池化上游的缓存亲和键补在最后一份字节上（见 `withPromptCacheKey`）；
+    //   2. 要求终端用户安全标识的上游（`opencode-go`）补全 `safety_identifier`（见 `withSafetyIdentifier`）；
+    //   3. 这条上游不认的档位先剥掉（`naive` 的 `ultrafast` 贵 10 倍且不回显，见 `withoutServiceTier`）；
+    //   4. 有的上游只认 `store: false`（ChatGPT 的 responses 端点：写 true 或干脆不写，回的都是
     //      `400 Store must be set to false`）。它既可能是客户端的原始字节，也可能是刚由桥重建出来的
     //      请求体——同一条路补一次，就不用两条路各写一遍。
-    //   3. 池化上游的缓存亲和键补在最后一份字节上（见 `withPromptCacheKey`）。
     const keyed =
       profile.prompt_cache_key === true && upstreamSessionId !== null
         ? withPromptCacheKey(outbound, upstreamSessionId)
         : outbound;
-    const withoutTier = profile.drop_service_tier === true ? withoutServiceTier(keyed) : keyed;
+    const identified =
+      profile.safety_identifier === true
+        ? withSafetyIdentifier(keyed, safetyIdentifierFor({ address, body: raw }))
+        : keyed;
+    const withoutTier = profile.drop_service_tier === true ? withoutServiceTier(identified) : identified;
     const upstreamBody = foldInstructions(
       provider.protocol,
       profile.store_false === true ? withStoreFalse(withoutTier) : withoutTier,

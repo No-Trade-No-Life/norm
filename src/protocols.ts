@@ -254,6 +254,12 @@ export type ProtocolProfile = {
    * 而账本还按标准价收——不认识的档位不该被当成默认档位发出去。
    */
   drop_service_tier?: true;
+  /**
+   * 上游要求请求体带非空终端用户安全标识（OpenCode Go 的部分上游模型如 `muse-ember-1.1-free`
+   * 缺了它直接 400 `This request requires an end-user identifier`）。声明在这里，转发层在
+   * 最后一份出站字节上自动补全由 `sessions.ts` 派生的 64 位匿名哈希，调用方无感。
+   */
+  safety_identifier?: true;
 };
 
 /** 补齐方言默认传输规则后的协议契约（仍不含任何翻译方法）。 */
@@ -275,6 +281,7 @@ export type ResolvedProtocol = {
   drop_service_tier?: true;
   prompt_cache_key?: true;
   prompt_cache_header?: string;
+  safety_identifier?: true;
   audio?: AudioDialect;
   image?: ImageDialect;
   search?: SearchDialect;
@@ -310,10 +317,12 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
   },
 
   /**
-   * opencode-go：复用 `openai-chat` 方言，叠加 OpenCode Go 推理面的三条契约：
+   * opencode-go：复用 `openai-chat` 方言，叠加 OpenCode Go 推理面的四条契约：
    *   1. 基址钉死为官方推理面 `https://opencode.ai/inference/go`；
    *   2. 路径自带版本段 `/openai/v1/chat/completions`（清单同在 `/openai/v1/models`）；
-   *   3. 每个请求必须带 `x-opencode-session: ses_<64 hex>`（缺了上游回 `400 MissingSessionID`）。
+   *   3. 每个请求必须带 `x-opencode-session: ses_<64 hex>`（缺了上游回 `400 MissingSessionID`）；
+   *   4. 出站请求体自动补全 `safety_identifier`（64 位匿名哈希；部分上游模型如 `muse-ember-1.1-free`
+   *      缺了它直接 400 `This request requires an end-user identifier`）。
    */
   'opencode-go': {
     dialect: 'openai-chat',
@@ -321,6 +330,7 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
     path: () => '/openai/v1/chat/completions',
     modelsPath: () => '/openai/v1/models',
     session_header: SESSION_HEADER,
+    safety_identifier: true,
     balance: 'opencode-go',
   },
 
@@ -481,6 +491,7 @@ function resolveProtocol(protocol: Protocol): ResolvedProtocol {
     ...(profile.prompt_cache_key === undefined ? {} : { prompt_cache_key: profile.prompt_cache_key }),
     ...(profile.prompt_cache_header === undefined ? {} : { prompt_cache_header: profile.prompt_cache_header }),
     ...(profile.drop_service_tier === undefined ? {} : { drop_service_tier: profile.drop_service_tier }),
+    ...(profile.safety_identifier === undefined ? {} : { safety_identifier: profile.safety_identifier }),
     ...(profile.audio === undefined ? {} : { audio: profile.audio }),
     ...(profile.image === undefined ? {} : { image: profile.image }),
     ...(profile.search === undefined ? {} : { search: profile.search }),

@@ -107,3 +107,50 @@ export function withPromptCacheKey(body: string, key: string): string {
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return body;
   return JSON.stringify({ ...(parsed as Record<string, unknown>), prompt_cache_key: key });
 }
+
+export type SafetyIdentifierInput = {
+  /** 账户地址：拼进种子，同一账户跨对话稳定、不同账户天然隔离。 */
+  address: string;
+  /** 入口请求体：若调用方自报了 `safety_identifier` 或 `user`，拼进种子区分终端子用户。 */
+  body: Record<string, unknown>;
+};
+
+function safetySeedOf(input: SafetyIdentifierInput): string {
+  const safety = typeof input.body.safety_identifier === 'string' ? input.body.safety_identifier.trim() : '';
+  if (safety) return `safety_identifier\u0001${safety}`;
+  const user = typeof input.body.user === 'string' ? input.body.user.trim() : '';
+  if (user) return `user\u0001${user}`;
+  return 'account';
+}
+
+/**
+ * 终端用户安全标识（`safety_identifier`）：部分上游（OpenCode Go 背后的 Meta Muse 等模型）
+ * 强制要求请求体带非空的 `safety_identifier`（或旧字段 `user`），否则直接返回
+ * `400 invalid_request_error: This request requires an end-user identifier`。
+ *
+ * 与按对话变化的会话 id（`ses_<64 hex>`，68 字符）不同：
+ *   1. 按**终端用户维度**稳定派生（同一账户跨对话一致；调用方自报 `safety_identifier` / `user`
+ *      时再细分其子用户），不随对话内容漂移；
+ *   2. 输出恒为 64 位小写十六进制（`sha256Hex`），满足 OpenAI / Meta 对 `safety_identifier`
+ *      `maxLength: 64` 与不透明哈希的约束，且永不把调用方明文原样上行。
+ */
+export function safetyIdentifierFor(input: SafetyIdentifierInput): string {
+  return sha256Hex(utf8(`safety_identifier\u0001${input.address}\u0001${safetySeedOf(input)}`));
+}
+
+/**
+ * 在发往上游的 JSON 请求体上补全 `safety_identifier`。
+ *
+ * 与 `withPromptCacheKey` 同一条纪律：调用方自报的明文值或空串一律覆盖为派生后的
+ * 64 位不透明哈希；只在协议声明了 `safety_identifier: true` 时调用，非 JSON 对象原样发出去。
+ */
+export function withSafetyIdentifier(body: string, identifier: string): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return body;
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return body;
+  return JSON.stringify({ ...(parsed as Record<string, unknown>), safety_identifier: identifier });
+}
