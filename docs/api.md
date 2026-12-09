@@ -200,7 +200,7 @@ tps = Σoutput_tokens / Σlatency_ms   // 含首字，算上全部真正产出�
                                      // | anthropic-messages | google-gemini
                                      // | deepseek（说 Responses，按官方时段分两档计价）
                                      // | opencode-go（说 Chat，基址是 OpenCode Go 官方推理面，
-                                     //    每个请求自动带 x-opencode-session）
+                                     //    每个请求自动带 x-opencode-session 与 safety_identifier）
                                      // | naive（说 Chat，基址是 NaiveAI 官方的 /v1，
                                      //    发出去之前剥掉 service_tier）
                                      // | github-copilot（对外说 Responses、内部适配 Copilot /chat/completions
