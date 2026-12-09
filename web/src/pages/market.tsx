@@ -32,7 +32,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import type { CopyKey, Lang } from '../copy';
 import { useI18n } from '../i18n';
 import { perMillion, providerName, usd, when } from '../lib/format';
-import { billingLabel, modalityLabel, protocolLabel, trustLabel, vendorLabel } from '../lib/labels';
+import { billingLabel, modalityLabel, modelKindLabel, protocolLabel, trustLabel, vendorLabel } from '../lib/labels';
 import {
   applyRateBps,
   buildMarketBoard,
@@ -45,7 +45,7 @@ import {
   type MarketSortKey,
   type MarketTickerRow,
 } from '../lib/market';
-import { ALL, catalogFacets } from '../lib/model-catalog';
+import { ALL, catalogFacets, kindKey } from '../lib/model-catalog';
 import {
   useAddTrustedHost,
   useDeleteBuyLimit,
@@ -80,6 +80,7 @@ export function MarketPage() {
   const stats = usePublicStats();
 
   const [search, setSearch] = useState('');
+  const [kind, setKind] = useState(ALL);
   const [vendor, setVendor] = useState(ALL);
   const [tab, setTab] = useState<MarketTab>('all');
   const [sortBy, setSortBy] = useState<MarketSortKey>('discount');
@@ -92,6 +93,7 @@ export function MarketPage() {
   const visible = useMemo(() => {
     const needle = search.trim().toLowerCase();
     const filtered = board.rows.filter((row) => {
+      if (kind !== ALL && kindKey(row.model) !== kind) return false;
       if (vendor !== ALL && row.model.vendor !== vendor) return false;
       if (tab === 'discounted' && row.discountPct <= 0) return false;
       if (tab === 'limits' && row.buyLimitBps === null) return false;
@@ -107,7 +109,7 @@ export function MarketPage() {
       );
     });
     return sortMarketRows(filtered, sortBy);
-  }, [board.rows, search, vendor, tab, sortBy]);
+  }, [board.rows, search, kind, vendor, tab, sortBy]);
 
   // 自动保持选中行在当前数据里有效：首次进入默认选中第一条（最划算/最活跃的模型），
   // 让右侧卖单深度与 BUY LIMIT 控制台立即可见、无需多点一步。
@@ -128,7 +130,7 @@ export function MarketPage() {
     [board.rows, selectedId],
   );
 
-  const anyFilter = search.trim() !== '' || vendor !== ALL || tab !== 'all';
+  const anyFilter = search.trim() !== '' || kind !== ALL || vendor !== ALL || tab !== 'all';
 
   return (
     <div className="flex flex-col gap-4">
@@ -264,6 +266,23 @@ export function MarketPage() {
                 className="h-7 w-full text-xs sm:w-44"
                 spellCheck={false}
               />
+              <Select value={kind} onValueChange={(next) => setKind(String(next))}>
+                <SelectTrigger size="sm" className="w-32 text-xs" aria-label={t('md.filter_kind')}>
+                  <SelectValue>
+                    {(current: string) =>
+                      current === ALL ? t('md.filter_all_kinds') : modelKindLabel(current, lang)
+                    }
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL}>{t('md.filter_all_kinds')}</SelectItem>
+                  {facets.kinds.map((k) => (
+                    <SelectItem key={k} value={k}>
+                      {modelKindLabel(k, lang)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               <Select value={vendor} onValueChange={(next) => setVendor(String(next))}>
                 <SelectTrigger size="sm" className="w-32 text-xs" aria-label={t('md.filter_vendor')}>
                   <SelectValue>
@@ -312,6 +331,7 @@ export function MarketPage() {
                   type="button"
                   onClick={() => {
                     setSearch('');
+                    setKind(ALL);
                     setVendor(ALL);
                     setTab('all');
                   }}
@@ -339,6 +359,7 @@ export function MarketPage() {
                   size="sm"
                   onClick={() => {
                     setSearch('');
+                    setKind(ALL);
                     setVendor(ALL);
                     setTab('all');
                   }}
@@ -476,11 +497,21 @@ function TickerRow({
               {row.model.id}
             </div>
             <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
+              {row.model.kind ? (
+                <Badge
+                  variant={row.model.kind === 'embedding' ? 'default' : 'outline'}
+                  className="h-4 px-1 text-[10px] font-normal"
+                >
+                  {modelKindLabel(row.model.kind, lang)}
+                </Badge>
+              ) : null}
               <span>{vendorLabel(row.model.vendor, lang)}</span>
               {row.model.modalities ? (
                 <span>
                   · {row.model.modalities.input.map((m) => modalityLabel(m, lang)).join('+')} →{' '}
-                  {row.model.modalities.output.map((m) => modalityLabel(m, lang)).join('+')}
+                  {row.model.kind === 'embedding'
+                    ? t('md.vector_output')
+                    : row.model.modalities.output.map((m) => modalityLabel(m, lang)).join('+')}
                 </span>
               ) : null}
             </div>

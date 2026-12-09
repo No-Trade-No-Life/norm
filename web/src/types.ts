@@ -151,6 +151,10 @@ export type Provider = {
   revoked_at: number | null;
 };
 
+/** 一等模型类型：回答「这个模型干什么用、走哪条转发端点」。 */
+export const MODEL_KINDS = ['chat', 'embedding', 'image', 'audio', 'video', 'search'] as const;
+export type ModelKind = (typeof MODEL_KINDS)[number];
+
 /** 模型资料里的官方指导价：按 token 的三档，或一个按单位的单价。 */
 export type ProviderModelPrice =
   | { input: string; cached: string; output: string }
@@ -159,6 +163,7 @@ export type ProviderModelPrice =
 /** 模型资料 JSON 里命中的那条：官方指导价与模态的出处。 */
 export type ProviderModelOfficial = {
   match: string;
+  kind?: ModelKind;
   billing: 'token' | 'duration' | 'other';
   input: string[];
   output: string[];
@@ -623,6 +628,8 @@ export type ProtocolSchema = {
   stream_only: boolean;
   /** 这条协议还能接的音频调用；空数组 = 它没有音频能力。 */
   audio: Array<'transcriptions' | 'speech'>;
+  /** 这条协议支不支持向量嵌入（`POST /v1/embeddings`）。 */
+  embedding?: boolean;
   /** 这条协议支不支持查询上游余额 / 额度（兼容旧缓存响应，按可选读）。 */
   balance?: boolean;
 };
@@ -635,6 +642,8 @@ export type CatalogModel = {
    * 它不是上游清单里的事实——那一列在谁家清单里都没有。
    */
   vendor: string;
+  /** 一等模型类型（chat / embedding / image / audio / video / search）；未分类时为 null。 */
+  kind?: ModelKind | null;
   providers: string[];
   /** 卖单盘口（按 price_rate_bps 升序，最低卖价在前）。 */
   asks?: CatalogAsk[];
@@ -986,6 +995,7 @@ export type UsageSeriesPoint = {
   image_count: number;
   image_pixels: number;
   search_requests: number;
+  embedding_requests?: number;
   p50_latency_ms: number | null;
   p95_latency_ms: number | null;
   streamed_requests: number;
@@ -1168,6 +1178,7 @@ export type PublicMarketViaPoint = {
 export type PublicMarketKindPoint = {
   bucket: string;
   chat: number;
+  embedding?: number;
   image: number;
   audio: number;
   search: number;

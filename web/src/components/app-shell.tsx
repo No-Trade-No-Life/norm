@@ -18,6 +18,7 @@ import {
   StoreIcon,
   SunIcon,
   WalletIcon,
+  WaypointsIcon,
 } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
@@ -94,6 +95,7 @@ function SidebarBody({ collapsed, onNavigate }: { collapsed: boolean; onNavigate
       items: [
         { to: '/chat', labelKey: 'nav.chat', icon: <MessagesSquareIcon /> },
         { to: '/images', labelKey: 'nav.images', icon: <ImageIcon /> },
+        { to: '/embeddings', labelKey: 'nav.embeddings', icon: <WaypointsIcon /> },
         { to: '/web-search', labelKey: 'nav.web_search', icon: <SearchIcon /> },
         { to: '/transcriptions', labelKey: 'nav.transcriptions', icon: <FileAudioIcon /> },
         { to: '/speech', labelKey: 'nav.speech', icon: <AudioLinesIcon /> },

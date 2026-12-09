@@ -788,6 +788,12 @@ curl https://norm.ntnl.io/v1/requests/query \
 
 上游回的错原话照回（状态码与响应体都不改），那一笔只收 Gas、不收 Token 费——与推理路径同一口径。
 
+## 向量嵌入（只认 Bearer 消费者密钥）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/v1/embeddings` | OpenAI Embeddings 兼容入口：入参 `{model, input: string \| string[], dimensions?, encoding_format?: "float" \| "base64", user?}`，回 `{object: "list", data: [{object: "embedding", index, embedding}], model, usage: {prompt_tokens, total_tokens}, cost_usd_nanos, norm}`；OpenAI 兼容协议（`openai-chat` / `openai-responses` / `opencode-go` / `qwen` / `naive`）直通各自 `/embeddings` 端点，`google-gemini` 自动桥接到 `:embedContent` / `:batchEmbedContents`；按输入 token 计费（`output = 0`），命中模型目录官方指导价 × 挂牌倍率；在聊天入口误调 `kind = "embedding"` 模型返回 `400 model_is_embedding`（并按全站口径扣 Gas），在 `/v1/embeddings` 调非嵌入模型返回 `400 model_not_embedding` |
+
 ## 图像（只认 Bearer 消费者密钥）
 
 下游只有一种形状：OpenAI 的 `/v1/images/generations`。上游不一定有这个概念——ChatGPT 订阅

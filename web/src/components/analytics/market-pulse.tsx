@@ -190,6 +190,7 @@ export default function MarketPulsePanel({
                       ) : (
                         <>
                           <Bar dataKey="chat" stackId="k" name={t('an.leg_kind_chat')} fill={CHART_COLORS.ink} />
+                          <Bar dataKey="embedding" stackId="k" name={t('an.leg_kind_embedding')} fill={CHART_COLORS.indigo} />
                           <Bar dataKey="image" stackId="k" name={t('an.leg_kind_image')} fill={CHART_COLORS.inkSoft} />
                           <Bar dataKey="audio" stackId="k" name={t('an.leg_kind_audio')} fill={CHART_COLORS.emerald} />
                           <Bar

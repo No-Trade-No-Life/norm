@@ -21,7 +21,7 @@ import type { ProviderChoice, RequestRecord, SettlementCharge } from './store';
  *   - blob5    : host               上游主机名（小写，如 api.openai.com）
  *   - blob6    : model              请求模型名（与计费口径一致；搜索为空）
  *   - blob7    : status             ok / provider_error / network_error / search_data_missing 等
- *   - blob8    : kind               能力类别：chat / audio / image / search
+ *   - blob8    : kind               能力类别：chat / audio / image / search / embedding
  *   - blob9    : dialect            入口方言（如 openai-chat / audio-transcriptions / images-generations / deepseek-search）
  *   - blob10   : protocol           上游协议（如 openai-chat / deepseek / naive / openai-oauth 等）
  *   - blob11   : via                owned / public / pool
@@ -99,7 +99,7 @@ export const AE_COLUMNS = {
   },
 } as const;
 
-export type RequestKind = 'chat' | 'audio' | 'image' | 'search';
+export type RequestKind = 'chat' | 'audio' | 'image' | 'search' | 'embedding';
 
 /** 仅用于分析抄送的转发上下文维度（不写入 D1 `requests`）。 */
 export type RequestTelemetry = {

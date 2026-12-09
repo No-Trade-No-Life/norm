@@ -14,7 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { useI18n } from '../i18n';
 import type { CopyKey, Lang } from '../copy';
 import { perMillion, when } from '../lib/format';
-import { billingLabel, modalityLabel, modalitySetLabel, protocolLabel, trustLabel, vendorLabel } from '../lib/labels';
+import { MODEL_KIND_ROUTES, billingLabel, modalityLabel, modalitySetLabel, modelKindLabel, protocolLabel, trustLabel, vendorLabel } from '../lib/labels';
 import {
   ALL,
   EMPTY_CATALOG_FILTERS,
@@ -36,6 +36,7 @@ import { PROTOCOLS, type CatalogModel } from '../types';
 
 /** 分组轴的文案键。 */
 const GROUP_BY_KEYS: Record<CatalogGroupBy, CopyKey> = {
+  kind: 'md.group_kind',
   vendor: 'md.group_vendor',
   input: 'md.group_input',
   output: 'md.group_output',
@@ -180,7 +181,7 @@ export function ModelsPage() {
 
   // 列表只回答五件事：叫什么、谁家的、吃什么吐什么、怎么算钱、我现在调不调得动。
   // 「具体是哪几条上游、各自落在信任清单内外」是逐条上游的事实，只在详情里给。
-  const columns = 6;
+  const columns = 7;
 
   return (
     <div className="flex flex-col gap-4">
@@ -231,6 +232,13 @@ export function ModelsPage() {
 
       <Section bodyClassName="p-0">
         <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
+          <FilterSelect
+            label={t('md.filter_kind')}
+            value={filters.kind}
+            allLabel={t('md.filter_all_kinds')}
+            options={facets.kinds.map((kind) => ({ value: kind, label: modelKindLabel(kind, lang) }))}
+            onChange={(kind) => set({ kind })}
+          />
           <FilterSelect
             label={t('md.filter_vendor')}
             value={filters.vendor}
@@ -295,6 +303,7 @@ export function ModelsPage() {
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
+                <SelectItem value="kind">{t('md.group_kind')}</SelectItem>
                 <SelectItem value="vendor">{t('md.group_vendor')}</SelectItem>
                 <SelectItem value="input">{t('md.group_input')}</SelectItem>
                 <SelectItem value="output">{t('md.group_output')}</SelectItem>
@@ -321,6 +330,7 @@ export function ModelsPage() {
             <TableHeader>
               <TableRow>
                 <TableHead>{t('md.col_model')}</TableHead>
+                <TableHead>{t('md.col_kind')}</TableHead>
                 <TableHead>{t('md.col_vendor')}</TableHead>
                 <TableHead>{t('md.col_modalities')}</TableHead>
                 <TableHead>{t('md.col_official')}</TableHead>
@@ -373,6 +383,7 @@ export function ModelsPage() {
 
 /** 组头那一句：厂商名（带图标），或一组模态（`文本 + 图片`），或「未声明」。 */
 function GroupLabel({ groupKey, groupBy, lang }: { groupKey: string; groupBy: CatalogGroupBy; lang: Lang }) {
+  if (groupBy === 'kind') return <>{modelKindLabel(groupKey, lang)}</>;
   if (groupBy !== 'vendor') return <>{modalitySetLabel(groupKey, lang)}</>;
   return (
     <span className="flex items-center gap-1.5">
@@ -395,7 +406,8 @@ function ModelRow({
 }) {
   const { t } = useI18n();
   const modalities = model.modalities;
-  const alert = modalities !== null && !textOnly(modalities.output);
+  const isEmbedding = model.kind === 'embedding';
+  const alert = !isEmbedding && modalities !== null && !textOnly(modalities.output);
 
   return (
     <TableRow
@@ -413,6 +425,11 @@ function ModelRow({
         <span className="block max-w-72 truncate font-mono text-xs md:max-w-[26rem]" title={model.id}>
           {model.id}
         </span>
+      </TableCell>
+      <TableCell>
+        <Badge variant={model.kind === 'embedding' ? 'default' : model.kind === 'chat' || !model.kind ? 'outline' : 'secondary'} className="font-normal">
+          {modelKindLabel(model.kind, lang)}
+        </Badge>
       </TableCell>
       <TableCell className="max-w-28 text-xs" title={vendorLabel(model.vendor, lang)}>
         <span className="flex items-center gap-1.5">
@@ -445,7 +462,13 @@ function ModelRow({
               </Badge>
             ) : null}
             <span className="text-[11px] text-muted-foreground">→</span>
-            <ModalityChips tokens={modalities.output} lang={lang} alert={alert} />
+            {isEmbedding ? (
+              <Badge variant="secondary" className="px-1.5 font-normal">
+                {t('md.vector_output')}
+              </Badge>
+            ) : (
+              <ModalityChips tokens={modalities.output} lang={lang} alert={alert} />
+            )}
           </span>
         )}
       </TableCell>
@@ -625,6 +648,9 @@ function ModelDetailDialog({
         {model === null ? null : (
           <div className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center gap-1.5">
+              <Badge variant={model.kind === 'embedding' ? 'default' : 'secondary'}>
+                {modelKindLabel(model.kind, lang)}
+              </Badge>
               <Badge variant="secondary">
                 <VendorLogo vendor={model.vendor} className="size-3" />
                 {vendorLabel(model.vendor, lang)}
@@ -633,15 +659,39 @@ function ModelDetailDialog({
                 <Badge variant="dashed">{t('md.modalities_missing')}</Badge>
               ) : (
                 <Badge variant="outline">
-                  {modalitySetLabel(inputKey(model), lang)} → {modalitySetLabel(outputKey(model), lang)}
+                  {modalitySetLabel(inputKey(model), lang)} →{' '}
+                  {model.kind === 'embedding' ? t('md.vector_output') : modalitySetLabel(outputKey(model), lang)}
                 </Badge>
               )}
-              {modalities !== null && !textOnly(modalities.output) ? (
+              {model.kind !== 'embedding' && modalities !== null && !textOnly(modalities.output) ? (
                 <Badge variant="destructive">{t('md.modalities_output_warning')}</Badge>
               ) : null}
             </div>
 
             <dl className="grid grid-cols-1 gap-x-6 gap-y-3 border-t border-border pt-3 sm:grid-cols-2">
+              <DetailTerm label={t('md.detail_kind')}>
+                <span className="flex flex-wrap items-center gap-2">
+                  <Badge variant={model.kind === 'embedding' ? 'default' : 'outline'} className="font-normal">
+                    {modelKindLabel(model.kind, lang)}
+                  </Badge>
+                  {model.kind && MODEL_KIND_ROUTES[model.kind]?.toolPath ? (
+                    <Link
+                      to={MODEL_KIND_ROUTES[model.kind].toolPath!}
+                      onClick={onClose}
+                      className="text-xs underline underline-offset-2 hover:text-foreground"
+                    >
+                      {t('md.open_tool')}
+                    </Link>
+                  ) : null}
+                </span>
+              </DetailTerm>
+              {model.kind && MODEL_KIND_ROUTES[model.kind] ? (
+                <DetailTerm label={t('md.detail_endpoint')}>
+                  <code className="font-mono text-xs text-muted-foreground">
+                    {MODEL_KIND_ROUTES[model.kind].endpoint}
+                  </code>
+                </DetailTerm>
+              ) : null}
               <DetailTerm label={t('md.detail_vendor')}>{vendorLabel(model.vendor, lang)}</DetailTerm>
               <DetailTerm label={t('md.detail_modalities')}>
                 {modalities === null ? (
@@ -650,7 +700,13 @@ function ModelDetailDialog({
                   <span className="flex flex-wrap items-center gap-1">
                     <ModalityChips tokens={modalities.input} lang={lang} />
                     <span className="text-[11px] text-muted-foreground">→</span>
-                    <ModalityChips tokens={modalities.output} lang={lang} alert={!textOnly(modalities.output)} />
+                    {model.kind === 'embedding' ? (
+                      <Badge variant="secondary" className="px-1.5 font-normal">
+                        {t('md.vector_output')}
+                      </Badge>
+                    ) : (
+                      <ModalityChips tokens={modalities.output} lang={lang} alert={!textOnly(modalities.output)} />
+                    )}
                   </span>
                 )}
               </DetailTerm>

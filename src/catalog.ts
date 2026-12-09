@@ -1,13 +1,13 @@
 /**
  * 模型资料：一本**受监督的 JSON 资源**，不是一份抓来的数据文件。
  *
- * 事实有两类：模态（这个型号能读什么、能写什么）与官方价（厂商公开价目，美元 /
- * 1M token）。它们都写在 `catalog/models.json` 里，随代码一起评审、一起发布：改一行
- * 就是一次可审查的合并，构建哈希覆盖它，`GET /api/v1/model-catalog` 回它的规范化
- * 摘要与 sha256。这里只做三件事：
+ * 事实有三类：模型类型（`kind`：对话、向量嵌入、图像、音频、视频、搜索）、模态（这个型号能读
+ * 什么、能写什么）与官方价（厂商公开价目，美元 / 1M token 或按单位卖）。它们都写在
+ * `catalog/models.json` 里，随代码一起评审、一起发布：改一行就是一次可审查的合并，
+ * 构建哈希覆盖它，`GET /api/v1/model-catalog` 回它的规范化摘要与 sha256。这里只做三件事：
  *
- *   1. 读进来时**逐条校验**（`parseCatalog`）：字段、模态词、价格写法、来源、日期、
- *      排序、唯一性。一条不合规就让构建/测试失败——资源的价值在于「错了会被拦住」，
+ *   1. 读进来时**逐条校验**（`parseCatalog`）：字段、模型类型、模态词、价格写法、来源、
+ *      日期、排序、唯一性。一条不合规就让构建/测试失败——资源的价值在于「错了会被拦住」，
  *      而不是「能放进去」。
  *   2. 提供最长前缀匹配（`catalogFor`）：`gpt-5.4-mini` 赢过 `gpt-5.4`，也接受
  *      `openai/gpt-5.4-mini` 这种带厂商前缀的写法。
@@ -17,13 +17,24 @@
  * 价格有两种形态，都必须是**官方指导价**：按 token 的（美元 / 1M token），以及按单位
  * 卖的（美元 / 秒、美元 / 字符）。按时长卖不等于没有官方价——转写的官方价目就是「每秒
  * 多少钱」，把它硬折成 token 单价才是造一个没人能核对的数。两者都不收的（按张、按次）
- * 只收模态与**计费方式**，价格留空，列表上写「其他」而不是一个误导性的「未收录」。
+ * 只收类型、模态与**计费方式**，价格留空，列表上写「其他」而不是一个误导性的「未收录」。
  */
 import { sha256 } from '@noble/hashes/sha2.js';
 import rawCatalog from '../catalog/models.json';
 
-/** 允许的模态词。前端 `MODALITY_KEYS` 必须认全，否则会出现没有文案的徽章。 */
-export const MODALITY_TOKENS = ['text', 'image', 'audio', 'video', 'file', 'embedding'] as const;
+/**
+ * 一等模型类型：回答「这个模型干什么用、走哪一条转发端点」。
+ *
+ * 与感官模态（`MODALITY_TOKENS`）正交：向量嵌入（`embedding`）不是一种和图/音并列的
+ * 输出模态，它有自己独立的转发端点（`POST /v1/embeddings`）与工具页（`/embeddings`）；
+ * 未来多模态向量嵌入（如 `gemini-embedding-2`）输入是 `text + image + audio + video + file`，
+ * 类型仍是 `embedding`，两者各司其职、互不挤压。
+ */
+export const MODEL_KINDS = ['chat', 'embedding', 'image', 'audio', 'video', 'search'] as const;
+export type ModelKind = (typeof MODEL_KINDS)[number];
+
+/** 允许的感官模态词。前端 `MODALITY_KEYS` 必须认全，否则会出现没有文案的徽章。 */
+export const MODALITY_TOKENS = ['text', 'image', 'audio', 'video', 'file'] as const;
 export type Modality = (typeof MODALITY_TOKENS)[number];
 
 /**
@@ -67,12 +78,15 @@ export function isUnitPrice(price: CatalogPrice): price is CatalogUnitPrice {
 export type CatalogEntry = {
   /** 模型名前缀（小写）。最长匹配优先；条目按它排序。 */
   match: string;
+  /** 一等模型类型：决定它属于哪一类能力与哪一条独立转发端点。 */
+  kind: ModelKind;
   /**
    * 计费方式。价目必须与它对得上：`token` ↔ 按 token 的价，`duration` ↔ 按秒的价，
-   * `other` ↔ 按字符的价。没有官方指导价的条目只收模态与计费方式。
+   * `other` ↔ 按字符的价。没有官方指导价的条目只收类型、模态与计费方式。
    */
   billing: Billing;
   input: Modality[];
+  /** 输出感官模态。向量嵌入（`kind = 'embedding'`）产出稠密浮点向量，恒为空数组 `[]`。 */
   output: Modality[];
   price?: CatalogPrice;
   /** 官方价目 / 型号页。必须是 https：这份资料要能被复核。 */
@@ -118,8 +132,10 @@ function readDate(where: string, value: unknown): string {
   return text;
 }
 
-function readTokens(where: string, value: unknown): Modality[] {
-  const list = Array.isArray(value) && value.length > 0 ? value : fail(where, '模态必须是非空数组');
+function readTokens(where: string, value: unknown, allowEmpty = false): Modality[] {
+  if (!Array.isArray(value)) fail(where, allowEmpty ? '模态必须是数组' : '模态必须是非空数组');
+  const list = value as unknown[];
+  if (!allowEmpty && list.length === 0) fail(where, '模态必须是非空数组');
   const seen = new Set<string>();
   for (const raw of list) {
     const token = typeof raw === 'string' ? raw : fail(where, `不认识的模态词 ${String(raw)}`);
@@ -149,7 +165,7 @@ export function unitPriceNanos(price: CatalogUnitPrice): number {
   return toNanos(price.amount);
 }
 
-function readTokenPrice(where: string, value: unknown, output: Modality[]): CatalogTokenPrice {
+function readTokenPrice(where: string, value: unknown, kind: ModelKind): CatalogTokenPrice {
   const record = isRecord(value) ? value : fail(where, '价目必须是对象');
   onlyKeys(where, record, ['input', 'cached', 'output']);
   const price = {} as CatalogTokenPrice;
@@ -160,8 +176,8 @@ function readTokenPrice(where: string, value: unknown, output: Modality[]): Cata
   }
   if (toNanos(price.input) <= 0) fail(where, '输入价必须大于 0');
   if (toNanos(price.cached) > toNanos(price.input)) fail(where, '缓存价不能高于输入价');
-  // 只有输出是向量（嵌入模型）时，输出价才允许为 0：它没有按 token 计费的输出。
-  if (toNanos(price.output) <= 0 && !output.includes('embedding')) fail(where, '输出价必须大于 0');
+  // 只有向量嵌入模型（`kind = 'embedding'`）的输出价允许为 0：它没有按 token 计费的文本输出。
+  if (toNanos(price.output) <= 0 && kind !== 'embedding') fail(where, '输出价必须大于 0');
   return price;
 }
 
@@ -195,25 +211,31 @@ export function parseCatalog(value: unknown): Catalog {
   const parsed = (models as unknown[]).map((item: unknown, index: number) => {
     const where = `catalog.models[${index}]`;
     const record = isRecord(item) ? item : fail(where, '每条必须是对象');
-    onlyKeys(where, record, ['match', 'billing', 'input', 'output', 'source', 'checked_at', 'price', 'note'], [
-      'match',
-      'billing',
-      'input',
-      'output',
-      'source',
-      'checked_at',
-    ]);
+    onlyKeys(
+      where,
+      record,
+      ['match', 'kind', 'billing', 'input', 'output', 'source', 'checked_at', 'price', 'note'],
+      ['match', 'kind', 'billing', 'input', 'output', 'source', 'checked_at'],
+    );
     const match = typeof record.match === 'string' ? record.match : fail(where, 'match 必须是小写模型名前缀');
     if (!MATCH.test(match)) fail(where, 'match 必须是小写模型名前缀');
     if (match <= previous) fail(where, '条目必须按 match 严格升序且不重复');
     previous = match;
+    const kindRaw = record.kind;
+    if (typeof kindRaw !== 'string' || !(MODEL_KINDS as readonly string[]).includes(kindRaw)) {
+      fail(`${where}.kind`, `模型类型必须是 ${MODEL_KINDS.join(' / ')}`);
+    }
+    const kind = kindRaw as ModelKind;
     const billingRaw = record.billing;
     if (typeof billingRaw !== 'string' || !(BILLING_KINDS as readonly string[]).includes(billingRaw)) {
       fail(`${where}.billing`, '计费方式必须是 token / duration / other');
     }
     const billing = billingRaw as Billing;
     const input = readTokens(`${where}.input`, record.input);
-    const output = readTokens(`${where}.output`, record.output);
+    const output = readTokens(`${where}.output`, record.output, kind === 'embedding');
+    if (kind === 'embedding' && output.length > 0) {
+      fail(`${where}.output`, '向量嵌入模型的输出模态必须为空数组（由 kind = embedding 表示输出向量）');
+    }
     const source = typeof record.source === 'string' ? record.source : fail(`${where}.source`, '来源必须是 https 链接');
     if (typeof source !== 'string' || !source.startsWith('https://')) fail(`${where}.source`, '来源必须是 https 链接');
     try {
@@ -228,7 +250,7 @@ export function parseCatalog(value: unknown): Catalog {
         ? undefined
         : isRecord(record.price) && 'unit' in record.price
           ? readUnitPrice(`${where}.price`, record.price, billing)
-          : readTokenPrice(`${where}.price`, record.price, output);
+          : readTokenPrice(`${where}.price`, record.price, kind);
     // 按 token 的价是「每百万 token」：挂在按时长 / 按张计费的条目上，单位就对不上。
     if (price !== undefined && isTokenPrice(price) && billing !== 'token') {
       fail(where, '按 token 的价只能挂在按 token 计费的条目上');
@@ -241,6 +263,7 @@ export function parseCatalog(value: unknown): Catalog {
     }
     return {
       match,
+      kind,
       billing,
       input,
       output,

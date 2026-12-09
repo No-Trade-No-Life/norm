@@ -25,6 +25,7 @@ describe('协议契约（protocol schema）', () => {
       stream_only: false,
       audio: [],
       image: false,
+      embedding: false,
       search: true,
       balance: true,
     });
@@ -50,6 +51,7 @@ describe('协议契约（protocol schema）', () => {
       stream_only: false,
       audio: [],
       image: false,
+      embedding: true,
       search: false,
       balance: true,
     });
@@ -66,6 +68,7 @@ describe('协议契约（protocol schema）', () => {
       stream_only: true,
       audio: ['transcriptions'],
       image: true,
+      embedding: false,
       search: true,
       balance: true,
     });
@@ -95,6 +98,20 @@ describe('协议契约（protocol schema）', () => {
       'openai-oauth',
       'github-copilot',
     ]);
+  });
+
+  it('向量嵌入能力落在六条协议上：openai-chat / openai-responses / google-gemini / opencode-go / qwen / naive', () => {
+    expect(PROTOCOL_SCHEMAS.filter((schema) => schema.embedding).map((schema) => schema.protocol)).toEqual([
+      'openai-chat',
+      'openai-responses',
+      'google-gemini',
+      'opencode-go',
+      'qwen',
+      'naive',
+    ]);
+    expect(protocolFor('google-gemini').embedding).toBe('google-gemini');
+    expect(protocolFor('opencode-go').embeddingsPath()).toBe('/openai/v1/embeddings');
+    expect(protocolFor('qwen').embeddingsPath()).toBe('/compatible-mode/v1/embeddings');
   });
 
   it('搜索能力落在三条协议上：deepseek 直连、openai-search 的信封、openai-oauth 自己包工具', () => {
@@ -128,6 +145,7 @@ describe('协议契约（protocol schema）', () => {
       stream_only: false,
       audio: ['transcriptions', 'speech'],
       image: false,
+      embedding: true,
       search: false,
       balance: false,
     });
@@ -148,6 +166,7 @@ describe('协议契约（protocol schema）', () => {
       stream_only: false,
       audio: ['transcriptions', 'speech'],
       image: false,
+      embedding: false,
       search: false,
       balance: false,
     });
@@ -164,6 +183,7 @@ describe('协议契约（protocol schema）', () => {
       stream_only: false,
       audio: [],
       image: false,
+      embedding: true,
       search: false,
       balance: false,
     });
@@ -345,6 +365,7 @@ describe('github-copilot 协议', () => {
       stream_only: false,
       audio: [],
       image: false,
+      embedding: false,
       search: false,
       balance: true,
     });

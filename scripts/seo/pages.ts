@@ -714,6 +714,7 @@ export function renderDocsPage(snap: SeoSnapshot): string {
         p.stream_only ? 'stream-only' : 'stream + sync',
         p.image ? 'images' : null,
         p.audio.length ? `audio:${p.audio.join('/')}` : null,
+        p.embedding ? 'embeddings' : null,
         p.search ? 'web-search' : null,
       ]
         .filter(Boolean)
@@ -844,7 +845,8 @@ curl ${SITE_URL}/v1/messages \\
 
     <div class="card" style="margin-top:20px;">
       <h3>Multimodal &amp; Request Receipt Endpoints (same <code>sk-norm-…</code> key)</h3>
-      <pre><code>POST ${SITE_URL}/v1/images/generations      # Image generation (per-image quality pricing)
+      <pre><code>POST ${SITE_URL}/v1/embeddings              # Vector embeddings (OpenAI / Gemini)
+POST ${SITE_URL}/v1/images/generations      # Image generation (per-image quality pricing)
 POST ${SITE_URL}/v1/audio/transcriptions    # Speech-to-text (per-second duration pricing)
 POST ${SITE_URL}/v1/audio/speech            # Text-to-speech (per-character or token pricing)
 POST ${SITE_URL}/v1/web-search              # Upstream web search (DeepSeek / OpenAI Search)

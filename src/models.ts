@@ -14,7 +14,8 @@ import { imageCodecFor } from './images';
 import { dialectCodecFor, type Modalities, type ModelInfo } from './codecs';
 import type { Env } from './env';
 import { decodeOauthModels } from './oauth';
-import { catalogFor, type Billing } from './catalog';
+import { catalogFor, type Billing, type CatalogEntry as FactEntry, type ModelKind } from './catalog';
+import { isSearchModel } from './search';
 import { ratesFor, type Rates } from './pricing';
 import { protocolFor, tariffFor, type Protocol } from './protocols';
 import { providerCredential } from './credentials';
@@ -248,6 +249,8 @@ export type CatalogModelRow = Omit<ModelInfo, 'modalities'> & {
    * 它是**一列用来分组的读法**，不是上游声明的事实——对方清单里根本没有这一项。
    */
   vendor: string;
+  /** 一等模型类型（chat / embedding / image / audio / video / search）；资料未收录且无明确信号时为 null。 */
+  kind: ModelKind | null;
   providers: string[];
   /** 逐条上游的报价盘口，按 price_rate_bps 升序（最低卖价在前）。 */
   asks?: CatalogAsk[];
@@ -293,7 +296,7 @@ export type CatalogModalities = {
 };
 
 /** 展示次序：常见的几种按固定顺序排，认不得的按字母跟在后面。 */
-const MODALITY_ORDER = ['text', 'image', 'audio', 'video', 'file', 'embedding'];
+const MODALITY_ORDER = ['text', 'image', 'audio', 'video', 'file'];
 
 /**
  * 一组模态排成稳定的次序。
@@ -314,6 +317,8 @@ function orderModalities(tokens: ReadonlySet<string>): string[] {
  * 折扣算两遍，而高峰价是上界，也是最容易被用户对着官网核出来的那个数。
  */
 function anchorOf(protocol: Protocol, model: string): CatalogModelRow['official'] {
+  // 搜索型号有自己独立的按次/宿主计价，不该靠前缀误命中聊天分时价（如 deepseek-search 命中 deepseek）。
+  if (isSearchModel(model)) return null;
   const tariff = tariffFor(protocol, model);
   if (tariff) {
     return { match: tariff.match, ...tariff.peak, ...(tariff.off_peak ? { off_peak: tariff.off_peak } : {}) };
@@ -333,9 +338,27 @@ function anchorOf(protocol: Protocol, model: string): CatalogModelRow['official'
  *
  * 同一家把同一个模型列两遍（见过）不会让它在 `providers` 里出现两次。
  */
+/**
+ * 推导一条模型的一等类型：
+ *   1. 搜索型号（`deepseek-search` / `openai-search`）恒为 `search`；
+ *   2. 命中受监督模型资料（`catalog/models.json`）时取资料的 `kind`；
+ *   3. 资料未收录但上游自述输出包含 `embedding` 时判为 `embedding`（兼容第三方兼容上游）；
+ *   4. 否则返回 `null`——不按模型名瞎猜。
+ */
+export function resolveModelKind(
+  model: string,
+  entry: FactEntry | null,
+  upstreamOutput?: ReadonlySet<string>,
+): ModelKind | null {
+  if (isSearchModel(model)) return 'search';
+  if (entry !== null) return entry.kind;
+  if (upstreamOutput?.has('embedding')) return 'embedding';
+  return null;
+}
+
 export function mergeCatalog(entries: CatalogEntry[]): CatalogModelRow[] {
-  // billing / facts 是整行合并完才说得出的（要用最终价目与资料），草稿阶段先不算。
-  type Draft = Omit<CatalogModelRow, 'modalities' | 'billing' | 'facts' | 'asks' | 'best_ask_bps'> & {
+  // kind / billing / facts 是整行合并完才说得出的（要用最终价目与资料），草稿阶段先不算。
+  type Draft = Omit<CatalogModelRow, 'kind' | 'modalities' | 'billing' | 'facts' | 'asks' | 'best_ask_bps'> & {
     input: Set<string>;
     output: Set<string>;
     /** 真的声明了模态的那几条上游 id：同一个名字被几家提供时，只算「有人说过」。 */
@@ -416,26 +439,32 @@ export function mergeCatalog(entries: CatalogEntry[]): CatalogModelRow[] {
               checked_at: entry.checked_at,
               ...(entry.note === undefined ? {} : { note: entry.note }),
             };
-      // 有价目就是 token 计价（价目只挂在 token 条目上）；没有价目时看资料怎么说，
-      // 资料也没收录才是「不知道」。
+      const kind = resolveModelKind(row.id, entry, output);
+      // 有价目就是 token 计价（价目只挂在 token 条目上）；搜索型号走自身按次/宿主计价；
+      // 没有价目时看资料怎么说，资料也没收录才是「不知道」。
       const billing =
         row.official !== null
           ? { kind: 'token' as const, match: row.official.match }
-          : entry === null
-            ? null
-            : { kind: entry.billing, match: entry.match };
+          : isSearchModel(row.id)
+            ? { kind: 'other' as const, match: row.id }
+            : entry === null
+              ? null
+              : { kind: entry.billing, match: entry.match };
       // 上游自己说过就以上游为准（它是这次的真实答话）；谁都没说时才由模型资料补，
       // 并标明来源与命中的前缀。资料也没收录就留 null，不按模型名猜。
+      // 上游输出里的 `embedding` 已经独立成 `kind: 'embedding'`，不再混在输出感官模态数组里。
+      const cleanedOutput = new Set([...output].filter((token) => token !== 'embedding'));
       if (declaring.size > 0) {
         return {
           ...row,
+          kind,
           providers,
           ...askFields,
           billing,
           facts,
           modalities: {
             input: orderModalities(input),
-            output: orderModalities(output),
+            output: orderModalities(cleanedOutput),
             declared: declaring.size,
             source: 'upstream' as const,
           },
@@ -443,6 +472,7 @@ export function mergeCatalog(entries: CatalogEntry[]): CatalogModelRow[] {
       }
       return {
         ...row,
+        kind,
         providers,
         ...askFields,
         billing,

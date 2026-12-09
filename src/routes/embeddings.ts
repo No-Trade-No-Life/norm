@@ -1,0 +1,342 @@
+import { Hono, type Context } from 'hono';
+import type { Principal } from '../auth';
+import { hostOf } from '../base-urls';
+import { assertConsumerModel, assertConsumerUsable, needsConsumerTouch, touchConsumer } from '../consumers';
+import { providerCredential } from '../credentials';
+import { embeddingCodecFor, readEmbeddingAsk } from '../embeddings';
+import { minBalanceNanos, type Env } from '../env';
+import {
+  D1_ROW_WRITES,
+  GAS_CONSUMER_BUDGET_NANOS,
+  GAS_CONSUMER_TOUCH_NANOS,
+  GAS_FORWARD_BASE_NANOS,
+  GAS_SETTLE_NANOS,
+  GAS_TOKEN_TRANSFER_NANOS,
+  GasMeter,
+} from '../gas';
+import { HttpError, fail } from '../http';
+import { uuidv7 } from '../ids';
+import { logError } from '../log';
+import { isModelNotServed } from '../models';
+import { listingAnchor, quote, ZERO_AUDIO_USAGE } from '../pricing';
+import { protocolFor } from '../protocols';
+import { allowGasFronting } from '../rate-limit';
+import { affinityHash, affinityKeyOf } from '../routing';
+import { sessionIdFor } from '../sessions';
+import { dropProviderModel, forgetAffinity, resolveProvider, type ProviderChoice } from '../store';
+import { sendUpstream } from '../tunnel';
+import {
+  failureHeaders,
+  receiptHeaders,
+  recordClientError,
+  recordFailure,
+  settleBill,
+  type Accounting,
+} from './billing';
+
+/**
+ * 向量嵌入转发面：`POST /v1/embeddings`。
+ *
+ * 与聊天 / 图像 / 音频 / 搜索共用同一把消费者密钥、同一套选址、同一份 Gas 与 Token 账本：
+ *   - 入口统一说 OpenAI Embeddings 形状（`{ model, input, dimensions?, encoding_format?, user? }`）；
+ *   - 上游按协议自动分流：OpenAI 兼容协议直通 `{base}/embeddings`（百炼 / OpenCode Go 走各自
+ *     兼容路径），Google Gemini 自动桥接到 `:embedContent` / `:batchEmbedContents`；
+ *   - 计价按输入 token（`output = 0`），命中 `catalog/models.json` 官方指导价 × 挂牌倍率，
+ *     自有上游自转自，跨账户走真实价值转移；
+ *   - 已鉴权后的客户端 400 坏请求统一按全站口径结算 Gas，绝不污染上游主机统计。
+ */
+export const embeddingRoutes = new Hono<{ Bindings: Env; Variables: { principal: Principal } }>();
+
+type EmbeddingContext = Context<{ Bindings: Env; Variables: { principal: Principal } }>;
+
+embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
+  const principal = c.get('principal');
+  const address = principal.address;
+
+  // 策略守卫（暂停 / 过期 / 预算耗尽）：入口第一件事，0 次 D1 读、0 次写库、0 次上游。
+  assertConsumerUsable(c.env, principal);
+
+  const requestId = uuidv7();
+  const startedAt = Date.now();
+  let model = '';
+  let gas: GasMeter | undefined;
+  let providerId: string | null = null;
+  let providerUser: string | null = null;
+
+  try {
+    const ask = readEmbeddingAsk(await c.req.text());
+    model = ask.model;
+
+    const affinity = affinityKeyOf(c.req.raw.headers);
+    const minBalance = minBalanceNanos(c.env);
+    const allowSelfFronting = await allowGasFronting(c.env, principal.balanceNanos, minBalance);
+    gas = new GasMeter({
+      availableNanos: principal.balanceNanos,
+      minBalanceNanos: minBalance,
+      allowSelfFronting,
+    });
+    // 闸门 A：低于安全阈值直接 402，0 次 D1 写、0 次上游请求。
+    if (!gas.canStart()) {
+      fail(
+        402,
+        'insufficient_balance',
+        gas.selfFrontingAllowed
+          ? `余额不足：至少需要 ${gas.minBalanceNanos} 纳美元安全余额，当前 ${principal.balanceNanos}`
+          : `余额不足且当前全站免费 Gas 垫付已达速率上限：至少需要 ${gas.minBalanceNanos} 纳美元余额（当前 ${principal.balanceNanos}），充值后可无限制调用`,
+      );
+    }
+
+    // 型号白名单：models_mode = 'all' 时 0 查询。
+    await assertConsumerModel(c.env, principal, ask.model, gas);
+
+    const trackConsumerBudget = principal.budgetNanos !== null;
+    const pendingBudget = trackConsumerBudget ? GAS_CONSUMER_BUDGET_NANOS : 0;
+
+    let consumerTouched = !needsConsumerTouch(principal.consumerLastUsedAt, Math.floor(startedAt / 1000));
+    const pendingTouch = consumerTouched ? 0 : GAS_CONSUMER_TOUCH_NANOS;
+
+    const excluded: string[] = [];
+    let choice: ProviderChoice;
+    let attempt = 0;
+
+    while (true) {
+      attempt += 1;
+      choice = await resolveProvider(c.env, address, affinity, {
+        model: ask.model,
+        origin: new URL(c.req.url).origin,
+        embedding: true,
+        exclude: excluded,
+        gas,
+        pendingRequiredNanos: GAS_FORWARD_BASE_NANOS + pendingTouch + GAS_SETTLE_NANOS + pendingBudget,
+        abortOnInsufficientBalance: true,
+        ownedOnly: gas.requiresOwnedRoute(),
+        allowOwnProviders: principal.allowOwnProviders,
+        allowMarket: principal.allowMarket,
+        consumerMaxRateBps: principal.maxRateBps,
+      });
+      const provider = choice.provider;
+      providerId = provider.id;
+      providerUser = provider.address;
+
+      // 闸门 A′：归属确定后复核入口阈值，确保余额不足绝不溢出到他人/公共池上游。
+      if (!gas.canStart()) {
+        fail(
+          402,
+          'insufficient_balance',
+          `余额不足：至少需要 ${gas.minBalanceNanos} 纳美元安全余额，当前 ${principal.balanceNanos}`,
+        );
+      }
+
+      const profile = protocolFor(provider.protocol);
+      if (profile.embedding === undefined) {
+        fail(404, 'embedding_not_served', `${provider.protocol} 不支持向量嵌入`);
+      }
+      const codec = embeddingCodecFor(profile.embedding);
+      const bridged = profile.embedding !== 'openai-embeddings';
+
+      // 闸门 B：发往上游前校验余额能覆盖本次转发与结算写库。
+      const pendingTransfer = choice.via !== 'owned' ? GAS_TOKEN_TRANSFER_NANOS : 0;
+      const needed =
+        (attempt === 1 ? GAS_FORWARD_BASE_NANOS : 0) +
+        (consumerTouched ? 0 : GAS_CONSUMER_TOUCH_NANOS) +
+        pendingTransfer +
+        GAS_SETTLE_NANOS +
+        pendingBudget;
+      if (!gas.canAfford(needed)) {
+        fail(
+          402,
+          'insufficient_balance',
+          `余额不足：本次请求预计需要 ${gas.projectedTotal(needed)} 纳美元 Gas，当前 ${principal.balanceNanos}`,
+        );
+      }
+      if (attempt === 1) gas.charge(GAS_FORWARD_BASE_NANOS);
+      if (!consumerTouched) {
+        await touchConsumer(c.env, principal.consumerId);
+        gas.chargeD1Writes(D1_ROW_WRITES.consumer_touch);
+        consumerTouched = true;
+      }
+
+      let providerKey: string;
+      try {
+        providerKey = await providerCredential({ env: c.env, address: provider.address, provider });
+      } catch (error) {
+        logError('provider_credential_error', error, {
+          request_id: requestId,
+          provider_id: provider.id,
+          protocol: provider.protocol,
+        });
+        return c.json({ error: 'provider_credential_unavailable', message: (error as Error).message }, 502);
+      }
+
+      const extraHeaders: Record<string, string> = {};
+      if (profile.session_header) {
+        extraHeaders[profile.session_header] = sessionIdFor({
+          address,
+          headers: c.req.raw.headers,
+          affinity,
+          body: { input: ask.inputs },
+          model: ask.model,
+        });
+      }
+
+      const call = codec.encode(ask, profile.embeddingsPath());
+      const accounting: Accounting = {
+        env: c.env,
+        address,
+        providerId: provider.id,
+        providerUser: provider.address,
+        consumerUser: principal.consumerId ? address : null,
+        pool: choice.via !== 'owned',
+        consumerId: principal.consumerId,
+        baseUrl: provider.base_url,
+        requestId,
+        startedAt,
+        gas,
+        host: hostOf(provider.base_url),
+        model: ask.model,
+        rate: null,
+        listingRateBps: choice.listingRateBps,
+        trackConsumerBudget,
+        telemetry: {
+          kind: 'embedding',
+          dialect: profile.embedding,
+          protocol: provider.protocol,
+          via: choice.via,
+          stream: false,
+          bridged,
+          sticky: choice.sticky,
+          attempts: attempt,
+        },
+      };
+
+      let reply: Response;
+      try {
+        reply = await sendUpstream({
+          env: c.env,
+          address: provider.address,
+          provider,
+          url: `${provider.base_url.replace(/\/+$/, '')}${call.path}`,
+          init: {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...profile.headers(providerKey),
+              ...extraHeaders,
+            },
+            body: call.body,
+          },
+        });
+      } catch (error) {
+        logError('upstream_network_error', error, {
+          request_id: requestId,
+          provider_id: provider.id,
+          protocol: provider.protocol,
+          host: accounting.host,
+        });
+        const settled = await recordFailure(accounting, 'network_error', 502);
+        return c.json(
+          { error: 'provider_unreachable', message: `Provider 不可达：${(error as Error).message}` },
+          502,
+          failureHeaders(requestId, settled),
+        );
+      }
+
+      if (!reply.ok) {
+        const text = await reply.text();
+        // 纠偏：上游明确说没有这个型号时，从清单删掉该行、忘掉亲和，尝试换一条候选重试一次。
+        if (attempt === 1 && isModelNotServed(reply.status, text, ask.model)) {
+          const dropped = await dropProviderModel(c.env, provider.id, ask.model);
+          if (dropped > 0) gas.chargeD1Writes(dropped);
+          if (affinity !== null) {
+            const forgot = await forgetAffinity(c.env, address, affinityHash(address, affinity.value));
+            if (forgot > 0) gas.chargeD1Writes(forgot);
+          }
+          excluded.push(provider.id);
+          try {
+            continue;
+          } catch {
+            // fall through
+          }
+        }
+        const settled = await recordFailure(accounting, 'provider_error', reply.status);
+        return new Response(text, {
+          status: reply.status,
+          headers: {
+            'Content-Type': reply.headers.get('Content-Type') ?? 'application/json',
+            ...failureHeaders(requestId, settled),
+          },
+        });
+      }
+
+      let answer;
+      try {
+        answer = await codec.read(reply, ask);
+      } catch (error) {
+        const readFailure = error instanceof HttpError ? error : null;
+        if (readFailure === null) {
+          logError('embedding_read_error', error, {
+            request_id: requestId,
+            provider_id: provider.id,
+            host: accounting.host,
+          });
+        }
+        const settled = await recordFailure(accounting, readFailure?.code ?? 'embedding_data_missing', 502);
+        return c.json(
+          {
+            error: readFailure?.code ?? 'embedding_data_missing',
+            message: readFailure?.message ?? '向量嵌入响应解析失败',
+          },
+          502,
+          failureHeaders(requestId, settled),
+        );
+      }
+
+      const anchor = choice.listingRateBps === null ? null : listingAnchor(ask.model, choice.listingRateBps);
+      const tokenQuote = quote(ask.model, answer.usage, anchor);
+      const meta = await settleBill(accounting, {
+        status: 'ok',
+        statusCode: reply.status,
+        tokenNanos: tokenQuote.total_nanos,
+        usage: answer.usage,
+        audio: ZERO_AUDIO_USAGE,
+      });
+
+      return c.json(
+        {
+          object: 'list',
+          data: answer.data.map((item) => ({
+            object: 'embedding',
+            index: item.index,
+            embedding: item.embedding,
+          })),
+          model: answer.model,
+          usage: {
+            prompt_tokens: answer.usage.input,
+            total_tokens: answer.usage.input,
+          },
+          cost_usd_nanos: meta.fee_nanos,
+          norm: meta,
+        },
+        200,
+        receiptHeaders(meta),
+      );
+    }
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 400) {
+      return recordClientError({
+        env: c.env,
+        principal,
+        requestId,
+        startedAt,
+        gas,
+        kind: 'embedding',
+        dialect: 'openai-embeddings',
+        model,
+        providerId,
+        providerUser,
+        error,
+      });
+    }
+    throw error;
+  }
+});
