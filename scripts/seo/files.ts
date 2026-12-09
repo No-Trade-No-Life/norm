@@ -185,6 +185,7 @@ export function renderLlmsFullTxt(snap: SeoSnapshot): string {
       p.stream_only ? 'stream-only' : 'stream+sync',
       p.image ? 'images' : null,
       p.audio.length ? `audio:${p.audio.join('/')}` : null,
+      p.embedding ? 'embeddings' : null,
       p.search ? 'web-search' : null,
     ]
       .filter(Boolean)
@@ -262,6 +263,7 @@ export function renderLlmsFullTxt(snap: SeoSnapshot): string {
     '- `POST /v1/responses` (`openai-responses` dialect)',
     '- `POST /v1/messages` (`anthropic-messages` dialect — works directly with `ANTHROPIC_BASE_URL=https://norm.ntnl.io` and Claude Code)',
     '- `POST /v1/models/{model}:generateContent` & `:streamGenerateContent` (`google-gemini` dialect)',
+    '- `POST /v1/embeddings` (OpenAI-compatible & Gemini vector embeddings)',
     '- `POST /v1/images/generations` (per-image quality pricing)',
     '- `POST /v1/audio/transcriptions` (per-second duration pricing)',
     '- `POST /v1/audio/speech` (per-character or token pricing)',

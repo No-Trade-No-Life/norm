@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ALL,
   EMPTY_CATALOG_FILTERS,
+  KIND_NONE,
   MODALITY_NONE,
   catalogFacets,
   catalogProviders,
@@ -51,10 +52,11 @@ const providers = new Map([
 ]);
 
 const models: CatalogModel[] = [
-  { ...model('gpt-4o-mini', ['p-openai'], ['text'], ['text']), vendor: 'openai' },
-  { ...model('gpt-4o', ['p-openai', 'p-pool'], ['text', 'image'], ['text']), vendor: 'openai' },
-  { ...model('claude-3-5-sonnet', ['p-pool'], ['text'], ['text']), vendor: 'anthropic' },
-  { ...model('mystery', ['p-openai']), vendor: 'unknown' },
+  { ...model('gpt-4o-mini', ['p-openai'], ['text'], ['text']), vendor: 'openai', kind: 'chat' },
+  { ...model('gpt-4o', ['p-openai', 'p-pool'], ['text', 'image'], ['text']), vendor: 'openai', kind: 'chat' },
+  { ...model('claude-3-5-sonnet', ['p-pool'], ['text'], ['text']), vendor: 'anthropic', kind: 'chat' },
+  { ...model('text-embedding-3-small', ['p-openai'], ['text'], []), vendor: 'openai', kind: 'embedding' },
+  { ...model('mystery', ['p-openai']), vendor: 'unknown', kind: null },
 ];
 
 const filter = (overrides: Partial<typeof EMPTY_CATALOG_FILTERS>) =>
@@ -91,12 +93,14 @@ describe('filterCatalog', () => {
       'gpt-4o',
       'claude-3-5-sonnet',
     ]);
-    expect(filter({ vendor: 'openai' }).map((row) => row.id)).toEqual(['gpt-4o-mini', 'gpt-4o']);
+    expect(filter({ vendor: 'openai' }).map((row) => row.id)).toEqual(['gpt-4o-mini', 'gpt-4o', 'text-embedding-3-small']);
+    expect(filter({ kind: 'embedding' }).map((row) => row.id)).toEqual(['text-embedding-3-small']);
+    expect(filter({ kind: KIND_NONE }).map((row) => row.id)).toEqual(['mystery']);
   });
 
   // 整套比：`text+image` 的行不会因为「也能读文本」混进 `text` 那一档。
   it('模态按整套比，未声明自成一档', () => {
-    expect(filter({ input: 'text' }).map((row) => row.id)).toEqual(['gpt-4o-mini', 'claude-3-5-sonnet']);
+    expect(filter({ input: 'text' }).map((row) => row.id)).toEqual(['gpt-4o-mini', 'claude-3-5-sonnet', 'text-embedding-3-small']);
     expect(filter({ input: 'text+image' }).map((row) => row.id)).toEqual(['gpt-4o']);
     expect(filter({ input: MODALITY_NONE }).map((row) => row.id)).toEqual(['mystery']);
     expect(filter({ output: 'text' }).map((row) => row.id)).toEqual([
@@ -104,7 +108,7 @@ describe('filterCatalog', () => {
       'gpt-4o',
       'claude-3-5-sonnet',
     ]);
-    expect(filter({ output: MODALITY_NONE }).map((row) => row.id)).toEqual(['mystery']);
+    expect(filter({ output: MODALITY_NONE }).map((row) => row.id)).toEqual(['text-embedding-3-small', 'mystery']);
   });
 
   it('多轴同时生效', () => {
@@ -120,7 +124,13 @@ describe('groupCatalog', () => {
     expect(groups.find((group) => group.key === 'openai')?.models.map((row) => row.id)).toEqual([
       'gpt-4o-mini',
       'gpt-4o',
+      'text-embedding-3-small',
     ]);
+  });
+
+  it('按模型类型分组：chat 在前、embedding 独立、未分类最末', () => {
+    const groups = groupCatalog(models, 'kind');
+    expect(groups.map((group) => group.key)).toEqual(['chat', 'embedding', KIND_NONE]);
   });
 
   it('按输入模态分组：窄的在前，未声明最末', () => {
@@ -137,6 +147,7 @@ describe('groupCatalog', () => {
 describe('catalogFacets', () => {
   it('只列数据里出现过的取值，并排好序', () => {
     expect(catalogFacets(models)).toEqual({
+      kinds: ['chat', 'embedding', KIND_NONE],
       vendors: ['anthropic', 'openai', 'unknown'],
       inputs: ['text', 'text+image', MODALITY_NONE],
       outputs: ['text', MODALITY_NONE],

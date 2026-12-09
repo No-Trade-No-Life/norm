@@ -1,9 +1,10 @@
 {
   "version": 5,
-  "updated_at": "2026-12-05",
+  "updated_at": "2026-12-09",
   "models": [
     {
       "match": "chat-latest",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -17,6 +18,7 @@
     },
     {
       "match": "claude",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -31,6 +33,7 @@
     },
     {
       "match": "claude-3-5-haiku",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -49,6 +52,7 @@
     },
     {
       "match": "claude-3-5-sonnet",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -67,6 +71,7 @@
     },
     {
       "match": "claude-fable-5",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -85,6 +90,7 @@
     },
     {
       "match": "claude-fable-5.1",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -103,6 +109,7 @@
     },
     {
       "match": "claude-haiku-4",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -121,6 +128,7 @@
     },
     {
       "match": "claude-haiku-5.5",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -140,6 +148,7 @@
     },
     {
       "match": "claude-opus-4",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -159,6 +168,7 @@
     },
     {
       "match": "claude-opus-4-5",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -178,6 +188,7 @@
     },
     {
       "match": "claude-opus-4-6",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -197,6 +208,7 @@
     },
     {
       "match": "claude-opus-4-7",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -216,6 +228,7 @@
     },
     {
       "match": "claude-opus-4-8",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -235,6 +248,7 @@
     },
     {
       "match": "claude-opus-5",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -253,6 +267,7 @@
     },
     {
       "match": "claude-opus-5.5",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -271,6 +286,7 @@
     },
     {
       "match": "claude-sonnet-4",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -289,6 +305,7 @@
     },
     {
       "match": "claude-sonnet-5",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -308,6 +325,7 @@
     },
     {
       "match": "claude-sonnet-5.5",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -326,6 +344,7 @@
     },
     {
       "match": "clef",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text"
@@ -338,6 +357,7 @@
     },
     {
       "match": "clef-omni",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -353,6 +373,7 @@
     },
     {
       "match": "codex",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text"
@@ -366,6 +387,7 @@
     },
     {
       "match": "deepseek-flash",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text"
@@ -379,6 +401,7 @@
     },
     {
       "match": "deepseek-v3.2",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text"
@@ -392,6 +415,7 @@
     },
     {
       "match": "deepseek-v4-flash",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text"
@@ -404,6 +428,7 @@
     },
     {
       "match": "deepseek-v4-pro",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text"
@@ -422,6 +447,7 @@
     },
     {
       "match": "deepseek-v4.1-flash",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -441,6 +467,7 @@
     },
     {
       "match": "doubao-seed",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -454,6 +481,7 @@
     },
     {
       "match": "doubao-seed-asr",
+      "kind": "audio",
       "billing": "duration",
       "input": [
         "audio"
@@ -466,6 +494,7 @@
     },
     {
       "match": "doubao-seed-character",
+      "kind": "image",
       "billing": "other",
       "input": [
         "text",
@@ -479,6 +508,7 @@
     },
     {
       "match": "doubao-seedance",
+      "kind": "video",
       "billing": "duration",
       "input": [
         "text",
@@ -492,6 +522,7 @@
     },
     {
       "match": "ernie-5",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text"
@@ -504,6 +535,7 @@
     },
     {
       "match": "flux-3-video",
+      "kind": "video",
       "billing": "duration",
       "input": [
         "text",
@@ -517,6 +549,7 @@
     },
     {
       "match": "gemini",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -533,6 +566,7 @@
     },
     {
       "match": "gemini-2.5-flash",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -554,6 +588,7 @@
     },
     {
       "match": "gemini-2.5-flash-lite",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -575,6 +610,7 @@
     },
     {
       "match": "gemini-2.5-pro",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -595,6 +631,7 @@
     },
     {
       "match": "gemini-3.1-pro",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -616,6 +653,7 @@
     },
     {
       "match": "gemini-3.6-flash",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -637,6 +675,7 @@
     },
     {
       "match": "gemini-3.7-flash",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -653,6 +692,7 @@
     },
     {
       "match": "gemini-3.8-flash",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -674,6 +714,7 @@
     },
     {
       "match": "gemini-4-argon",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -695,6 +736,7 @@
     },
     {
       "match": "gemini-4-carbon",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -716,6 +758,7 @@
     },
     {
       "match": "gemini-4-hydrogen",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -736,6 +779,7 @@
     },
     {
       "match": "gemini-4-neon",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -756,18 +800,55 @@
     },
     {
       "match": "gemini-embedding",
+      "kind": "embedding",
       "billing": "token",
       "input": [
         "text"
       ],
-      "output": [
-        "embedding"
-      ],
+      "output": [],
       "source": "https://ai.google.dev/gemini-api/docs/pricing",
       "checked_at": "2026-11-30"
     },
     {
+      "match": "gemini-embedding-001",
+      "kind": "embedding",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [],
+      "price": {
+        "input": "0.15",
+        "cached": "0.15",
+        "output": "0.00"
+      },
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "checked_at": "2026-12-09"
+    },
+    {
+      "match": "gemini-embedding-2",
+      "kind": "embedding",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "audio",
+        "video",
+        "file"
+      ],
+      "output": [],
+      "price": {
+        "input": "0.20",
+        "cached": "0.20",
+        "output": "0.00"
+      },
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "checked_at": "2026-12-09",
+      "note": "官方文本输入标准价 $0.20 / 1M token，输出为向量不计费。"
+    },
+    {
       "match": "gemma-4",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -782,6 +863,7 @@
     },
     {
       "match": "glm-4.5",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text"
@@ -794,6 +876,7 @@
     },
     {
       "match": "glm-4.6",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text"
@@ -806,6 +889,7 @@
     },
     {
       "match": "glm-4.6v",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -819,6 +903,7 @@
     },
     {
       "match": "glm-4.6v-flash-free",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -833,6 +918,7 @@
     },
     {
       "match": "glm-4.7",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text"
@@ -845,6 +931,7 @@
     },
     {
       "match": "glm-4.7-flash-free",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text"
@@ -858,6 +945,7 @@
     },
     {
       "match": "glm-5",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text"
@@ -870,6 +958,7 @@
     },
     {
       "match": "glm-5.1",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text"
@@ -882,6 +971,7 @@
     },
     {
       "match": "glm-5.2",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text"
@@ -900,6 +990,7 @@
     },
     {
       "match": "glm-5.3",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text"
@@ -917,6 +1008,7 @@
     },
     {
       "match": "glm-5.3-flash",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text"
@@ -935,6 +1027,7 @@
     },
     {
       "match": "glm-5.3-flashx",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text"
@@ -953,6 +1046,7 @@
     },
     {
       "match": "glm-5.3-prime",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text"
@@ -965,6 +1059,7 @@
     },
     {
       "match": "glm-5v",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -978,6 +1073,7 @@
     },
     {
       "match": "gpt-4.1",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -996,6 +1092,7 @@
     },
     {
       "match": "gpt-4.1-mini",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1014,6 +1111,7 @@
     },
     {
       "match": "gpt-4.1-nano",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1032,6 +1130,7 @@
     },
     {
       "match": "gpt-4o",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1050,6 +1149,7 @@
     },
     {
       "match": "gpt-4o-mini",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1068,6 +1168,7 @@
     },
     {
       "match": "gpt-5",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1086,6 +1187,7 @@
     },
     {
       "match": "gpt-5-mini",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1104,6 +1206,7 @@
     },
     {
       "match": "gpt-5-nano",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1122,6 +1225,7 @@
     },
     {
       "match": "gpt-5-pro",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1141,6 +1245,7 @@
     },
     {
       "match": "gpt-5.4",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1159,6 +1264,7 @@
     },
     {
       "match": "gpt-5.4-mini",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1177,6 +1283,7 @@
     },
     {
       "match": "gpt-5.4-nano",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1195,6 +1302,7 @@
     },
     {
       "match": "gpt-5.4-pro",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1214,6 +1322,7 @@
     },
     {
       "match": "gpt-5.5",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1232,6 +1341,7 @@
     },
     {
       "match": "gpt-6",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1245,6 +1355,7 @@
     },
     {
       "match": "gpt-6-astra",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1264,6 +1375,7 @@
     },
     {
       "match": "gpt-6-luna",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1272,17 +1384,18 @@
       "output": [
         "text"
       ],
-      "source": "https://developers.openai.com/api/docs/pricing",
-      "checked_at": "2026-12-05",
       "price": {
         "input": "0.10",
         "cached": "0.01",
         "output": "0.50"
       },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-05",
       "note": "标准档 $0.10 / $0.50 / 缓存 $0.01；长上下文档 $0.20 / $0.75 / 缓存 $0.02，Flex 半价。"
     },
     {
       "match": "gpt-6-sol",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1291,17 +1404,18 @@
       "output": [
         "text"
       ],
-      "source": "https://developers.openai.com/api/docs/pricing",
-      "checked_at": "2026-12-05",
       "price": {
         "input": "2.00",
         "cached": "0.20",
         "output": "10.00"
       },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-05",
       "note": "标准档 $2.00 / $10.00 / 缓存 $0.20；长上下文档 $4.00 / $15.00 / 缓存 $0.40。"
     },
     {
       "match": "gpt-6.1",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1316,6 +1430,7 @@
     },
     {
       "match": "gpt-6.1-sol",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1335,6 +1450,7 @@
     },
     {
       "match": "gpt-6.1-terra",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1354,6 +1470,7 @@
     },
     {
       "match": "gpt-6.2",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1368,6 +1485,7 @@
     },
     {
       "match": "gpt-6.2-astra",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1387,6 +1505,7 @@
     },
     {
       "match": "gpt-6.2-sol",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1406,6 +1525,7 @@
     },
     {
       "match": "gpt-image",
+      "kind": "image",
       "billing": "other",
       "input": [
         "text",
@@ -1419,6 +1539,7 @@
     },
     {
       "match": "gpt-transcribe",
+      "kind": "audio",
       "billing": "duration",
       "input": [
         "audio"
@@ -1431,6 +1552,7 @@
     },
     {
       "match": "grok-4.2",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1444,6 +1566,7 @@
     },
     {
       "match": "grok-4.3",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1463,6 +1586,7 @@
     },
     {
       "match": "grok-4.5",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1476,6 +1600,7 @@
     },
     {
       "match": "grok-4.6",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1495,6 +1620,7 @@
     },
     {
       "match": "grok-4.7",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1514,6 +1640,7 @@
     },
     {
       "match": "grok-imagine",
+      "kind": "image",
       "billing": "other",
       "input": [
         "text",
@@ -1527,6 +1654,7 @@
     },
     {
       "match": "grok-voice-stt",
+      "kind": "audio",
       "billing": "duration",
       "input": [
         "audio"
@@ -1539,6 +1667,7 @@
     },
     {
       "match": "grok-voice-tts",
+      "kind": "audio",
       "billing": "other",
       "input": [
         "text"
@@ -1551,6 +1680,7 @@
     },
     {
       "match": "hy3",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text"
@@ -1563,6 +1693,7 @@
     },
     {
       "match": "hy4",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1576,6 +1707,7 @@
     },
     {
       "match": "kimi-k2",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text"
@@ -1588,6 +1720,7 @@
     },
     {
       "match": "kimi-k3",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text"
@@ -1600,6 +1733,7 @@
     },
     {
       "match": "kling",
+      "kind": "video",
       "billing": "duration",
       "input": [
         "text",
@@ -1613,6 +1747,7 @@
     },
     {
       "match": "ling",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text"
@@ -1625,6 +1760,7 @@
     },
     {
       "match": "ling-3.0-flash-vl",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1638,6 +1774,7 @@
     },
     {
       "match": "llada",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text"
@@ -1650,6 +1787,7 @@
     },
     {
       "match": "llada-image",
+      "kind": "image",
       "billing": "other",
       "input": [
         "text"
@@ -1662,6 +1800,7 @@
     },
     {
       "match": "llama-4",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1675,6 +1814,7 @@
     },
     {
       "match": "longcat",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text"
@@ -1687,6 +1827,7 @@
     },
     {
       "match": "mimo",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text"
@@ -1699,6 +1840,7 @@
     },
     {
       "match": "mimo-v2.5-asr",
+      "kind": "audio",
       "billing": "duration",
       "input": [
         "audio"
@@ -1711,6 +1853,7 @@
     },
     {
       "match": "minimax-h3",
+      "kind": "audio",
       "billing": "other",
       "input": [
         "text"
@@ -1723,6 +1866,7 @@
     },
     {
       "match": "minimax-h3-image",
+      "kind": "image",
       "billing": "other",
       "input": [
         "text",
@@ -1736,6 +1880,7 @@
     },
     {
       "match": "minimax-m2",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text"
@@ -1754,6 +1899,7 @@
     },
     {
       "match": "minimax-m3",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1773,6 +1919,7 @@
     },
     {
       "match": "mistral-large",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text"
@@ -1785,6 +1932,7 @@
     },
     {
       "match": "muse",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text"
@@ -1797,6 +1945,7 @@
     },
     {
       "match": "muse-image",
+      "kind": "image",
       "billing": "other",
       "input": [
         "text"
@@ -1809,6 +1958,7 @@
     },
     {
       "match": "pixverse",
+      "kind": "video",
       "billing": "duration",
       "input": [
         "text",
@@ -1822,6 +1972,7 @@
     },
     {
       "match": "qwen-audio",
+      "kind": "audio",
       "billing": "other",
       "input": [
         "text"
@@ -1834,6 +1985,7 @@
     },
     {
       "match": "qwen-audio-3.0-asr-flash",
+      "kind": "audio",
       "billing": "duration",
       "input": [
         "audio"
@@ -1851,6 +2003,7 @@
     },
     {
       "match": "qwen3-asr",
+      "kind": "audio",
       "billing": "duration",
       "input": [
         "audio"
@@ -1863,18 +2016,18 @@
     },
     {
       "match": "qwen3-embedding",
+      "kind": "embedding",
       "billing": "token",
       "input": [
         "text"
       ],
-      "output": [
-        "embedding"
-      ],
+      "output": [],
       "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
       "checked_at": "2026-11-30"
     },
     {
       "match": "qwen3-rerank",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text"
@@ -1887,6 +2040,7 @@
     },
     {
       "match": "qwen3-vl",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1900,6 +2054,7 @@
     },
     {
       "match": "qwen3.5-flash",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1913,6 +2068,7 @@
     },
     {
       "match": "qwen3.5-plus",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1926,6 +2082,7 @@
     },
     {
       "match": "qwen3.6-flash",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1939,6 +2096,7 @@
     },
     {
       "match": "qwen3.6-plus",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1952,6 +2110,7 @@
     },
     {
       "match": "qwen3.7-flash",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1965,6 +2124,7 @@
     },
     {
       "match": "qwen3.7-max",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1984,6 +2144,7 @@
     },
     {
       "match": "qwen3.7-plus",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -1997,6 +2158,7 @@
     },
     {
       "match": "qwen3.8",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -2010,6 +2172,7 @@
     },
     {
       "match": "qwen3.8-flash",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -2029,6 +2192,7 @@
     },
     {
       "match": "qwen3.8-max",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -2048,6 +2212,7 @@
     },
     {
       "match": "qwen3.8-omni-flash",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -2064,6 +2229,7 @@
     },
     {
       "match": "qwen4-max",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -2077,6 +2243,7 @@
     },
     {
       "match": "step-3.5",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -2090,6 +2257,7 @@
     },
     {
       "match": "step-3.7",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -2103,6 +2271,7 @@
     },
     {
       "match": "step-5",
+      "kind": "chat",
       "billing": "token",
       "input": [
         "text",
@@ -2116,13 +2285,12 @@
     },
     {
       "match": "text-embedding-3-large",
+      "kind": "embedding",
       "billing": "token",
       "input": [
         "text"
       ],
-      "output": [
-        "embedding"
-      ],
+      "output": [],
       "price": {
         "input": "0.13",
         "cached": "0.13",
@@ -2133,13 +2301,12 @@
     },
     {
       "match": "text-embedding-3-small",
+      "kind": "embedding",
       "billing": "token",
       "input": [
         "text"
       ],
-      "output": [
-        "embedding"
-      ],
+      "output": [],
       "price": {
         "input": "0.02",
         "cached": "0.02",
@@ -2149,7 +2316,25 @@
       "checked_at": "2026-11-30"
     },
     {
+      "match": "text-embedding-v4",
+      "kind": "embedding",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [],
+      "price": {
+        "input": "0.07",
+        "cached": "0.07",
+        "output": "0.00"
+      },
+      "source": "https://www.alibabacloud.com/help/en/model-studio/embedding-interfaces-compatible-with-openai",
+      "checked_at": "2026-12-09",
+      "note": "阿里云百炼国际区（新加坡/香港）官方价 $0.07 / 1M 输入 token，输出为向量不计费。"
+    },
+    {
       "match": "wan3.0-video",
+      "kind": "video",
       "billing": "duration",
       "input": [
         "text",

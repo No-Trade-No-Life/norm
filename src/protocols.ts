@@ -32,6 +32,7 @@ import { audioCodecFor, type AudioDialect, type AudioKind } from './audio';
 import type { SearchDialect } from './search';
 import type { BalanceDialect } from './balance';
 import type { ImageDialect } from './images';
+import type { EmbeddingDialect } from './embeddings';
 import { DEEPSEEK_HOLIDAYS, DEEPSEEK_PEAK_WEEKDAYS, DEEPSEEK_PEAK_WINDOWS_UTC, DEEPSEEK_TARIFFS } from './deepseek';
 import { OAUTH_CLIENT_VERSION, openaiHeaders } from './oauth';
 import { copilotHeaders } from './copilot';
@@ -151,6 +152,8 @@ export type ProtocolSchema = {
    * 这条协议支不支持查询上游余额 / 额度（`GET /api/v1/providers/:id/balance`）。
    * 前端据此决定是否展示「余额 / 额度」入口，不在界面层写死协议名判断。
    */
+  /** 这条协议支不支持向量嵌入（`POST /v1/embeddings`）。 */
+  embedding: boolean;
   balance: boolean;
 };
 
@@ -171,6 +174,8 @@ export type ProtocolProfile = {
   headers?: (apiKey: string) => Record<string, string>;
   /** 覆写模型清单路径（缺省沿用方言默认清单路径）。 */
   modelsPath?: () => string;
+  /** 覆写向量嵌入路径（缺省 `/embeddings`）。 */
+  embeddingsPath?: () => string;
   /**
    * 这条协议要求上游「本次会话」的头名（如 OpenCode Go 的 `x-opencode-session`）。
    * 只声明要哪个头，值由 `sessions.ts` 从请求派生——协议不碰派生规则。
@@ -220,6 +225,8 @@ export type ProtocolProfile = {
    * `/v1/images/generations` 不会选它。与 `audio` 同一条纪律：方言名而不是编解码函数。
    */
   image?: ImageDialect;
+  /** 这条协议的向量嵌入方言（见 `src/embeddings.ts`）。不写 = 不支持 `/v1/embeddings`。 */
+  embedding?: EmbeddingDialect;
   /**
    * 这条协议的上游余额 / 额度查询方言（见 `src/balance.ts`）。
    * 不写 = 这条上游没有凭据可查的余额或额度端点。
@@ -271,6 +278,7 @@ export type ResolvedProtocol = {
   streamPath: (model: string) => string;
   headers: (apiKey: string) => Record<string, string>;
   modelsPath: () => string;
+  embeddingsPath: () => string;
   session_header?: string;
   pricing?: ProtocolPricing;
   oauth?: true;
@@ -284,16 +292,17 @@ export type ResolvedProtocol = {
   safety_identifier?: true;
   audio?: AudioDialect;
   image?: ImageDialect;
+  embedding?: EmbeddingDialect;
   search?: SearchDialect;
   balance?: BalanceDialect;
 };
 
 const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
   // 四条通用方言协议：全部传输规则沿用方言默认，基址由用户填写。
-  'openai-chat': { dialect: 'openai-chat' },
-  'openai-responses': { dialect: 'openai-responses' },
+  'openai-chat': { dialect: 'openai-chat', embedding: 'openai-embeddings' },
+  'openai-responses': { dialect: 'openai-responses', embedding: 'openai-embeddings' },
   'anthropic-messages': { dialect: 'anthropic-messages' },
-  'google-gemini': { dialect: 'google-gemini' },
+  'google-gemini': { dialect: 'google-gemini', embedding: 'google-gemini' },
 
   /**
    * deepseek：复用 `openai-responses` 方言，只叠加官方基址与分时两档价目。
@@ -329,6 +338,8 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
     base_url: 'https://opencode.ai/inference/go',
     path: () => '/openai/v1/chat/completions',
     modelsPath: () => '/openai/v1/models',
+    embeddingsPath: () => '/openai/v1/embeddings',
+    embedding: 'openai-embeddings',
     session_header: SESSION_HEADER,
     safety_identifier: true,
     balance: 'opencode-go',
@@ -419,6 +430,8 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
     base_url: 'https://dashscope.aliyuncs.com',
     path: () => '/compatible-mode/v1/chat/completions',
     modelsPath: () => '/compatible-mode/v1/models',
+    embeddingsPath: () => '/compatible-mode/v1/embeddings',
+    embedding: 'openai-embeddings',
     audio: 'qwen-native',
   },
 
@@ -439,6 +452,7 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
   naive: {
     dialect: 'openai-chat',
     base_url: 'https://api.naive.ai/v1',
+    embedding: 'openai-embeddings',
     drop_service_tier: true,
   },
 
@@ -481,6 +495,7 @@ function resolveProtocol(protocol: Protocol): ResolvedProtocol {
     streamPath: profile.streamPath ?? profile.path ?? codec.streamPath,
     headers: profile.headers ?? codec.defaultHeaders,
     modelsPath: profile.modelsPath ?? codec.defaultModelsPath,
+    embeddingsPath: profile.embeddingsPath ?? (() => '/embeddings'),
     ...(profile.session_header === undefined ? {} : { session_header: profile.session_header }),
     ...(profile.pricing === undefined ? {} : { pricing: profile.pricing }),
     ...(profile.oauth === undefined ? {} : { oauth: profile.oauth }),
@@ -494,6 +509,7 @@ function resolveProtocol(protocol: Protocol): ResolvedProtocol {
     ...(profile.safety_identifier === undefined ? {} : { safety_identifier: profile.safety_identifier }),
     ...(profile.audio === undefined ? {} : { audio: profile.audio }),
     ...(profile.image === undefined ? {} : { image: profile.image }),
+    ...(profile.embedding === undefined ? {} : { embedding: profile.embedding }),
     ...(profile.search === undefined ? {} : { search: profile.search }),
     ...(profile.balance === undefined ? {} : { balance: profile.balance }),
   };
@@ -534,6 +550,7 @@ export function schemaOf(protocol: Protocol): ProtocolSchema {
     // 音频能力是方言的事实：`openai-oauth` 只接转写，这里不另写一份「哪条协议能合成」。
     audio: profile.audio === undefined ? [] : audioCodecFor(profile.audio).kinds,
     image: profile.image !== undefined,
+    embedding: profile.embedding !== undefined,
     search: profile.search !== undefined,
     balance: profile.balance !== undefined,
   };

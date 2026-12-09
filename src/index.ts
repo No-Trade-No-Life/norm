@@ -15,6 +15,7 @@ import { consumerRoutes as consumerSelfRoutes } from './routes/consumer';
 import { modelCatalogRoutes } from './routes/model-catalog';
 import { modelRoutes } from './routes/models';
 import { audioRoutes } from './routes/audio';
+import { embeddingRoutes } from './routes/embeddings';
 import { imageRoutes } from './routes/images';
 import { searchRoutes } from './routes/search';
 import { relayRoutes } from './routes/relay';
@@ -149,6 +150,7 @@ function relayOnly() {
   // 音频两个入口、图像一个入口、搜索一个入口与聊天入口同属转发面：
   // 同一把 Token、同一份余额、同一本账。
   relay.route('/', audioRoutes);
+  relay.route('/', embeddingRoutes);
   relay.route('/', imageRoutes);
   relay.route('/', searchRoutes);
   relay.route('/', relayRoutes);

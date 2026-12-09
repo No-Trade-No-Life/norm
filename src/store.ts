@@ -970,6 +970,8 @@ export type ResolveRequest = {
    * 与音频同一个理由——跑不了这次调用的上游连一次 400 的机会都不该有。
    */
   image?: ImageAsk;
+  /** 向量嵌入调用：只选声明了 `embedding` 方言的上游。 */
+  embedding?: true;
   /**
    * 这把消费者钥匙允不允许走主账户名下的自有上游（默认允许）。
    *
@@ -1058,6 +1060,9 @@ async function pinnedProvider(
   if (image !== undefined) {
     const dialect = protocolFor(provider.protocol).image;
     if (dialect === undefined || !imageCodecFor(dialect).serves(image)) return null;
+  }
+  if (request.embedding && protocolFor(provider.protocol).embedding === undefined) {
+    return null;
   }
   // 公共池硬白名单 + 自有优先：钉住的是他人上游时，主机名必须仍在当前用户的信任白名单内，
   // 且自己名下没有启用中的自有上游，才直接沿用亲和快路径。
@@ -1227,6 +1232,14 @@ export async function resolveProvider(
       return dialect !== undefined && imageCodecFor(dialect).serves(image);
     });
     if (pool.length === 0) fail(404, 'image_not_served', `没有上游能接这次图像调用：${image.model}`);
+  }
+
+  // 向量嵌入调用同理：只选协议声明了 `embedding` 能力的上游，避免把请求打到不支持 `/embeddings` 的上游。
+  if (request.embedding) {
+    pool = pool.filter((row) => protocolFor(row.protocol).embedding !== undefined);
+    if (pool.length === 0) {
+      fail(404, 'embedding_not_served', `没有上游能接这次向量嵌入调用${model ? `：${model}` : ''}`);
+    }
   }
 
   // 模型是硬约束，自有优先是偏好：先把「跑不了这个型号」的整批去掉，再在能跑的里面

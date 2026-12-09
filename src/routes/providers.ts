@@ -320,6 +320,7 @@ function providerModelView(row: ProviderModelRow, protocol: Protocol) {
         ? null
         : {
             match: official.match,
+            kind: official.kind,
             billing: official.billing,
             input: official.input,
             output: official.output,

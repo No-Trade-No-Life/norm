@@ -32,12 +32,36 @@ const MODALITY_KEYS: Record<string, CopyKey> = {
   audio: 'mod.audio',
   video: 'mod.video',
   file: 'mod.file',
-  embedding: 'mod.embedding',
 };
 
 export function modalityLabel(modality: string, lang: Lang): string {
   return labelOf(MODALITY_KEYS, modality, lang);
 }
+
+/** 一等模型类型的短标签。未分类或空串落到 `kind.unknown`。 */
+const MODEL_KIND_KEYS: Record<string, CopyKey> = {
+  chat: 'kind.chat',
+  embedding: 'kind.embedding',
+  image: 'kind.image',
+  audio: 'kind.audio',
+  video: 'kind.video',
+  search: 'kind.search',
+};
+
+export function modelKindLabel(kind: string | null | undefined, lang: Lang): string {
+  if (!kind) return translate(lang, 'kind.unknown');
+  return labelOf(MODEL_KIND_KEYS, kind, lang);
+}
+
+/** 每种模型类型对应的转发 API 端点与控制台工具页路径。 */
+export const MODEL_KIND_ROUTES: Record<string, { endpoint: string; toolPath: string | null }> = {
+  chat: { endpoint: 'POST /v1/chat/completions · /v1/responses · /v1/messages', toolPath: '/chat' },
+  embedding: { endpoint: 'POST /v1/embeddings', toolPath: '/embeddings' },
+  image: { endpoint: 'POST /v1/images/generations', toolPath: '/images' },
+  audio: { endpoint: 'POST /v1/audio/transcriptions · /v1/audio/speech', toolPath: '/transcriptions' },
+  video: { endpoint: '—', toolPath: null },
+  search: { endpoint: 'POST /v1/web-search', toolPath: '/web-search' },
+};
 
 /** 计费方式的短标签：按 token / 按时长 / 其他。认不得的原样显示。 */
 const BILLING_KEYS: Record<string, CopyKey> = {

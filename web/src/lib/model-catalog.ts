@@ -95,6 +95,12 @@ export const ALL = 'all';
  */
 export const MODALITY_NONE = '';
 
+/** 未分类模型类型的键：资料未收录且无明确类型信号。 */
+export const KIND_NONE = '';
+
+/** 模型类型的固定展示次序：常用能力靠前，未分类排最末。 */
+export const MODEL_KIND_ORDER = ['chat', 'embedding', 'image', 'audio', 'video', 'search'] as const;
+
 /** 模态的展示次序：钉死，免得同一组集合因为上游答话先后而排成两种字形。 */
 export const MODALITY_ORDER = ['text', 'image', 'audio', 'video', 'file'];
 
@@ -111,6 +117,11 @@ export function modalityKey(tokens: readonly string[] | null | undefined): strin
 }
 
 /** 输入 / 输出两侧的键：未声明时是 `MODALITY_NONE`。 */
+/** 模型的一等类型键；未分类时为 `KIND_NONE`。 */
+export function kindKey(model: CatalogModel): string {
+  return model.kind ?? KIND_NONE;
+}
+
 export function inputKey(model: CatalogModel): string {
   return modalityKey(model.modalities?.input);
 }
@@ -122,6 +133,8 @@ export function outputKey(model: CatalogModel): string {
 export type CatalogFilters = {
   /** 模型名或上游标签的片段，大小写不敏感。 */
   search: string;
+  /** 一等模型类型（`chat` / `embedding` / … / `KIND_NONE`）；`ALL` = 任意。 */
+  kind: string;
   /** 上游提供商 id；`ALL` = 任意。 */
   provider: string;
   /** 协议；`ALL` = 任意。 */
@@ -136,6 +149,7 @@ export type CatalogFilters = {
 
 export const EMPTY_CATALOG_FILTERS: CatalogFilters = {
   search: '',
+  kind: ALL,
   provider: ALL,
   protocol: ALL,
   vendor: ALL,
@@ -147,6 +161,7 @@ export const EMPTY_CATALOG_FILTERS: CatalogFilters = {
 export function filtered(filters: CatalogFilters): boolean {
   return (
     filters.search.trim() !== '' ||
+    filters.kind !== ALL ||
     filters.provider !== ALL ||
     filters.protocol !== ALL ||
     filters.vendor !== ALL ||
@@ -174,6 +189,7 @@ export function filterCatalog(
     model.providers.map((id) => byId.get(id)).filter((provider): provider is ProviderView => provider !== undefined);
   return models.filter((model) => {
     const serving = servingOf(model);
+    if (filters.kind !== ALL && kindKey(model) !== filters.kind) return false;
     if (filters.provider !== ALL && !model.providers.includes(filters.provider)) return false;
     if (filters.protocol !== ALL && !serving.some((provider) => provider.protocol === filters.protocol)) return false;
     if (filters.vendor !== ALL && model.vendor !== filters.vendor) return false;
@@ -192,7 +208,7 @@ export function filterCatalog(
 }
 
 /** 按哪一根轴分组。一根轴的值必须是这条模型自己的属性——否则同一行会出现在两组里。 */
-export type CatalogGroupBy = 'vendor' | 'input' | 'output';
+export type CatalogGroupBy = 'kind' | 'vendor' | 'input' | 'output';
 
 export type CatalogGroup = { key: string; models: CatalogModel[] };
 
@@ -201,7 +217,13 @@ export function groupCatalog(models: readonly CatalogModel[], groupBy: CatalogGr
   const buckets = new Map<string, CatalogModel[]>();
   for (const model of models) {
     const key =
-      groupBy === 'vendor' ? model.vendor : groupBy === 'input' ? inputKey(model) : outputKey(model);
+      groupBy === 'kind'
+        ? kindKey(model)
+        : groupBy === 'vendor'
+          ? model.vendor
+          : groupBy === 'input'
+            ? inputKey(model)
+            : outputKey(model);
     const bucket = buckets.get(key);
     if (bucket) bucket.push(model);
     else buckets.set(key, [model]);
@@ -212,7 +234,16 @@ export function groupCatalog(models: readonly CatalogModel[], groupBy: CatalogGr
 }
 
 /** 厂商按字母（未知最末）；模态集合由窄到宽，未声明最末。 */
+export function compareKindKeys(left: string, right: string) {
+  if (left === KIND_NONE || right === KIND_NONE) {
+    return left === right ? 0 : left === KIND_NONE ? 1 : -1;
+  }
+  const diff = rank(MODEL_KIND_ORDER, left) - rank(MODEL_KIND_ORDER, right);
+  return diff !== 0 ? diff : left.localeCompare(right);
+}
+
 function compareGroupKeys(left: string, right: string, groupBy: CatalogGroupBy) {
+  if (groupBy === 'kind') return compareKindKeys(left, right);
   if (groupBy === 'vendor') {
     if (left === VENDOR_UNKNOWN || right === VENDOR_UNKNOWN) {
       return left === right ? 0 : left === VENDOR_UNKNOWN ? 1 : -1;
@@ -245,15 +276,18 @@ function rank(order: readonly string[], value: string) {
  * 不给一排「点了是空表」的下拉。
  */
 export function catalogFacets(models: readonly CatalogModel[]) {
+  const kinds = new Set<string>();
   const vendors = new Set<string>();
   const inputs = new Set<string>();
   const outputs = new Set<string>();
   for (const model of models) {
+    kinds.add(kindKey(model));
     vendors.add(model.vendor);
     inputs.add(inputKey(model));
     outputs.add(outputKey(model));
   }
   return {
+    kinds: [...kinds].sort(compareKindKeys),
     vendors: [...vendors].sort((left, right) => compareGroupKeys(left, right, 'vendor')),
     inputs: [...inputs].sort(compareModalityKeys),
     outputs: [...outputs].sort(compareModalityKeys),

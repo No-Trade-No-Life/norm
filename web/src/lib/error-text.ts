@@ -29,6 +29,9 @@ const ERROR_CODE_COPY: Record<string, CopyKey> = {
   internal_error: 'err.internal_error',
   audio_not_served: 'err.audio_not_served',
   image_not_served: 'err.image_not_served',
+  embedding_not_served: 'err.embedding_not_served',
+  model_is_embedding: 'err.model_is_embedding',
+  model_not_embedding: 'err.model_not_embedding',
 };
 
 /**

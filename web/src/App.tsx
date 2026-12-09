@@ -18,6 +18,7 @@ import { ModelsPage } from './pages/models';
 import { ProviderModelsPage } from './pages/provider-models';
 import { ProvidersPage } from './pages/providers';
 import { ChatPage } from './pages/chat';
+import { EmbeddingsPage } from './pages/embeddings';
 import { ImagesPage } from './pages/images';
 import { LandingPage } from './pages/landing';
 import { SpeechPage } from './pages/speech';
@@ -46,6 +47,7 @@ const ROUTE_TITLES: Record<string, CopyKey> = {
   '/market': 'nav.market',
   '/chat': 'nav.chat',
   '/images': 'nav.images',
+  '/embeddings': 'nav.embeddings',
   '/web-search': 'nav.web_search',
   '/transcriptions': 'nav.transcriptions',
   '/speech': 'nav.speech',
@@ -159,6 +161,7 @@ const ROUTES: Array<{ path: string; element: ReactNode }> = [
   { path: '/market', element: <MarketPage /> },
   { path: '/chat', element: <ChatPage /> },
   { path: '/images', element: <ImagesPage /> },
+  { path: '/embeddings', element: <EmbeddingsPage /> },
   { path: '/web-search', element: <WebSearchPage /> },
   { path: '/transcriptions', element: <TranscriptionsPage /> },
   { path: '/speech', element: <SpeechPage /> },

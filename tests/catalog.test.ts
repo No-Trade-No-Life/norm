@@ -21,6 +21,7 @@ const base = () => ({
   models: [
     {
       match: 'demo-model',
+      kind: 'chat',
       billing: 'token',
       input: ['text'],
       output: ['text'],
@@ -199,5 +200,31 @@ describe('catalogFor / 账本同源', () => {
       cached: 200_000_000,
       output: 20_000_000_000,
     });
+  });
+
+  it('向量嵌入模型使用一等 kind = embedding、output 为空数组且允许 output 价格为 0', () => {
+    const emb = catalogFor('text-embedding-3-small');
+    expect(emb?.kind).toBe('embedding');
+    expect(emb?.input).toEqual(['text']);
+    expect(emb?.output).toEqual([]);
+    const geminiEmb = catalogFor('gemini-embedding-2');
+    expect(geminiEmb?.kind).toBe('embedding');
+    expect(geminiEmb?.output).toEqual([]);
+    expect(ratesFor('gemini-embedding-2').rates).toEqual({
+      input: 200_000_000,
+      cached: 200_000_000,
+      output: 0,
+    });
+    expect(
+      broken((value) => {
+        (value.models[0] as Record<string, unknown>).kind = 'embedding';
+        value.models[0].output = ['text'];
+      }),
+    ).toThrow(/输出模态必须为空数组/);
+    expect(
+      broken((value) => {
+        (value.models[0] as Record<string, unknown>).kind = 'magic';
+      }),
+    ).toThrow(/模型类型必须是/);
   });
 });

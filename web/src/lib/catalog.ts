@@ -1,5 +1,5 @@
 import { catalogModels, catalogProviders } from './model-catalog';
-import type { ModelCatalog, Protocol } from '../types';
+import type { ModelCatalog, ModelKind, Protocol } from '../types';
 
 /**
  * 从模型目录（两片合起来的那份）里挑出「这条入口真的能用」的模型。
@@ -15,6 +15,8 @@ import type { ModelCatalog, Protocol } from '../types';
  * 模态只认上游自己的声明：没声明就是没有，绝不按模型名猜（`models.tsx` 同一口径）。
  */
 export type ModelFilter = {
+  /** 一等模型类型：如 `embedding` / `image` / `audio`。 */
+  kind?: ModelKind;
   /** 上游协议：这条入口要求候选上游说的是这几条之一。 */
   protocols?: readonly Protocol[];
   /** 输入模态，如 `audio`。 */
@@ -37,6 +39,7 @@ export function candidateModels(catalog: ModelCatalog | undefined, filter: Model
   for (const model of catalogModels(catalog)) {
     const serving = model.providers.map((id) => byId.get(id)).filter((provider) => provider !== undefined);
     if (!serving.some((provider) => wanted === null || wanted.has(provider.protocol))) continue;
+    if (filter.kind && model.kind !== filter.kind) continue;
     if (!declares(model.modalities, filter)) continue;
     usable.add(model.id);
   }

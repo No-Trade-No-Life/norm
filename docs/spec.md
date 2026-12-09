@@ -350,6 +350,16 @@ Exa、Bing，或者一家自己的搜索服务——都可以包成同一条方�
 表：它们的价不是「每百万 token 多少钱」那种形状。失败、超时与「一条结果都没有」只收 Gas；
 调用自有上游时按真价记成**自转自**（余额只减 Gas），不记 0。
 
+### 6.9 一等模型类型（`kind`）与向量嵌入（`POST /v1/embeddings`）
+
+模型类型（`kind`：`chat` / `embedding` / `image` / `audio` / `video` / `search`）是独立于感官模态
+（`text` / `image` / `audio` / `video` / `file`）的一等事实，写在 `catalog/models.json` 中并随
+模型目录与市场行情一起返回：
+
+- 向量嵌入模型不再混在输出模态中，而是以 `kind: "embedding"`、`output: []` 独立存在（未来多模态嵌入的输入模态仍可自由组合，如 `gemini-embedding-2` 的 `text / image / audio / video / file`）；
+- 独立转发端点 `POST /v1/embeddings` 对齐 OpenAI Embeddings 形状：OpenAI 兼容上游直通，Google Gemini 自动桥接到 `:embedContent` / `:batchEmbedContents`，按输入 token 计费（`output = 0`），并配套独立控制台工具页 `/embeddings`（支持批量编码与余弦相似度矩阵）；
+- 转发面按类型守门：聊天入口调 `embedding` 模型返回 `400 model_is_embedding`，`/v1/embeddings` 调非嵌入模型返回 `400 model_not_embedding`。
+
 ## 7. ZDR 与可信发布
 
 - 不留请求体、不留响应体、不留上游提供商密钥。唯一的持久化是记账所需的最小字段（模型名、token 数、状态、延迟、费用）。
