@@ -3,6 +3,7 @@ import type { CSSProperties } from 'react';
 import { Button } from '../ui/button';
 import { useI18n } from '../../i18n';
 import type { AnalyticsWindow, PublicAnalyticsWindow, SparklinePoint } from '../../types';
+import { compactNumber } from '../../lib/format';
 
 /**
  * 图表色板：沿用 Norm 的黑白灰主基调，只在「缓存/收入（绿）」与「错误/429（红/琥珀）」
@@ -44,13 +45,9 @@ export function nanosToUsdNumber(nanos: number): number {
   return nanos / 1_000_000_000;
 }
 
+/** 图表轴/提示的紧凑计数：与账本卡片同一套刻度（`lib/format` 的 `compactNumber`），不再自带一套档位。 */
 export function formatCompactNumber(value: number): string {
-  if (!Number.isFinite(value)) return '0';
-  const abs = Math.abs(value);
-  if (abs >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(1)}B`;
-  if (abs >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
-  if (abs >= 1_000) return `${(value / 1_000).toFixed(1)}k`;
-  return String(Math.round(value));
+  return compactNumber(value);
 }
 
 export function formatUsdAxis(usdValue: number): string {

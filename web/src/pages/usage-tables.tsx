@@ -1,7 +1,7 @@
 import { Badge } from '../components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 import { useI18n } from '../i18n';
-import { latency, nusd, percent, requestTps, safeHost, shortAddress, shortKey, signedUsd, tokens, tps, usd, when } from '../lib/format';
+import { latency, nusd, percent, requestTps, safeHost, shortAddress, shortKey, signedUsd, tokenExact, tokens, tps, usd, when } from '../lib/format';
 import type { ConsumerUsage, EarningRow, LedgerRow, ProviderUsage, RequestRow } from '../types';
 
 /**
@@ -25,7 +25,11 @@ function StatusBadge({ status, statusCode }: { status: string; statusCode: numbe
 export function TokenTriple({ input, cached, output }: { input: number; cached: number; output: number }) {
   // 缓存率就写在这三个数下面：它决定同样的活要花多少钱，是这一页最该被盯住的比值。
   return (
-    <span className="font-mono text-xs tabular-nums">
+    // 紧凑计数答量级；这一笔的原值挂在悬停上（折算文本反推不出 1230 还是 1234）。
+    <span
+      className="font-mono text-xs tabular-nums"
+      title={`${tokenExact(input)} / ${tokenExact(cached)} / ${tokenExact(output)}`}
+    >
       {tokens(input)} <span className="text-muted-foreground">/</span> {tokens(cached)}{' '}
       <span className="text-muted-foreground">/</span> {tokens(output)}
       <span className="ml-1 text-[11px] text-muted-foreground">{percent(cached, input)}</span>

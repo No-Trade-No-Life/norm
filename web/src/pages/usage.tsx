@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 
 import { ErrorNote, Section } from '../components/page';
 import { useI18n } from '../i18n';
-import { latency, percent, signedUsd, tokens, tps, usd } from '../lib/format';
+import { latency, percent, signedUsd, tokenExact, tokens, tps, usd } from '../lib/format';
 import { useMe } from '../queries';
 import { UsageShell } from './usage-shell';
 
@@ -64,14 +64,15 @@ export function UsagePage() {
 
   const tokenCards = useMemo(
     () => [
-      { label: t('us.tokens_in'), value: tokens(tokens_?.input_tokens), sub: null as string | null },
+      { label: t('us.tokens_in'), value: tokens(tokens_?.input_tokens), title: tokenExact(tokens_?.input_tokens), sub: null as string | null },
       {
         label: t('us.tokens_cached'),
         value: tokens(tokens_?.cached_tokens),
+        title: tokenExact(tokens_?.cached_tokens),
         // 命中率是这一页最值得盯的数字：它决定同样的活要花多少钱。
         sub: tokens_ ? `${t('us.cache_share')} ${percent(tokens_.cached_tokens, tokens_.input_tokens)}` : null,
       },
-      { label: t('us.tokens_out'), value: tokens(tokens_?.output_tokens), sub: null },
+      { label: t('us.tokens_out'), value: tokens(tokens_?.output_tokens), title: tokenExact(tokens_?.output_tokens), sub: null },
     ],
     [t, tokens_],
   );
@@ -133,7 +134,9 @@ export function UsagePage() {
             {tokenCards.map((card) => (
               <div key={card.label} className="rounded-lg border border-border/60 px-3 py-2">
                 <p className="text-[11px] uppercase tracking-[0.1em] text-muted-foreground">{card.label}</p>
-                <p className="mt-0.5 font-mono text-sm tabular-nums">{me.isPending ? '—' : card.value}</p>
+                <p className="mt-0.5 font-mono text-sm tabular-nums" title={me.isPending ? undefined : card.title}>
+                  {me.isPending ? '—' : card.value}
+                </p>
                 {card.sub ? <p className="text-[11px] text-muted-foreground">{card.sub}</p> : null}
               </div>
             ))}

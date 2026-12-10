@@ -73,10 +73,71 @@ export function latency(ms: number | null | undefined): string {
   return `${(ms / 1000).toFixed(2)} s`;
 }
 
+/**
+ * 紧凑计数：三位有效数字 + 按量级进位（`1.23k` / `12.3k` / `123k` / `1.23M` / `1.23B`）。
+ *
+ * 旧的 `tokens()` 只会除以 1000：到百万级就印成 `1235k`——量级错位，还得在脑子里再除一次。
+ * 这一套与 `usd()` 同一条规则：精度按有效数字给（量级不同、相对精度一致），整数尾零收掉
+ * （`1k` 不是 `1.00k`）。四舍五入顶到 1000 时进位到下一档（`999,950 → 1M`，不会出现 `1000k`）。
+ *
+ * 这是全站唯一的紧凑计数：总量卡、逐笔表、图表轴与提示都走这里，不再各写一套档位。
+ * 要精确值（对账、悬停提示）用 `tokenExact()`，不要从紧凑文本反推。
+ */
+const COMPACT_TIERS: readonly (readonly [number, string])[] = [
+  [1e12, 'T'],
+  [1e9, 'B'],
+  [1e6, 'M'],
+  [1e3, 'k'],
+];
+
+function compactScaled(scaled: number): string {
+  if (scaled >= 100) return String(Math.round(scaled));
+  if (scaled >= 10) return String(Number(scaled.toFixed(1)));
+  return String(Number(scaled.toFixed(2)));
+}
+
+export function compactNumber(value: number): string {
+  if (!Number.isFinite(value)) return '0';
+  const sign = value < 0 ? '-' : '';
+  const abs = Math.abs(value);
+  if (abs < 1000) {
+    const rounded = Math.round(abs);
+    if (rounded < 1000) return `${sign}${rounded}`;
+    // 999.6 舍入后越过千位门槛：直接按 k 档的下沿印（下面循环以 1000 为门槛，进不来）。
+    return `${sign}1k`;
+  }
+  for (let i = 0; i < COMPACT_TIERS.length; i++) {
+    if (abs < COMPACT_TIERS[i][0]) continue;
+    // 999,950 舍入后是 1000k：向上升一档（数组下标减一即更大的量级），印成 `1M`。
+    let tier = i;
+    for (;;) {
+      const [divisor, suffix] = COMPACT_TIERS[tier];
+      const text = compactScaled(abs / divisor);
+      if (Number(text) >= 1000 && tier > 0) {
+        tier -= 1;
+        continue;
+      }
+      return `${sign}${text}${suffix}`;
+    }
+  }
+  return `${sign}${compactScaled(abs / 1e12)}T`;
+}
+
+/** Token 总量：紧凑计数（见 `compactNumber`）。缺值是破折号。 */
 export function tokens(value: number | null | undefined): string {
   if (value === null || value === undefined) return '—';
-  if (value < 1000) return String(value);
-  return `${(value / 1000).toFixed(value < 10_000 ? 1 : 0)}k`;
+  return compactNumber(value);
+}
+
+/**
+ * Token 精确值：整数 + 千分位，不折算、不舍位。
+ *
+ * 紧凑计数只答「量级是多少」；逐笔记录、对账与悬停提示要的是账本原值——
+ * `1.23k` 反推不出到底是 1230 还是 1234。
+ */
+export function tokenExact(value: number | null | undefined): string {
+  if (value === null || value === undefined) return '—';
+  return Math.round(value).toLocaleString('en-US');
 }
 
 export function safeHost(baseUrl: string): string {

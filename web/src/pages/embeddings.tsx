@@ -291,7 +291,7 @@ export function EmbeddingsPage() {
                     {t('emb.summary_badge', {
                       count: outcome.vectors.length,
                       dims: outcome.vectors[0]?.dimensions ?? 0,
-                      tokens: outcome.promptTokens,
+                      tokens: outcome.promptTokens.toLocaleString('en-US'),
                     })}
                   </Badge>
                 </>

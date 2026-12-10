@@ -279,6 +279,8 @@ export default function UsageAnalyticsPage() {
                         const n = Number(val ?? 0);
                         if (name === t('an.leg_cache_rate')) return [`${n}%`, String(name)];
                         if (seriesMode === 'cost') return [usd(Math.round(n * 1_000_000_000)), String(name)];
+                        // Token 系列看的是这一桶的原值（轴仍是紧凑刻度）；多模态混着秒与张数，仍用紧凑计数。
+                        if (seriesMode === 'tokens') return [Math.round(n).toLocaleString('en-US'), String(name)];
                         return [formatCompactNumber(n), String(name)];
                       }}
                     />
