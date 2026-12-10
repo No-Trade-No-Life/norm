@@ -10,8 +10,9 @@
  * 用法：
  *   node scripts/cpu-drift.mjs [--hours 6] [--threshold 0.2] [--json]
  * 环境变量：
- *   CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID（缺省用 wrangler 的 OAuth 登录态；
- *   OAuth 访问令牌只有一小时寿命，过期就先让 wrangler 续一次再读回来）
+ *   CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID（CI 长期有效；本机无该变量时
+ *   若存在未过期的旧版 ~/.wrangler/config/default.toml OAuth 令牌也可兼容读取，
+ *   否则以 exit 2 退出，由 scripts/cpu-drift-ci.sh 自动回落到 GitHub Actions cpu-drift.yml）
  *
  * 窗口内调用太少（<MIN_INVOCATIONS）时不判定、退出 0：没有流量就没有「实测 CPU」可比，
  * 拿空窗口报「漂了」只会叫醒一个无事可做的修复线程。
@@ -25,11 +26,14 @@
  * 而真正决定收多少钱的只有线上那一份。
  */
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const NORM_DIR = process.env.NORM_DIR ?? join(homedir(), 'Projects', 'norm');
+const SCRIPT_REPO_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
+const NORM_DIR = process.env.NORM_DIR ?? SCRIPT_REPO_DIR;
+const D1_DATABASE_ID = process.env.NORM_D1_DATABASE_ID ?? '0e9f0b7f-0e98-4451-8103-a96a17e5a197';
 const PRICING_URL = process.env.NORM_PRICING_URL ?? 'https://norm.ntnl.io/api/v1/pricing';
 const WRANGLER_AUTH_FILE = process.env.WRANGLER_AUTH_FILE ?? join(homedir(), '.wrangler', 'config', 'default.toml');
 const MIN_INVOCATIONS = 20;       // 少于这么多调用就不判定（空窗口没有信噪比）
@@ -48,69 +52,33 @@ const fail = (message) => {
   process.exit(2);
 };
 
-// ── 凭据：wrangler 的 OAuth 访问令牌只有一小时寿命，而本脚本每 6 小时才跑一次 ──
+// ── 凭据：优先 CLOUDFLARE_API_TOKEN；缺失时尝试读取尚未过期的旧 OAuth 缓存 ──
 
-/** wrangler 的登录态：令牌与过期时刻（读不到就给空值，交给下面判错）。 */
-const wranglerAuth = () => {
+/** 兼容读取旧版 ~/.wrangler/config/default.toml（若尚未过期）。 */
+const legacyOAuth = () => {
   try {
     const text = readFileSync(WRANGLER_AUTH_FILE, 'utf8');
-    return {
-      token: text.match(/^oauth_token\s*=\s*"([^"]+)"/m)?.[1] ?? '',
-      expiresAt: Date.parse(text.match(/^expiration_time\s*=\s*"([^"]+)"/m)?.[1] ?? '') || 0,
-    };
+    const token = text.match(/^oauth_token\s*=\s*"([^"]+)"/m)?.[1] ?? '';
+    const expiresAt = Date.parse(text.match(/^expiration_time\s*=\s*"([^"]+)"/m)?.[1] ?? '') || 0;
+    if (!token || expiresAt <= Date.now() + 60_000) return '';
+    return token;
   } catch {
-    return { token: '', expiresAt: 0 };
+    return '';
   }
 };
 
-/**
- * 让 wrangler 自己续期登录态并写回配置，再读回来（任何 wrangler 命令都会顺手续期，
- * `whoami` 是最便宜的一条）。续不动说明 refresh token 也失效了，返回空串让调用方报错。
- */
-const refreshWranglerAuth = () => {
-  try {
-    execFileSync('npx', ['wrangler', 'whoami'], {
-      cwd: NORM_DIR,
-      stdio: ['ignore', 'ignore', 'ignore'],
-      env: { ...process.env, PATH: `/opt/homebrew/bin:/usr/local/bin:${process.env.PATH ?? '/usr/bin:/bin'}` },
-    });
-  } catch {
-    // 续期失败不在这里喊：下面读回配置，真没好就让请求把真实错误暴露出来
-  }
-  return wranglerAuth().token;
-};
+const apiToken = process.env.CLOUDFLARE_API_TOKEN ?? '';
+const token = apiToken || legacyOAuth();
+if (!token) fail('没有凭据：设置 CLOUDFLARE_API_TOKEN（或由 cpu-drift-ci.sh 回落至 CI）');
 
-const apiToken = process.env.CLOUDFLARE_API_TOKEN;
-let token = apiToken || wranglerAuth().token;
-
-/** 只有 OAuth 登录态能自愈：API token 过期或被吊销只能人去换。 */
-const reauthorize = () => {
-  if (apiToken) return false;
-  const refreshed = refreshWranglerAuth();
-  if (!refreshed || refreshed === token) return false;
-  token = refreshed;
-  return true;
-};
-
-// 存量令牌已过期（或 5 分钟内到期）就先续一次，省掉一次注定 401 的请求。
-if (!apiToken && wranglerAuth().expiresAt <= Date.now() + 300_000) reauthorize();
-if (!token) fail('没有凭据：设置 CLOUDFLARE_API_TOKEN，或先 wrangler login');
-
-/** Cloudflare REST / GraphQL；`status` 留给调用方判断要不要续期重试。 */
-const api = async (path, init = {}) => {
+/** Cloudflare REST / GraphQL。 */
+const call = async (path, init = {}) => {
   const res = await fetch(`https://api.cloudflare.com/client/v4${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(init.headers ?? {}) },
   });
   const body = await res.json().catch(() => ({}));
   return { status: res.status, ...body };
-};
-
-/** 需要鉴权的调用：401 且是 OAuth 登录态时续期后重试一次。 */
-const call = async (path, init) => {
-  const first = await api(path, init);
-  if (first.status !== 401 || !reauthorize()) return first;
-  return api(path, init);
 };
 
 /**
@@ -124,10 +92,48 @@ if (!accountId) {
   if (!accountId) {
     fail(
       `拿不到 account id：${listed.errors?.[0]?.message ?? `HTTP ${listed.status}`}` +
-        '（可设置 CLOUDFLARE_ACCOUNT_ID，或先 wrangler login）',
+        '（可设置 CLOUDFLARE_ACCOUNT_ID / CLOUDFLARE_API_TOKEN）',
     );
   }
 }
+
+/** 通过 cf CLI 查询远程 D1 并返回第一行结果。 */
+const queryD1 = (sql) => {
+  const localCf = join(NORM_DIR, 'node_modules', '.bin', 'cf');
+  const cfBin = existsSync(localCf) ? localCf : 'cf';
+  let raw;
+  try {
+    raw = execFileSync(
+      cfBin,
+      ['d1', 'query', D1_DATABASE_ID, '-q', '--sql', sql],
+      {
+        cwd: NORM_DIR,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: {
+          ...process.env,
+          CLOUDFLARE_ACCOUNT_ID: accountId,
+          PATH: `/opt/homebrew/bin:/usr/local/bin:${process.env.PATH ?? '/usr/bin:/bin'}`,
+        },
+      },
+    );
+  } catch (error) {
+    const stderr = error?.stderr ? String(error.stderr).trim() : '';
+    const msg = stderr || (error instanceof Error ? error.message : String(error));
+    fail(`cf d1 query 失败：${msg}`);
+  }
+  const startIdx = raw.indexOf('[');
+  if (startIdx === -1) fail(`cf d1 query 返回非 JSON：${raw.slice(0, 300)}`);
+  let parsed;
+  try {
+    parsed = JSON.parse(raw.slice(startIdx));
+  } catch (error) {
+    fail(`cf d1 query JSON 解析失败：${error instanceof Error ? error.message : String(error)}`);
+  }
+  const row = parsed?.[0]?.results?.[0];
+  if (!row) fail(`cf d1 query 未返回结果行：${raw.slice(0, 300)}`);
+  return row;
+};
 
 // ── 现行定额：线上价目表是权威来源 ──
 
@@ -190,15 +196,11 @@ if (invocations < MIN_INVOCATIONS) {
   process.exit(0);
 }
 
-// 体积只存在于账本里：把窗口内的 input_tokens 折成字节，再按 cpu_per_kb 计
+// 体积只存在于账本里：把窗口内的 output_tokens 折成字节，再按 cpu_per_kb 计
 const epoch = Math.floor(start.getTime() / 1000);
-const raw = execFileSync(
-  'npx',
-  ['wrangler', 'd1', 'execute', 'norm', '--remote', '--json', '--command',
-    `SELECT COUNT(*) AS n, COALESCE(SUM(input_tokens), 0) AS tok_in, COALESCE(SUM(output_tokens), 0) AS tok_out FROM requests WHERE created_at >= ${epoch}`],
-  { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
+const rows = queryD1(
+  `SELECT COUNT(*) AS n, COALESCE(SUM(input_tokens), 0) AS tok_in, COALESCE(SUM(output_tokens), 0) AS tok_out FROM requests WHERE created_at >= ${epoch}`,
 );
-const rows = JSON.parse(raw.slice(raw.indexOf('\n[\n') + 1))[0].results[0];
 
 const actualNanos = Math.round((cpuUs / 1000) * NANOS_PER_CPU_MS); // cpuUs(µs) → ms → 纳
 const kb = Math.ceil((rows.tok_out * BYTES_PER_TOKEN) / 1024);
@@ -227,13 +229,9 @@ const longGql = await call('/graphql', {
 const longBuckets = longGql.data?.viewer?.accounts[0]?.workersInvocationsAdaptive ?? [];
 const longInvocations = longBuckets.reduce((n, b) => n + b.sum.requests, 0);
 const longCpuUs = longBuckets.reduce((n, b) => n + b.sum.cpuTimeUs, 0);
-const longRaw = execFileSync(
-  'npx',
-  ['wrangler', 'd1', 'execute', 'norm', '--remote', '--json', '--command',
-    `SELECT COUNT(*) AS n, COALESCE(SUM(output_tokens), 0) AS tok_out FROM requests WHERE created_at >= ${Math.floor(longStart.getTime() / 1000)}`],
-  { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
+const longRows = queryD1(
+  `SELECT COUNT(*) AS n, COALESCE(SUM(output_tokens), 0) AS tok_out FROM requests WHERE created_at >= ${Math.floor(longStart.getTime() / 1000)}`,
 );
-const longRows = JSON.parse(longRaw.slice(longRaw.indexOf('\n[\n') + 1))[0].results[0];
 const longActual = Math.round((longCpuUs / 1000) * NANOS_PER_CPU_MS);
 const longExpected =
   longRows.n * GAS_CPU_BASE_NANOS + Math.ceil((longRows.tok_out * BYTES_PER_TOKEN) / 1024) * GAS_CPU_PER_KB_NANOS;

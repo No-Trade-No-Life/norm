@@ -2,7 +2,7 @@
 # cpu-drift-ci —— 终极机器「Norm CPU 定额校准」的入口。
 #
 # 两种跑法，判据是同一份 scripts/cpu-drift.mjs：
-#   ① 本机直接跑：wrangler OAuth 还有效时最省事（读 ~/.wrangler/config/default.toml）。
+#   ① 本机直接跑：有 CLOUDFLARE_API_TOKEN（或未过期的旧 OAuth 缓存）时直接跑。
 #   ② 本机凭据不可用（脚本 exit 2 且报 token / account id / 未登录）时，改由 GitHub Actions
 #      跑同一份脚本（workflow: cpu-drift.yml，用 CI 的 CLOUDFLARE_API_TOKEN），再把脚本的
 #      系数行与退出码取回来。
@@ -29,7 +29,7 @@ if [ -f "$SCRIPT" ] && command -v node >/dev/null 2>&1; then
   [ "$local_rc" -eq 0 ] && exit 0
   [ "$local_rc" -eq 1 ] && exit 1
   # 只有「凭据类」失败才回落 CI；定价拉不到、网络断这类环境问题原样报出去。
-  if ! printf '%s' "$local_out" | grep -Eqi 'invalid access token|拿不到 account id|没有凭据|authenticat|wrangler login'; then
+  if ! printf '%s' "$local_out" | grep -Eqi 'invalid access token|拿不到 account id|没有凭据|authenticat|wrangler login|cf auth login'; then
     exit 2
   fi
   echo '—— 本机 Cloudflare 凭据不可用，改由 CI 跑同一份脚本 ——'

@@ -2,9 +2,8 @@ name: cpu-drift
 
 # CPU 定额校准：原样跑 scripts/cpu-drift.mjs，把「实测/应收」系数与退出码透出。
 #
-# 为什么放在 CI：脚本要读 Cloudflare GraphQL（workersInvocationsAdaptive.sum.cpuTimeUs），
-# 本机只有 wrangler 的 OAuth 登录态（访问令牌一小时寿命、refresh token 也会被吊销），
-# 一旦掉线就取不到实测值；CI 的 CLOUDFLARE_API_TOKEN 长期有效且带 Account Analytics: Read。
+# 为什么放在 CI：脚本要读 Cloudflare GraphQL（workersInvocationsAdaptive.sum.cpuTimeUs）与 D1，
+# 本机无长期有效 CLOUDFLARE_API_TOKEN；CI 的 CLOUDFLARE_API_TOKEN 长期有效且带 Account Analytics: Read 与 D1 Read。
 # 判据、阈值（±20%、短/长窗口同向）、MIN_INVOCATIONS 全在脚本里，这里不加任何放宽。
 on:
   workflow_dispatch:
@@ -26,10 +25,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v4
         with:
-          node-version: 22
+          version: 11.22.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       - name: 校准 CPU 定额（只读）
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

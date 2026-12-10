@@ -65,13 +65,13 @@ export function buildStaticSeoArtifacts(snap: SeoSnapshot): Record<string, strin
 }
 
 export function normSeoPlugin(repoRoot: string): Plugin {
-  const wranglerPath = join(repoRoot, 'wrangler.jsonc');
+  const configPath = join(repoRoot, 'cloudflare.config.ts');
   let snapshot: SeoSnapshot | null = null;
-  let outDir = resolve(repoRoot, 'dist');
+  let outDir = resolve(repoRoot, '.cloudflare/output/v1/workers/default/assets');
 
   const getSnapshot = (): SeoSnapshot => {
     if (snapshot === null) {
-      snapshot = buildSeoSnapshot(readFileSync(wranglerPath, 'utf8'));
+      snapshot = buildSeoSnapshot(readFileSync(configPath, 'utf8'));
     }
     return snapshot;
   };
@@ -85,11 +85,17 @@ export function normSeoPlugin(repoRoot: string): Plugin {
       return transformRootIndexHtml(html, getSnapshot());
     },
     closeBundle() {
+      // @cloudflare/vite-plugin@2 使用 Vite Environment API，会分别构建 worker 与 client 环境；
+      // SEO 静态资产只应写入 client（Workers Static Assets）输出目录。
+      if (this.environment && this.environment.name !== 'client') return;
+      const targetOutDir = this.environment
+        ? resolve(this.environment.config.root, this.environment.config.build.outDir)
+        : outDir;
       const snap = getSnapshot();
       const files = buildStaticSeoArtifacts(snap);
       // 按 ASCII 排序写入，确保构建行为确定性。
       for (const relPath of Object.keys(files).sort()) {
-        const target = join(outDir, relPath);
+        const target = join(targetOutDir, relPath);
         mkdirSync(dirname(target), { recursive: true });
         writeFileSync(target, files[relPath], 'utf8');
       }

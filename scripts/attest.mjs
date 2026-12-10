@@ -4,7 +4,7 @@
  *
  * 两处哈希：
  *   source_sha256 —— src/ 下全部源文件按「相对路径 + 内容」排序后拼接的 sha256
- *   assets_sha256 —— dist/ 下全部产物按同样的方式拼接的 sha256
+ *   assets_sha256 —— .cloudflare/output/v1/workers/default/assets/ 下全部静态产物按同样的方式拼接的 sha256
  * 目录清单自身也计入，所以删文件或加文件都会改变结果，不只是改内容。
  */
 import { createHash } from 'node:crypto';
@@ -37,4 +37,5 @@ function hashTree(dir) {
 }
 
 const root = process.cwd();
-console.log(JSON.stringify({ source_sha256: hashTree(join(root, 'src')), assets_sha256: hashTree(join(root, 'dist')) }));
+const assetsDir = join(root, '.cloudflare', 'output', 'v1', 'workers', 'default', 'assets');
+console.log(JSON.stringify({ source_sha256: hashTree(join(root, 'src')), assets_sha256: hashTree(assetsDir) }));
