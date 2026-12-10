@@ -213,6 +213,69 @@ export const GAS_AFFINITY_UPSERT_NANOS = D1_ROW_WRITES.affinity_upsert * GAS_SCH
 export const GAS_FLOOR_NANOS = applyGasMargin(GAS_ENTRY_BASE_NANOS + GAS_SETTLE_NANOS);
 
 /**
+ * 动态 Gas 费率快照（由双通道水库 PI 控制器按 24h 整周期产出，见 `src/gas-controller.ts`）。
+ *
+ * 一次推理请求在入口读取并钉死一份 `DynamicGasRates`，直到结算冻结全程不变，
+ * 严格满足硬约束 1（不允许结算后再事后补数或中途改价）。
+ */
+export type DynamicGasRates = {
+  /** 当前生效的 epoch 编号；0 表示尚未产出自动 epoch、使用静态基准值。 */
+  epoch_id: number;
+  /** 本 epoch 生效时间戳（UTC 秒）；静态基准为 0。 */
+  effective_at: number;
+  /** 通道 A：CPU 乘数（基点，10,000 = 1.0000× 静态基准）。 */
+  cpu_multiplier_bps: number;
+  cpu_base: number;
+  cpu_per_kb: number;
+  cpu_bridge: number;
+  cpu_stream: number;
+  /** 通道 B：免费只读与公共开销的动态分摊（纳美元 / 次计费推理）。 */
+  read_subsidy: number;
+};
+
+/** 静态基准动态费率快照（冷启动 / 单测 / 未配置 CF 只读凭据时的 fail-closed 默认值）。 */
+export const DEFAULT_DYNAMIC_GAS_RATES: DynamicGasRates = {
+  epoch_id: 0,
+  effective_at: 0,
+  cpu_multiplier_bps: 10_000,
+  cpu_base: GAS_SCHEDULE.cpu_base,
+  cpu_per_kb: GAS_SCHEDULE.cpu_per_kb,
+  cpu_bridge: GAS_SCHEDULE.cpu_bridge,
+  cpu_stream: GAS_SCHEDULE.cpu_stream,
+  read_subsidy: GAS_SCHEDULE.read_subsidy,
+};
+
+/** 将动态费率快照与静态资源单价表合并为当前生效的完整价目表。 */
+export function gasScheduleFor(rates: DynamicGasRates = DEFAULT_DYNAMIC_GAS_RATES) {
+  return {
+    ...GAS_SCHEDULE,
+    cpu_base: rates.cpu_base,
+    cpu_per_kb: rates.cpu_per_kb,
+    cpu_bridge: rates.cpu_bridge,
+    cpu_stream: rates.cpu_stream,
+    read_subsidy: rates.read_subsidy,
+  };
+}
+
+/** 根据当前动态费率计算入口基础 Gas（Worker 调用 + 日志摊销 + D1 预留读 + 动态只读摊销）。 */
+export function gasEntryBaseFor(rates: DynamicGasRates = DEFAULT_DYNAMIC_GAS_RATES): number {
+  return (
+    GAS_SCHEDULE.worker_invocation +
+    GAS_SCHEDULE.log_event +
+    GAS_SCHEDULE.d1_reads +
+    rates.read_subsidy
+  );
+}
+
+/** 根据当前动态费率计算单次完整结算的最低 Gas 底线（不含转发 CPU）。 */
+export function gasFloorFor(
+  rates: DynamicGasRates = DEFAULT_DYNAMIC_GAS_RATES,
+  marginBps: number = GAS_MARGIN_BPS,
+): number {
+  return applyGasMargin(gasEntryBaseFor(rates) + GAS_SETTLE_NANOS, marginBps);
+}
+
+/**
  * 默认余额安全阈值（10,000 纳 = $0.00001）：
  * 余裕覆盖「跨方言 + 流式 + 当日首次 touch + 写亲和」（5,130 纳：315 + 405 + 100 + 60 + 1,000 + 1,000 + 2,250 结算）；
  * 更贵的纠偏重试路径由发往上游前的预算熔断兜底，不会欠费。
@@ -240,6 +303,11 @@ export type GasMeterOptions = {
    * `false`，`GasMeter` 就退回「余额必须覆盖 Gas」的普通规则，闸门 A 直接 402。
    */
   allowSelfFronting?: boolean;
+  /**
+   * 本次请求钉死的动态 Gas 费率快照（来自 `loadActiveGasRates` 5 分钟 Isolate 缓存）。
+   * 省略时使用静态基准 `DEFAULT_DYNAMIC_GAS_RATES`（兼容全部存量单测）。
+   */
+  rates?: DynamicGasRates;
 };
 
 /**
@@ -253,6 +321,13 @@ export class GasMeter {
   readonly minBalanceNanos: number;
   /** 这一单是否还允许动用站点免费垫付的 Gas（供错误提示区分「普通余额不足」与「垫付达速率上限」）。 */
   readonly selfFrontingAllowed: boolean;
+  /** 本次请求在入口钉死的动态费率快照，全程只读不可变。 */
+  readonly rates: DynamicGasRates;
+  readonly entryBaseNanos: number;
+  readonly forwardBaseNanos: number;
+  readonly cpuBridgeNanos: number;
+  readonly cpuStreamNanos: number;
+  readonly floorNanos: number;
   private readonly marginBps: number;
   private readonly overdraft: boolean;
   /** 免费垫付闸门：零余额账户被全站垫付限速后为 false，自有上游也要先有余额。 */
@@ -261,7 +336,7 @@ export class GasMeter {
   private routePinned = false;
   /** 这一单是不是自转自（调用自己名下的上游）。 */
   private selfHosted = false;
-  private rawNanos: number = GAS_ENTRY_BASE_NANOS;
+  private rawNanos: number;
   private finalized = false;
   private frozenTotal = 0;
 
@@ -271,8 +346,14 @@ export class GasMeter {
     this.overdraft = options.allowOverdraft ?? ALLOW_OVERDRAFT;
     this.allowSelfFronting = options.allowSelfFronting ?? true;
     this.selfFrontingAllowed = this.allowSelfFronting;
-    const floor = applyGasMargin(GAS_ENTRY_BASE_NANOS + GAS_SETTLE_NANOS, this.marginBps);
-    this.minBalanceNanos = Math.max(options.minBalanceNanos ?? DEFAULT_MIN_BALANCE_NANOS, floor);
+    this.rates = options.rates ?? DEFAULT_DYNAMIC_GAS_RATES;
+    this.entryBaseNanos = gasEntryBaseFor(this.rates);
+    this.forwardBaseNanos = this.rates.cpu_base;
+    this.cpuBridgeNanos = this.rates.cpu_bridge;
+    this.cpuStreamNanos = this.rates.cpu_stream;
+    this.floorNanos = gasFloorFor(this.rates, this.marginBps);
+    this.rawNanos = this.entryBaseNanos;
+    this.minBalanceNanos = Math.max(options.minBalanceNanos ?? DEFAULT_MIN_BALANCE_NANOS, this.floorNanos);
   }
 
   /** 是否已冻结（已进入结算）。 */
@@ -336,7 +417,7 @@ export class GasMeter {
    */
   chargeCpuForOutputTokens(tokens: number): void {
     if (!Number.isFinite(tokens) || tokens <= 0) return;
-    this.charge(Math.ceil((tokens * GAS_OUTPUT_BYTES_PER_TOKEN) / 1024) * GAS_SCHEDULE.cpu_per_kb);
+    this.charge(Math.ceil((tokens * GAS_OUTPUT_BYTES_PER_TOKEN) / 1024) * this.rates.cpu_per_kb);
   }
 
   /** 按真实 D1 行读数累加（每行 1 纳）。`meta.rows_read` 拿到多少就收多少。 */

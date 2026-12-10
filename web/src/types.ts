@@ -559,6 +559,7 @@ export type Pricing = {
       worker_invocation: number;
       log_event: number;
       cpu_base: number;
+      cpu_per_kb?: number;
       cpu_bridge: number;
       cpu_stream: number;
       d1_reads: number;
@@ -567,8 +568,76 @@ export type Pricing = {
       read_subsidy: number;
       d1_writes: Record<string, number>;
     };
+    controller?: {
+      mode: string;
+      algorithm: string;
+      epoch_id: number;
+      effective_at: number;
+      cpu_multiplier_bps: number;
+      read_subsidy_nanos: number;
+      window_seconds: number;
+      bounds: {
+        cpu_multiplier_bps: [number, number];
+        read_subsidy_nanos: [number, number];
+      };
+      epochs_endpoint: string;
+    };
     note: string;
   };
+};
+
+/** `/api/v1/gas/epochs`：自动 Gas 控制器公开只追加账本（供独立复算）。 */
+export type GasEpoch = {
+  epoch_id: number;
+  effective_at: number;
+  window_start: number;
+  window_end: number;
+  cf_invocations: number;
+  cf_cpu_us: number;
+  cf_d1_rows_read: number;
+  cf_d1_rows_written: number;
+  billed_inferences: number;
+  billed_output_tokens: number;
+  billed_cpu_nanos: number;
+  billed_read_subsidy_nanos: number;
+  actual_cpu_nanos: number;
+  actual_read_cost_nanos: number;
+  accountable_read_cost_nanos: number;
+  read_ratio_bps: number;
+  read_anomaly_clamped: number;
+  cpu_ff_bps: number;
+  cpu_pool_nanos: number;
+  read_ff_nanos: number;
+  read_pool_nanos: number;
+  cpu_multiplier_bps: number;
+  cpu_base_nanos: number;
+  cpu_per_kb_nanos: number;
+  cpu_bridge_nanos: number;
+  cpu_stream_nanos: number;
+  read_subsidy_nanos: number;
+  trigger_source: string;
+  skipped_reason: string | null;
+  created_at: number;
+};
+
+export type GasEpochsResponse = {
+  params: {
+    algorithm: string;
+    window_seconds: number;
+    cpu: { min_multiplier_bps: number; max_multiplier_bps: number };
+    read_subsidy: { min_nanos: number; max_nanos: number; max_accountable_read_ratio_bps: number };
+  };
+  active: {
+    epoch_id: number;
+    effective_at: number;
+    cpu_multiplier_bps: number;
+    cpu_base: number;
+    cpu_per_kb: number;
+    cpu_bridge: number;
+    cpu_stream: number;
+    read_subsidy: number;
+  };
+  epochs: GasEpoch[];
 };
 
 export type ChatChunk = {

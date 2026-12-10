@@ -11,7 +11,8 @@ import type { RequestKind, RequestTelemetry } from '../analytics';
 import type { Principal } from '../auth';
 import type { NormMeta } from '../dialects';
 import { minBalanceNanos, type Env } from '../env';
-import { D1_ROW_WRITES, D1_SETTLE_WRITES, GAS_SCHEDULE, GasMeter } from '../gas';
+import { D1_ROW_WRITES, D1_SETTLE_WRITES, GAS_SCHEDULE, GasMeter, gasFloorFor } from '../gas';
+import { loadActiveGasRates } from '../gas-controller';
 import type { HttpError } from '../http';
 import { nowSeconds } from '../ids';
 import {
@@ -295,12 +296,14 @@ export async function recordClientError({
       headers: { 'Content-Type': 'application/json; charset=UTF-8' },
     });
   }
+  const fallbackRates = gas ? undefined : await loadActiveGasRates(env);
   const meter =
     gas ??
     new GasMeter({
       availableNanos: principal.balanceNanos,
-      minBalanceNanos: minBalanceNanos(env),
+      minBalanceNanos: minBalanceNanos(env, gasFloorFor(fallbackRates)),
       allowSelfFronting: false,
+      rates: fallbackRates,
     });
   const accounting: Accounting = {
     env,

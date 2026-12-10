@@ -21,16 +21,17 @@ import {
   type Dialect,
   type NormMeta,
 } from '../dialects';
-import {
+import { ALLOW_OVERDRAFT,
   D1_ROW_WRITES,
   GAS_CONSUMER_BUDGET_NANOS,
   GAS_CONSUMER_TOUCH_NANOS,
-  GAS_FORWARD_BASE_NANOS,
   GAS_SCHEDULE,
   GAS_SETTLE_NANOS,
   GAS_TOKEN_TRANSFER_NANOS,
   GasMeter,
+  gasFloorFor,
 } from '../gas';
+import { loadActiveGasRates } from '../gas-controller';
 import { HttpError, fail } from '../http';
 import { nowSeconds, uuidv7 } from '../ids';
 import { logError } from '../log';
@@ -217,12 +218,22 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
   // 余额快照来自鉴权阶段 consumers JOIN principals（零额外 D1 读）。
   // 免费垫付闸门：只有真的需要动用垫付（余额低于安全阈值）才消耗 GAS_FRONT_LIMITER，
   // 有余额的账户一次都不经过这个桶。策略守卫生效、请求体解析完成之后才判，坏请求不白耗桶。
-  const minBalance = minBalanceNanos(c.env);
-  const allowSelfFronting = await allowGasFronting(c.env, principal.balanceNanos, minBalance);
+  const preMinBalance = minBalanceNanos(c.env);
+  const allowSelfFronting = await allowGasFronting(c.env, principal.balanceNanos, preMinBalance);
+  if (!ALLOW_OVERDRAFT && !allowSelfFronting && principal.balanceNanos < preMinBalance) {
+    fail(
+      402,
+      'insufficient_balance',
+      `余额不足且当前全站免费 Gas 垫付已达速率上限：至少需要 ${preMinBalance} 纳美元余额（当前 ${principal.balanceNanos}），充值后可无限制调用`,
+    );
+  }
+  const gasRates = await loadActiveGasRates(c.env);
+  const minBalance = minBalanceNanos(c.env, gasFloorFor(gasRates));
   gas = new GasMeter({
     availableNanos: principal.balanceNanos,
     minBalanceNanos: minBalance,
     allowSelfFronting,
+    rates: gasRates,
   });
   // 入口不计 CPU：按次的定额等真正发往上游时随 attemptCpu 计（GAS_FORWARD_BASE_NANOS），
   // 按体积的那一半等结算前知道输出长度了再按**出站** token 计——入站体积不解释 Worker 的 CPU。
@@ -305,10 +316,10 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
     // 这一轮转发实际会产生的 CPU 成本：基础 CPU 每轮都算（入口不再预收），二次重试再多一次，
     // 跨方言多桥接 CPU，流式多拆帧 CPU。
     const attemptCpu =
-      GAS_FORWARD_BASE_NANOS +
-      (attempt > 0 ? GAS_FORWARD_BASE_NANOS : 0) +
-      (sameShape ? 0 : GAS_SCHEDULE.cpu_bridge) +
-      (stream ? GAS_SCHEDULE.cpu_stream : 0);
+      gas.forwardBaseNanos +
+      (attempt > 0 ? gas.forwardBaseNanos : 0) +
+      (sameShape ? 0 : gas.cpuBridgeNanos) +
+      (stream ? gas.cpuStreamNanos : 0);
 
     // 闸门 B（发往上游前预算检查）：如果写亲和或高成本路径后余额已不够覆盖本次执行与结算，
     // 在首次尝试阶段直接 402 中止——省掉 consumer_touch、上游 fetch 与 settle 写库。
@@ -549,7 +560,7 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
       // 直接结算第 1 次失败并返回上游原话，替双方省掉清理 D1 写与第 2 次上游调用。
       const retryEstimate =
         (affinity ? D1_ROW_WRITES.affinity_delete : 0) * GAS_SCHEDULE.d1_row_write +
-        GAS_FORWARD_BASE_NANOS +
+        gas.forwardBaseNanos +
         GAS_SETTLE_NANOS;
       if (!gas.canAfford(retryEstimate)) {
         return upstreamFailure(c, accounting, failure);
@@ -648,7 +659,9 @@ function passThroughStream(accounting: Accounting & { reply: Response; dialect: 
    */
   /** 上游在流里报的错：拿到它、又一个字都没生成，这一单就不是「成功」。 */
   let upstreamError: string | null = null;
+  let sseFrames = 0;
   const noteFrame = (payload: string) => {
+    sseFrames += 1;
     sniffer.push(payload);
     if (accounting.firstTokenMs === undefined && carriesOutput(dialect, payload)) {
       accounting.firstTokenMs = Date.now() - accounting.startedAt;
@@ -661,6 +674,7 @@ function passThroughStream(accounting: Accounting & { reply: Response; dialect: 
   let finished = false;
 
   const finish = async (): Promise<NormMeta> => {
+    if (accounting.telemetry) accounting.telemetry.sseFrames = sseFrames;
     const usage = sniffer.usage();
     // 一个字节都没生成、上游却报了错：这不是「成功但零 token」。照失败收 Gas、不收
     // token——否则一次上游拒绝会在账本上被记成一次正常执行，而客户端只看到一片空白。
@@ -851,7 +865,9 @@ function bridgeStream(accounting: Accounting & { reply: Response; entry: Dialect
   const sniffer = usageSniffer(upstream);
   /** 上游在流里报的错：拿到它、又一个字都没生成，这一单就不是「成功」。 */
   let upstreamError: string | null = null;
+  let sseFrames = 0;
   const noteFrame = (payload: string) => {
+    sseFrames += 1;
     sniffer.push(payload);
     if (accounting.firstTokenMs === undefined && carriesOutput(upstream, payload)) {
       accounting.firstTokenMs = Date.now() - accounting.startedAt;
@@ -872,6 +888,7 @@ function bridgeStream(accounting: Accounting & { reply: Response; entry: Dialect
   let done = false;
 
   const finish = async (): Promise<NormMeta> => {
+    if (accounting.telemetry) accounting.telemetry.sseFrames = sseFrames;
     const usage = sniffer.usage();
     // 同上：空白 + 上游报错 = 一次失败，不是一次「成功但零 token」。
     if (upstreamError !== null && accounting.firstTokenMs === undefined) {

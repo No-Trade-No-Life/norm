@@ -5,15 +5,16 @@ import { assertConsumerModel, assertConsumerUsable, needsConsumerTouch, touchCon
 import { providerCredential } from '../credentials';
 import { embeddingCodecFor, readEmbeddingAsk } from '../embeddings';
 import { minBalanceNanos, type Env } from '../env';
-import {
+import { ALLOW_OVERDRAFT,
   D1_ROW_WRITES,
   GAS_CONSUMER_BUDGET_NANOS,
   GAS_CONSUMER_TOUCH_NANOS,
-  GAS_FORWARD_BASE_NANOS,
   GAS_SETTLE_NANOS,
   GAS_TOKEN_TRANSFER_NANOS,
   GasMeter,
+  gasFloorFor,
 } from '../gas';
+import { loadActiveGasRates } from '../gas-controller';
 import { HttpError, fail } from '../http';
 import { uuidv7 } from '../ids';
 import { logError } from '../log';
@@ -68,12 +69,22 @@ embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
     model = ask.model;
 
     const affinity = affinityKeyOf(c.req.raw.headers);
-    const minBalance = minBalanceNanos(c.env);
-    const allowSelfFronting = await allowGasFronting(c.env, principal.balanceNanos, minBalance);
+    const preMinBalance = minBalanceNanos(c.env);
+    const allowSelfFronting = await allowGasFronting(c.env, principal.balanceNanos, preMinBalance);
+    if (!ALLOW_OVERDRAFT && !allowSelfFronting && principal.balanceNanos < preMinBalance) {
+      fail(
+        402,
+        'insufficient_balance',
+        `余额不足且当前全站免费 Gas 垫付已达速率上限：至少需要 ${preMinBalance} 纳美元余额（当前 ${principal.balanceNanos}），充值后可无限制调用`,
+      );
+    }
+    const gasRates = await loadActiveGasRates(c.env);
+    const minBalance = minBalanceNanos(c.env, gasFloorFor(gasRates));
     gas = new GasMeter({
       availableNanos: principal.balanceNanos,
       minBalanceNanos: minBalance,
       allowSelfFronting,
+      rates: gasRates,
     });
     // 闸门 A：低于安全阈值直接 402，0 次 D1 写、0 次上游请求。
     if (!gas.canStart()) {
@@ -107,7 +118,7 @@ embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
         embedding: true,
         exclude: excluded,
         gas,
-        pendingRequiredNanos: GAS_FORWARD_BASE_NANOS + pendingTouch + GAS_SETTLE_NANOS + pendingBudget,
+        pendingRequiredNanos: gas.forwardBaseNanos + pendingTouch + GAS_SETTLE_NANOS + pendingBudget,
         abortOnInsufficientBalance: true,
         ownedOnly: gas.requiresOwnedRoute(),
         allowOwnProviders: principal.allowOwnProviders,
@@ -137,7 +148,7 @@ embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
       // 闸门 B：发往上游前校验余额能覆盖本次转发与结算写库。
       const pendingTransfer = choice.via !== 'owned' ? GAS_TOKEN_TRANSFER_NANOS : 0;
       const needed =
-        (attempt === 1 ? GAS_FORWARD_BASE_NANOS : 0) +
+        (attempt === 1 ? gas.forwardBaseNanos : 0) +
         (consumerTouched ? 0 : GAS_CONSUMER_TOUCH_NANOS) +
         pendingTransfer +
         GAS_SETTLE_NANOS +
@@ -149,7 +160,7 @@ embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
           `余额不足：本次请求预计需要 ${gas.projectedTotal(needed)} 纳美元 Gas，当前 ${principal.balanceNanos}`,
         );
       }
-      if (attempt === 1) gas.charge(GAS_FORWARD_BASE_NANOS);
+      if (attempt === 1) gas.charge(gas.forwardBaseNanos);
       if (!consumerTouched) {
         await touchConsumer(c.env, principal.consumerId);
         gas.chargeD1Writes(D1_ROW_WRITES.consumer_touch);

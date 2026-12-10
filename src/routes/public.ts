@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { CATALOG, CATALOG_SHA256, isUnitPrice, priceNanos, unitPriceNanos } from '../catalog';
 import type { Env } from '../env';
+import { GAS_CONTROLLER_PARAMS, listGasEpochs, loadActiveGasRates } from '../gas-controller';
 import { groupByBaseUrl } from '../base-urls';
 import { nowSeconds } from '../ids';
 import { PROTOCOL_SCHEMAS } from '../protocols';
@@ -126,6 +127,28 @@ publicRoutes.get('/market', async (c) => {
       fetched_at: nowSeconds(),
       catalog: catalogMeta(),
       ...site,
+    },
+    200,
+    { 'Cache-Control': 'public, max-age=60' },
+  );
+});
+
+/**
+ * 自动 Gas 控制器公开只追加账本：`GET /api/v1/gas/epochs`（匿名可读，缓存 60 秒）。
+ *
+ * 完整公开算法超参数、安全护栏、当前生效动态费率，以及最近 N 期只追加 `gas_epochs`
+ * 快照（含 CF GraphQL 原始观测与控制器内部状态），供任何人代入开源纯函数
+ * `stepGasController()` 逐纳美元独立复算。
+ */
+publicRoutes.get('/gas/epochs', async (c) => {
+  const limitRaw = Number(c.req.query('limit') ?? 30);
+  const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(90, Math.floor(limitRaw))) : 30;
+  const [active, epochs] = await Promise.all([loadActiveGasRates(c.env), listGasEpochs(c.env, limit)]);
+  return c.json(
+    {
+      params: GAS_CONTROLLER_PARAMS,
+      active,
+      epochs,
     },
     200,
     { 'Cache-Control': 'public, max-age=60' },

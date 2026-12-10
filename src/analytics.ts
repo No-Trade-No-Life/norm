@@ -46,6 +46,7 @@ import type { ProviderChoice, RequestRecord, SettlementCharge } from './store';
  *   - double16 : unbilled_nanos     未收金额（纳美元）
  *   - double17 : attempts           上游尝试次数（1 = 首次命中，≥ 2 = 触发纠偏或宿主重试）
  *   - double18 : price_rate_bps     成交倍率（bps，10000 = 100% 官方价；0 = 早期未记录）
+ *   - double19 : sse_frames         流式转发处理的 SSE data 帧数（前馈 CPU 特征观测；非流式为 0）
  */
 
 export const AE_DATASET_NAME = 'norm_requests' as const;
@@ -96,6 +97,7 @@ export const AE_COLUMNS = {
     unbilled_nanos: 'double16',
     attempts: 'double17',
     price_rate_bps: 'double18',
+    sse_frames: 'double19',
   },
 } as const;
 
@@ -112,6 +114,8 @@ export type RequestTelemetry = {
   bridged: boolean;
   sticky: boolean;
   attempts: number;
+  /** 流式响应处理的 SSE data 帧数（纯内存计数，供 CPU 前馈回归验证）。 */
+  sseFrames?: number;
 };
 
 const utf8Encoder = new TextEncoder();
@@ -167,6 +171,7 @@ export function buildRequestDataPoint(
       row.unbilledNanos,
       telemetry?.attempts ?? 1,
       row.priceRateBps,
+      telemetry?.sseFrames ?? 0,
     ],
   };
 }

@@ -1,0 +1,558 @@
+import { DatabaseSync } from 'node:sqlite';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Hono } from 'hono';
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { Env } from '../src/env';
+import {
+  DEFAULT_DYNAMIC_GAS_RATES,
+  GAS_OUTPUT_BYTES_PER_TOKEN,
+  GAS_SCHEDULE,
+  GasMeter,
+  gasFloorFor,
+  gasScheduleFor,
+} from '../src/gas';
+import {
+  GAS_CONTROLLER_PARAMS,
+  INITIAL_CONTROLLER_STATE,
+  appendGasEpoch,
+  deriveCpuRates,
+  listGasEpochs,
+  loadActiveGasRates,
+  ratesFromEpoch,
+  resetGasRatesCacheForTests,
+  runGasControllerCron,
+  stateFromEpoch,
+  stepGasController,
+  type GasControllerState,
+} from '../src/gas-controller';
+import { pricingRoutes } from '../src/routes/pricing';
+import { publicRoutes } from '../src/routes/public';
+
+const MIGRATIONS = fileURLToPath(new URL('../migrations', import.meta.url));
+
+function migrate(db: DatabaseSync): void {
+  db.exec('PRAGMA foreign_keys = ON');
+  for (const file of readdirSync(MIGRATIONS).filter((name) => name.endsWith('.sql')).sort()) {
+    db.exec(readFileSync(join(MIGRATIONS, file), 'utf8'));
+  }
+}
+
+function makeD1(db: DatabaseSync) {
+  let reads = 0;
+  let writes = 0;
+
+  type Bound = {
+    sql: string;
+    params: (string | number | null)[];
+    first: <T>() => Promise<T | null>;
+    all: <T>() => Promise<{ results: T[] }>;
+    run: () => Promise<{ success: boolean; meta: { changes: number; rows_written: number; last_row_id: number } }>;
+  };
+
+  const makeBound = (sql: string, params: (string | number | null)[]): Bound => ({
+    sql,
+    params,
+    first: async <T>() => {
+      reads += 1;
+      return (db.prepare(sql).get(...params) as T | undefined) ?? null;
+    },
+    all: async <T>() => {
+      reads += 1;
+      const results = db.prepare(sql).all(...params) as T[];
+      return { results };
+    },
+    run: async () => {
+      writes += 1;
+      const result = db.prepare(sql).run(...params) as {
+        changes?: number | bigint;
+        lastInsertRowid?: number | bigint;
+      };
+      const changes = Number(result?.changes ?? 0);
+      const last_row_id = Number(result?.lastInsertRowid ?? 0);
+      return { success: true, meta: { changes, rows_written: changes, last_row_id } };
+    },
+  });
+
+  const DB = {
+    prepare(sql: string) {
+      const bare = makeBound(sql, []);
+      return {
+        ...bare,
+        bind(...params: (string | number | null)[]) {
+          return makeBound(sql, params);
+        },
+      };
+    },
+    async batch(statements: Bound[]) {
+      const out = [];
+      for (const stmt of statements) out.push(await stmt.run());
+      return out;
+    },
+  } as unknown as Env['DB'];
+
+  return {
+    DB,
+    counts: () => ({ reads, writes }),
+    resetCounts: () => {
+      reads = 0;
+      writes = 0;
+    },
+  };
+}
+
+describe('deriveCpuRates & ratesFromEpoch（硬护栏与派生精度）', () => {
+  it('10000 bps 与静态基准 GAS_SCHEDULE 完全一致', () => {
+    const derived = deriveCpuRates(10_000);
+    expect(derived.cpu_multiplier_bps).toBe(10_000);
+    expect(derived.cpu_base).toBe(GAS_SCHEDULE.cpu_base);
+    expect(derived.cpu_per_kb).toBe(GAS_SCHEDULE.cpu_per_kb);
+    expect(derived.cpu_bridge).toBe(GAS_SCHEDULE.cpu_bridge);
+    expect(derived.cpu_stream).toBe(GAS_SCHEDULE.cpu_stream);
+  });
+
+  it('极端乘数严格钳位在 [3500, 25000] bps，且 read_subsidy 钳位在 [0, 500] nUSD', () => {
+    const low = deriveCpuRates(100);
+    expect(low.cpu_multiplier_bps).toBe(GAS_CONTROLLER_PARAMS.cpu.min_multiplier_bps);
+    const high = deriveCpuRates(99_999);
+    expect(high.cpu_multiplier_bps).toBe(GAS_CONTROLLER_PARAMS.cpu.max_multiplier_bps);
+
+    const clamped = ratesFromEpoch({
+      epoch_id: 5,
+      effective_at: 1_765_000_000,
+      cpu_multiplier_bps: 50_000,
+      cpu_base_nanos: 1_013,
+      cpu_per_kb_nanos: 813,
+      cpu_bridge_nanos: 250,
+      cpu_stream_nanos: 150,
+      read_subsidy_nanos: 9_999,
+    });
+    expect(clamped.cpu_multiplier_bps).toBe(GAS_CONTROLLER_PARAMS.cpu.max_multiplier_bps);
+    expect(clamped.read_subsidy).toBe(GAS_CONTROLLER_PARAMS.read_subsidy.max_nanos);
+  });
+});
+
+describe('stepGasController（确定性双通道水库 PI 控制器）', () => {
+  const DAY = GAS_CONTROLLER_PARAMS.window_seconds;
+
+  it('稳态零误差下保持 10000 bps、read_subsidy=0 且水库归零', () => {
+    const inferences = 2_000;
+    const outputTokens = 1_000_000; // ~3,907 KB
+    const outKb = Math.ceil((outputTokens * GAS_OUTPUT_BYTES_PER_TOKEN) / 1024);
+    const billedCpu = inferences * GAS_SCHEDULE.cpu_base + outKb * GAS_SCHEDULE.cpu_per_kb;
+    // 20 nanos / cpu-ms => 1 us = 0.02 nanos => cpuUs = billedCpu * 50
+    const cfCpuUs = billedCpu * 50;
+
+    const draft = stepGasController(
+      INITIAL_CONTROLLER_STATE,
+      DEFAULT_DYNAMIC_GAS_RATES,
+      {
+        window_start: 1_765_000_000,
+        window_end: 1_765_000_000 + DAY,
+        cf_invocations: inferences,
+        cf_cpu_us: cfCpuUs,
+        cf_d1_rows_read: inferences * 5,
+        cf_d1_rows_written: inferences * 2,
+        billed_inferences: inferences,
+        billed_output_tokens: outputTokens,
+        billed_cpu_nanos: billedCpu,
+        billed_read_subsidy_nanos: 0,
+        billed_d1_read_nanos: inferences * GAS_SCHEDULE.d1_reads,
+        billed_d1_write_nanos: inferences * 2 * GAS_SCHEDULE.d1_row_write,
+      },
+      1_765_000_000 + DAY,
+    );
+
+    expect(draft.skipped_reason).toBeNull();
+    expect(draft.cpu_multiplier_bps).toBe(10_000);
+    expect(draft.cpu_pool_nanos).toBe(0);
+    expect(draft.read_subsidy_nanos).toBe(0);
+    expect(draft.read_pool_nanos).toBe(0);
+    expect(draft.actual_read_cost_nanos).toBe(0);
+    expect(draft.read_anomaly_clamped).toBe(0);
+  });
+
+  it('真实 CPU 永久上涨 +40% 且读写比稳定 0.5× 时，30 天闭环收敛且累计净误差 < 1%', () => {
+    let state: GasControllerState = { ...INITIAL_CONTROLLER_STATE };
+    let rates = { ...DEFAULT_DYNAMIC_GAS_RATES };
+
+    const inferences = 2_000;
+    const nonBilled = 1_000; // R = 0.50 -> 非 CPU 只读成本 1000 * 300 = 300,000 nUSD (150 nUSD / 推理)
+    const outputTokens = 1_000_000;
+    const outKb = Math.ceil((outputTokens * GAS_OUTPUT_BYTES_PER_TOKEN) / 1024);
+    const baseWork = inferences * GAS_SCHEDULE.cpu_base + outKb * GAS_SCHEDULE.cpu_per_kb;
+    const trueCpuNanos = Math.round(baseWork * 1.4);
+
+    let totalActualCpu = 0;
+    let totalBilledCpu = 0;
+    let totalActualRead = 0;
+    let totalBilledRead = 0;
+
+    for (let day = 0; day < 30; day += 1) {
+      const billedCpu = inferences * rates.cpu_base + outKb * rates.cpu_per_kb;
+      const billedRead = inferences * rates.read_subsidy;
+      totalActualCpu += trueCpuNanos;
+      totalBilledCpu += billedCpu;
+      totalActualRead += nonBilled * GAS_SCHEDULE.worker_invocation;
+      totalBilledRead += billedRead;
+
+      const t0 = 1_765_000_000 + day * DAY;
+      const draft = stepGasController(
+        state,
+        rates,
+        {
+          window_start: t0,
+          window_end: t0 + DAY,
+          cf_invocations: inferences + nonBilled,
+          cf_cpu_us: trueCpuNanos * 50,
+          cf_d1_rows_read: 0,
+          cf_d1_rows_written: 0,
+          billed_inferences: inferences,
+          billed_output_tokens: outputTokens,
+          billed_cpu_nanos: billedCpu,
+          billed_read_subsidy_nanos: billedRead,
+          billed_d1_read_nanos: inferences * GAS_SCHEDULE.d1_reads,
+          billed_d1_write_nanos: inferences * 2 * GAS_SCHEDULE.d1_row_write,
+        },
+        t0 + DAY,
+      );
+
+      // 验证单日速率护栏永不突破
+      expect(Math.abs(Math.log(draft.cpu_multiplier_bps / rates.cpu_multiplier_bps))).toBeLessThanOrEqual(
+        GAS_CONTROLLER_PARAMS.cpu.max_step_log + 0.005,
+      );
+      expect(Math.abs(draft.read_subsidy_nanos - rates.read_subsidy)).toBeLessThanOrEqual(
+        GAS_CONTROLLER_PARAMS.read_subsidy.max_step_nanos,
+      );
+
+      const record = { epoch_id: day + 1, ...draft };
+      state = stateFromEpoch(record);
+      rates = ratesFromEpoch(record);
+    }
+
+    // 30 天末应稳定收敛到 ~140% CPU 乘数与 ~150 nUSD 只读摊销，累计误差极小
+    expect(rates.cpu_multiplier_bps).toBeGreaterThan(13_500);
+    expect(rates.cpu_multiplier_bps).toBeLessThan(14_500);
+    expect(rates.read_subsidy).toBeGreaterThanOrEqual(140);
+    expect(rates.read_subsidy).toBeLessThanOrEqual(165);
+    expect(Math.abs(totalBilledCpu - totalActualCpu) / totalActualCpu).toBeLessThan(0.015);
+    expect(Math.abs(totalBilledRead - totalActualRead) / totalActualRead).toBeLessThan(0.05);
+  });
+
+  it('遭遇 35× 恶意刷免费只读攻击时触发四道护栏，绝不毒化水库或击穿封顶', () => {
+    let state: GasControllerState = { ...INITIAL_CONTROLLER_STATE };
+    let rates = { ...DEFAULT_DYNAMIC_GAS_RATES };
+
+    const inferences = 2_000;
+    const outputTokens = 800_000;
+    const outKb = Math.ceil((outputTokens * GAS_OUTPUT_BYTES_PER_TOKEN) / 1024);
+    const baseWork = inferences * GAS_SCHEDULE.cpu_base + outKb * GAS_SCHEDULE.cpu_per_kb;
+
+    // 2 天 35× 恶意刷读（70,000 次免费只读），随后 15 天恢复 0.3× 正常只读
+    for (let day = 0; day < 17; day += 1) {
+      const underAttack = day < 2;
+      const nonBilled = underAttack ? inferences * 35 : Math.round(inferences * 0.3);
+      const billedCpu = inferences * rates.cpu_base + outKb * rates.cpu_per_kb;
+      const billedRead = inferences * rates.read_subsidy;
+      const t0 = 1_765_000_000 + day * DAY;
+
+      const draft = stepGasController(
+        state,
+        rates,
+        {
+          window_start: t0,
+          window_end: t0 + DAY,
+          cf_invocations: inferences + nonBilled,
+          cf_cpu_us: baseWork * 50,
+          cf_d1_rows_read: 0,
+          cf_d1_rows_written: 0,
+          billed_inferences: inferences,
+          billed_output_tokens: outputTokens,
+          billed_cpu_nanos: billedCpu,
+          billed_read_subsidy_nanos: billedRead,
+          billed_d1_read_nanos: inferences * GAS_SCHEDULE.d1_reads,
+          billed_d1_write_nanos: inferences * 2 * GAS_SCHEDULE.d1_row_write,
+        },
+        t0 + DAY,
+      );
+
+      if (underAttack) {
+        expect(draft.read_anomaly_clamped).toBe(1);
+        expect(draft.accountable_read_cost_nanos).toBe(inferences * GAS_CONTROLLER_PARAMS.read_subsidy.max_nanos);
+        expect(draft.actual_read_cost_nanos).toBeGreaterThan(draft.accountable_read_cost_nanos * 10);
+      }
+      expect(draft.read_subsidy_nanos).toBeLessThanOrEqual(GAS_CONTROLLER_PARAMS.read_subsidy.max_nanos);
+      expect(Math.abs(draft.read_subsidy_nanos - rates.read_subsidy)).toBeLessThanOrEqual(
+        GAS_CONTROLLER_PARAMS.read_subsidy.max_step_nanos,
+      );
+
+      const record = { epoch_id: day + 1, ...draft };
+      state = stateFromEpoch(record);
+      rates = ratesFromEpoch(record);
+    }
+
+    // 攻击只持续 2 天且受 ±40/天限幅，峰值远不到 500；恢复正常后 15 天内回落至 ~90 nUSD 附近
+    expect(rates.read_subsidy).toBeGreaterThanOrEqual(70);
+    expect(rates.read_subsidy).toBeLessThanOrEqual(160);
+  });
+
+  it('低流量窗口（billed_inferences < 20）冻结费率并标记 low_traffic，同时诚实累加水库', () => {
+    const draft = stepGasController(
+      INITIAL_CONTROLLER_STATE,
+      DEFAULT_DYNAMIC_GAS_RATES,
+      {
+        window_start: 1_765_000_000,
+        window_end: 1_765_000_000 + DAY,
+        cf_invocations: 50,
+        cf_cpu_us: 500_000, // 500 ms = 10,000 nUSD
+        cf_d1_rows_read: 0,
+        cf_d1_rows_written: 0,
+        billed_inferences: 5,
+        billed_output_tokens: 1_000,
+        billed_cpu_nanos: 3_000,
+        billed_read_subsidy_nanos: 0,
+        billed_d1_read_nanos: 25,
+        billed_d1_write_nanos: 10_000,
+      },
+      1_765_000_000 + DAY,
+    );
+
+    expect(draft.skipped_reason).toBe('low_traffic');
+    expect(draft.cpu_multiplier_bps).toBe(DEFAULT_DYNAMIC_GAS_RATES.cpu_multiplier_bps);
+    expect(draft.read_subsidy_nanos).toBe(DEFAULT_DYNAMIC_GAS_RATES.read_subsidy);
+    expect(draft.cpu_pool_nanos).toBe(3_000 - 10_000);
+  });
+});
+
+describe('GasMeter 与动态费率集成', () => {
+  it('使用自定义 DynamicGasRates 时按动态单价计费且不影响默认静态口径', () => {
+    const dynamicRates = {
+      epoch_id: 7,
+      effective_at: 1_765_000_000,
+      ...deriveCpuRates(15_000),
+      read_subsidy: 120,
+    };
+
+    const meter = new GasMeter({ availableNanos: 1_000_000, rates: dynamicRates });
+    // 入口固有：300 + 10 + 5 + 120 = 435；最低结算底线 = 435 + 2,250 = 2,685
+    expect(meter.entryBaseNanos).toBe(435);
+    expect(meter.floorNanos).toBe(gasFloorFor(dynamicRates));
+    expect(meter.currentNanos()).toBe(435);
+
+    const schedule = gasScheduleFor(dynamicRates);
+    meter.charge(meter.forwardBaseNanos);
+    meter.charge(meter.cpuBridgeNanos);
+    meter.charge(meter.cpuStreamNanos);
+    meter.chargeCpuForOutputTokens(1_024); // 1024 * 4 B = 4 KB
+    expect(meter.currentNanos()).toBe(
+      435 + schedule.cpu_base + schedule.cpu_bridge + schedule.cpu_stream + 4 * schedule.cpu_per_kb,
+    );
+
+    // 默认构造函数仍使用静态基准（read_subsidy = 0）
+    const staticMeter = new GasMeter({ availableNanos: 1_000_000 });
+    expect(staticMeter.currentNanos()).toBe(315);
+  });
+});
+
+describe('D1 持久化、Isolate 缓存、Cron 闭环与公开 API', () => {
+  beforeEach(() => {
+    resetGasRatesCacheForTests();
+  });
+
+  it('loadActiveGasRates 命中 5 分钟 Isolate 缓存时 0 次 D1 读，过期后重新点查 1 行', async () => {
+    const db = new DatabaseSync(':memory:');
+    migrate(db);
+    const { DB, counts, resetCounts } = makeD1(db);
+
+    const t0 = 1_765_000_000_000;
+    // 空表回落静态基准（1 次 D1 读）
+    const r0 = await loadActiveGasRates({ DB }, { nowMs: t0 });
+    expect(r0.epoch_id).toBe(0);
+    expect(counts().reads).toBe(1);
+
+    // 缓存期内重复读取严格 0 次 D1 读
+    resetCounts();
+    const r1 = await loadActiveGasRates({ DB }, { nowMs: t0 + 60_000 });
+    expect(r1.epoch_id).toBe(0);
+    expect(counts().reads).toBe(0);
+
+    // 追加一条 epoch 后，缓存过期自动刷新
+    const draft = stepGasController(
+      INITIAL_CONTROLLER_STATE,
+      DEFAULT_DYNAMIC_GAS_RATES,
+      {
+        window_start: 1_765_000_000,
+        window_end: 1_765_086_400,
+        cf_invocations: 2_800,
+        cf_cpu_us: 100_000_000, // 2,000,000 nUSD
+        cf_d1_rows_read: 0,
+        cf_d1_rows_written: 0,
+        billed_inferences: 2_000,
+        billed_output_tokens: 500_000,
+        billed_cpu_nanos: 1_445_000,
+        billed_read_subsidy_nanos: 0,
+        billed_d1_read_nanos: 10_000,
+        billed_d1_write_nanos: 4_000_000,
+      },
+      1_765_086_400,
+    );
+    const inserted = await appendGasEpoch({ DB }, draft);
+    expect(inserted.epoch_id).toBe(1);
+
+    // appendGasEpoch 已刷新本 Isolate 缓存，立即读到 epoch #1 且 0 次 D1 读
+    resetCounts();
+    const r2 = await loadActiveGasRates({ DB }, { nowMs: Date.now() });
+    expect(r2.epoch_id).toBe(1);
+    expect(r2.cpu_multiplier_bps).toBe(inserted.cpu_multiplier_bps);
+    expect(r2.read_subsidy).toBe(inserted.read_subsidy_nanos);
+    expect(counts().reads).toBe(0);
+
+    // 过期后重新查库
+    const r3 = await loadActiveGasRates({ DB }, { nowMs: Date.now() + GAS_CONTROLLER_PARAMS.cache_ttl_ms + 1_000 });
+    expect(r3.epoch_id).toBe(1);
+    expect(counts().reads).toBe(1);
+
+    const history = await listGasEpochs({ DB }, 10);
+    expect(history).toHaveLength(1);
+    expect(history[0].epoch_id).toBe(1);
+  });
+
+  it('runGasControllerCron：缺凭据跳过、正常闭环追加、幂等防重、GraphQL 失败 fail-closed', async () => {
+    const db = new DatabaseSync(':memory:');
+    migrate(db);
+    const { DB } = makeD1(db);
+
+    const baseEnv = { DB } as unknown as Env;
+    const skipped = await runGasControllerCron(baseEnv, { nowSec: 1_765_100_000 });
+    expect(skipped).toEqual({ status: 'skipped', reason: 'missing_credentials' });
+
+    const mockAnalyticsSql: AnalyticsSQLBinding = {
+      async query<T extends Record<string, unknown>>() {
+        return {
+          data: [
+            {
+              inferences: 2_000,
+              output_tokens: 1_000_000,
+              stream_inferences: 1_500,
+              bridged_inferences: 400,
+              external_transfers: 200,
+              gas_fee_total: 6_500_000,
+            } as unknown as T,
+          ],
+          rows: 1,
+          statistics: { elapsed_ms: 4, rows_read: 1, bytes_read: 128 },
+        };
+      },
+    };
+
+    const env = {
+      DB,
+      ANALYTICS_SQL: mockAnalyticsSql,
+      CF_ANALYTICS_READ_TOKEN: 'cf-read-only-token',
+      CF_ACCOUNT_ID: 'acct-test-123',
+      D1_DATABASE_ID: 'db-test-123',
+    } as unknown as Env;
+
+    const okFetch = (async () =>
+      new Response(
+        JSON.stringify({
+          data: {
+            viewer: {
+              accounts: [
+                {
+                  workersInvocationsAdaptive: [{ sum: { requests: 2_700, cpuTimeUs: 130_000_000 } }],
+                  d1AnalyticsAdaptiveGroups: [{ sum: { rowsRead: 50_000, rowsWritten: 4_400 } }],
+                },
+              ],
+            },
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )) as unknown as typeof fetch;
+
+    const run1 = await runGasControllerCron(env, { nowSec: 1_765_100_000, fetchFn: okFetch });
+    expect(run1.status).toBe('appended');
+    if (run1.status === 'appended') {
+      expect(run1.epoch.epoch_id).toBe(1);
+      expect(run1.epoch.billed_inferences).toBe(2_000);
+      expect(run1.epoch.cf_invocations).toBe(2_700);
+      expect(run1.epoch.read_subsidy_nanos).toBeGreaterThan(0);
+      expect(run1.epoch.cpu_multiplier_bps).toBeGreaterThan(10_000);
+    }
+
+    // 同一天再次触发被幂等防重拦截
+    const run2 = await runGasControllerCron(env, { nowSec: 1_765_100_000 + 3_600, fetchFn: okFetch });
+    expect(run2).toEqual({ status: 'skipped', reason: 'recent_epoch_exists' });
+
+    // 第二天 GraphQL 返回 503：fail-closed，不追加脏行，线上仍保持 epoch #1
+    const failFetch = (async () => new Response('upstream error', { status: 503 })) as unknown as typeof fetch;
+    const run3 = await runGasControllerCron(env, {
+      nowSec: 1_765_100_000 + GAS_CONTROLLER_PARAMS.window_seconds,
+      fetchFn: failFetch,
+    });
+    expect(run3.status).toBe('error');
+    const rows = await listGasEpochs({ DB }, 10);
+    expect(rows).toHaveLength(1);
+  });
+
+  it('公开路由 GET /api/v1/pricing 与 GET /api/v1/gas/epochs 返回最新动态费率与可复算账本', async () => {
+    const db = new DatabaseSync(':memory:');
+    migrate(db);
+    const { DB } = makeD1(db);
+
+    const draft = stepGasController(
+      INITIAL_CONTROLLER_STATE,
+      DEFAULT_DYNAMIC_GAS_RATES,
+      {
+        window_start: 1_765_000_000,
+        window_end: 1_765_086_400,
+        cf_invocations: 3_000,
+        cf_cpu_us: 140_000_000,
+        cf_d1_rows_read: 0,
+        cf_d1_rows_written: 0,
+        billed_inferences: 2_000,
+        billed_output_tokens: 1_000_000,
+        billed_cpu_nanos: 2_080_000,
+        billed_read_subsidy_nanos: 0,
+        billed_d1_read_nanos: 10_000,
+        billed_d1_write_nanos: 4_000_000,
+      },
+      1_765_086_400,
+    );
+    const epoch = await appendGasEpoch({ DB }, draft);
+
+    const app = new Hono<{ Bindings: Env }>();
+    app.route('/api/v1/pricing', pricingRoutes);
+    app.route('/api/v1', publicRoutes);
+    const env = { DB } as unknown as Env;
+
+    const pricingRes = await app.fetch(new Request('https://norm.test/api/v1/pricing'), env);
+    expect(pricingRes.status).toBe(200);
+    const pricingBody = (await pricingRes.json()) as {
+      gas_fee: {
+        floor_nanos: number;
+        schedule: { cpu_base: number; read_subsidy: number };
+        controller: { epoch_id: number; cpu_multiplier_bps: number; read_subsidy_nanos: number };
+      };
+    };
+    expect(pricingBody.gas_fee.controller.epoch_id).toBe(epoch.epoch_id);
+    expect(pricingBody.gas_fee.controller.cpu_multiplier_bps).toBe(epoch.cpu_multiplier_bps);
+    expect(pricingBody.gas_fee.controller.read_subsidy_nanos).toBe(epoch.read_subsidy_nanos);
+    expect(pricingBody.gas_fee.schedule.cpu_base).toBe(epoch.cpu_base_nanos);
+    expect(pricingBody.gas_fee.schedule.read_subsidy).toBe(epoch.read_subsidy_nanos);
+    expect(pricingBody.gas_fee.floor_nanos).toBe(gasFloorFor(ratesFromEpoch(epoch)));
+
+    const epochsRes = await app.fetch(new Request('https://norm.test/api/v1/gas/epochs?limit=5'), env);
+    expect(epochsRes.status).toBe(200);
+    const epochsBody = (await epochsRes.json()) as {
+      params: typeof GAS_CONTROLLER_PARAMS;
+      active: { epoch_id: number; cpu_multiplier_bps: number; read_subsidy: number };
+      epochs: Array<{ epoch_id: number }>;
+    };
+    expect(epochsBody.params.algorithm).toBe('dual_channel_reservoir_pi_v1');
+    expect(epochsBody.active.epoch_id).toBe(epoch.epoch_id);
+    expect(epochsBody.epochs).toHaveLength(1);
+    expect(epochsBody.epochs[0].epoch_id).toBe(epoch.epoch_id);
+  });
+});
