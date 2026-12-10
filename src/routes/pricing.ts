@@ -1,7 +1,8 @@
 import { Hono } from 'hono';
 import type { Env } from '../env';
 import { minBalanceNanos } from '../env';
-import { D1_ROW_WRITES, GAS_FLOOR_NANOS, GAS_MARGIN_BPS, GAS_SCHEDULE } from '../gas';
+import { D1_ROW_WRITES, GAS_MARGIN_BPS, gasFloorFor, gasScheduleFor } from '../gas';
+import { GAS_CONTROLLER_PARAMS, loadActiveGasRates } from '../gas-controller';
 import { AUDIO_RATES, DEFAULT_RATES, IMAGE_RATES, MODEL_RATES } from '../pricing';
 import { PROTOCOLS, protocolFor } from '../protocols';
 
@@ -22,8 +23,11 @@ import { PROTOCOLS, protocolFor } from '../protocols';
  */
 export const pricingRoutes = new Hono<{ Bindings: Env }>();
 
-pricingRoutes.get('/', (c) =>
-  c.json(
+pricingRoutes.get('/', async (c) => {
+  const rates = await loadActiveGasRates(c.env);
+  const schedule = gasScheduleFor(rates);
+  const floorNanos = gasFloorFor(rates);
+  return c.json(
     {
       unit: 'nanos per 1M tokens',
       default: DEFAULT_RATES,
@@ -46,22 +50,42 @@ pricingRoutes.get('/', (c) =>
         models: IMAGE_RATES,
       },
       gas_fee: {
-        nanos: GAS_FLOOR_NANOS,
-        base_nanos: GAS_SCHEDULE.worker_invocation,
-        floor_nanos: GAS_FLOOR_NANOS,
-        min_balance_nanos: minBalanceNanos(c.env),
+        nanos: floorNanos,
+        base_nanos: schedule.worker_invocation,
+        floor_nanos: floorNanos,
+        min_balance_nanos: minBalanceNanos(c.env, floorNanos),
         margin_bps: GAS_MARGIN_BPS,
         schedule: {
-          ...GAS_SCHEDULE,
+          ...schedule,
           d1_writes: D1_ROW_WRITES,
         },
-        note: 'Gas 与 Token 分开计费：Gas 从 300 纳美元（Worker 调用）起步，按实际经过的 Cloudflare 资源付费点逐项累加，付给 Norm（当前 1.0× 成本价）；Token 费是上游那边的 Token 价值——调用自有上游时按真价记成自转自（同一账户 token 支出与上游收入同增，余额只减 Gas，不额外收 Gas），调用公共池/他人上游时 Token 费转入上游提供方账户（额外含 1,000 纳转账写库 Gas）。',
+        controller: {
+          mode: 'auto_pi',
+          algorithm: GAS_CONTROLLER_PARAMS.algorithm,
+          epoch_id: rates.epoch_id,
+          effective_at: rates.effective_at,
+          cpu_multiplier_bps: rates.cpu_multiplier_bps,
+          read_subsidy_nanos: rates.read_subsidy,
+          window_seconds: GAS_CONTROLLER_PARAMS.window_seconds,
+          bounds: {
+            cpu_multiplier_bps: [
+              GAS_CONTROLLER_PARAMS.cpu.min_multiplier_bps,
+              GAS_CONTROLLER_PARAMS.cpu.max_multiplier_bps,
+            ],
+            read_subsidy_nanos: [
+              GAS_CONTROLLER_PARAMS.read_subsidy.min_nanos,
+              GAS_CONTROLLER_PARAMS.read_subsidy.max_nanos,
+            ],
+          },
+          epochs_endpoint: '/api/v1/gas/epochs',
+        },
+        note: 'Gas 与 Token 分开计费：Gas 从 300 纳美元（Worker 调用）起步，按实际经过的 Cloudflare 资源付费点逐项累加，付给 Norm（当前 1.0× 成本价）；其中难以在请求内观测的 CPU 定额与免费只读公共摊销由开源双通道水库 PI 控制器按 24h 整周期自动校准并公开记录在 /api/v1/gas/epochs；Token 费是上游那边的 Token 价值——调用自有上游时按真价记成自转自，调用公共池/他人上游时转入上游提供方账户。',
       },
     },
     200,
     {
-      // 价目表与 Gas 操作码表写在代码里，仅随新部署变动，允许缓存 5 分钟压低免费读成本。
+      // 与 Isolate 5 分钟内存缓存同口径，压低免费读成本并及时反映最新 epoch。
       'Cache-Control': 'public, max-age=300',
     },
-  ),
-);
+  );
+});

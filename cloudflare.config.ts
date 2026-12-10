@@ -1,4 +1,4 @@
-import { bindings, defineConfig, exports } from 'cf/config';
+import { bindings, defineConfig, exports, triggers } from 'cf/config';
 
 export default defineConfig({
   worker: {
@@ -24,6 +24,9 @@ export default defineConfig({
     },
 
     domains: ['norm.ntnl.io'],
+
+    // 每日 UTC 00:00 自动执行一次双通道水库 PI Gas 校准（路径 A：24h 整周期，避开昼夜反相共振）。
+    triggers: [triggers.scheduled({ schedule: '0 0 * * *' })],
 
     // 无权限 Base 代发中继：单实例 SQLite Durable Object 串行分配 Relayer Nonce、广播 EIP-712 提现支票、
     // 金库现金不足时单笔原子 sweepAndWithdraw 归集并出金、通过 alarm 追踪链上回执确认。
@@ -66,6 +69,8 @@ export default defineConfig({
         simple: { limit: 300, period: 60 },
       }),
 
+      // 主 D1 数据库 ID：供自动 Gas 控制器 Cron 在 GraphQL `d1AnalyticsAdaptiveGroups` 中精确过滤本库。
+      D1_DATABASE_ID: bindings.text('0e9f0b7f-0e98-4451-8103-a96a17e5a197'),
       // 余额安全阈值（纳美元）：余额低于此值时在转发入口直接 402 拒绝，0 D1 写、0 上游请求。
       // 动态 Gas 操作码单价表写在 src/gas.ts（随代码进入 source_sha256 可复现校验），不放部署变量里。
       MIN_BALANCE_NANOS: bindings.text('10000'),

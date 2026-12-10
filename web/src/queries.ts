@@ -16,6 +16,7 @@ import type {
   LedgerRow,
   LoginResponse,
   Me,
+  GasEpochsResponse,
   Pricing,
   ProtocolSchema,
   Provider,
@@ -194,6 +195,15 @@ export function usePricing() {
     queryKey: ['pricing'],
     staleTime: 300_000,
     queryFn: () => publicJson<Pricing>('/api/v1/pricing'),
+  });
+}
+
+/** 自动 Gas 控制器只追加公开账本（/api/v1/gas/epochs，供独立复算）。 */
+export function useGasEpochs(limit = 30) {
+  return useQuery({
+    queryKey: ['gas-epochs', limit],
+    staleTime: 60_000,
+    queryFn: () => publicJson<GasEpochsResponse>(`/api/v1/gas/epochs?limit=${limit}`),
   });
 }
 

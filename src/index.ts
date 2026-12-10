@@ -23,6 +23,7 @@ import { requestQueryRoutes } from './routes/requests';
 import { vaultPublicRoutes, vaultSignedRoutes } from './routes/vault';
 import { analyticsPublicRoutes, analyticsSignedRoutes } from './routes/analytics';
 import { SITE_RATE_LIMIT_RETRY_AFTER, checkSiteRateLimit } from './rate-limit';
+import { runGasControllerCron } from './gas-controller';
 export { BaseRelayerDO } from './relayer-do';
 
 /**
@@ -185,4 +186,14 @@ app.all('*', async (c) => {
   return c.env.ASSETS.fetch(c.req.raw);
 });
 
-export default app;
+export default {
+  fetch: app.fetch,
+  request: app.request.bind(app),
+  /**
+   * 每日 UTC 00:00 触发一次自动 Gas 双通道水库 PI 校准（路径 A）。
+   * 严格 fail-closed：缺凭据或外部 GraphQL 异常时安全跳过，绝不影响在线转发。
+   */
+  scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): void {
+    ctx.waitUntil(runGasControllerCron(env));
+  },
+};

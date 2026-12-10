@@ -102,6 +102,14 @@ export type Env = {
   /** 无权限代发中继的 Base ETH 钱包私钥（只付 Gas、无合约特权，只由 wrangler secret put 写入）。 */
   RELAYER_ETH_KEY?: string;
 
+  // ── 自动 Gas 控制器（路径 A：Cron 只读 Cloudflare GraphQL 计量，fail-closed） ──
+  /** 最小权限只读 Token（仅需 Account Analytics: Read），缺省时控制器自动静默跳过。 */
+  CF_ANALYTICS_READ_TOKEN?: string;
+  /** Cloudflare Account ID（供 Cron 查询 GraphQL workersInvocationsAdaptive / d1AnalyticsAdaptiveGroups）。 */
+  CF_ACCOUNT_ID?: string;
+  /** 本站点主 D1 数据库 UUID（用于核算全库与推理侧 D1 读写差值，缺省时仅按调用数核算）。 */
+  D1_DATABASE_ID?: string;
+
   ATTEST_COMMIT: string;
   ATTEST_BUILT_AT: string;
   ATTEST_SOURCE_SHA256: string;
@@ -278,11 +286,11 @@ export function baseVaultConfig(env: Env): BaseVaultConfig {
   };
 }
 
-/** 转发面入口安全余额阈值：缺省 10,000 纳美元，且绝不低于最低完整执行 Gas。 */
-export function minBalanceNanos(env: Env): number {
+/** 转发面入口安全余额阈值：缺省 10,000 纳美元，且绝不低于当前生效的最低完整执行 Gas。 */
+export function minBalanceNanos(env: Env, floorNanos: number = GAS_FLOOR_NANOS): number {
   const configured = Number(env.MIN_BALANCE_NANOS);
   const threshold = Number.isFinite(configured) && configured > 0 ? Math.floor(configured) : DEFAULT_MIN_BALANCE_NANOS;
-  return Math.max(threshold, GAS_FLOOR_NANOS);
+  return Math.max(threshold, floorNanos);
 }
 
 export function signatureWindowSeconds(env: Env): number {

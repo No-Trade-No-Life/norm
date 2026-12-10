@@ -5,15 +5,16 @@ import { assertConsumerModel, assertConsumerUsable, needsConsumerTouch, touchCon
 import { providerCredential } from '../credentials';
 import { minBalanceNanos, type Env } from '../env';
 import { allowGasFronting } from '../rate-limit';
-import {
+import { ALLOW_OVERDRAFT,
   D1_ROW_WRITES,
   GAS_CONSUMER_BUDGET_NANOS,
   GAS_CONSUMER_TOUCH_NANOS,
-  GAS_FORWARD_BASE_NANOS,
   GAS_SETTLE_NANOS,
   GAS_TOKEN_TRANSFER_NANOS,
   GasMeter,
+  gasFloorFor,
 } from '../gas';
+import { loadActiveGasRates } from '../gas-controller';
 import { HttpError, fail } from '../http';
 import { uuidv7 } from '../ids';
 import { logError } from '../log';
@@ -75,12 +76,22 @@ imageRoutes.post('/images/generations', async (c: ImageContext) => {
   const affinity = affinityKeyOf(c.req.raw.headers);
   // 免费垫付闸门：只有真的需要动用垫付（余额低于安全阈值）才消耗 GAS_FRONT_LIMITER，
   // 有余额的账户一次都不经过这个桶。策略守卫生效、请求体解析完成之后才判，坏请求不白耗桶。
-  const minBalance = minBalanceNanos(c.env);
-  const allowSelfFronting = await allowGasFronting(c.env, principal.balanceNanos, minBalance);
+  const preMinBalance = minBalanceNanos(c.env);
+  const allowSelfFronting = await allowGasFronting(c.env, principal.balanceNanos, preMinBalance);
+  if (!ALLOW_OVERDRAFT && !allowSelfFronting && principal.balanceNanos < preMinBalance) {
+    fail(
+      402,
+      'insufficient_balance',
+      `余额不足且当前全站免费 Gas 垫付已达速率上限：至少需要 ${preMinBalance} 纳美元余额（当前 ${principal.balanceNanos}），充值后可无限制调用`,
+    );
+  }
+  const gasRates = await loadActiveGasRates(c.env);
+  const minBalance = minBalanceNanos(c.env, gasFloorFor(gasRates));
   gas = new GasMeter({
     availableNanos: principal.balanceNanos,
     minBalanceNanos: minBalance,
     allowSelfFronting,
+    rates: gasRates,
   });
   // 闸门 A：低于安全阈值直接 402，0 次 D1 写、0 次上游请求。
   if (!gas.canStart()) {
@@ -143,15 +154,15 @@ imageRoutes.post('/images/generations', async (c: ImageContext) => {
   const pendingTransfer = choice.via !== 'owned' ? GAS_TOKEN_TRANSFER_NANOS : 0;
   // 这次请求确定要发往上游了：基础 CPU 定额从这一刻起算（不做工作的请求不付它）。
   if (
-    !gas.canAfford(GAS_FORWARD_BASE_NANOS + pendingTouch + pendingTransfer + GAS_SETTLE_NANOS + pendingBudget)
+    !gas.canAfford(gas.forwardBaseNanos + pendingTouch + pendingTransfer + GAS_SETTLE_NANOS + pendingBudget)
   ) {
     fail(
       402,
       'insufficient_balance',
-      `余额不足：本次请求预计需要 ${gas.projectedTotal(GAS_FORWARD_BASE_NANOS + pendingTouch + pendingTransfer + GAS_SETTLE_NANOS + pendingBudget)} 纳美元 Gas，当前 ${principal.balanceNanos}`,
+      `余额不足：本次请求预计需要 ${gas.projectedTotal(gas.forwardBaseNanos + pendingTouch + pendingTransfer + GAS_SETTLE_NANOS + pendingBudget)} 纳美元 Gas，当前 ${principal.balanceNanos}`,
     );
   }
-  gas.charge(GAS_FORWARD_BASE_NANOS);
+  gas.charge(gas.forwardBaseNanos);
   if (!consumerTouched) {
     await touchConsumer(c.env, principal.consumerId);
     gas.chargeD1Writes(D1_ROW_WRITES.consumer_touch);

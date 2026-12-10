@@ -29,7 +29,7 @@ import { perMillion, shortHash, usd } from '../lib/format';
 import { applyRateBps, buildPublicHighlights, formatBpsPercent, formatDiscount } from '../lib/market';
 import { vendorLabel } from '../lib/labels';
 import { cn } from '../lib/utils';
-import { useAttestation, usePublicMarket, usePublicStats } from '../queries';
+import { useAttestation, usePricing, usePublicMarket, usePublicStats } from '../queries';
 import { useTheme } from '../theme';
 
 const REPO = 'https://github.com/No-Trade-No-Life/norm';
@@ -1132,17 +1132,6 @@ function CodeBlock() {
 
 /* ────────────────────────────── 计费与承诺 ────────────────────────────── */
 
-const FEE_ROWS: Array<{ labelKey: CopyKey; value: string }> = [
-  { labelKey: 'ld.fee_base', value: '300' },
-  { labelKey: 'ld.fee_steady', value: '2,970' },
-  { labelKey: 'ld.fee_output_cpu', value: '+325 / KB' },
-  { labelKey: 'ld.fee_stream', value: '+60' },
-  { labelKey: 'ld.fee_bridge', value: '+100' },
-  { labelKey: 'ld.fee_seal', value: '+1,000' },
-  { labelKey: 'ld.fee_affinity', value: '+1,000' },
-  { labelKey: 'ld.fee_transfer', value: '+1,000' },
-];
-
 // 与「关于」页共用同一组文案：承诺只有一份，两处说法不该有分叉。
 const PROMISES: Array<{ titleKey: CopyKey; bodyKey: CopyKey }> = [
   { titleKey: 'ab.p1_title', bodyKey: 'ab.p1_body' },
@@ -1154,15 +1143,59 @@ const PROMISES: Array<{ titleKey: CopyKey; bodyKey: CopyKey }> = [
 
 function EconSection() {
   const { t } = useI18n();
+  const pricing = usePricing();
+  const sched = pricing.data?.gas_fee.schedule;
+  const ctrl = pricing.data?.gas_fee.controller;
+
+  const baseInvoke = sched?.worker_invocation ?? 300;
+  const logEvent = sched?.log_event ?? 10;
+  const d1Reads = sched?.d1_reads ?? 5;
+  const cpuBase = sched?.cpu_base ?? 405;
+  const cpuPerKb = sched?.cpu_per_kb ?? 325;
+  const cpuStream = sched?.cpu_stream ?? 60;
+  const cpuBridge = sched?.cpu_bridge ?? 100;
+  const readSubsidy = sched?.read_subsidy ?? 0;
+  const d1Write = sched?.d1_row_write ?? 1_000;
+  const aeWrite = sched?.ae_write ?? 250;
+  const steadyBase = baseInvoke + logEvent + d1Reads + readSubsidy + cpuBase + 2 * d1Write + aeWrite;
+  const fmt = (n: number) => n.toLocaleString('en-US');
+
+  const feeRows: Array<{ labelKey: CopyKey; value: string }> = [
+    { labelKey: 'ld.fee_base', value: fmt(baseInvoke) },
+    { labelKey: 'ld.fee_steady', value: fmt(steadyBase) },
+    { labelKey: 'ld.fee_read_subsidy', value: `+${fmt(readSubsidy)}` },
+    { labelKey: 'ld.fee_output_cpu', value: `+${fmt(cpuPerKb)} / KB` },
+    { labelKey: 'ld.fee_stream', value: `+${fmt(cpuStream)}` },
+    { labelKey: 'ld.fee_bridge', value: `+${fmt(cpuBridge)}` },
+    { labelKey: 'ld.fee_seal', value: `+${fmt(d1Write)}` },
+    { labelKey: 'ld.fee_affinity', value: `+${fmt(d1Write)}` },
+    { labelKey: 'ld.fee_transfer', value: `+${fmt(d1Write)}` },
+  ];
+
+  const multPct = ((ctrl?.cpu_multiplier_bps ?? 10_000) / 100).toFixed(2);
+
   return (
     <Section>
       <SectionHead id="pricing" kickerKey="ld.econ_kicker" titleKey="ld.econ_title" leadKey="ld.econ_lead" />
 
       <div className="mt-12 grid gap-10 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] lg:gap-16">
         <div>
-          <h3 className="text-[15px] font-medium tracking-[0.02em]">{t('ld.econ_gas_title')}</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-[15px] font-medium tracking-[0.02em]">{t('ld.econ_gas_title')}</h3>
+            <Link
+              to="/attestation#gas-epochs"
+              className="mono inline-flex items-center gap-1 rounded-full border border-border bg-muted/40 px-2.5 py-0.5 text-[12px] text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
+            >
+              {t('ld.fee_auto_badge', {
+                epoch: ctrl?.epoch_id ?? 0,
+                mult: multPct,
+                subsidy: fmt(readSubsidy),
+              })}
+              <ArrowUpRightIcon className="size-3" />
+            </Link>
+          </div>
           <dl className="mt-5 border-t border-border">
-            {FEE_ROWS.map((row) => (
+            {feeRows.map((row) => (
               <div key={row.labelKey} className="flex items-baseline justify-between gap-5 border-b border-border py-3.5">
                 <dt className="text-[15px] leading-relaxed">{t(row.labelKey)}</dt>
                 <dd className="mono shrink-0 text-[15px] tabular-nums text-foreground/85">{row.value}</dd>
@@ -1175,7 +1208,10 @@ function EconSection() {
           </dl>
           <p className="mono mt-5 w-fit rounded-lg border border-border bg-muted/50 px-3.5 py-2 text-[13px]">{t('ld.fee_sum')}</p>
           <p className="mt-3 text-[14px] leading-relaxed text-muted-foreground">
-            {t('ld.fee_fail')} · {t('ld.econ_gas_note')}
+            {t('ld.fee_fail')} · {t('ld.econ_gas_note')}{' '}
+            <Link to="/attestation#gas-epochs" className="text-foreground underline underline-offset-2">
+              {t('ld.fee_epochs_link')}
+            </Link>
           </p>
         </div>
 

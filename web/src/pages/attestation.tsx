@@ -4,12 +4,27 @@ import { ErrorNote, PageHeader, Section, SkeletonRows } from '../components/page
 import { policyLabel } from '../lib/labels';
 import { Button } from '../components/ui/button';
 import { useI18n } from '../i18n';
-import { useAttestation } from '../queries';
+import { useAttestation, useGasEpochs } from '../queries';
+
+function formatUtc(sec: number): string {
+  if (!sec) return '—';
+  return new Date(sec * 1_000).toISOString().replace('T', ' ').slice(0, 16);
+}
+
+function formatNanosShort(nanos: number): string {
+  const sign = nanos < 0 ? '-' : '';
+  const abs = Math.abs(nanos);
+  if (abs >= 1_000_000) return `${sign}${(abs / 1_000_000).toFixed(2)}M`;
+  if (abs >= 1_000) return `${sign}${(abs / 1_000).toFixed(1)}k`;
+  return `${sign}${Math.round(abs)}`;
+}
 
 export function AttestationPage() {
   const { t, lang } = useI18n();
   const attestation = useAttestation();
+  const gasEpochs = useGasEpochs(20);
   const data = attestation.data;
+  const gasData = gasEpochs.data;
 
   return (
     <div className="flex flex-col gap-4">
@@ -87,6 +102,110 @@ export function AttestationPage() {
             </div>
           </Section>
         </div>
+      </div>
+
+      <div id="gas-epochs">
+        <Section
+          title={t('at.gas_title')}
+          description={t('at.gas_desc')}
+          actions={
+            <Button variant="outline" size="sm" render={<a href="/api/v1/gas/epochs" target="_blank" rel="noreferrer" />}>
+              {t('at.gas_open_json')}
+              <ExternalLinkIcon />
+            </Button>
+          }
+          bodyClassName="p-0"
+        >
+          {gasEpochs.isPending ? (
+            <SkeletonRows rows={4} cols={4} />
+          ) : (
+            <div className="divide-y divide-border">
+              <dl className="grid divide-y divide-border sm:grid-cols-2 sm:divide-y-0 sm:divide-x">
+                <div className="divide-y divide-border">
+                  <Row label={t('at.gas_active_epoch')} value={gasData ? `#${gasData.active.epoch_id}` : '#0'} mono />
+                  <Row
+                    label={t('at.gas_cpu_mult')}
+                    value={
+                      gasData
+                        ? `${(gasData.active.cpu_multiplier_bps / 100).toFixed(2)}% (base ${gasData.active.cpu_base} · ${gasData.active.cpu_per_kb}/KB · stream ${gasData.active.cpu_stream} · bridge ${gasData.active.cpu_bridge})`
+                        : '100.00%'
+                    }
+                    mono
+                  />
+                </div>
+                <div className="divide-y divide-border">
+                  <Row
+                    label={t('at.gas_read_subsidy')}
+                    value={gasData ? `+${gasData.active.read_subsidy} nUSD / req` : '+0 nUSD / req'}
+                    mono
+                  />
+                  <Row
+                    label={t('at.gas_bounds')}
+                    value={
+                      gasData
+                        ? t('at.gas_bounds_val', {
+                            cpuMin: Math.round(gasData.params.cpu.min_multiplier_bps / 100),
+                            cpuMax: Math.round(gasData.params.cpu.max_multiplier_bps / 100),
+                            readMin: gasData.params.read_subsidy.min_nanos,
+                            readMax: gasData.params.read_subsidy.max_nanos,
+                            ratio: (gasData.params.read_subsidy.max_accountable_read_ratio_bps / 10_000).toFixed(1),
+                          })
+                        : undefined
+                    }
+                  />
+                </div>
+              </dl>
+
+              {!gasData?.epochs.length ? (
+                <p className="px-3 py-4 text-xs text-muted-foreground">{t('at.gas_empty')}</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-border bg-muted/40 text-muted-foreground">
+                      <tr>
+                        <th className="px-3 py-2 font-medium">{t('at.gas_col_epoch')}</th>
+                        <th className="px-3 py-2 font-medium">{t('at.gas_col_time')}</th>
+                        <th className="px-3 py-2 text-right font-medium">{t('at.gas_col_inf')}</th>
+                        <th className="px-3 py-2 text-right font-medium">{t('at.gas_col_cpu')}</th>
+                        <th className="px-3 py-2 text-right font-medium">{t('at.gas_col_mult')}</th>
+                        <th className="px-3 py-2 text-right font-medium">{t('at.gas_col_read')}</th>
+                        <th className="px-3 py-2 text-right font-medium">{t('at.gas_col_pool')}</th>
+                        <th className="px-3 py-2 font-medium">{t('at.gas_col_status')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border font-mono tabular-nums">
+                      {gasData.epochs.map((ep) => {
+                        const statusText = ep.skipped_reason
+                          ? t('at.gas_status_low')
+                          : ep.read_anomaly_clamped
+                            ? t('at.gas_status_clamped')
+                            : t('at.gas_status_ok');
+                        return (
+                          <tr key={ep.epoch_id}>
+                            <td className="px-3 py-2">#{ep.epoch_id}</td>
+                            <td className="px-3 py-2 text-muted-foreground">{formatUtc(ep.effective_at)}</td>
+                            <td className="px-3 py-2 text-right">{ep.billed_inferences.toLocaleString('en-US')}</td>
+                            <td className="px-3 py-2 text-right">
+                              {formatNanosShort(ep.actual_cpu_nanos)} / {formatNanosShort(ep.billed_cpu_nanos)}
+                            </td>
+                            <td className="px-3 py-2 text-right">{(ep.cpu_multiplier_bps / 100).toFixed(2)}%</td>
+                            <td className="px-3 py-2 text-right">
+                              +{ep.read_subsidy_nanos} ({(ep.read_ratio_bps / 10_000).toFixed(2)}×)
+                            </td>
+                            <td className="px-3 py-2 text-right">
+                              {formatNanosShort(ep.cpu_pool_nanos)} / {formatNanosShort(ep.read_pool_nanos)}
+                            </td>
+                            <td className="px-3 py-2 font-sans">{statusText}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+        </Section>
       </div>
     </div>
   );

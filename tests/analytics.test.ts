@@ -119,6 +119,7 @@ function sampleRecord(overrides: Partial<RequestRecord> = {}): RequestRecord {
       bridged: true,
       sticky: true,
       attempts: 2,
+      sseFrames: 42,
     },
     ...overrides,
   };
@@ -128,7 +129,7 @@ describe('Analytics Engine 请求抄送编码与列位契约', () => {
   it('按固定列位编码全部用户级与全站级分析维度，满足 AE 平台限额', () => {
     expect(AE_DATASET_NAME).toBe('norm_requests');
     expect(Object.keys(AE_COLUMNS.blobs)).toHaveLength(14);
-    expect(Object.keys(AE_COLUMNS.doubles)).toHaveLength(18);
+    expect(Object.keys(AE_COLUMNS.doubles)).toHaveLength(19);
 
     const point = buildRequestDataPoint(sampleRecord(), {
       gasBilledNanos: 3_225,
@@ -170,6 +171,7 @@ describe('Analytics Engine 请求抄送编码与列位契约', () => {
       0,
       2,
       10_000,
+      42,
     ]);
     expect(point.indexes!.length).toBeLessThanOrEqual(1);
     expect(point.blobs!.length).toBeLessThanOrEqual(20);
