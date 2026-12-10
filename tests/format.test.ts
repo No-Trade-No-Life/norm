@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { nusd, perMillion, requestTps, signedUsd, tps, usd } from '../web/src/lib/format';
+import { compactNumber, nusd, perMillion, requestTps, signedUsd, tokenExact, tokens, tps, usd } from '../web/src/lib/format';
 
 /**
  * 金额按**有效数字**给位数（三位），不按固定小数位：同一个账本里既有 $0.00075 的一次搜索、
@@ -104,5 +104,60 @@ describe('tps：读数形态', () => {
   it('没有样本是破折号，不是 0 tok/s', () => {
     expect(tps(null)).toBe('—');
     expect(tps(undefined)).toBe('—');
+  });
+});
+
+/**
+ * Token 计数只给三位有效数字，按量级进位：旧口径只除以 1000，百万级会印成 `1235k`。
+ * 精确值另走 `tokenExact()`——紧凑文本答量级，不答账本原值。
+ */
+describe('tokens / compactNumber：三位有效数字 + 按量级进位', () => {
+  it('千以下原样，不折算', () => {
+    expect(tokens(0)).toBe('0');
+    expect(tokens(11)).toBe('11');
+    expect(tokens(999)).toBe('999');
+    expect(tokens(null)).toBe('—');
+    expect(tokens(undefined)).toBe('—');
+  });
+
+  it('k 档按有效数字给位数：1.23k / 12.3k / 123k，整数尾零收掉', () => {
+    expect(tokens(1_000)).toBe('1k');
+    expect(tokens(1_234)).toBe('1.23k');
+    expect(tokens(12_345)).toBe('12.3k');
+    expect(tokens(123_456)).toBe('123k');
+  });
+
+  it('百万、十亿各进一档，不会出现 1235k', () => {
+    expect(tokens(1_234_567)).toBe('1.23M');
+    expect(tokens(12_345_678)).toBe('12.3M');
+    expect(tokens(1_234_567_890)).toBe('1.23B');
+    expect(compactNumber(2_500_000_000_000)).toBe('2.5T');
+  });
+
+  it('舍入顶到 1000 时升档：999,950 是 1M，不是 1000k', () => {
+    expect(tokens(999_499)).toBe('999k');
+    expect(tokens(999_950)).toBe('1M');
+    expect(tokens(999_950_000)).toBe('1B');
+    expect(tokens(999.6)).toBe('1k');
+  });
+
+  it('负数保留符号；非有限值归零给轴用', () => {
+    expect(compactNumber(-1_234)).toBe('-1.23k');
+    expect(compactNumber(Number.POSITIVE_INFINITY)).toBe('0');
+    expect(compactNumber(Number.NaN)).toBe('0');
+  });
+});
+
+describe('tokenExact：账本原值，不折算、不舍位', () => {
+  it('整数加千分位', () => {
+    expect(tokenExact(1_234_567)).toBe('1,234,567');
+    expect(tokenExact(0)).toBe('0');
+    expect(tokenExact(null)).toBe('—');
+    expect(tokenExact(undefined)).toBe('—');
+  });
+
+  it('与紧凑计数是同一数目的两种读法', () => {
+    expect(tokens(1_234_567)).toBe('1.23M');
+    expect(tokenExact(1_234_567)).toBe('1,234,567');
   });
 });
