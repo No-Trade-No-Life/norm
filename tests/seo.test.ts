@@ -31,8 +31,8 @@ import {
 } from '../scripts/seo/use-cases';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
-const wranglerText = readFileSync(join(repoRoot, 'wrangler.jsonc'), 'utf8');
-const rootTemplate = readFileSync(join(repoRoot, 'web', 'index.html'), 'utf8');
+const wranglerText = readFileSync(join(repoRoot, 'cloudflare.config.ts'), 'utf8');
+const rootTemplate = readFileSync(join(repoRoot, 'index.html'), 'utf8');
 const snap = buildSeoSnapshot(wranglerText);
 
 function extractJsonLdScripts(html: string): unknown[] {
@@ -41,7 +41,7 @@ function extractJsonLdScripts(html: string): unknown[] {
 }
 
 describe('SEO / GEO 构建期快照与源码对齐', () => {
-  it('直接从 catalog、protocols、gas 与 wrangler.jsonc 派生，不漂移', () => {
+  it('直接从 catalog、protocols、gas 与 cloudflare.config.ts 派生，不漂移', () => {
     expect(snap.catalogCount).toBe(CATALOG.models.length);
     expect(snap.catalogSha256).toBe(CATALOG_SHA256);
     expect(snap.protocols.length).toBe(PROTOCOL_SCHEMAS.length);

@@ -1,7 +1,7 @@
 /**
  * 构建期 SEO / GEO 事实快照：所有数字、型号、协议、Gas 单价与链上合约地址
  * 均直接从源码（`catalog/models.json`、`src/gas.ts`、`src/pricing.ts`、
- * `src/protocols.ts`、`src/deepseek.ts`、`wrangler.jsonc`）派生，避免文档漂移。
+ * `src/protocols.ts`、`src/deepseek.ts`、`cloudflare.config.ts`）派生，避免文档漂移。
  *
  * 严格保持纯函数与确定性排序，确保不同平台 `pnpm build && pnpm attest` 逐字节一致。
  */
@@ -190,10 +190,12 @@ function asciiCompare(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/** 从 wrangler.jsonc 读取 vars，使用正则按行提取键避免外部 JSONC 依赖。 */
-export function parseWranglerFacts(wranglerJsoncText: string): WranglerFacts {
+/** 从 cloudflare.config.ts（亦兼容旧 wrangler.jsonc）读取 vars，使用正则提取键避免外部解析依赖。 */
+export function parseWranglerFacts(configText: string): WranglerFacts {
   const readVar = (key: string, fallback = ''): string => {
-    const match = wranglerJsoncText.match(new RegExp(`"${key}"\\s*:\\s*"([^"]*)"`));
+    const match = configText.match(
+      new RegExp(`(?:["']?${key}["']?\\s*:\\s*(?:bindings\\.text\\(\\s*)?["']([^"']*)["'])`),
+    );
     return match ? match[1] : fallback;
   };
   const railsRaw = readVar('DEPOSIT_ENABLED_RAILS', 'evm-base-usdc,arb-usdc,op-usdc,polygon-usdc');

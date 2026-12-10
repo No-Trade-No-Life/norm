@@ -49,7 +49,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Apply D1 migrations
-        run: pnpm exec wrangler d1 migrations apply norm --remote --config wrangler.jsonc
+        run: pnpm db:migrate
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -68,17 +68,26 @@ jobs:
           test -n "$source_sha256" && test -n "$assets_sha256"
           echo "source_sha256=$source_sha256" >> "$GITHUB_OUTPUT"
           echo "assets_sha256=$assets_sha256" >> "$GITHUB_OUTPUT"
-      - name: Deploy the Worker
+      # cf deploy 无 --var 参数，ATTEST_* 通过 cloudflare.config.ts 在 cf build 时固化进 worker.config.json。
+      # 重新执行一次 cf build 注入 ATTEST_* 并复核 assets_sha256 逐字节一致，再执行 cf deploy --prebuilt。
+      - name: Build with attestation and deploy the Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ATTEST_COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ATTEST_SOURCE_SHA256: ${{ steps.attest.outputs.source_sha256 }}
+          ATTEST_ASSETS_SHA256: ${{ steps.attest.outputs.assets_sha256 }}
+          ATTEST_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          pnpm exec wrangler deploy --config wrangler.jsonc \
-            --var ATTEST_COMMIT:"$GITHUB_SHA" \
-            --var ATTEST_BUILT_AT:"$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --var ATTEST_SOURCE_SHA256:"${{ steps.attest.outputs.source_sha256 }}" \
-            --var ATTEST_ASSETS_SHA256:"${{ steps.attest.outputs.assets_sha256 }}" \
-            --var ATTEST_RUN_URL:"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          set -euo pipefail
+          export ATTEST_BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          pnpm build
+          verify="$(node scripts/attest.mjs)"
+          verify_source="$(printf '%s' "$verify" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).source_sha256))')"
+          verify_assets="$(printf '%s' "$verify" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).assets_sha256))')"
+          test "$verify_source" = "$ATTEST_SOURCE_SHA256" || { echo "::error::source_sha256 不一致: $verify_source != $ATTEST_SOURCE_SHA256"; exit 1; }
+          test "$verify_assets" = "$ATTEST_ASSETS_SHA256" || { echo "::error::assets_sha256 不一致: $verify_assets != $ATTEST_ASSETS_SHA256"; exit 1; }
+          pnpm exec cf deploy --prebuilt --force
       - name: Smoke test the deployment
         run: |
           set -euo pipefail
@@ -98,16 +107,18 @@ jobs:
           # 刚部署完的那几十秒里，边缘还在各处换掉上一版的证明：单查一次读到旧值就红，
           # 那是一次假红（部署其实是成功的）。所以这里轮询到对上为止，超时才判失败。
           # 每次带时间戳绕开缓存；不通过缓存头也不通过「等一会儿」来猜，只认这串数字。
-          built='${{ steps.attest.outputs.source_sha256 }}'
+          built_source='${{ steps.attest.outputs.source_sha256 }}'
+          built_assets='${{ steps.attest.outputs.assets_sha256 }}'
           for attempt in $(seq 1 18); do
-            live=$(curl -sS --max-time 20 -H 'Cache-Control: no-cache' "https://norm.ntnl.io/api/v1/attestation?t=$(date +%s%N)" \
-              | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).source_sha256)}catch{console.log("")}})')
-            if [ "$live" = "$built" ]; then
-              echo "可信发布核对通过（第 $attempt 次尝试）：$live"
+            body=$(curl -sS --max-time 20 -H 'Cache-Control: no-cache' "https://norm.ntnl.io/api/v1/attestation?t=$(date +%s%N)")
+            live_source=$(printf '%s' "$body" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).source_sha256)}catch{console.log("")}})')
+            live_assets=$(printf '%s' "$body" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).assets_sha256)}catch{console.log("")}})')
+            if [ "$live_source" = "$built_source" ] && [ "$live_assets" = "$built_assets" ]; then
+              echo "可信发布核对通过（第 $attempt 次尝试）：source=$live_source assets=$live_assets"
               exit 0
             fi
-            echo "第 $attempt 次：线上 $live ≠ 本次构建 $built，5 秒后重查"
+            echo "第 $attempt 次：线上 source=$live_source assets=$live_assets ≠ 本次构建 source=$built_source assets=$built_assets，5 秒后重查"
             sleep 5
           done
-          echo "::error::90 秒内线上 source_sha256 一直不是本次构建($built)，最后一次读到 $live"
+          echo "::error::90 秒内线上哈希一直不是本次构建(source=$built_source, assets=$built_assets)，最后一次读到 source=$live_source, assets=$live_assets"
           exit 1
