@@ -61,16 +61,18 @@ export function WindowPicker({ days, onChange }: { days: number; onChange: (days
 export function UsageShell({
   title,
   description,
+  actions,
   children,
 }: {
   title: string;
   description: string;
+  actions?: ReactNode;
   children: ReactNode;
 }) {
   const { t } = useI18n();
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title={title} description={description} />
+      <PageHeader title={title} description={description} actions={actions} />
       <nav className="flex flex-wrap items-center gap-1 border-b border-border pb-2">
         {USAGE_TABS.map((tab) => (
           <NavLink
