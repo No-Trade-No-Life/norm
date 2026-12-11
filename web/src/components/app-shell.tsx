@@ -4,6 +4,7 @@ import {
   ChevronLeftIcon,
   FileAudioIcon,
   FileCheck2Icon,
+  GaugeIcon,
   ImageIcon,
   InfoIcon,
   KeyRoundIcon,
@@ -113,6 +114,7 @@ function SidebarBody({ collapsed, onNavigate }: { collapsed: boolean; onNavigate
     {
       labelKey: 'nav.group_trust',
       items: [
+        { to: '/gas', labelKey: 'nav.gas', icon: <GaugeIcon /> },
         { to: '/attestation', labelKey: 'nav.attestation', icon: <FileCheck2Icon /> },
         { to: '/about', labelKey: 'nav.about', icon: <InfoIcon /> },
       ],

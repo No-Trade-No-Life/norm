@@ -624,8 +624,32 @@ export type GasEpochsResponse = {
   params: {
     algorithm: string;
     window_seconds: number;
-    cpu: { min_multiplier_bps: number; max_multiplier_bps: number };
-    read_subsidy: { min_nanos: number; max_nanos: number; max_accountable_read_ratio_bps: number };
+    min_epoch_gap_seconds?: number;
+    min_inferences_for_step?: number;
+    sample_weight_ref_inferences?: number;
+    cache_ttl_ms?: number;
+    nanos_per_cpu_ms?: number;
+    cpu: {
+      base_cpu_base?: number;
+      base_cpu_per_kb?: number;
+      base_cpu_bridge?: number;
+      base_cpu_stream?: number;
+      min_multiplier_bps: number;
+      max_multiplier_bps: number;
+      max_step_log?: number;
+      alpha_ff?: number;
+      k_pool?: number;
+      horizon_windows?: number;
+    };
+    read_subsidy: {
+      min_nanos: number;
+      max_nanos: number;
+      max_step_nanos?: number;
+      max_accountable_read_ratio_bps: number;
+      alpha_ff?: number;
+      k_pool?: number;
+      horizon_windows?: number;
+    };
   };
   active: {
     epoch_id: number;

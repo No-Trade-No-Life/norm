@@ -1,4 +1,5 @@
-import { ExternalLinkIcon } from 'lucide-react';
+import { ExternalLinkIcon, GaugeIcon } from 'lucide-react';
+import { Link } from 'react-router-dom';
 
 import { ErrorNote, PageHeader, Section, SkeletonRows } from '../components/page';
 import { policyLabel } from '../lib/labels';
@@ -109,10 +110,16 @@ export function AttestationPage() {
           title={t('at.gas_title')}
           description={t('at.gas_desc')}
           actions={
-            <Button variant="outline" size="sm" render={<a href="/api/v1/gas/epochs" target="_blank" rel="noreferrer" />}>
-              {t('at.gas_open_json')}
-              <ExternalLinkIcon />
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="default" size="sm" render={<Link to="/gas" />}>
+                <GaugeIcon className="size-3.5" />
+                {t('at.gas_open_dashboard')}
+              </Button>
+              <Button variant="outline" size="sm" render={<a href="/api/v1/gas/epochs" target="_blank" rel="noreferrer" />}>
+                {t('at.gas_open_json')}
+                <ExternalLinkIcon />
+              </Button>
+            </div>
           }
           bodyClassName="p-0"
         >

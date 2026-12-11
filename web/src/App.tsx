@@ -30,6 +30,7 @@ import { UsagePage } from './pages/usage';
 
 // 分析图表页按需懒加载：独立拆包 Recharts，不访问分析页的用户零下载开销。
 const UsageAnalyticsPage = lazy(() => import('./pages/usage-analytics'));
+const GasDashboardPage = lazy(() => import('./pages/gas'));
 import { UsageByConsumerPage } from './pages/usage-by-consumer';
 import { UsageByProviderPage } from './pages/usage-by-provider';
 import { UsageEarningsPage } from './pages/usage-earnings';
@@ -57,6 +58,7 @@ const ROUTE_TITLES: Record<string, CopyKey> = {
   '/funds': 'nav.funds',
   '/usage': 'nav.usage',
   '/provenance': 'nav.provenance',
+  '/gas': 'nav.gas',
   '/attestation': 'nav.attestation',
   '/about': 'nav.about',
 };
@@ -190,6 +192,14 @@ const ROUTES: Array<{ path: string; element: ReactNode }> = [
   // 旧链接（拆页前的「聚合」）不再是一个页面，直接落到其中一页上。
   { path: '/usage/breakdown', element: <Navigate replace to="/usage/by-provider" /> },
   { path: '/provenance', element: <ProvenancePage /> },
+  {
+    path: '/gas',
+    element: (
+      <Suspense fallback={<ChartSuspenseFallback />}>
+        <GasDashboardPage />
+      </Suspense>
+    ),
+  },
   { path: '/attestation', element: <AttestationPage /> },
   { path: '/about', element: <AboutPage /> },
 ];
