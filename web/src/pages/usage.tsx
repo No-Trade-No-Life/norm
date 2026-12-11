@@ -1,6 +1,9 @@
-import { useMemo } from 'react';
+import { Share2Icon } from 'lucide-react';
+import { useMemo, useState } from 'react';
 
 import { ErrorNote, Section } from '../components/page';
+import { Button } from '../components/ui/button';
+import { UsageShareDialog } from '../components/usage-share-dialog';
 import { useI18n } from '../i18n';
 import { latency, percent, signedUsd, tokenExact, tokens, tps, usd } from '../lib/format';
 import { useMe } from '../queries';
@@ -18,6 +21,7 @@ import { UsageShell } from './usage-shell';
 export function UsagePage() {
   const { t } = useI18n();
   const me = useMe(true);
+  const [shareOpen, setShareOpen] = useState(false);
 
   const tokens_ = me.data?.usage;
   const billed = me.data?.billed;
@@ -104,7 +108,17 @@ export function UsagePage() {
   );
 
   return (
-    <UsageShell title={t('us.title')} description={t('us.desc')}>
+    <UsageShell
+      title={t('us.title')}
+      description={t('us.desc')}
+      actions={
+        <Button variant="outline" size="sm" disabled={!me.data} onClick={() => setShareOpen(true)}>
+          <Share2Icon />
+          {t('us.share_btn')}
+        </Button>
+      }
+    >
+      <UsageShareDialog open={shareOpen} onOpenChange={setShareOpen} me={me.data} />
       {me.isError ? <ErrorNote title={t('common.error')} message={(me.error as Error).message} /> : null}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
