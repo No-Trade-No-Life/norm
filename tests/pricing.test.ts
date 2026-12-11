@@ -120,6 +120,21 @@ describe('listingAnchor（公开上架倍率）', () => {
  */
 describe('gpt-6 家族的官方价（每个型号各挂各的）', () => {
   it('Astra / Sol / Terra / Luna 各按自己的标准价，不会被通配条目吃成同一个数', () => {
+    expect(listingAnchor('gpt-6.3-astra', MAX_PRICE_RATE_BPS)!.rates).toEqual({
+      input: 8_000_000_000,
+      cached: 400_000_000,
+      output: 40_000_000_000,
+    });
+    expect(listingAnchor('openai/gpt-6.3-astra', MAX_PRICE_RATE_BPS)!.match).toBe('gpt-6.3-astra@10000bps');
+    expect(listingAnchor('gpt-6.3-astra-2026-12-11', 8_000)).toEqual({
+      match: 'gpt-6.3-astra@8000bps',
+      rates: {
+        input: 6_400_000_000,
+        cached: 320_000_000,
+        output: 32_000_000_000,
+      },
+    });
+    expect(listingAnchor('gpt-6.3-unknown', MAX_PRICE_RATE_BPS)).toBeNull();
     expect(listingAnchor('gpt-6.2-astra', MAX_PRICE_RATE_BPS)!.rates).toEqual({
       input: 8_000_000_000,
       cached: 400_000_000,
