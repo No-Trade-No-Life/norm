@@ -1386,8 +1386,8 @@ export const COPY = {
   'ld.fee_unit': { zh: '纳美元 / 次（10⁻⁹ 美元）', en: 'nano-USD / call ($10⁻⁹)' },
   'ld.fee_base': { zh: 'Worker 调用起步', en: 'Worker invocation floor' },
   'ld.fee_steady': {
-    zh: '稳态直通基础（300 调用 + 10 日志 + 5 读 + 405 基础 CPU + 2,000 结算写 + 250 分析）',
-    en: 'steady passthrough base (300 invoke + 10 log + 5 read + 405 base CPU + 2,000 settle writes + 250 AE)',
+    zh: '稳态直通基础（300 调用 + 10 日志 + 5 读 + 558 基础 CPU + 2,000 结算写 + 250 分析）',
+    en: 'steady passthrough base (300 invoke + 10 log + 5 read + 558 base CPU + 2,000 settle writes + 250 AE)',
   },
   'ld.fee_output_cpu': { zh: '出站体积 CPU（按输出 token × 4B 折算）', en: 'output volume CPU (output tokens × 4B)' },
   'ld.fee_read_subsidy': {
