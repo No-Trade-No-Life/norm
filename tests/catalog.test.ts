@@ -190,6 +190,22 @@ describe('catalogFor / 账本同源', () => {
     expect(ratesFor('qwen3-asr').match).not.toBe('qwen3-asr');
   });
 
+  it('gpt-6.3-astra 收录文本/图像/音频输入模态与官方标准档价，通配 gpt-6.3 不挂价', () => {
+    const astra = catalogFor('gpt-6.3-astra');
+    expect(astra?.match).toBe('gpt-6.3-astra');
+    expect(astra?.kind).toBe('chat');
+    expect(astra?.billing).toBe('token');
+    expect(astra?.input).toEqual(['text', 'image', 'audio']);
+    expect(astra?.output).toEqual(['text']);
+    expect(ratesFor('gpt-6.3-astra')).toEqual({
+      match: 'gpt-6.3-astra',
+      rates: { input: 8_000_000_000, cached: 400_000_000, output: 40_000_000_000 },
+    });
+    const wildcard = catalogFor('gpt-6.3-unlisted');
+    expect(wildcard?.match).toBe('gpt-6.3');
+    expect(wildcard?.price).toBeUndefined();
+  });
+
   it('账本读的就是这份资料的价，不存在第二张表', () => {
     expect(ratesFor('gpt-5.4-mini')).toEqual({
       match: 'gpt-5.4-mini',

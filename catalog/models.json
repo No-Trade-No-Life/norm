@@ -1,6 +1,6 @@
 {
-  "version": 5,
-  "updated_at": "2026-12-09",
+  "version": 6,
+  "updated_at": "2026-12-11",
   "models": [
     {
       "match": "chat-latest",
@@ -1522,6 +1522,42 @@
       "source": "https://developers.openai.com/api/docs/pricing",
       "checked_at": "2026-12-05",
       "note": "标准档 $2.00 / $10.00 / 缓存 $0.10；长上下文档 $4.00 / $15.00 / 缓存 $0.20。"
+    },
+    {
+      "match": "gpt-6.3",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-11",
+      "note": "通配条目只补模态，不挂价：同一代里 Astra / Sol / Terra 价差大（$1–$8 输入），逐个型号收录。"
+    },
+    {
+      "match": "gpt-6.3-astra",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "audio"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "8.00",
+        "cached": "0.40",
+        "output": "40.00"
+      },
+      "source": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
+      "checked_at": "2026-12-11",
+      "note": "标准档 $8.00 / $40.00 / 缓存 $0.40；长上下文档（>272K）$16.00 / $60.00 / 缓存 $0.80；Fast 2×、Batch 半价；Responses API 支持音频直传与 video_read 视频理解。"
     },
     {
       "match": "gpt-image",
