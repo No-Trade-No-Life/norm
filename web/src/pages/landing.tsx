@@ -1183,7 +1183,7 @@ function EconSection() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-[15px] font-medium tracking-[0.02em]">{t('ld.econ_gas_title')}</h3>
             <Link
-              to="/attestation#gas-epochs"
+              to="/gas"
               className="mono inline-flex items-center gap-1 rounded-full border border-border bg-muted/40 px-2.5 py-0.5 text-[12px] text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
             >
               {t('ld.fee_auto_badge', {
@@ -1209,7 +1209,7 @@ function EconSection() {
           <p className="mono mt-5 w-fit rounded-lg border border-border bg-muted/50 px-3.5 py-2 text-[13px]">{t('ld.fee_sum')}</p>
           <p className="mt-3 text-[14px] leading-relaxed text-muted-foreground">
             {t('ld.fee_fail')} · {t('ld.econ_gas_note')}{' '}
-            <Link to="/attestation#gas-epochs" className="text-foreground underline underline-offset-2">
+            <Link to="/gas" className="text-foreground underline underline-offset-2">
               {t('ld.fee_epochs_link')}
             </Link>
           </p>
