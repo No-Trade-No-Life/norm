@@ -11,6 +11,7 @@ import { CA_ROOTS } from './ca-roots';
 import type { Env } from './env';
 import { unsealProviderKey } from './seal';
 import { connectTargetOf, indexOfHeadEnd, parseProxyUrl, readResponse, type ProxyTarget, type Tunnel } from './proxy';
+import { isChunkedBody, toFetchInit, type ChunkedBody } from './json-blob-splice';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('latin1');
@@ -177,6 +178,8 @@ async function bodyBytes(body: BodyInit | undefined): Promise<Uint8Array | undef
  * ASSUMPTION: 这条路上不接 `AbortSignal`——隧道里的读没有可取消的原语，硬取消只会把半个响应
  * 留在 socket 里。挂在隧道上的请求由 Worker 自己的执行时限结束。
  */
+export type UpstreamBody = BodyInit | ChunkedBody;
+
 export async function fetchViaProxy({
   proxy,
   url,
@@ -184,7 +187,7 @@ export async function fetchViaProxy({
 }: {
   proxy: ProxyTarget;
   url: string;
-  init: { method: string; headers: Record<string, string>; body?: BodyInit };
+  init: { method: string; headers: Record<string, string>; body?: UpstreamBody };
 }): Promise<Response> {
   const target = new URL(url);
   const connectTarget = connectTargetOf(target);
@@ -192,7 +195,9 @@ export async function fetchViaProxy({
   if (connectTarget === null) throw new Error(`隧道目标读不出来：${url}`);
   const tunnel = await openTunnel(proxy, connectTarget);
 
-  const body = (await bodyBytes(init.body)) ?? null;
+  const chunked = isChunkedBody(init.body) ? init.body : null;
+  const body = chunked !== null ? null : ((await bodyBytes(init.body as BodyInit | undefined)) ?? null);
+  const contentLength = chunked !== null ? chunked.byteLength : body !== null ? body.byteLength : null;
   const lines = [
     `${init.method} ${target.pathname}${target.search} HTTP/1.1`,
     `Host: ${target.host}`,
@@ -200,9 +205,15 @@ export async function fetchViaProxy({
     'Accept-Encoding: identity',
   ];
   for (const [name, value] of Object.entries(init.headers)) lines.push(`${name}: ${value}`);
-  if (body !== null) lines.push(`Content-Length: ${body.byteLength}`);
+  if (contentLength !== null) lines.push(`Content-Length: ${contentLength}`);
   await tunnel.write(encoder.encode(`${lines.join('\r\n')}\r\n\r\n`));
-  if (body !== null) await writeInChunks((chunk) => tunnel.write(chunk), body);
+  if (chunked !== null) {
+    for (const part of chunked.chunks) {
+      if (part.byteLength > 0) await writeInChunks((chunk) => tunnel.write(chunk), part);
+    }
+  } else if (body !== null) {
+    await writeInChunks((chunk) => tunnel.write(chunk), body);
+  }
 
   return readResponse(tunnel);
 }
@@ -224,9 +235,14 @@ export async function sendUpstream({
   address: string;
   provider: { id: string; sealed_proxy: string };
   url: string;
-  init: { method?: string; headers: Record<string, string>; body?: BodyInit };
+  init: { method?: string; headers: Record<string, string>; body?: UpstreamBody };
 }): Promise<Response> {
-  if (provider.sealed_proxy === '') return fetch(url, init);
+  if (provider.sealed_proxy === '') {
+    if (isChunkedBody(init.body)) {
+      return fetch(url, toFetchInit(init.headers, init.body, init.method ?? 'POST'));
+    }
+    return fetch(url, init as RequestInit);
+  }
   const raw = await unsealProviderKey({ env, address, providerId: provider.id, sealed: provider.sealed_proxy });
   const proxy = parseProxyUrl(raw);
   // INVARIANT: 写入前已用同一个解析器校验过；解析不出来说明库被绕过路由改过。

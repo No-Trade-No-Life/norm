@@ -44,6 +44,13 @@ import { forgetAffinity, resolveProvider, type ProviderChoice } from '../store';
 import { sendCopilotResponses } from '../copilot-responses';
 import { sendUpstream } from '../tunnel';
 import {
+  extractJsonBlobs,
+  singleChunkBody,
+  spliceJsonBlobs,
+  type ChunkedBody,
+  type JsonBlobContext,
+} from '../json-blob-splice';
+import {
   failureHeaders,
   normMeta,
   receiptHeaders,
@@ -115,6 +122,7 @@ function usageOnlyFrame(payload: string): boolean {
  * （20+ MiB 多图会话反复 parse/stringify 会跨过 128 MiB 软限，约 30s 后被平台强杀断流）。
  */
 const LARGE_BODY_DROP_RAW_BYTES = 512 * 1024;
+const bodyDecoder = new TextDecoder();
 
 /** 一次请求最多试两条上游：够覆盖「清单里那条其实不认这个型号」，又不会变成一次扫荡。 */
 const MAX_ATTEMPTS = 2;
@@ -175,24 +183,39 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
   let providerUser: string | null = null;
 
   try {
-  // 小请求留住原始字节以便同形无改动直通；超过 512 KiB 解析完立刻释放 rawBody，
-  // 避免 20+ MiB 多图会话在 128 MiB isolate 堆里并存多份拷贝。
-  let rawBody: string | null = await c.req.text();
+  // 按原始字节读取入站请求体：
+  //   - 命中大字面量剥离（如多图 base64 或大段工具输出）：仅对几十 KB 骨架做 JSON.parse/stringify，
+  //     原始 Uint8Array 保留唯一一份，出站通过 ChunkedBody / FixedLengthStream 零拷贝回填；
+  //   - 普通小请求或无大字面量请求：解码后单次 JSON.parse，超 512 KiB 立刻释放 rawBody。
+  let rawBytes: Uint8Array | null = new Uint8Array(await c.req.arrayBuffer());
   // 入站体积：CPU 里与体量成正比的那一半（JSON 解析、跨方言重建、序列化）按它计。
-  const inboundBytes = Number(c.req.header('content-length') ?? 0) || rawBody.length;
+  const inboundBytes = Number(c.req.header('content-length') ?? 0) || rawBytes.byteLength;
+  let blobCtx: JsonBlobContext | null = extractJsonBlobs(rawBytes);
+  let rawBody: string | null = null;
+  let parseSource: string | null;
+  if (blobCtx !== null) {
+    parseSource = blobCtx.skeleton;
+    blobCtx.skeleton = '';
+  } else {
+    rawBody = bodyDecoder.decode(rawBytes);
+    rawBytes = null;
+    parseSource = rawBody;
+  }
   let raw: Record<string, unknown> | null;
   try {
-    const parsed = JSON.parse(rawBody);
+    const parsed = JSON.parse(parseSource);
     raw = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
       ? (parsed as Record<string, unknown>)
       : null;
   } catch {
     fail(400, 'body_invalid', '请求体必须是 JSON');
+  } finally {
+    parseSource = null;
   }
   if (raw === null) {
     fail(400, 'body_invalid', '请求体必须是 JSON 对象');
   }
-  if (rawBody.length > LARGE_BODY_DROP_RAW_BYTES) rawBody = null;
+  if (rawBody !== null && rawBody.length > LARGE_BODY_DROP_RAW_BYTES) rawBody = null;
 
   model = entry.model ?? (typeof raw.model === 'string' ? raw.model : '');
   // 搜索是一种型号，但不在这条路上：它有自己的一次调用（`POST /v1/web-search`）。
@@ -430,10 +453,15 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
       wantsFoldInstructions;
 
     let upstreamPayload: Record<string, unknown> | null = null;
-    let upstreamBody: string | null = null;
-    if (sameShape && !needsMutation && !profile.copilot && rawBody !== null) {
-      upstreamBody = rawBody;
-    } else {
+    let upstreamBody: string | ChunkedBody | null = null;
+    if (sameShape && !needsMutation && !profile.copilot) {
+      if (blobCtx !== null) {
+        upstreamBody = singleChunkBody(blobCtx.rawBytes);
+      } else if (rawBody !== null) {
+        upstreamBody = rawBody;
+      }
+    }
+    if (upstreamBody === null) {
       const payload: Record<string, unknown> = sameShape
         ? { ...raw }
         : (codec.encodeRequest(parseInbound(entry.dialect, raw, model, stream), model, encodeOptions) as Record<
@@ -452,7 +480,8 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
       if (profile.copilot === true) {
         upstreamPayload = payload;
       } else {
-        upstreamBody = JSON.stringify(payload);
+        const serialized = JSON.stringify(payload);
+        upstreamBody = blobCtx !== null ? spliceJsonBlobs(serialized, blobCtx) : serialized;
       }
     }
 
@@ -498,13 +527,17 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
       // 「这请求是 Cloudflare 发的」的判定。
       const url = protocolUrlFor(provider.protocol, provider.base_url, model, stream);
       const headers = { 'Content-Type': 'application/json', ...profile.headers(providerKey), ...sessionHeaders };
-      const dispatch = (body: string) =>
+      const dispatch = (body: string | ChunkedBody) =>
         sendUpstream({
           env: c.env,
           address: provider.address,
           provider,
           url,
-          init: { method: 'POST', headers, body },
+          init: {
+            method: 'POST',
+            headers,
+            body: typeof body === 'string' && blobCtx !== null ? spliceJsonBlobs(body, blobCtx) : body,
+          },
         });
       // GitHub Copilot 内部把 `/chat/completions` 方言（含 reasoning_text / reasoning_opaque）
       // 等价适配成 OpenAI Responses，再进入下方统一的同形直通 / 跨方言翻译层。
@@ -539,8 +572,10 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
     }
 
     if (reply.ok) {
-      // 上游已返回 2xx，不会再重试；显式断开入站大对象引用，防止流式输出期间滞留堆内存。
+      // 上游已返回 2xx，不会再重试；显式断开入站大对象与原始字节缓冲引用，防止流式输出期间滞留堆内存。
       rawBody = null;
+      rawBytes = null;
+      blobCtx = null;
       raw = null;
       if (stream) {
         return sameShape
