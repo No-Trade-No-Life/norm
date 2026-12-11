@@ -53,7 +53,7 @@ import {
   type Accounting,
 } from './billing';
 import { affinityHash, affinityKeyOf } from '../routing';
-import { safetyIdentifierFor, sessionIdFor, withPromptCacheKey, withSafetyIdentifier } from '../sessions';
+import { safetyIdentifierFor, sessionIdFor } from '../sessions';
 import { protocolFor, protocolUrlFor, rateAt } from '../protocols';
 
 type RelayContext = Context<{ Bindings: Env; Variables: { principal: Principal } }>;
@@ -110,35 +110,30 @@ function usageOnlyFrame(payload: string): boolean {
 }
 
 /**
- * 给上游补一句「把用量也回给我」：OpenAI 兼容的流默认**不**回 usage，而账本就靠它算钱。
- * 少了这一步，真实的流式调用在账本上永远是 0 / 0 / 0，只剩一笔 Gas。
+ * 超过此阈值的入站请求体在 `JSON.parse` 完成后立刻丢弃原始 `rawBody` 字符串引用，
+ * 避免在 Cloudflare Workers 128 MiB isolate 堆内同时保留大号原始字符串与已解析对象两份拷贝
+ * （20+ MiB 多图会话反复 parse/stringify 会跨过 128 MiB 软限，约 30s 后被平台强杀断流）。
  */
-/**
- * 把 `store` 钉成 false：这条上游只认这一个值（写 true、或不写，回的都是
- * `400 Store must be set to false`）。只对声明了 `store_false` 的协议生效。
- */
-const withStoreFalse = (body: string): string => JSON.stringify({ ...obj(JSON.parse(body)), store: false });
-
-/**
- * 把 `service_tier` 剥掉：有的上游（`naive`）为高档位收 10 倍价钱却不回显档位，接住了就
- * 无法核对，而账本仍按标准价收——那个字段对它只能是一个没人能验的成本放大器。
- * 只对声明了 `drop_service_tier` 的协议生效；请求里本来没有它，就原样发出去，一个字节都不动。
- */
-const withoutServiceTier = (body: string): string => {
-  const parsed = obj(JSON.parse(body));
-  if (!('service_tier' in parsed)) return body;
-  delete parsed.service_tier;
-  return JSON.stringify(parsed);
-};
-
-const withUsage = (body: Record<string, unknown>): string =>
-  JSON.stringify({ ...body, stream_options: { ...obj(body.stream_options), include_usage: true } });
+const LARGE_BODY_DROP_RAW_BYTES = 512 * 1024;
 
 /** 一次请求最多试两条上游：够覆盖「清单里那条其实不认这个型号」，又不会变成一次扫荡。 */
 const MAX_ATTEMPTS = 2;
 
 /** 上游的原话：状态码 + 响应体。改写它只会让「为什么失败」更难查。 */
 type UpstreamFailure = { status: number; contentType: string; text: string };
+
+/** 判断并原地折叠 `openai-oauth` 请求对象中的 `instructions`（见 `foldInstructions` 注释）。 */
+function foldInstructionsInPlace(protocol: string, payload: Record<string, unknown>): boolean {
+  if (protocol !== 'openai-oauth') return false;
+  const instructions = payload.instructions;
+  if (typeof instructions !== 'string' || instructions.trim() === '') return false;
+  const input = payload.input;
+  // 只折数组形状的 input：字符串 input 是另一种说法，不在这里改它。
+  if (!Array.isArray(input)) return false;
+  delete payload.instructions;
+  payload.input = [{ role: 'developer', content: [{ type: 'input_text', text: instructions }] }, ...input];
+  return true;
+}
 
 /**
  * ChatGPT 的 codex 端点把 `instructions` **原样回显**进响应：写 48KB 进去，响应里就多出
@@ -156,13 +151,7 @@ export function foldInstructions(protocol: string, body: string): string {
   } catch {
     return body;
   }
-  const instructions = parsed.instructions;
-  if (typeof instructions !== 'string' || instructions.trim() === '') return body;
-  const input = parsed.input;
-  // 只折数组形状的 input：字符串 input 是另一种说法，不在这里改它。
-  if (!Array.isArray(input)) return body;
-  delete parsed.instructions;
-  parsed.input = [{ role: 'developer', content: [{ type: 'input_text', text: instructions }] }, ...input];
+  if (!foldInstructionsInPlace(protocol, parsed)) return body;
   return JSON.stringify(parsed);
 }
 
@@ -186,17 +175,24 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
   let providerUser: string | null = null;
 
   try {
-  // 原始字节先留住：同格式直通要把它一个字节不改地发出去。模型名也要在选址之前读出来
-  // ——路由按模型筛候选，不先知道跑什么，就等于没筛。
-  const rawBody = await c.req.text();
+  // 小请求留住原始字节以便同形无改动直通；超过 512 KiB 解析完立刻释放 rawBody，
+  // 避免 20+ MiB 多图会话在 128 MiB isolate 堆里并存多份拷贝。
+  let rawBody: string | null = await c.req.text();
   // 入站体积：CPU 里与体量成正比的那一半（JSON 解析、跨方言重建、序列化）按它计。
   const inboundBytes = Number(c.req.header('content-length') ?? 0) || rawBody.length;
-  let raw: Record<string, unknown>;
+  let raw: Record<string, unknown> | null;
   try {
-    raw = JSON.parse(rawBody) as Record<string, unknown>;
+    const parsed = JSON.parse(rawBody);
+    raw = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
   } catch {
     fail(400, 'body_invalid', '请求体必须是 JSON');
   }
+  if (raw === null) {
+    fail(400, 'body_invalid', '请求体必须是 JSON 对象');
+  }
+  if (rawBody.length > LARGE_BODY_DROP_RAW_BYTES) rawBody = null;
 
   model = entry.model ?? (typeof raw.model === 'string' ? raw.model : '');
   // 搜索是一种型号，但不在这条路上：它有自己的一次调用（`POST /v1/web-search`）。
@@ -408,39 +404,57 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
     const encodeOptions = {
       systemSlot: c.req.header('x-norm-system-slot') === 'hoist-all' ? ('hoist-all' as const) : ('leading-only' as const),
     };
-    const outbound = sameShape
-      ? askForUsage
-        ? withUsage(raw)
-        : rawBody
-      : askForUsage
-        ? withUsage(
-            codec.encodeRequest(parseInbound(entry.dialect, raw, model, stream), model, encodeOptions) as Record<
-              string,
-              unknown
-            >,
-          )
-        : JSON.stringify(codec.encodeRequest(parseInbound(entry.dialect, raw, model, stream), model, encodeOptions));
+    // 所有协议级字段改写均在浅拷贝对象上一次性完成，整条转发链至多 1 次 JSON.parse（入口）
+    // 与 1 次 JSON.stringify（出口），杜绝大请求体经多段字符串管线反复解析放大堆内存：
+    //   1. 流式 openai-chat 补 `stream_options.include_usage: true`；
+    //   2. 池化上游补 `prompt_cache_key`；
+    //   3. 要求终端用户安全标识的上游（`opencode-go`）补 `safety_identifier`；
+    //   4. 剥掉不认的 `service_tier`（`naive`）；
+    //   5. 钉死 `store: false`（`openai-oauth`）；
+    //   6. `openai-oauth` 将 `instructions` 折入 `input` 首条 developer 消息。
+    const wantsPromptCacheKey = profile.prompt_cache_key === true && upstreamSessionId !== null;
+    const wantsSafetyIdentifier = profile.safety_identifier === true;
+    const wantsDropServiceTier = profile.drop_service_tier === true && 'service_tier' in raw;
+    const wantsStoreFalse = profile.store_false === true;
+    const wantsFoldInstructions =
+      provider.protocol === 'openai-oauth' &&
+      typeof raw.instructions === 'string' &&
+      raw.instructions.trim() !== '' &&
+      Array.isArray(raw.input);
+    const needsMutation =
+      askForUsage ||
+      wantsPromptCacheKey ||
+      wantsSafetyIdentifier ||
+      wantsDropServiceTier ||
+      wantsStoreFalse ||
+      wantsFoldInstructions;
 
-    // 各条协议的请求体契约都作用在「即将发出去的那份字节」上，所以只在这一层写一次：
-    //   1. 池化上游的缓存亲和键补在最后一份字节上（见 `withPromptCacheKey`）；
-    //   2. 要求终端用户安全标识的上游（`opencode-go`）补全 `safety_identifier`（见 `withSafetyIdentifier`）；
-    //   3. 这条上游不认的档位先剥掉（`naive` 的 `ultrafast` 贵 10 倍且不回显，见 `withoutServiceTier`）；
-    //   4. 有的上游只认 `store: false`（ChatGPT 的 responses 端点：写 true 或干脆不写，回的都是
-    //      `400 Store must be set to false`）。它既可能是客户端的原始字节，也可能是刚由桥重建出来的
-    //      请求体——同一条路补一次，就不用两条路各写一遍。
-    const keyed =
-      profile.prompt_cache_key === true && upstreamSessionId !== null
-        ? withPromptCacheKey(outbound, upstreamSessionId)
-        : outbound;
-    const identified =
-      profile.safety_identifier === true
-        ? withSafetyIdentifier(keyed, safetyIdentifierFor({ address, body: raw }))
-        : keyed;
-    const withoutTier = profile.drop_service_tier === true ? withoutServiceTier(identified) : identified;
-    const upstreamBody = foldInstructions(
-      provider.protocol,
-      profile.store_false === true ? withStoreFalse(withoutTier) : withoutTier,
-    );
+    let upstreamPayload: Record<string, unknown> | null = null;
+    let upstreamBody: string | null = null;
+    if (sameShape && !needsMutation && !profile.copilot && rawBody !== null) {
+      upstreamBody = rawBody;
+    } else {
+      const payload: Record<string, unknown> = sameShape
+        ? { ...raw }
+        : (codec.encodeRequest(parseInbound(entry.dialect, raw, model, stream), model, encodeOptions) as Record<
+            string,
+            unknown
+          >);
+      if (askForUsage) {
+        payload.stream_options = { ...obj(payload.stream_options), include_usage: true };
+      }
+      if (wantsPromptCacheKey) payload.prompt_cache_key = upstreamSessionId;
+      if (wantsSafetyIdentifier) payload.safety_identifier = safetyIdentifierFor({ address, body: raw });
+      if (profile.drop_service_tier === true) delete payload.service_tier;
+      if (wantsStoreFalse) payload.store = false;
+      foldInstructionsInPlace(provider.protocol, payload);
+
+      if (profile.copilot === true) {
+        upstreamPayload = payload;
+      } else {
+        upstreamBody = JSON.stringify(payload);
+      }
+    }
 
     // 分时价（DeepSeek 高峰 / 低谷）的档位在请求开始的这一刻定下，之后算账都用它：
     // 跨过档位边界的请求按起点算，不按收尾算（与 DeepSeek LB 同一口径）。
@@ -494,17 +508,21 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
         });
       // GitHub Copilot 内部把 `/chat/completions` 方言（含 reasoning_text / reasoning_opaque）
       // 等价适配成 OpenAI Responses，再进入下方统一的同形直通 / 跨方言翻译层。
+      const copilotPayload = upstreamPayload;
+      const serializedBody = upstreamBody;
+      upstreamPayload = null;
+      upstreamBody = null;
       reply =
         profile.copilot === true
           ? await sendCopilotResponses({
               send: dispatch,
-              body: upstreamBody,
+              body: copilotPayload ?? raw,
               model,
               stream,
               requestId,
               systemSlot: encodeOptions.systemSlot,
             })
-          : await dispatch(upstreamBody);
+          : await dispatch(serializedBody ?? '');
     } catch (error) {
       logError('upstream_network_error', error, {
         request_id: requestId,
@@ -521,6 +539,9 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
     }
 
     if (reply.ok) {
+      // 上游已返回 2xx，不会再重试；显式断开入站大对象引用，防止流式输出期间滞留堆内存。
+      rawBody = null;
+      raw = null;
       if (stream) {
         return sameShape
           ? passThroughStream({ ...accounting, reply, dialect: entry.dialect, wantsUsage })

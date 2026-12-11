@@ -664,4 +664,140 @@ describe('copilotChatJsonToResponses 与 sendCopilotResponses', () => {
     expect(body.output[0]).toMatchObject({ type: 'reasoning', encrypted_content: 'sig_ok' });
     expect(body.output[1]).toMatchObject({ type: 'message', content: [{ type: 'output_text', text: 'pong' }] });
   });
+
+  it("encodeCopilotChatRequest：直接传已解析对象与 JSON 字符串输出字节完全一致", () => {
+    const payload = {
+      model: "gemini-4-neon",
+      instructions: "Be concise.",
+      prompt_cache_key: "ses_obj",
+      input: [
+        { role: "user", content: [{ type: "input_text", text: "Hello" }] },
+        {
+          type: "function_call",
+          call_id: "call_1",
+          name: "view_image",
+          arguments: JSON.stringify({ path: "/tmp/a.png" }),
+        },
+        {
+          type: "function_call_output",
+          call_id: "call_1",
+          output: [
+            { type: "input_text", text: "Image attached" },
+            { type: "input_image", image_url: "data:image/png;base64,AAA", detail: "high" },
+          ],
+        },
+      ],
+    };
+
+    const fromString = encodeCopilotChatRequest(JSON.stringify(payload), "gemini-4-neon", { stream: true });
+    const fromObject = encodeCopilotChatRequest(payload, "gemini-4-neon", { stream: true });
+    expect(fromObject).toBe(fromString);
+  });
+
+  it("function_call_output 含 input_image：单图与并行多图工具结果紧随 tool 批汇总为单条 user 消息，且跨轮前缀稳定", () => {
+    const turn1 = {
+      model: "gemini-4-neon",
+      input: [
+        { role: "user", content: "对比这两张图" },
+        { type: "function_call", call_id: "call_1", name: "view_image", arguments: '{"path":"a.png"}' },
+        { type: "function_call", call_id: "call_2", name: "view_image", arguments: '{"path":"b.png"}' },
+        {
+          type: "function_call_output",
+          call_id: "call_1",
+          output: [{ type: "input_image", image_url: "data:image/png;base64,IMG1" }],
+        },
+        {
+          type: "function_call_output",
+          call_id: "call_2",
+          output: [
+            { type: "input_text", text: "截图 b 说明" },
+            { type: "input_image", image_url: "data:image/png;base64,IMG2", detail: "auto" },
+          ],
+        },
+      ],
+    };
+
+    const req1 = JSON.parse(encodeCopilotChatRequest(turn1, "gemini-4-neon", { stream: false }));
+    expect(req1.messages).toEqual([
+      { role: "user", content: "对比这两张图" },
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          { id: "call_1", type: "function", function: { name: "view_image", arguments: '{"path":"a.png"}' } },
+          { id: "call_2", type: "function", function: { name: "view_image", arguments: '{"path":"b.png"}' } },
+        ],
+      },
+      { role: "tool", tool_call_id: "call_1", content: "[image attached in following user message]" },
+      { role: "tool", tool_call_id: "call_2", content: "截图 b 说明" },
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "Images returned by tool call(s):" },
+          { type: "image_url", image_url: { url: "data:image/png;base64,IMG1" } },
+          { type: "image_url", image_url: { url: "data:image/png;base64,IMG2", detail: "auto" } },
+        ],
+      },
+    ]);
+
+    // 下一轮追加 assistant 回复与新用户提问后，前 5 条消息应保持字节级一致以命中 prompt cache
+    const turn2 = {
+      model: "gemini-4-neon",
+      input: [
+        ...turn1.input,
+        { role: "assistant", content: [{ type: "output_text", text: "图 A 是红色，图 B 是蓝色。" }] },
+        { role: "user", content: "谢谢" },
+      ],
+    };
+    const req2 = JSON.parse(encodeCopilotChatRequest(turn2, "gemini-4-neon", { stream: false }));
+    expect(req2.messages.slice(0, 5)).toEqual(req1.messages);
+    expect(req2.messages.slice(5)).toEqual([
+      { role: "assistant", content: "图 A 是红色，图 B 是蓝色。" },
+      { role: "user", content: "谢谢" },
+    ]);
+  });
+
+  it("sendCopilotResponses：接受对象入参并完整透传工具图片", async () => {
+    let sentBody = "";
+    const res = await sendCopilotResponses({
+      send: async (copilotBody) => {
+        sentBody = copilotBody;
+        return new Response(
+          JSON.stringify({
+            model: "gemini-4-neon",
+            choices: [{ index: 0, message: { role: "assistant", content: "这是一只粉红小猪。" } }],
+            usage: { prompt_tokens: 1200, completion_tokens: 10 },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      },
+      body: {
+        model: "gemini-4-neon",
+        prompt_cache_key: "ses_img",
+        input: [
+          { role: "user", content: "看图" },
+          { type: "function_call", call_id: "c1", name: "view_image", arguments: "{}" },
+          {
+            type: "function_call_output",
+            call_id: "c1",
+            output: [{ type: "input_image", image_url: "data:image/png;base64,PIG" }],
+          },
+        ],
+      },
+      model: "gemini-4-neon",
+      stream: false,
+      requestId: "req_img",
+    });
+
+    expect(res.status).toBe(200);
+    const forwarded = JSON.parse(sentBody);
+    expect(forwarded.prompt_cache_key).toBe("ses_img");
+    expect(forwarded.messages.at(-1)).toEqual({
+      role: "user",
+      content: [
+        { type: "text", text: "Images returned by tool call(s):" },
+        { type: "image_url", image_url: { url: "data:image/png;base64,PIG" } },
+      ],
+    });
+  });
 });

@@ -45,6 +45,29 @@ function flattenText(content: unknown): string {
   return JSON.stringify(content);
 }
 
+/** 把 Responses 的 `input_image` 或 Chat 的 `image_url` 块转成 Copilot `/chat/completions` 的 `image_url` 块。 */
+function encodeImagePart(item: Record<string, unknown>): Record<string, unknown> | null {
+  const type = stringOf(item.type);
+  if (type === 'input_image') {
+    const rawUrl = item.image_url;
+    if (typeof rawUrl === 'string' && rawUrl.length > 0) {
+      const detail = stringOf(item.detail);
+      return {
+        type: 'image_url',
+        image_url: { url: rawUrl, ...(detail ? { detail } : {}) },
+      };
+    }
+    if (rawUrl && typeof rawUrl === 'object') {
+      return { type: 'image_url', image_url: rawUrl };
+    }
+    return null;
+  }
+  if (type === 'image_url' && item.image_url !== undefined) {
+    return { type: 'image_url', image_url: item.image_url };
+  }
+  return null;
+}
+
 /**
  * 把 Responses 用户消息内容转换成 Chat `content`：
  *   - 纯文本折成字符串，保持前缀字节紧凑稳定；
@@ -62,25 +85,10 @@ function encodeUserContent(content: unknown): string | Array<Record<string, unkn
       continue;
     }
     const item = recordOf(entry);
-    const type = stringOf(item.type);
-    if (type === 'input_image') {
-      const rawUrl = item.image_url;
-      if (typeof rawUrl === 'string' && rawUrl.length > 0) {
-        hasImage = true;
-        const detail = stringOf(item.detail);
-        parts.push({
-          type: 'image_url',
-          image_url: { url: rawUrl, ...(detail ? { detail } : {}) },
-        });
-      } else if (rawUrl && typeof rawUrl === 'object') {
-        hasImage = true;
-        parts.push({ type: 'image_url', image_url: rawUrl });
-      }
-      continue;
-    }
-    if (type === 'image_url' && item.image_url !== undefined) {
+    const img = encodeImagePart(item);
+    if (img) {
       hasImage = true;
-      parts.push({ type: 'image_url', image_url: item.image_url });
+      parts.push(img);
       continue;
     }
     const text = stringOf(item.text) || stringOf(item.input_text);
@@ -91,6 +99,36 @@ function encodeUserContent(content: unknown): string | Array<Record<string, unkn
     return parts.map((part) => stringOf(part.text)).join('\n');
   }
   return parts;
+}
+
+/**
+ * 拆解 `function_call_output.output` 中的文本与图片块：
+ * Copilot `/chat/completions` 的 `role: "tool"` 仅可靠承载文本，图片需延迟汇总到整批
+ * 连续 `role: "tool"` 之后的独立 `role: "user"` 消息里，既保证并行工具调用协议合法，
+ * 也保持跨轮前缀字节稳定（不破坏提示词缓存）。
+ */
+function extractToolOutput(output: unknown): { text: string; images: Array<Record<string, unknown>> } {
+  if (typeof output === 'string') return { text: output, images: [] };
+  if (output === undefined || output === null) return { text: '', images: [] };
+  if (!Array.isArray(output)) return { text: JSON.stringify(output), images: [] };
+
+  const texts: string[] = [];
+  const images: Array<Record<string, unknown>> = [];
+  for (const part of output) {
+    if (typeof part === 'string') {
+      if (part.length > 0) texts.push(part);
+      continue;
+    }
+    const item = recordOf(part);
+    const img = encodeImagePart(item);
+    if (img) {
+      images.push(img);
+      continue;
+    }
+    const text = stringOf(item.text) || stringOf(item.output_text) || stringOf(item.input_text);
+    if (text.length > 0) texts.push(text);
+  }
+  return { text: texts.join('\n'), images };
 }
 
 /** 从 Responses `reasoning` 条目里取出摘要文本与加密签名。 */
@@ -188,11 +226,11 @@ function applySignedReasoning(message: ChatMsg, pending: PendingReasoning): void
  *   3. 流式请求一律附加 `stream_options: { include_usage: true }`，确保 Copilot 在流尾回报用量与缓存命中。
  */
 export function encodeCopilotChatRequest(
-  rawBody: string,
+  rawBody: string | Record<string, unknown>,
   model: string,
   options?: { systemSlot?: SystemSlotPolicy; stream?: boolean },
 ): string {
-  const raw = recordOf(JSON.parse(rawBody));
+  const raw = typeof rawBody === 'string' ? recordOf(JSON.parse(rawBody)) : recordOf(rawBody);
   const policy: SystemSlotPolicy = options?.systemSlot ?? 'leading-only';
 
   const leadingSystem: string[] = [];
@@ -208,6 +246,15 @@ export function encodeCopilotChatRequest(
   const messages: ChatMsg[] = [];
   let seenNonSystem = false;
   let pendingReasoning: PendingReasoning | null = null;
+  const pendingToolImages: Array<Record<string, unknown>> = [];
+
+  const flushPendingToolImages = () => {
+    if (pendingToolImages.length === 0) return;
+    messages.push({
+      role: 'user',
+      content: [{ type: 'text', text: 'Images returned by tool call(s):' }, ...pendingToolImages.splice(0)],
+    });
+  };
 
   /**
    * 遇到非 assistant 条目或输入结束时结算挂起的 `reasoning`：
@@ -238,6 +285,7 @@ export function encodeCopilotChatRequest(
 
     if (type === 'reasoning') {
       seenNonSystem = true;
+      flushPendingToolImages();
       const next = readReasoningItem(item);
       if (pendingReasoning) {
         pendingReasoning = {
@@ -252,6 +300,7 @@ export function encodeCopilotChatRequest(
 
     if (type === 'function_call') {
       seenNonSystem = true;
+      flushPendingToolImages();
       const callId = stringOf(item.call_id) || stringOf(item.id) || `call_${stringOf(item.name)}`;
       const args =
         typeof item.arguments === 'string'
@@ -284,10 +333,12 @@ export function encodeCopilotChatRequest(
     if (type === 'function_call_output') {
       seenNonSystem = true;
       flushOrphanReasoning();
+      const { text, images } = extractToolOutput(item.output);
+      if (images.length > 0) pendingToolImages.push(...images);
       messages.push({
         role: 'tool',
         tool_call_id: stringOf(item.call_id),
-        content: flattenText(item.output),
+        content: text.length > 0 ? text : images.length > 0 ? '[image attached in following user message]' : '',
       });
       continue;
     }
@@ -300,12 +351,14 @@ export function encodeCopilotChatRequest(
           if (text.length > 0) leadingSystem.push(text);
         } else {
           flushOrphanReasoning();
+          flushPendingToolImages();
           messages.push({ role: 'user', content: `${SYSTEM_NOTE_MARKER}\n${text}` });
         }
         continue;
       }
 
       seenNonSystem = true;
+      flushPendingToolImages();
       if (role === 'assistant') {
         const msg: ChatMsg = { role: 'assistant', content: flattenText(item.content) };
         if (pendingReasoning) {
@@ -322,6 +375,7 @@ export function encodeCopilotChatRequest(
   }
 
   flushOrphanReasoning();
+  flushPendingToolImages();
 
   const finalMessages: ChatMsg[] =
     leadingSystem.length > 0 ? [{ role: 'system', content: leadingSystem.join('\n\n') }, ...messages] : messages;
@@ -1020,8 +1074,8 @@ export function copilotChatStreamToResponses(
 export type CopilotResponsesDispatch = {
   /** 把转译后的 Copilot `/chat/completions` 请求体发给上游。 */
   send: (copilotChatBody: string) => Promise<Response>;
-  /** 已经过路由/会话/策略处理后的标准 OpenAI Responses 请求体。 */
-  body: string;
+  /** 已经过路由/会话/策略处理后的标准 OpenAI Responses 请求体（传已解析对象可避免大请求体二次 JSON.parse）。 */
+  body: string | Record<string, unknown>;
   model: string;
   stream: boolean;
   requestId: string;
@@ -1034,11 +1088,12 @@ export type CopilotResponsesDispatch = {
  *   - 响应侧：非 2xx 原样放行；200 流式转为 Responses SSE，200 非流式转为 Responses JSON。
  */
 export async function sendCopilotResponses(input: CopilotResponsesDispatch): Promise<Response> {
-  const copilotBody = encodeCopilotChatRequest(input.body, input.model, {
-    systemSlot: input.systemSlot,
-    stream: input.stream,
-  });
-  const reply = await input.send(copilotBody);
+  const reply = await input.send(
+    encodeCopilotChatRequest(input.body, input.model, {
+      systemSlot: input.systemSlot,
+      stream: input.stream,
+    }),
+  );
   if (!reply.ok) return reply;
 
   if (input.stream) {
