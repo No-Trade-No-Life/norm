@@ -1,13 +1,14 @@
 /**
- * 大请求体单次解析/序列化与 Copilot 工具图转发集成回归测试。
+ * 大请求体零拷贝剥离/回填与 Copilot 工具图转发集成回归测试。
  *
- * 钉住三件事：
+ * 钉住四件事：
  *   1. `POST /v1/responses` 走 `github-copilot`（含 > 512 KiB 图片载荷 + `prompt_cache_key` +
- *      `function_call_output` 内嵌 `input_image`）整条转发链仅对入站大请求体做 1 次 `JSON.parse`，
- *      同时把工具返回图片完整转译到紧随 `role: "tool"` 后的 `role: "user"` 消息里。
- *   2. `POST /v1/responses` 走 `openai-oauth`（含 > 512 KiB 载荷 + `instructions` + `store_false` +
- *      `prompt_cache_key`）同样仅对入站大请求体做 1 次 `JSON.parse`，且一次性完成全部字段改写。
- *   3. 非对象 JSON 请求体（数组 / null）返回 400 `body_invalid`。
+ *      `function_call_output` 内嵌 `input_image`）大字面量 0 次进 `JSON.parse`、0 次进 `JSON.stringify`，
+ *      发往上游的流式零拷贝请求体拼回后完整保留 `prompt_cache_key` 与工具返回图片。
+ *   2. `POST /v1/responses` 走 `openai-oauth`（含 > 512 KiB 图片载荷 + `instructions` + `store_false`）
+ *      同样 0 次大字符串 `JSON.parse`/`JSON.stringify`，且一次性完成 `store: false` 与 `instructions` 折入。
+ *   3. 同形无改动大请求（`openai-responses` → `openai`）直接零拷贝透传原始单分片 `Uint8Array`。
+ *   4. 非对象 JSON 请求体（数组 / null / 数字）返回 400 `body_invalid`。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
@@ -23,6 +24,34 @@ import { sealProviderKey } from '../src/seal';
 const MIGRATIONS = fileURLToPath(new URL('../migrations', import.meta.url));
 const ALICE = 'alice-large-body';
 const MASTER_KEY = Buffer.alloc(32, 9).toString('base64');
+const decoder = new TextDecoder();
+
+async function readInitBody(body: BodyInit | null | undefined): Promise<string> {
+  if (!body) return '';
+  if (typeof body === 'string') return body;
+  if (body instanceof Uint8Array) return decoder.decode(body);
+  if (body instanceof ArrayBuffer) return decoder.decode(new Uint8Array(body));
+  if (body instanceof ReadableStream) {
+    const reader = body.getReader();
+    const parts: Uint8Array[] = [];
+    let total = 0;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      const chunk = value instanceof Uint8Array ? value : new Uint8Array(value);
+      parts.push(chunk);
+      total += chunk.byteLength;
+    }
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const p of parts) {
+      merged.set(p, offset);
+      offset += p.byteLength;
+    }
+    return decoder.decode(merged);
+  }
+  throw new Error(`unexpected body: ${typeof body}`);
+}
 
 function migrate(): DatabaseSync {
   const db = new DatabaseSync(':memory:');
@@ -121,8 +150,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('大请求体单次解析与 Copilot 工具图转发', () => {
-  it('github-copilot：超过 512 KiB 的多图请求仅对大请求体 JSON.parse 一次并透传工具图片', async () => {
+describe('大请求体零拷贝剥离/回填与 Copilot 工具图转发', () => {
+  it('github-copilot：超过 512 KiB 的多图请求 0 次大字符串 parse/stringify，流式零拷贝透传工具图片', async () => {
     const db = migrate();
     const env = makeEnv(db);
     const consumerKey = await seedProvider(db, env, {
@@ -151,6 +180,7 @@ describe('大请求体单次解析与 Copilot 工具图转发', () => {
     expect(inboundBody.length).toBeGreaterThan(512 * 1024);
 
     let forwardedBody = '';
+    let forwardedIsStream = false;
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
@@ -161,7 +191,8 @@ describe('大请求体单次解析与 Copilot 工具图转发', () => {
             { status: 200, headers: { 'Content-Type': 'application/json' } },
           );
         }
-        forwardedBody = typeof init?.body === 'string' ? init.body : '';
+        forwardedIsStream = init?.body instanceof ReadableStream;
+        forwardedBody = await readInitBody(init?.body);
         return new Response(
           JSON.stringify({
             model: 'gemini-4-neon',
@@ -174,11 +205,18 @@ describe('大请求体单次解析与 Copilot 工具图转发', () => {
     );
 
     const origParse = JSON.parse;
+    const origStringify = JSON.stringify;
     let largeParseCount = 0;
+    let largeStringifyCount = 0;
     vi.spyOn(JSON, 'parse').mockImplementation(((text: string, reviver?: (this: unknown, key: string, value: unknown) => unknown) => {
-      if (typeof text === 'string' && text.length > 512 * 1024) largeParseCount += 1;
+      if (typeof text === 'string' && text.length > 64 * 1024) largeParseCount += 1;
       return origParse(text, reviver);
     }) as typeof JSON.parse);
+    vi.spyOn(JSON, 'stringify').mockImplementation(((...args: Parameters<typeof JSON.stringify>) => {
+      const out = origStringify(...args);
+      if (typeof out === 'string' && out.length > 64 * 1024) largeStringifyCount += 1;
+      return out;
+    }) as typeof JSON.stringify);
 
     const res = await app.fetch(
       new Request('https://norm.ntnl.io/v1/responses', {
@@ -194,8 +232,10 @@ describe('大请求体单次解析与 Copilot 工具图转发', () => {
     );
 
     expect(res.status).toBe(200);
-    // 整条转发链从入站到送往 Copilot 上游，大字符串仅允许 parse 一次（杜绝重复解析放大内存）
-    expect(largeParseCount).toBe(1);
+    // 大字面量彻底不进 JSON.parse / JSON.stringify，经 ReadableStream 零拷贝回填发往上游
+    expect(largeParseCount).toBe(0);
+    expect(largeStringifyCount).toBe(0);
+    expect(forwardedIsStream).toBe(true);
 
     const forwarded = origParse(forwardedBody) as {
       model: string;
@@ -222,18 +262,21 @@ describe('大请求体单次解析与 Copilot 工具图转发', () => {
     ]);
   });
 
-  it('openai-oauth：超过 512 KiB 的请求仅 parse 一次并一次性完成 store/instructions 改写', async () => {
+  it('openai-oauth：超过 512 KiB 的请求 0 次大字符串 parse/stringify 并完成 store/instructions 改写', async () => {
     const db = migrate();
     const env = makeEnv(db);
+    const b64u = (obj: Record<string, unknown>) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+    const fakeJwt = `${b64u({ alg: 'none', typ: 'JWT' })}.${b64u({ 'https://api.openai.com/auth': { chatgpt_account_id: 'acc_test_1' }, exp: 9999999999 })}.sig`;
     const consumerKey = await seedProvider(db, env, {
       id: 'prv_oauth',
       protocol: 'openai-oauth',
       baseUrl: 'https://chatgpt.com/backend-api/codex',
       model: 'gpt-5.6-luna',
-      key: JSON.stringify({ access_token: 'eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJodHRwczovL2FwaS5vcGVuYWkuY29tL2F1dGgiOnsiY2hhdGdwdF9hY2NvdW50X2lkIjoiYWNjX3Rlc3RfMSJ9LCJleHAiOjk5OTk5OTk5OTl9.sig', refresh_token: 'ref_fake', expires_at: 9999999999, account_id: 'acc_test_1' }),
+      key: JSON.stringify({ access_token: fakeJwt, refresh_token: 'ref_fake', expires_at: 9999999999, account_id: 'acc_test_1' }),
     });
 
     const largeBase64 = 'B'.repeat(700 * 1024);
+    const largeImageUrl = `data:image/png;base64,${largeBase64}`;
     const inboundBody = JSON.stringify({
       model: 'gpt-5.6-luna',
       stream: true,
@@ -243,7 +286,7 @@ describe('大请求体单次解析与 Copilot 工具图转发', () => {
           role: 'user',
           content: [
             { type: 'input_text', text: '看图' },
-            { type: 'input_image', image_url: `data:image/png;base64,${largeBase64}` },
+            { type: 'input_image', image_url: largeImageUrl },
           ],
         },
       ],
@@ -253,32 +296,39 @@ describe('大请求体单次解析与 Copilot 工具图转发', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
-        forwardedBody = typeof init?.body === 'string' ? init.body : '';
+        forwardedBody = await readInitBody(init?.body);
         const sse =
-          "event: response.completed\n" +
-          "data: " +
+          'event: response.completed\n' +
+          'data: ' +
           JSON.stringify({
-            type: "response.completed",
+            type: 'response.completed',
             response: {
-              id: "resp_1",
-              object: "response",
-              status: "completed",
-              model: "gpt-5.6-luna",
-              output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: "ok" }] }],
+              id: 'resp_1',
+              object: 'response',
+              status: 'completed',
+              model: 'gpt-5.6-luna',
+              output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'ok' }] }],
               usage: { input_tokens: 100, output_tokens: 5 },
             },
           }) +
-          "\n\n";
-        return new Response(sse, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+          '\n\n';
+        return new Response(sse, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
       }),
     );
 
     const origParse = JSON.parse;
+    const origStringify = JSON.stringify;
     let largeParseCount = 0;
+    let largeStringifyCount = 0;
     vi.spyOn(JSON, 'parse').mockImplementation(((text: string, reviver?: (this: unknown, key: string, value: unknown) => unknown) => {
-      if (typeof text === 'string' && text.length > 512 * 1024) largeParseCount += 1;
+      if (typeof text === 'string' && text.length > 64 * 1024) largeParseCount += 1;
       return origParse(text, reviver);
     }) as typeof JSON.parse);
+    vi.spyOn(JSON, 'stringify').mockImplementation(((...args: Parameters<typeof JSON.stringify>) => {
+      const out = origStringify(...args);
+      if (typeof out === 'string' && out.length > 64 * 1024) largeStringifyCount += 1;
+      return out;
+    }) as typeof JSON.stringify);
 
     const res = await app.fetch(
       new Request('https://norm.ntnl.io/v1/responses', {
@@ -295,12 +345,12 @@ describe('大请求体单次解析与 Copilot 工具图转发', () => {
 
     expect(res.status).toBe(200);
     await res.text();
-    expect(largeParseCount).toBe(1);
+    expect(largeParseCount).toBe(0);
+    expect(largeStringifyCount).toBe(0);
 
     const forwarded = origParse(forwardedBody) as {
       store?: boolean;
       instructions?: string;
-      prompt_cache_key?: string;
       input: Array<Record<string, unknown>>;
     };
     expect(forwarded.store).toBe(false);
@@ -309,6 +359,74 @@ describe('大请求体单次解析与 Copilot 工具图转发', () => {
       role: 'developer',
       content: [{ type: 'input_text', text: 'System guidance.' }],
     });
+    expect(forwarded.input[1]).toEqual({
+      role: 'user',
+      content: [
+        { type: 'input_text', text: '看图' },
+        { type: 'input_image', image_url: largeImageUrl },
+      ],
+    });
+  });
+
+  it('同形无改动大请求：直接把原始 Uint8Array 零拷贝直通给上游', async () => {
+    const db = migrate();
+    const env = makeEnv(db);
+    const consumerKey = await seedProvider(db, env, {
+      id: 'prv_openai_direct',
+      protocol: 'openai-responses',
+      baseUrl: 'https://api.openai.com/v1',
+      model: 'gpt-4o-mini',
+      key: 'sk-openai-fake',
+    });
+
+    const largeBase64 = 'C'.repeat(700 * 1024);
+    const inboundBody = JSON.stringify({
+      model: 'gpt-4o-mini',
+      stream: false,
+      input: [
+        {
+          role: 'user',
+          content: [{ type: 'input_image', image_url: `data:image/png;base64,${largeBase64}` }],
+        },
+      ],
+    });
+
+    let forwardedIsUint8Array = false;
+    let forwardedBody = '';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+        forwardedIsUint8Array = init?.body instanceof Uint8Array;
+        forwardedBody = await readInitBody(init?.body);
+        return new Response(
+          JSON.stringify({
+            id: 'resp_direct',
+            object: 'response',
+            status: 'completed',
+            model: 'gpt-4o-mini',
+            output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'ok' }] }],
+            usage: { input_tokens: 10, output_tokens: 2 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }),
+    );
+
+    const res = await app.fetch(
+      new Request('https://norm.ntnl.io/v1/responses', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${consumerKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: inboundBody,
+      }),
+      env,
+    );
+
+    expect(res.status).toBe(200);
+    expect(forwardedIsUint8Array).toBe(true);
+    expect(forwardedBody).toBe(inboundBody);
   });
 
   it('非对象 JSON 请求体返回 400 body_invalid', async () => {
