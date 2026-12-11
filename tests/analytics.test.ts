@@ -262,7 +262,7 @@ describe('Analytics Engine 请求抄送编码与列位契约', () => {
     const env = { DB: sqliteD1(db), AE: ae.dataset } as unknown as Env;
 
     // 1. 完整 settleBill 路径（自有上游，稳态非流式，含 250 纳 AE 写入费）：
-    //    315 入口 + 405 cpu_base + 325 出站 CPU (100 tokens < 1KB) + 2,000 D1 写 + 250 AE = 3,295
+    //    315 入口 + 558 cpu_base + 448 出站 CPU (100 tokens < 1KB) + 2,000 D1 写 + 250 AE = 3,571
     const gas = new GasMeter({ availableNanos: 100_000 });
     gas.charge(GAS_FORWARD_BASE_NANOS);
     const accounting: Accounting = {
@@ -302,13 +302,13 @@ describe('Analytics Engine 请求抄送编码与列位契约', () => {
       audio: ZERO_AUDIO_USAGE,
     });
     expect(GAS_SCHEDULE.ae_write).toBe(250);
-    expect(meta.gas_fee_nanos).toBe(3_295);
-    expect(meta.gas_billed_nanos).toBe(3_295);
+    expect(meta.gas_fee_nanos).toBe(3_571);
+    expect(meta.gas_billed_nanos).toBe(3_571);
     expect(ae.points).toHaveLength(1);
     expect(ae.points[0].indexes).toEqual([consumerAddr]);
     expect(ae.points[0].blobs?.slice(7)).toEqual(['chat', 'openai-chat', 'openai-chat', 'owned', '0', '0', '1']);
     // double12..16 = gas_fee, gas_billed, token_due, token_billed, unbilled
-    expect(ae.points[0].doubles?.slice(11, 16)).toEqual([3_295, 3_295, 5_000, 5_000, 0]);
+    expect(ae.points[0].doubles?.slice(11, 16)).toEqual([3_571, 3_571, 5_000, 5_000, 0]);
 
     // 2. 余额不足截断路径（allowOverdraft = false）：AE 记录真实实收与未收，与 D1 一致
     const tightRow = sampleRecord({

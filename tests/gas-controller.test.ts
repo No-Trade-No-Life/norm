@@ -461,7 +461,7 @@ describe('D1 持久化、Isolate 缓存、Cron 闭环与公开 API', () => {
             viewer: {
               accounts: [
                 {
-                  workersInvocationsAdaptive: [{ sum: { requests: 2_700, cpuTimeUs: 130_000_000 } }],
+                  workersInvocationsAdaptive: [{ sum: { requests: 2_700, cpuTimeUs: 180_000_000 } }],
                   d1AnalyticsAdaptiveGroups: [{ sum: { rowsRead: 50_000, rowsWritten: 4_400 } }],
                 },
               ],
@@ -478,6 +478,9 @@ describe('D1 持久化、Isolate 缓存、Cron 闭环与公开 API', () => {
       expect(run1.epoch.billed_inferences).toBe(2_000);
       expect(run1.epoch.cf_invocations).toBe(2_700);
       expect(run1.epoch.read_subsidy_nanos).toBeGreaterThan(0);
+      // 夹具口径：2,700 次调用 / 180,000,000 µs 的 CF 实测 CPU 在旧定额下是「实测算高、乘数上调」的场景；
+      // 2026-12-11 定额上调到 558/448 后同样的实测值落到定额之下（乘数 9,543），
+      // 于是把夹具的实测 CPU 提到 180,000,000 µs（≈ 定额的 1.24×）保持这个场景的本意。
       expect(run1.epoch.cpu_multiplier_bps).toBeGreaterThan(10_000);
     }
 
