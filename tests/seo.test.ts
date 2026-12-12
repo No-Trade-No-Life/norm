@@ -179,6 +179,9 @@ describe('HTML 元信息、结构化数据、语义首屏与社交卡片', () =>
     expect(rootHtml).toContain('href="/use-cases/"');
     expect(rootHtml).toContain('href="/compare/"');
     expect(rootHtml).toContain('href="/zh/"');
+    expect(rootHtml).toContain('href="https://newname.ai/badge?ref=norm"');
+    expect(rootHtml).toContain('data-newname-badge="norm"');
+    expect(rootHtml).toContain('src="https://newname.ai/badge/listed.svg"');
   });
 
   it('全局 i18n 统一走 localStorage(norm.lang) + IconButton 下拉切换，绝不出现 ?lang= URL 控语言', () => {

@@ -1397,6 +1397,32 @@ const FOOTER_LINKS: Array<{
   },
 ];
 
+/**
+ * 外部公开目录 / 收录索引徽章列表：
+ * 置于页脚链接区与版权栏之间的独立横向条目，既不打断首屏自证叙事，
+ * 也为后续新增目录徽章留出自然流式槽位；同时与 scripts/seo/root-index.ts
+ * 的静态回退页脚保持一致，确保无 JS 抓取器与浏览器端均可核验。
+ */
+const INDEX_BADGES: Array<{
+  id: string;
+  href: string;
+  src: string;
+  alt: string;
+  width: number;
+  height: number;
+  dataAttrs?: Record<string, string>;
+}> = [
+  {
+    id: 'newname',
+    href: 'https://newname.ai/badge?ref=norm',
+    src: 'https://newname.ai/badge/listed.svg',
+    alt: 'Listed on NewName.ai',
+    width: 200,
+    height: 54,
+    dataAttrs: { 'data-newname-badge': 'norm' },
+  },
+];
+
 function Footer() {
   const { t } = useI18n();
   return (
@@ -1430,6 +1456,43 @@ function Footer() {
             </ul>
           </div>
         ))}
+      </div>
+      <div className="border-t border-border bg-muted/20">
+        <div className="mx-auto flex w-full max-w-7xl flex-col gap-5 px-6 py-7 sm:px-8 md:flex-row md:items-center md:justify-between lg:px-10">
+          <div className="flex flex-col gap-1">
+            <p className="mono text-[12px] tracking-[0.2em] text-muted-foreground uppercase">
+              {t('ld.footer_directory_kicker')}
+            </p>
+            <p className="text-[14px] leading-relaxed text-muted-foreground">
+              {t('ld.footer_directory_note')}
+            </p>
+          </div>
+          <ul
+            aria-label={t('ld.footer_directory_kicker')}
+            className="flex flex-wrap items-center gap-3"
+          >
+            {INDEX_BADGES.map((badge) => (
+              <li key={badge.id} className="shrink-0">
+                <a
+                  href={badge.href}
+                  target="_blank"
+                  rel="noopener"
+                  {...badge.dataAttrs}
+                  className="inline-flex overflow-hidden rounded-lg border border-border bg-[#171717] text-[13px] text-[#fafafa] transition-[border-color,transform] duration-150 hover:-translate-y-px hover:border-foreground/35 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:hover:translate-y-0"
+                >
+                  <img
+                    src={badge.src}
+                    alt={badge.alt}
+                    width={badge.width}
+                    height={badge.height}
+                    decoding="async"
+                    className="block h-[54px] w-[200px]"
+                  />
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
       </div>
       <div className="border-t border-border">
         <div className="mono mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-3 px-6 py-5 text-[13px] text-muted-foreground sm:px-8 lg:px-10">
