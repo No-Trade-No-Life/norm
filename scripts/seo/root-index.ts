@@ -197,6 +197,13 @@ export function renderRootFallbackHtml(snap: SeoSnapshot): string {
           </ul>
         </section>
       </main>
+      <footer style="padding-top:24px;border-top:1px solid #e5e5e5;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:16px;">
+        <div>
+          <p style="margin:0;font-family:ui-monospace,monospace;font-size:12px;letter-spacing:0.2em;text-transform:uppercase;opacity:0.65;">Directory Index</p>
+          <p style="margin:4px 0 0;font-size:14px;opacity:0.75;">Listed in public product directories.</p>
+        </div>
+        <a href="https://newname.ai/badge?ref=norm" target="_blank" rel="noopener" data-newname-badge="norm"><img src="https://newname.ai/badge/listed.svg" alt="Listed on NewName.ai" width="200" height="54" /></a>
+      </footer>
     </div>`;
 }
 

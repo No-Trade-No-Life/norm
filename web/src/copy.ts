@@ -1567,6 +1567,11 @@ export const COPY = {
   'ld.footer_cases': { zh: '场景上手指南', en: 'Use Cases' },
   'ld.footer_compare': { zh: '横向方案对比', en: 'Compare' },
   'ld.footer_security': { zh: '安全与链上金库', en: 'Security & Vault' },
+  'ld.footer_directory_kicker': { zh: '目录收录', en: 'Directory Index' },
+  'ld.footer_directory_note': {
+    zh: '已收录于公开产品索引目录，点击徽章查看收录条目。',
+    en: 'Listed in public product directories. Select a badge to view the listing.',
+  },
   'ld.doc_title': {
     zh: 'Norm · 年轻人的第一个 API 网关（大模型 · 联网搜索 · P2P 市场）',
     en: 'Norm · AI API Gateway for Everyone (LLMs, Web Search & P2P Exchange)',
