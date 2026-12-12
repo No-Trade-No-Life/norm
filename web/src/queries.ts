@@ -527,6 +527,21 @@ export function useSetEnabled() {
   });
 }
 
+export function useResetProviderCooldown() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      requestJson<{ id: string; cleared: boolean }>({
+        path: `/api/v1/providers/${id}/cooldown/reset`,
+        method: 'POST',
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['providers'] });
+      void queryClient.invalidateQueries({ queryKey: ['model-catalog'] });
+    },
+  });
+}
+
 export function useRevokeProvider() {
   const queryClient = useQueryClient();
   return useMutation({

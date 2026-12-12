@@ -25,7 +25,8 @@ import { applyBps, ZERO_AUDIO_USAGE } from '../pricing';
 import { protocolFor } from '../protocols';
 import { affinityKeyOf } from '../routing';
 import { readSearchAsk, searchCodecForProtocol, searchDialectForModel, validateSearchAsk, type SearchAnswer } from '../search';
-import { resolveProvider } from '../store';
+import { classifyUpstreamFailure, tripNetworkDecision } from '../circuit';
+import { resolveProvider, tripProviderCooldown } from '../store';
 import { failureHeaders, receiptHeaders, recordClientError, recordFailure, settleBill, type Accounting } from './billing';
 
 /**
@@ -254,6 +255,9 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
         protocol: provider.protocol,
         host: accounting.host,
       });
+      const decision = tripNetworkDecision((error as Error).message);
+      const tripped = await tripProviderCooldown(c.env, provider.id, decision.cooldownUntil, decision.reason);
+      if (tripped > 0) gas.chargeD1Writes(tripped);
       const settled = await recordFailure(accounting, 'network_error', 502);
       return c.json(
         { error: 'provider_unreachable', message: `Provider 不可达：${(error as Error).message}` },
@@ -297,6 +301,17 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
       contentType: reply.headers.get('Content-Type') ?? 'application/json',
       text,
     };
+    const circuit = classifyUpstreamFailure({
+      status: reply.status,
+      body: text,
+      headers: reply.headers,
+      protocol: provider.protocol,
+    });
+    if (circuit.trip) {
+      const tripped = await tripProviderCooldown(c.env, provider.id, circuit.cooldownUntil, circuit.reason);
+      if (tripped > 0) gas.chargeD1Writes(tripped);
+      break;
+    }
     if (host !== undefined && index + 1 < hosts.length && isModelNotServed(reply.status, text, host)) {
       continue;
     }

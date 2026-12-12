@@ -141,6 +141,10 @@ export type Provider = {
   mine: boolean;
   /** 1 = 启用，0 = 禁用。禁用后不参与选址。 */
   enabled: number;
+  /** 熔断截止时刻（unix 秒）；null 或 <= 当前时刻 = 健康可用。 */
+  cooldown_until: number | null;
+  /** 触发熔断的简短原因摘要；null = 未熔断。 */
+  cooldown_reason: string | null;
   /** true = 自有上游（默认受信任），或主机名命中本账户的信任白名单。 */
   trusted: boolean;
   /** 清单里有几个型号（`provider_models` 的行数），与 `models_fetched_at` 一起提示这条上游有没有清单。 */

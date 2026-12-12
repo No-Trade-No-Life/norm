@@ -118,6 +118,8 @@ export const D1_ROW_WRITES = {
   affinity_delete: 1,
   /** DELETE provider_models 每删 1 行：表 1 + PK 1 + provider_models_model 1 = 3 行。 */
   provider_model_delete: 3,
+  /** UPDATE providers SET cooldown_until = ?, cooldown_reason = ?（非索引列，按主键 1 行写）。 */
+  provider_cooldown: 1,
   /** 结算两段：扣款 1 行 + 请求行 1 行，见 `D1_SETTLE_WRITES`。 */
   settle: D1_SETTLE_WRITES.debit + D1_SETTLE_WRITES.request,
   /**

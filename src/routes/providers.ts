@@ -17,6 +17,7 @@ import { keyHintOf, sealProviderKey } from '../seal';
 import { parseProxyUrl, proxyHintOf } from '../proxy';
 import {
   applyProviderModels,
+  clearProviderCooldown,
   dropProviderModel,
   ensureProviderSearchModel,
   dropProviderModels,
@@ -250,13 +251,25 @@ providerRoutes.post('/:id/enabled', async (c) => {
   if (typeof enabled !== 'boolean') fail(400, 'enabled_invalid', 'enabled 必须是布尔值');
   const address = c.get('principal').address;
   const id = c.req.param('id');
+  // 重新启用时顺带复位熔断冷却：用户显式操作意味着希望立刻恢复参与选址。
   const updated = await c.env.DB.prepare(
-    'UPDATE providers SET enabled = ? WHERE id = ? AND address = ? AND revoked_at IS NULL',
+    enabled
+      ? 'UPDATE providers SET enabled = 1, cooldown_until = NULL, cooldown_reason = NULL WHERE id = ? AND address = ? AND revoked_at IS NULL'
+      : 'UPDATE providers SET enabled = 0 WHERE id = ? AND address = ? AND revoked_at IS NULL',
   )
-    .bind(enabled ? 1 : 0, id, address)
+    .bind(id, address)
     .run();
   if (updated.meta.changes === 0) fail(404, 'provider_not_found', '上游提供商不存在或已撤销');
   return c.json({ id, enabled: enabled ? 1 : 0 });
+});
+
+/** 人工解除一条上游提供商的熔断冷却（例如已在控制台开启 Extra Usage 或充值）。 */
+providerRoutes.post('/:id/cooldown/reset', async (c) => {
+  const address = c.get('principal').address;
+  const id = c.req.param('id');
+  const ok = await clearProviderCooldown(c.env, address, id);
+  if (!ok) fail(404, 'provider_not_found', '上游提供商不存在或已撤销');
+  return c.json({ id, cleared: true });
 });
 
 /**
@@ -679,10 +692,17 @@ providerRoutes.patch('/:id', async (c) => {
         : await sealProviderKey({ env: c.env, address, providerId: existing.id, providerKey: givenProxy });
   const proxyHint = givenProxy === undefined ? existing.proxy_hint : proxyHintOf(givenProxy);
 
+  // 换了新密钥或从禁用切回启用时，顺带解除旧的熔断冷却。
+  const resetCooldown = nextKey !== '' || (existing.enabled === 0 && enabled);
   const updated = await c.env.DB.prepare(
-    `UPDATE providers
-        SET label = ?, base_url = ?, protocol = ?, enabled = ?, sealed_key = ?, key_hint = ?, kdf = ?, sealed_proxy = ?, proxy_hint = ?
-      WHERE id = ? AND address = ? AND revoked_at IS NULL`,
+    resetCooldown
+      ? `UPDATE providers
+            SET label = ?, base_url = ?, protocol = ?, enabled = ?, sealed_key = ?, key_hint = ?, kdf = ?, sealed_proxy = ?, proxy_hint = ?,
+                cooldown_until = NULL, cooldown_reason = NULL
+          WHERE id = ? AND address = ? AND revoked_at IS NULL`
+      : `UPDATE providers
+            SET label = ?, base_url = ?, protocol = ?, enabled = ?, sealed_key = ?, key_hint = ?, kdf = ?, sealed_proxy = ?, proxy_hint = ?
+          WHERE id = ? AND address = ? AND revoked_at IS NULL`,
   )
     .bind(label, baseUrl, protocol, enabled ? 1 : 0, sealedKey, keyHint, KDF, sealedProxy, proxyHint, existing.id, address)
     .run();

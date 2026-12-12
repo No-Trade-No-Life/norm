@@ -40,7 +40,8 @@ import { isEmbeddingModel } from '../embeddings';
 import { isSearchModel } from '../search';
 import { quote, ZERO_AUDIO_USAGE, listingAnchor } from '../pricing';
 import { providerCredential } from '../credentials';
-import { forgetAffinity, resolveProvider, type ProviderChoice } from '../store';
+import { classifyStreamError, classifyUpstreamFailure, tripCredentialDecision, tripNetworkDecision } from '../circuit';
+import { forgetAffinity, resolveProvider, tripProviderCooldown, type ProviderChoice } from '../store';
 import { sendCopilotResponses } from '../copilot-responses';
 import { sendUpstream } from '../tunnel';
 import {
@@ -124,8 +125,8 @@ function usageOnlyFrame(payload: string): boolean {
 const LARGE_BODY_DROP_RAW_BYTES = 512 * 1024;
 const bodyDecoder = new TextDecoder();
 
-/** 一次请求最多试两条上游：够覆盖「清单里那条其实不认这个型号」，又不会变成一次扫荡。 */
-const MAX_ATTEMPTS = 2;
+/** 一次请求最多试三条上游：既能覆盖多条上游连环熔断后切到 backup，又不会变成全表扫荡。 */
+const MAX_ATTEMPTS = 3;
 
 /** 上游的原话：状态码 + 响应体。改写它只会让「为什么失败」更难查。 */
 type UpstreamFailure = { status: number; contentType: string; text: string };
@@ -278,8 +279,24 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
   let consumerTouched = !needsConsumerTouch(principal.consumerLastUsedAt, Math.floor(startedAt / 1000));
   /** 这次请求试过的上游：重挑时传给选址，保证换的是另一条。 */
   const tried: string[] = [];
-  /** 上一条候选的原话：换候选换到没得换时，交回去的应该是它，不是一句「没有候选」。 */
-  let refused: { failure: UpstreamFailure; accounting: Accounting } | null = null;
+  /** 上一条候选的真实报错：换候选换到没得换时，交回去的应该是它，不是一句「没有候选」。 */
+  type Refused =
+    | { kind: 'upstream'; failure: UpstreamFailure; accounting: Accounting }
+    | { kind: 'network'; message: string; accounting: Accounting }
+    | { kind: 'credential'; message: string };
+  let refused: Refused | null = null;
+  const returnRefused = async (item: Refused): Promise<Response> => {
+    if (item.kind === 'upstream') return upstreamFailure(c, item.accounting, item.failure);
+    if (item.kind === 'network') {
+      const settled = await recordFailure(item.accounting, 'network_error', 502);
+      return c.json(
+        { error: 'provider_unreachable', message: `Provider 不可达：${item.message}` },
+        502,
+        failureHeaders(requestId, settled),
+      );
+    }
+    return c.json({ error: 'provider_credential_unavailable', message: item.message }, 502);
+  };
 
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
     const pendingTouch = consumerTouched ? 0 : GAS_CONSUMER_TOUCH_NANOS;
@@ -306,7 +323,7 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
       // 换候选时发现没有下一条了：这不是新错误，把上一条上游的原话交回去。
       // 只吞可预期的 HttpError（如 provider_exhausted / model_not_served），内部异常必须继续抛出并记日志。
       if (attempt > 0 && refused && error instanceof HttpError) {
-        return upstreamFailure(c, refused.accounting, refused.failure);
+        return returnRefused(refused);
       }
       throw error;
     }
@@ -319,6 +336,7 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
     // 可动用 Gas 垫付额度，他人/公共池一律按真实余额。换候选换到了别人的上游，这一道会把
     // 已经靠垫付进来的请求按住。
     if (!gas.canStart()) {
+      if (attempt > 0 && refused) return returnRefused(refused);
       fail(
         402,
         'insufficient_balance',
@@ -370,19 +388,39 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
     try {
       providerKey = await providerCredential({ env: c.env, address: provider.address, provider });
     } catch (error) {
-      // 这把钥匙用不了（换新被上游拒了、密文解不开）：请求根本没打出去，所以不记账，
-      // 但必须把原因交回去——「服务内部错误」会把唯一一条能诊断的信息吞掉。
+      // 这把钥匙用不了（换新被上游拒了、密文解不开）：熔断这条上游并尝试切向 backup；
+      // 若没有健康 backup，保持不记账并把真实诊断原因交回给调用方。
       logError('provider_credential_error', error, {
         request_id: requestId,
         provider_id: provider.id,
         protocol: provider.protocol,
       });
-      return c.json({ error: 'provider_credential_unavailable', message: (error as Error).message }, 502);
+      const message = (error as Error).message;
+      const decision = tripCredentialDecision(message);
+      const tripped = await tripProviderCooldown(c.env, provider.id, decision.cooldownUntil, decision.reason);
+      if (tripped > 0) gas.chargeD1Writes(tripped);
+      refused = { kind: 'credential', message };
+      if (attempt + 1 < MAX_ATTEMPTS) {
+        const retryEstimate =
+          (affinity ? D1_ROW_WRITES.affinity_delete : 0) * GAS_SCHEDULE.d1_row_write +
+          gas.forwardBaseNanos +
+          GAS_SETTLE_NANOS +
+          pendingBudget;
+        if (gas.canAfford(retryEstimate)) {
+          if (affinity) {
+            const forgotten = await forgetAffinity(c.env, address, affinityHash(address, affinity.value));
+            if (forgotten > 0) gas.chargeD1Writes(forgotten * D1_ROW_WRITES.affinity_delete);
+          }
+          continue;
+        }
+      }
+      return returnRefused(refused);
     }
 
     // 只认流式的上游（ChatGPT 的 responses 端点）在这里把注定失败的请求挡住：
     // 放过去，代价是一次上游 400 加一笔 Gas，换来的还是一句「stream must be true」。
     if (profile.stream_only === true && !stream) {
+      if (attempt > 0 && refused) return returnRefused(refused);
       fail(400, 'stream_required', `${provider.protocol} 协议的上游只接受流式请求：请带 "stream": true`);
     }
 
@@ -563,12 +601,26 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
         protocol: provider.protocol,
         host,
       });
-      const settled = await recordFailure(accounting, 'network_error', 502);
-      return c.json(
-        { error: 'provider_unreachable', message: `Provider 不可达：${(error as Error).message}` },
-        502,
-        failureHeaders(requestId, settled),
-      );
+      const message = (error as Error).message;
+      const decision = tripNetworkDecision(message);
+      const tripped = await tripProviderCooldown(c.env, provider.id, decision.cooldownUntil, decision.reason);
+      if (tripped > 0) gas.chargeD1Writes(tripped);
+      refused = { kind: 'network', message, accounting };
+      if (attempt + 1 < MAX_ATTEMPTS) {
+        const retryEstimate =
+          (affinity ? D1_ROW_WRITES.affinity_delete : 0) * GAS_SCHEDULE.d1_row_write +
+          gas.forwardBaseNanos +
+          GAS_SETTLE_NANOS +
+          pendingBudget;
+        if (gas.canAfford(retryEstimate)) {
+          if (affinity) {
+            const forgotten = await forgetAffinity(c.env, address, affinityHash(address, affinity.value));
+            if (forgotten > 0) gas.chargeD1Writes(forgotten * D1_ROW_WRITES.affinity_delete);
+          }
+          continue;
+        }
+      }
+      return returnRefused(refused);
     }
 
     if (reply.ok) {
@@ -603,21 +655,30 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
       contentType: reply.headers.get('Content-Type') ?? 'application/json',
       text: await reply.text(),
     };
-    refused = { failure, accounting };
+    refused = { kind: 'upstream', failure, accounting };
 
-    // 上游说「我没有这个型号」——错的是这次的落点，不是请求：忘掉这条会话的粘性，换一条
-    // 候选再试一次。只换一次，而且只在上游原话点名了这次的模型时。
-    //
-    // 这里**不改 `provider_models`**：清单是人在「拉取」或手加/手删时维护的事实，一次
-    // 调用的答复不该悄悄删掉一行——那会让人加的名字在一次坏请求后无声消失。少了这一步，
-    // 一次按错清单的选择会让同一条会话在亲和表里错满整个 TTL（7 天），所以亲和还是要忘。
-    if (attempt + 1 < MAX_ATTEMPTS && isModelNotServed(failure.status, failure.text, model)) {
-      // 闸门 C（二次重试前熔断）：余额不够覆盖「清理粘性 + 二次执行 + 结算」时放弃重试，
-      // 直接结算第 1 次失败并返回上游原话，替双方省掉清理 D1 写与第 2 次上游调用。
+    // 上游熔断判定：429（含 OpenCode Go 5h / 周 / 月限额）、402 欠费、401/403 凭据/权限失效、
+    // 5xx 故障与配额型 400 均触发熔断冷却（写入 cooldown_until），忘掉旧会话粘性并自动切换 backup。
+    const circuit = classifyUpstreamFailure({
+      status: reply.status,
+      body: failure.text,
+      headers: reply.headers,
+      protocol: provider.protocol,
+    });
+    if (circuit.trip) {
+      const tripped = await tripProviderCooldown(c.env, provider.id, circuit.cooldownUntil, circuit.reason);
+      if (tripped > 0) gas.chargeD1Writes(tripped);
+    }
+
+    const shouldFailover = circuit.trip || isModelNotServed(failure.status, failure.text, model);
+    if (attempt + 1 < MAX_ATTEMPTS && shouldFailover) {
+      // 闸门 C（重试前预算熔断）：余额不够覆盖「清理粘性 + 下一次执行 + 结算」时放弃重试，
+      // 直接结算本次失败并返回上游原话，替双方省掉清理 D1 写与下一次上游调用。
       const retryEstimate =
         (affinity ? D1_ROW_WRITES.affinity_delete : 0) * GAS_SCHEDULE.d1_row_write +
         gas.forwardBaseNanos +
-        GAS_SETTLE_NANOS;
+        GAS_SETTLE_NANOS +
+        pendingBudget;
       if (!gas.canAfford(retryEstimate)) {
         return upstreamFailure(c, accounting, failure);
       }
@@ -733,8 +794,14 @@ function passThroughStream(accounting: Accounting & { reply: Response; dialect: 
     if (accounting.telemetry) accounting.telemetry.sseFrames = sseFrames;
     const usage = sniffer.usage();
     // 一个字节都没生成、上游却报了错：这不是「成功但零 token」。照失败收 Gas、不收
-    // token——否则一次上游拒绝会在账本上被记成一次正常执行，而客户端只看到一片空白。
+    // token——若错误属于限额/限流/过载，同时熔断该上游保护后续请求。
     if (upstreamError !== null && accounting.firstTokenMs === undefined) {
+      const proto = accounting.telemetry?.protocol;
+      const circuit = classifyStreamError(upstreamError, proto ? proto : undefined);
+      if (circuit.trip && accounting.providerId) {
+        const tripped = await tripProviderCooldown(accounting.env, accounting.providerId, circuit.cooldownUntil, circuit.reason);
+        if (tripped > 0) accounting.gas.chargeD1Writes(tripped);
+      }
       return normMeta(
         accounting,
         { status: 'ok', statusCode: 200, tokenNanos: 0, usage, audio: ZERO_AUDIO_USAGE },
@@ -946,8 +1013,14 @@ function bridgeStream(accounting: Accounting & { reply: Response; entry: Dialect
   const finish = async (): Promise<NormMeta> => {
     if (accounting.telemetry) accounting.telemetry.sseFrames = sseFrames;
     const usage = sniffer.usage();
-    // 同上：空白 + 上游报错 = 一次失败，不是一次「成功但零 token」。
+    // 同上：空白 + 上游报错 = 一次失败，不是一次「成功但零 token」；限额/限流/过载同步熔断。
     if (upstreamError !== null && accounting.firstTokenMs === undefined) {
+      const proto = accounting.telemetry?.protocol;
+      const circuit = classifyStreamError(upstreamError, proto ? proto : undefined);
+      if (circuit.trip && accounting.providerId) {
+        const tripped = await tripProviderCooldown(accounting.env, accounting.providerId, circuit.cooldownUntil, circuit.reason);
+        if (tripped > 0) accounting.gas.chargeD1Writes(tripped);
+      }
       return normMeta(
         accounting,
         { status: 'ok', statusCode: 200, tokenNanos: 0, usage, audio: ZERO_AUDIO_USAGE },

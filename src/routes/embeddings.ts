@@ -24,7 +24,8 @@ import { protocolFor } from '../protocols';
 import { allowGasFronting } from '../rate-limit';
 import { affinityHash, affinityKeyOf } from '../routing';
 import { sessionIdFor } from '../sessions';
-import { dropProviderModel, forgetAffinity, resolveProvider, type ProviderChoice } from '../store';
+import { classifyUpstreamFailure, tripCredentialDecision, tripNetworkDecision } from '../circuit';
+import { dropProviderModel, forgetAffinity, resolveProvider, tripProviderCooldown, type ProviderChoice } from '../store';
 import { sendUpstream } from '../tunnel';
 import {
   failureHeaders,
@@ -106,31 +107,61 @@ embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
     let consumerTouched = !needsConsumerTouch(principal.consumerLastUsedAt, Math.floor(startedAt / 1000));
     const pendingTouch = consumerTouched ? 0 : GAS_CONSUMER_TOUCH_NANOS;
 
+    const MAX_ATTEMPTS = 3;
     const excluded: string[] = [];
+    type Refused =
+      | { kind: 'upstream'; status: number; contentType: string; text: string; accounting: Accounting }
+      | { kind: 'network'; message: string; accounting: Accounting }
+      | { kind: 'credential'; message: string };
+    let refused: Refused | null = null;
+    const returnRefused = async (item: Refused): Promise<Response> => {
+      if (item.kind === 'upstream') {
+        const settled = await recordFailure(item.accounting, 'provider_error', item.status);
+        return new Response(item.text, {
+          status: item.status,
+          headers: { 'Content-Type': item.contentType, ...failureHeaders(requestId, settled) },
+        });
+      }
+      if (item.kind === 'network') {
+        const settled = await recordFailure(item.accounting, 'network_error', 502);
+        return c.json(
+          { error: 'provider_unreachable', message: `Provider 不可达：${item.message}` },
+          502,
+          failureHeaders(requestId, settled),
+        );
+      }
+      return c.json({ error: 'provider_credential_unavailable', message: item.message }, 502);
+    };
     let choice: ProviderChoice;
     let attempt = 0;
 
-    while (true) {
+    while (attempt < MAX_ATTEMPTS) {
       attempt += 1;
-      choice = await resolveProvider(c.env, address, affinity, {
-        model: ask.model,
-        origin: new URL(c.req.url).origin,
-        embedding: true,
-        exclude: excluded,
-        gas,
-        pendingRequiredNanos: gas.forwardBaseNanos + pendingTouch + GAS_SETTLE_NANOS + pendingBudget,
-        abortOnInsufficientBalance: true,
-        ownedOnly: gas.requiresOwnedRoute(),
-        allowOwnProviders: principal.allowOwnProviders,
-        allowMarket: principal.allowMarket,
-        consumerMaxRateBps: principal.maxRateBps,
-      });
+      try {
+        choice = await resolveProvider(c.env, address, affinity, {
+          model: ask.model,
+          origin: new URL(c.req.url).origin,
+          embedding: true,
+          exclude: excluded,
+          gas,
+          pendingRequiredNanos: gas.forwardBaseNanos + pendingTouch + GAS_SETTLE_NANOS + pendingBudget,
+          abortOnInsufficientBalance: attempt === 1,
+          ownedOnly: gas.requiresOwnedRoute(),
+          allowOwnProviders: principal.allowOwnProviders,
+          allowMarket: principal.allowMarket,
+          consumerMaxRateBps: principal.maxRateBps,
+        });
+      } catch (error) {
+        if (attempt > 1 && refused && error instanceof HttpError) return returnRefused(refused);
+        throw error;
+      }
       const provider = choice.provider;
       providerId = provider.id;
       providerUser = provider.address;
 
       // 闸门 A′：归属确定后复核入口阈值，确保余额不足绝不溢出到他人/公共池上游。
       if (!gas.canStart()) {
+        if (attempt > 1 && refused) return returnRefused(refused);
         fail(
           402,
           'insufficient_balance',
@@ -176,7 +207,20 @@ embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
           provider_id: provider.id,
           protocol: provider.protocol,
         });
-        return c.json({ error: 'provider_credential_unavailable', message: (error as Error).message }, 502);
+        const message = (error as Error).message;
+        const decision = tripCredentialDecision(message);
+        const tripped = await tripProviderCooldown(c.env, provider.id, decision.cooldownUntil, decision.reason);
+        if (tripped > 0) gas.chargeD1Writes(tripped);
+        refused = { kind: 'credential', message };
+        excluded.push(provider.id);
+        if (attempt < MAX_ATTEMPTS) {
+          if (affinity !== null) {
+            const forgot = await forgetAffinity(c.env, address, affinityHash(address, affinity.value));
+            if (forgot > 0) gas.chargeD1Writes(forgot);
+          }
+          continue;
+        }
+        return returnRefused(refused);
       }
 
       const extraHeaders: Record<string, string> = {};
@@ -244,39 +288,50 @@ embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
           protocol: provider.protocol,
           host: accounting.host,
         });
-        const settled = await recordFailure(accounting, 'network_error', 502);
-        return c.json(
-          { error: 'provider_unreachable', message: `Provider 不可达：${(error as Error).message}` },
-          502,
-          failureHeaders(requestId, settled),
-        );
+        const message = (error as Error).message;
+        const decision = tripNetworkDecision(message);
+        const tripped = await tripProviderCooldown(c.env, provider.id, decision.cooldownUntil, decision.reason);
+        if (tripped > 0) gas.chargeD1Writes(tripped);
+        refused = { kind: 'network', message, accounting };
+        excluded.push(provider.id);
+        if (attempt < MAX_ATTEMPTS) {
+          if (affinity !== null) {
+            const forgot = await forgetAffinity(c.env, address, affinityHash(address, affinity.value));
+            if (forgot > 0) gas.chargeD1Writes(forgot);
+          }
+          continue;
+        }
+        return returnRefused(refused);
       }
 
       if (!reply.ok) {
         const text = await reply.text();
-        // 纠偏：上游明确说没有这个型号时，从清单删掉该行、忘掉亲和，尝试换一条候选重试一次。
-        if (attempt === 1 && isModelNotServed(reply.status, text, ask.model)) {
+        const contentType = reply.headers.get('Content-Type') ?? 'application/json';
+        refused = { kind: 'upstream', status: reply.status, contentType, text, accounting };
+        const circuit = classifyUpstreamFailure({
+          status: reply.status,
+          body: text,
+          headers: reply.headers,
+          protocol: provider.protocol,
+        });
+        if (circuit.trip) {
+          const tripped = await tripProviderCooldown(c.env, provider.id, circuit.cooldownUntil, circuit.reason);
+          if (tripped > 0) gas.chargeD1Writes(tripped);
+        }
+        const modelMissing = attempt === 1 && isModelNotServed(reply.status, text, ask.model);
+        if (modelMissing) {
           const dropped = await dropProviderModel(c.env, provider.id, ask.model);
           if (dropped > 0) gas.chargeD1Writes(dropped);
+        }
+        if (attempt < MAX_ATTEMPTS && (circuit.trip || modelMissing)) {
           if (affinity !== null) {
             const forgot = await forgetAffinity(c.env, address, affinityHash(address, affinity.value));
             if (forgot > 0) gas.chargeD1Writes(forgot);
           }
           excluded.push(provider.id);
-          try {
-            continue;
-          } catch {
-            // fall through
-          }
+          continue;
         }
-        const settled = await recordFailure(accounting, 'provider_error', reply.status);
-        return new Response(text, {
-          status: reply.status,
-          headers: {
-            'Content-Type': reply.headers.get('Content-Type') ?? 'application/json',
-            ...failureHeaders(requestId, settled),
-          },
-        });
+        return returnRefused(refused);
       }
 
       let answer;
@@ -332,6 +387,8 @@ embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
         receiptHeaders(meta),
       );
     }
+    if (refused) return returnRefused(refused);
+    fail(502, 'provider_candidates_exhausted', '试过的上游都没跑通这次向量嵌入调用');
   } catch (error) {
     if (error instanceof HttpError && error.status === 400) {
       return recordClientError({

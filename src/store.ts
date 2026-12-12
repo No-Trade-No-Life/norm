@@ -5,6 +5,7 @@ import { imageCodecFor, type ImageAsk } from './images';
 import { type Modalities, type ModelInfo, protocolFor, type Protocol } from './protocols';
 import { searchModelFor, type SearchDialect } from './search';
 import { hostOf } from './base-urls';
+import { isCoolingDown } from './circuit';
 import { affinityTtlSeconds } from './env';
 import { fail } from './http';
 import { nowSeconds, randomToken } from './ids';
@@ -109,6 +110,10 @@ export type ProviderRow = {
   scope: ProviderScope;
   /** 1 = 参与选址；0 = 暂时不用。撤销（revoked_at）才是永久退场。 */
   enabled: number;
+  /** 熔断冷却截止时刻（unix 秒）；NULL 或 <= 当前时刻 = 健康可用。 */
+  cooldown_until: number | null;
+  /** 触发熔断的简短原因摘要（不含请求内容或密钥）；NULL = 未熔断。 */
+  cooldown_reason: string | null;
   created_at: number;
   revoked_at: number | null;
 };
@@ -822,6 +827,38 @@ export async function dropProviderModels(
 }
 
 /** 忘掉一条会话的粘性：这条路选错了，下一次重挑。返回实际删掉的行数（0 或 1，WITHOUT ROWID = 1 行写）。 */
+/**
+ * 将上游提供商置入熔断冷却期：只在新的截止时刻更晚时更新（防止并发请求把长窗口覆写回短窗口，
+ * 也省掉重复的无意义 D1 写）。`cooldown_until` / `cooldown_reason` 均无二级索引 → 严格 1 行写。
+ */
+export async function tripProviderCooldown(
+  env: Env,
+  providerId: string,
+  cooldownUntil: number,
+  reason: string,
+): Promise<number> {
+  const result = await env.DB.prepare(
+    `UPDATE providers
+        SET cooldown_until = ?, cooldown_reason = ?
+      WHERE id = ? AND revoked_at IS NULL AND (cooldown_until IS NULL OR cooldown_until < ?)`,
+  )
+    .bind(cooldownUntil, reason, providerId, cooldownUntil)
+    .run();
+  return result.meta?.rows_written ?? 0;
+}
+
+/** 人工解除熔断（或更换密钥 / 重新启用时复位），让上游立刻恢复参与路由。 */
+export async function clearProviderCooldown(env: Env, address: string, providerId: string): Promise<boolean> {
+  const result = await env.DB.prepare(
+    `UPDATE providers
+        SET cooldown_until = NULL, cooldown_reason = NULL
+      WHERE id = ? AND address = ? AND revoked_at IS NULL`,
+  )
+    .bind(providerId, address)
+    .run();
+  return (result.meta?.changes ?? 0) > 0;
+}
+
 export async function forgetAffinity(env: Env, address: string, hash: string): Promise<number> {
   const result = await env.DB.prepare('DELETE FROM affinities WHERE address = ? AND affinity_hash = ?')
     .bind(address, hash)
@@ -1003,6 +1040,7 @@ async function pinnedProvider(
   address: string,
   providerId: string,
   request: ResolveRequest,
+  now: number,
 ): Promise<{ provider: ProviderRow; listingRateBps: number | null } | null> {
   const model = (request.model ?? '').trim();
   const { results, meta } = await env.DB.prepare(
@@ -1034,6 +1072,8 @@ async function pinnedProvider(
     listing_rate_bps: listedBps,
     ...provider
   } = row;
+  // 钉住的上游正在熔断冷却中：立即跳过快路径，落回完整选址切到健康 backup。
+  if (isCoolingDown(provider.cooldown_until, now)) return null;
   // 清单建立过（拉过或手动加过）就必须真有这个型号；从没建立过算未知，允许一试。
   if (model.length > 0 && servedModel === null && (provider.models_fetched_at > 0 || hasModels === 1)) {
     return null;
@@ -1077,9 +1117,9 @@ async function pinnedProvider(
       if (limit !== null && effectiveBps > limit) return null;
     }
     const own = await env.DB.prepare(
-      'SELECT 1 AS found FROM providers WHERE address = ? AND revoked_at IS NULL AND enabled = 1 LIMIT 1',
+      'SELECT 1 AS found FROM providers WHERE address = ? AND revoked_at IS NULL AND enabled = 1 AND (cooldown_until IS NULL OR cooldown_until <= ?) LIMIT 1',
     )
-      .bind(address)
+      .bind(address, now)
       .first<{ found: number }>();
     if (own !== null) return null;
   }
@@ -1110,7 +1150,7 @@ export async function resolveProvider(
       .bind(address, hash)
       .first<{ provider_id: string; expires_at: number }>();
     if (pinned && affinityFresh(pinned.expires_at, now) && !fastExcluded.has(pinned.provider_id)) {
-      const chosen = await pinnedProvider(env, address, pinned.provider_id, request);
+      const chosen = await pinnedProvider(env, address, pinned.provider_id, request, now);
       // 亲和命中也得服从余额边界：余额低于安全阈值的人不许粘在别人的上游上——那会替用户垫
       // 别人的 Token。这种命中直接丢掉，落到下面的完整选址去挑自己的上游（或按余额 402）。
       if (chosen && (!request.ownedOnly || chosen.provider.address === address)) {
@@ -1259,6 +1299,28 @@ export async function resolveProvider(
       failModelNotServed(model, await hostsServingOutsideTrust(env, untrustedResults, model, request.gas), request.origin);
     }
   }
+
+  // 熔断过滤放在「自有优先」与「最低价撮合」之前：
+  //   - 自有上游（如 OpenCode Go 达周限额）熔断时，不再把其他自有 backup 或公开市场/公共池兜底挤出候选；
+  //   - 最低价卖单熔断时，自动撮合下一档健康的 backup 卖单；
+  //   - 所有能跑该型号的候选均处于熔断冷却期时，明确报 503 provider_circuit_open + Retry-After，
+  //     不再把请求白白打到已知不可用的上游。
+  const healthy = pool.filter((row) => !isCoolingDown(row.cooldown_until, now));
+  if (healthy.length === 0) {
+    const earliest = pool.reduce((best, row) =>
+      (row.cooldown_until ?? Infinity) < (best.cooldown_until ?? Infinity) ? row : best,
+    );
+    const resetAt = earliest.cooldown_until ?? now + 60;
+    const retryAfter = Math.max(1, resetAt - now);
+    const reason = earliest.cooldown_reason ? `（${earliest.cooldown_reason}）` : '';
+    fail(
+      503,
+      'provider_circuit_open',
+      `${model.length > 0 ? `型号 ${model} 的` : ''}全部可用上游均处于熔断冷却中，预计 ${retryAfter} 秒后恢复（${new Date(resetAt * 1000).toISOString()}）${reason}`,
+      { 'Retry-After': String(retryAfter) },
+    );
+  }
+  pool = healthy;
 
   // 自有优先：别人上架得再便宜，也只在自己名下没有能跑这个型号的上游时才接这一单。
   //

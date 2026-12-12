@@ -24,7 +24,8 @@ import { isModelNotServed } from '../models';
 import { MAX_PRICE_RATE_BPS, quoteImage, ZERO_AUDIO_USAGE } from '../pricing';
 import { protocolFor } from '../protocols';
 import { affinityKeyOf } from '../routing';
-import { resolveProvider } from '../store';
+import { classifyUpstreamFailure, tripNetworkDecision } from '../circuit';
+import { resolveProvider, tripProviderCooldown } from '../store';
 import { sendUpstream } from '../tunnel';
 import { failureHeaders, receiptHeaders, recordClientError, recordFailure, settleBill, type Accounting } from './billing';
 
@@ -250,6 +251,9 @@ imageRoutes.post('/images/generations', async (c: ImageContext) => {
         protocol: provider.protocol,
         host: accounting.host,
       });
+      const decision = tripNetworkDecision((error as Error).message);
+      const tripped = await tripProviderCooldown(c.env, provider.id, decision.cooldownUntil, decision.reason);
+      if (tripped > 0) gas.chargeD1Writes(tripped);
       const settled = await recordFailure(accounting, 'network_error', 502);
       return c.json(
         { error: 'provider_unreachable', message: `Provider 不可达：${(error as Error).message}` },
@@ -266,6 +270,17 @@ imageRoutes.post('/images/generations', async (c: ImageContext) => {
 
     const text = await reply.text();
     failure = { status: reply.status, contentType: reply.headers.get('Content-Type') ?? 'application/json', text };
+    const circuit = classifyUpstreamFailure({
+      status: reply.status,
+      body: text,
+      headers: reply.headers,
+      protocol: provider.protocol,
+    });
+    if (circuit.trip) {
+      const tripped = await tripProviderCooldown(c.env, provider.id, circuit.cooldownUntil, circuit.reason);
+      if (tripped > 0) gas.chargeD1Writes(tripped);
+      break;
+    }
     // 宿主模型不在这个账户的可达清单里：换下一个候选再问一次。
     if (index + 1 < hosts.length && isModelNotServed(reply.status, text, hosts[index])) continue;
     break;
