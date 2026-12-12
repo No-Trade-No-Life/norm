@@ -23,7 +23,8 @@ import { logError } from '../log';
 import { MAX_PRICE_RATE_BPS, audioRateFor, quoteAudio } from '../pricing';
 import { protocolFor } from '../protocols';
 import { affinityKeyOf } from '../routing';
-import { resolveProvider } from '../store';
+import { classifyUpstreamFailure, tripNetworkDecision } from '../circuit';
+import { resolveProvider, tripProviderCooldown } from '../store';
 import { failureHeaders, receiptHeaders, recordClientError, recordFailure, settleBill, type Accounting } from './billing';
 
 /**
@@ -288,6 +289,9 @@ async function proxyAudio(
       protocol: provider.protocol,
       host: accounting.host,
     });
+    const decision = tripNetworkDecision((error as Error).message);
+    const tripped = await tripProviderCooldown(c.env, provider.id, decision.cooldownUntil, decision.reason);
+    if (tripped > 0) gas.chargeD1Writes(tripped);
     const settled = await recordFailure(accounting, 'network_error', 502);
     return c.json(
       { error: 'provider_unreachable', message: `Provider 不可达：${(error as Error).message}` },
@@ -297,9 +301,20 @@ async function proxyAudio(
   }
 
   if (!reply.ok) {
+    const text = await reply.text();
+    const circuit = classifyUpstreamFailure({
+      status: reply.status,
+      body: text,
+      headers: reply.headers,
+      protocol: provider.protocol,
+    });
+    if (circuit.trip) {
+      const tripped = await tripProviderCooldown(c.env, provider.id, circuit.cooldownUntil, circuit.reason);
+      if (tripped > 0) gas.chargeD1Writes(tripped);
+    }
     // Gas 照收，token 不收：这次调用已经真的打出去了；上游的原话原样交回，它比一句概括有用。
     const settled = await recordFailure(accounting, 'provider_error', reply.status);
-    return new Response(await reply.text(), {
+    return new Response(text, {
       status: reply.status,
       headers: {
         'Content-Type': reply.headers.get('Content-Type') ?? 'application/json',

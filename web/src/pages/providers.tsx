@@ -28,6 +28,7 @@ import {
   useProviderBalance,
   useProviders,
   useRemoveTrustedHost,
+  useResetProviderCooldown,
   useRevokeProvider,
   useSetEnabled,
   useSetScope,
@@ -60,6 +61,7 @@ export function ProvidersPage() {
   const protocols = useProtocols();
   const setEnabled = useSetEnabled();
   const setScope = useSetScope();
+  const resetCooldown = useResetProviderCooldown();
   const revoke = useRevokeProvider();
   const addTrustedHost = useAddTrustedHost();
   const removeTrustedHost = useRemoveTrustedHost();
@@ -121,6 +123,8 @@ export function ProvidersPage() {
                   onEdit={() => setEditing(item)}
                   onToggleEnabled={(value) => setEnabled.mutate({ id: item.id, enabled: value })}
                   onTogglePool={(value) => setScope.mutate({ id: item.id, scope: value ? 'pool' : 'private' })}
+                  cooldownBusy={resetCooldown.isPending}
+                  onResetCooldown={() => resetCooldown.mutate(item.id)}
                   onRevoke={() => {
                     revoke.mutate(item.id, { onSettled: () => setConfirmId(null) });
                   }}
@@ -141,6 +145,7 @@ export function ProvidersPage() {
 
       {setEnabled.isError ? <ErrorNote title={t('common.error')} message={(setEnabled.error as Error).message} /> : null}
       {setScope.isError ? <ErrorNote title={t('common.error')} message={(setScope.error as Error).message} /> : null}
+      {resetCooldown.isError ? <ErrorNote title={t('common.error')} message={(resetCooldown.error as Error).message} /> : null}
       {revoke.isError ? <ErrorNote title={t('common.error')} message={(revoke.error as Error).message} /> : null}
       {addTrustedHost.isError ? <ErrorNote title={t('common.error')} message={(addTrustedHost.error as Error).message} /> : null}
       {removeTrustedHost.isError ? <ErrorNote title={t('common.error')} message={(removeTrustedHost.error as Error).message} /> : null}
@@ -173,6 +178,8 @@ function ProviderRow({
   onEdit,
   onToggleEnabled,
   onTogglePool,
+  cooldownBusy,
+  onResetCooldown,
   onRevoke,
   onToggleTrust,
 }: {
@@ -182,21 +189,33 @@ function ProviderRow({
   canOwnPool: boolean;
   canCheckBalance: boolean;
   trustBusy: boolean;
+  cooldownBusy: boolean;
   onConfirm: (value: boolean) => void;
   onCheckBalance: () => void;
   onEdit: () => void;
   onToggleEnabled: (value: boolean) => void;
   onTogglePool: (value: boolean) => void;
+  onResetCooldown: () => void;
   onRevoke: () => void;
   onToggleTrust: () => void;
 }) {
   const { t } = useI18n();
+  const coolingUntil = item.cooldown_until;
+  const cooling = coolingUntil !== null && coolingUntil > Math.floor(Date.now() / 1000);
+  const cooldownTitle = cooling
+    ? [t('pr.cooldown_until', { time: when(coolingUntil) }), item.cooldown_reason].filter(Boolean).join(' — ')
+    : undefined;
 
   return (
     <TableRow className={item.mine || item.trusted ? undefined : 'bg-muted/30'}>
       <TableCell className="font-medium">
         <span className="flex flex-wrap items-center gap-1.5">
           {providerName(item.label, safeHost(item.base_url))}
+          {cooling ? (
+            <Badge variant="destructive" className="font-normal" title={cooldownTitle}>
+              {t('pr.cooldown_badge')}
+            </Badge>
+          ) : null}
           {item.models_count > 0 ? (
             <Badge variant="outline" className="font-normal">
               {t('pr.models_count', { count: item.models_count })}
@@ -265,6 +284,18 @@ function ProviderRow({
       <TableCell className="text-right">
         {item.mine ? (
           <div className="flex items-center justify-end gap-1">
+            {cooling ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="whitespace-nowrap"
+                disabled={cooldownBusy}
+                onClick={onResetCooldown}
+                title={cooldownTitle}
+              >
+                {t('pr.cooldown_reset')}
+              </Button>
+            ) : null}
             {canCheckBalance ? (
               <Button variant="ghost" size="sm" className="whitespace-nowrap" onClick={onCheckBalance}>
                 {t('pr.balance_action')}

@@ -171,7 +171,7 @@ app.onError((error, c) => {
     if (error.status >= 500) {
       logError('http_error', error, { method: c.req.method, path, status: error.status, code: error.code });
     }
-    return c.json({ error: error.code, message: error.message }, error.status as 400);
+    return c.json({ error: error.code, message: error.message }, error.status as 400, error.headers);
   }
   logError('unhandled_error', error, { method: c.req.method, path });
   return c.json({ error: 'internal_error', message: '服务内部错误' }, 500);
