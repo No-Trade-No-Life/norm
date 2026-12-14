@@ -1,6 +1,6 @@
 {
-  "version": 6,
-  "updated_at": "2026-12-11",
+  "version": 7,
+  "updated_at": "2026-12-14",
   "models": [
     {
       "match": "chat-latest",
@@ -125,6 +125,26 @@
       },
       "source": "https://platform.claude.com/docs/en/about-claude/pricing",
       "checked_at": "2026-11-30"
+    },
+    {
+      "match": "claude-haiku-5-5",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.10",
+        "cached": "0.01",
+        "output": "0.50"
+      },
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "checked_at": "2026-12-14",
+      "note": "连字符写法，与 claude-haiku-5.5 同价：≤100K $0.10 / $0.50，缓存读 $0.01；>100K $0.50 / $2.50，缓存读 $0.05。"
     },
     {
       "match": "claude-haiku-5.5",
@@ -266,6 +286,26 @@
       "checked_at": "2026-11-30"
     },
     {
+      "match": "claude-opus-5-5",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "4.00",
+        "cached": "0.20",
+        "output": "20.00"
+      },
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "checked_at": "2026-12-14",
+      "note": "连字符写法，与 claude-opus-5.5 同价。"
+    },
+    {
       "match": "claude-opus-5.5",
       "kind": "chat",
       "billing": "token",
@@ -322,6 +362,26 @@
       "source": "https://platform.claude.com/docs/en/about-claude/pricing",
       "checked_at": "2026-11-30",
       "note": "$2 / $10 是现行标准价；原定 2026-09-01 的 $3 / $15 涨价已取消。"
+    },
+    {
+      "match": "claude-sonnet-5-5",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "2.00",
+        "cached": "0.10",
+        "output": "10.00"
+      },
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "checked_at": "2026-12-14",
+      "note": "连字符写法，与 claude-sonnet-5.5 同价。"
     },
     {
       "match": "claude-sonnet-5.5",
@@ -1058,6 +1118,26 @@
       "checked_at": "2026-11-30"
     },
     {
+      "match": "glm-5.4",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "1.40",
+        "cached": "0.26",
+        "output": "4.40"
+      },
+      "source": "https://docs.z.ai/guides/overview/pricing",
+      "checked_at": "2026-12-14",
+      "note": "Z.AI 国际站标准档价 $1.40 / $4.40，缓存输入 $0.26。"
+    },
+    {
       "match": "glm-5v",
       "kind": "chat",
       "billing": "token",
@@ -1738,8 +1818,34 @@
       "output": [
         "text"
       ],
-      "source": "https://cloud.tencent.com/document/product/1729/97731",
-      "checked_at": "2026-11-30"
+      "price": {
+        "input": "0.834",
+        "cached": "0.042",
+        "output": "2.501"
+      },
+      "source": "https://www.tencentcloud.com/document/product/1300/78937",
+      "checked_at": "2026-12-14",
+      "note": "腾讯云国际站标准刊例价（国内 ¥6 / ¥0.30 / ¥18）；不含 2026-12-31 前限时五折促销。"
+    },
+    {
+      "match": "hy4-flash",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.07",
+        "cached": "0.003",
+        "output": "0.281"
+      },
+      "source": "https://www.tencentcloud.com/document/product/1300/78937",
+      "checked_at": "2026-12-14",
+      "note": "腾讯云国际站标准刊例价（国内 ¥0.50 / ¥0.02 / ¥2.00）；hy4-flash-free 为限免通道，沿用官方标准价。"
     },
     {
       "match": "kimi-k2",
@@ -1764,8 +1870,52 @@
       "output": [
         "text"
       ],
-      "source": "https://platform.moonshot.ai/docs/pricing",
-      "checked_at": "2026-11-30"
+      "price": {
+        "input": "3.00",
+        "cached": "0.30",
+        "output": "15.00"
+      },
+      "source": "https://www.kimi.ai/zh-hans/resources/kimi-k3-1-pro-pricing",
+      "checked_at": "2026-12-14",
+      "note": "国际站美元价 $3.00 / $15.00，缓存命中 $0.30（国内 ¥20 / ¥2 / ¥100）。"
+    },
+    {
+      "match": "kimi-k3.1-pro",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "2.00",
+        "cached": "0.20",
+        "output": "10.00"
+      },
+      "source": "https://www.kimi.ai/zh-hans/resources/kimi-k3-1-pro-pricing",
+      "checked_at": "2026-12-14",
+      "note": "国际站标准版美元价 $2.00 / $10.00，缓存命中 $0.20（国内 ¥13 / ¥1.30 / ¥68）。"
+    },
+    {
+      "match": "kimi-k3.1-pro-highspeed",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "4.00",
+        "cached": "0.20",
+        "output": "20.00"
+      },
+      "source": "https://www.kimi.ai/zh-hans/resources/kimi-k3-1-pro-pricing",
+      "checked_at": "2026-12-14",
+      "note": "国际站高速版美元价 $4.00 / $20.00，缓存命中 $0.20（国内 ¥26 / ¥1.30 / ¥136）。"
     },
     {
       "match": "kling",
@@ -1862,6 +2012,26 @@
       "checked_at": "2026-11-30"
     },
     {
+      "match": "longcat-2.5",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.30",
+        "cached": "0.006",
+        "output": "1.20"
+      },
+      "source": "https://longcat.chat",
+      "checked_at": "2026-12-14",
+      "note": "LongCat 2.5 官方标准价 $0.30 / $1.20，缓存命中 $0.006。"
+    },
+    {
       "match": "mimo",
       "kind": "chat",
       "billing": "token",
@@ -1886,6 +2056,72 @@
       ],
       "source": "https://platform.xiaomimimo.com/#/docs/pricing",
       "checked_at": "2026-11-30"
+    },
+    {
+      "match": "mimo-v2.6-flash",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "audio",
+        "video"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.14",
+        "cached": "0.0028",
+        "output": "0.28"
+      },
+      "source": "https://mimo.mi.com/docs/en-US/price/pay-as-you-go",
+      "checked_at": "2026-12-14",
+      "note": "国际站按量付费 $0.14 / $0.28，缓存命中 $0.0028（国内 ¥1 / ¥0.02 / ¥2）。"
+    },
+    {
+      "match": "mimo-v2.6-pro",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "audio",
+        "video"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.435",
+        "cached": "0.0036",
+        "output": "0.87"
+      },
+      "source": "https://mimo.mi.com/docs/en-US/price/pay-as-you-go",
+      "checked_at": "2026-12-14",
+      "note": "国际站按量付费 $0.435 / $0.87，缓存命中 $0.0036（国内 ¥3 / ¥0.025 / ¥6）。"
+    },
+    {
+      "match": "mimo-v2.6-pro-ultraspeed",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "audio",
+        "video"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "4.35",
+        "cached": "0.036",
+        "output": "8.70"
+      },
+      "source": "https://mimo.mi.com/docs/en-US/price/pay-as-you-go",
+      "checked_at": "2026-12-14",
+      "note": "极速版按量付费 $4.35 / $8.70，缓存命中 $0.036。"
     },
     {
       "match": "minimax-h3",
@@ -1954,6 +2190,46 @@
       "note": "≤512K 输入永久五折：$0.30 / $1.20；缓存命中 $0.06。"
     },
     {
+      "match": "minimax-m3.1-flash",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.15",
+        "cached": "0.015",
+        "output": "0.60"
+      },
+      "source": "https://platform.minimax.io/docs/pricing/overview",
+      "checked_at": "2026-12-14",
+      "note": "国际站标准价 $0.15 / $0.60，缓存读 $0.015（国内 ¥1 / ¥0.10 / ¥4）。"
+    },
+    {
+      "match": "minimax-m4",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.80",
+        "cached": "0.05",
+        "output": "3.10"
+      },
+      "source": "https://platform.minimax.io/docs/pricing/overview",
+      "checked_at": "2026-12-14",
+      "note": "国际站标准价 $0.80 / $3.10，缓存读 $0.05（国内 ¥5 / ¥0.30 / ¥20）。"
+    },
+    {
       "match": "mistral-large",
       "kind": "chat",
       "billing": "token",
@@ -1980,6 +2256,52 @@
       "checked_at": "2026-11-30"
     },
     {
+      "match": "muse-ember-1.0",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "audio",
+        "video",
+        "file"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.10",
+        "cached": "0.004",
+        "output": "0.50"
+      },
+      "source": "https://dev.meta.ai/docs/pricing-rate-limits",
+      "checked_at": "2026-12-14",
+      "note": "≤200K 标准档 $0.10 / $0.50，缓存读 $0.004；>200K 为 $0.30 / $0.012 / $1.50。"
+    },
+    {
+      "match": "muse-ember-1.1",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "audio",
+        "video",
+        "file"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.07",
+        "cached": "0.002",
+        "output": "0.35"
+      },
+      "source": "https://dev.meta.ai/docs/pricing-rate-limits",
+      "checked_at": "2026-12-14",
+      "note": "官方标准刊例价 $0.07 / $0.35，缓存读 $0.002（全上下文统一价；2026-12-15 前限免）。"
+    },
+    {
       "match": "muse-image",
       "kind": "image",
       "billing": "other",
@@ -1991,6 +2313,144 @@
       ],
       "source": "https://www.llama.com/models/",
       "checked_at": "2026-11-30"
+    },
+    {
+      "match": "muse-spark-1.1",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "audio",
+        "video",
+        "file"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "1.25",
+        "cached": "0.15",
+        "output": "4.25"
+      },
+      "source": "https://dev.meta.ai/docs/pricing-rate-limits",
+      "checked_at": "2026-12-14",
+      "note": "标准档 $1.25 / $4.25，缓存读 $0.15。"
+    },
+    {
+      "match": "muse-spark-1.2",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "audio",
+        "video",
+        "file"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "1.25",
+        "cached": "0.15",
+        "output": "4.25"
+      },
+      "source": "https://dev.meta.ai/docs/pricing-rate-limits",
+      "checked_at": "2026-12-14",
+      "note": "标准档 $1.25 / $4.25，缓存读 $0.15；Contributor 档见更具体条目。"
+    },
+    {
+      "match": "muse-spark-1.2-contributor",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "audio",
+        "video",
+        "file"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.10",
+        "cached": "0.002",
+        "output": "0.20"
+      },
+      "source": "https://dev.meta.ai/docs/pricing-rate-limits",
+      "checked_at": "2026-12-14",
+      "note": "Contributor 档 $0.10 / $0.20，缓存读 $0.002。"
+    },
+    {
+      "match": "muse-spark-1.3",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "audio",
+        "video",
+        "file"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "1.25",
+        "cached": "0.15",
+        "output": "4.25"
+      },
+      "source": "https://dev.meta.ai/docs/pricing-rate-limits",
+      "checked_at": "2026-12-14",
+      "note": "标准档 $1.25 / $4.25，缓存读 $0.15；Contributor 档见更具体条目。"
+    },
+    {
+      "match": "muse-spark-1.3-contributor",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "audio",
+        "video",
+        "file"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.10",
+        "cached": "0.002",
+        "output": "0.20"
+      },
+      "source": "https://dev.meta.ai/docs/pricing-rate-limits",
+      "checked_at": "2026-12-14",
+      "note": "Contributor 档 $0.10 / $0.20，缓存读 $0.002。"
+    },
+    {
+      "match": "muse-wonder-1.0",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "audio",
+        "video",
+        "file"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "4.00",
+        "cached": "0.20",
+        "output": "20.00"
+      },
+      "source": "https://dev.meta.ai/docs/pricing-rate-limits",
+      "checked_at": "2026-12-14",
+      "note": "标准档 $4.00 / $20.00，缓存读 $0.20。"
     },
     {
       "match": "pixverse",
@@ -2060,6 +2520,23 @@
       "output": [],
       "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
       "checked_at": "2026-11-30"
+    },
+    {
+      "match": "qwen3-embedding-8b",
+      "kind": "embedding",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [],
+      "price": {
+        "input": "0.10",
+        "cached": "0.10",
+        "output": "0.00"
+      },
+      "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+      "checked_at": "2026-12-14",
+      "note": "向量嵌入模型只按输入 token 计费，输出价为 0。"
     },
     {
       "match": "qwen3-rerank",
@@ -2189,8 +2666,14 @@
       "output": [
         "text"
       ],
+      "price": {
+        "input": "0.40",
+        "cached": "0.04",
+        "output": "1.60"
+      },
       "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-12-14",
+      "note": "新加坡国际站 ≤256K 标准档 $0.40 / $1.60，缓存读 $0.04；>256K 为 $1.20 / $4.80。"
     },
     {
       "match": "qwen3.8",
@@ -2269,13 +2752,20 @@
       "billing": "token",
       "input": [
         "text",
-        "image"
+        "image",
+        "video"
       ],
       "output": [
         "text"
       ],
+      "price": {
+        "input": "1.50",
+        "cached": "0.075",
+        "output": "4.50"
+      },
       "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-12-14",
+      "note": "新加坡国际站全 1M 上下文统一价 $1.50 / $4.50，缓存读 $0.075（国内 ¥10 / ¥30）。"
     },
     {
       "match": "step-3.5",
@@ -2311,13 +2801,20 @@
       "billing": "token",
       "input": [
         "text",
-        "image"
+        "image",
+        "video"
       ],
       "output": [
         "text"
       ],
-      "source": "https://platform.stepfun.com/docs/pricing",
-      "checked_at": "2026-11-30"
+      "price": {
+        "input": "1.00",
+        "cached": "0.10",
+        "output": "2.70"
+      },
+      "source": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+      "checked_at": "2026-12-14",
+      "note": "阶跃星辰国际美元价 $1.00 / $2.70，缓存读 $0.10（国内 ¥7 / ¥0.70 / ¥20）；同时覆盖 step-5-preview。"
     },
     {
       "match": "text-embedding-3-large",

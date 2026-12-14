@@ -204,3 +204,24 @@ describe('图像型号的挂单价（按张 × 倍率）', () => {
     expect(quoteImage('gpt-image-2', { count: 1, pixels: 0, quality: 'low' })?.match).toBe('gpt-image-2');
   });
 });
+
+describe('补录模型的公开上架锚点（listingAnchor）', () => {
+  it('Step 5 / Muse / Claude 5-5 / MiniMax M4 / Kimi K3.1 等都具备官方锚点', () => {
+    expect(listingAnchor('step-5', MAX_PRICE_RATE_BPS)).toEqual({
+      match: 'step-5@10000bps',
+      rates: { input: 1_000_000_000, cached: 100_000_000, output: 2_700_000_000 },
+    });
+    expect(listingAnchor('muse-ember-1.1-free', 8_000)).toEqual({
+      match: 'muse-ember-1.1@8000bps',
+      rates: { input: 56_000_000, cached: 1_600_000, output: 280_000_000 },
+    });
+    expect(listingAnchor('claude-haiku-5-5', MAX_PRICE_RATE_BPS)?.match).toBe('claude-haiku-5-5@10000bps');
+    expect(listingAnchor('minimax-m4', MAX_PRICE_RATE_BPS)?.match).toBe('minimax-m4@10000bps');
+    expect(listingAnchor('kimi-k3.1-pro', MAX_PRICE_RATE_BPS)?.match).toBe('kimi-k3.1-pro@10000bps');
+    expect(listingAnchor('qwen3-embedding-8b', MAX_PRICE_RATE_BPS)?.rates).toEqual({
+      input: 100_000_000,
+      cached: 100_000_000,
+      output: 0,
+    });
+  });
+});
