@@ -243,4 +243,88 @@ describe('catalogFor / 账本同源', () => {
       }),
     ).toThrow(/模型类型必须是/);
   });
+
+  it('补录 Step 5 / Meta Muse / MiniMax M4 / Kimi K3.1 / GLM-5.4 / Qwen4 / HY4 / MiMo / LongCat 官方价', () => {
+    const step5 = catalogFor('step-5-preview');
+    expect(step5?.match).toBe('step-5');
+    expect(step5?.input).toEqual(['text', 'image', 'video']);
+    expect(ratesFor('step-5').rates).toEqual({
+      input: 1_000_000_000,
+      cached: 100_000_000,
+      output: 2_700_000_000,
+    });
+
+    const museFree = catalogFor('muse-ember-1.1-free');
+    expect(museFree?.match).toBe('muse-ember-1.1');
+    expect(museFree?.input).toEqual(['text', 'image', 'audio', 'video', 'file']);
+    expect(ratesFor('muse-ember-1.1-free').rates).toEqual({
+      input: 70_000_000,
+      cached: 2_000_000,
+      output: 350_000_000,
+    });
+    // Contributor 档比标准档前缀更长，必须命中各自的 Contributor 价。
+    expect(ratesFor('muse-spark-1.2-contributor')).toEqual({
+      match: 'muse-spark-1.2-contributor',
+      rates: { input: 100_000_000, cached: 2_000_000, output: 200_000_000 },
+    });
+    expect(ratesFor('muse-spark-1.2').rates).toEqual({
+      input: 1_250_000_000,
+      cached: 150_000_000,
+      output: 4_250_000_000,
+    });
+
+    // Claude 连字符写法不再落回通配或旧版价目。
+    expect(ratesFor('claude-haiku-5-5')).toEqual({
+      match: 'claude-haiku-5-5',
+      rates: { input: 100_000_000, cached: 10_000_000, output: 500_000_000 },
+    });
+    expect(ratesFor('claude-opus-5-5')).toEqual({
+      match: 'claude-opus-5-5',
+      rates: { input: 4_000_000_000, cached: 200_000_000, output: 20_000_000_000 },
+    });
+
+    expect(ratesFor('minimax-m4').rates).toEqual({
+      input: 800_000_000,
+      cached: 50_000_000,
+      output: 3_100_000_000,
+    });
+    expect(ratesFor('kimi-k3.1-pro').rates).toEqual({
+      input: 2_000_000_000,
+      cached: 200_000_000,
+      output: 10_000_000_000,
+    });
+    expect(ratesFor('glm-5.4').rates).toEqual({
+      input: 1_400_000_000,
+      cached: 260_000_000,
+      output: 4_400_000_000,
+    });
+    expect(ratesFor('qwen4-max').rates).toEqual({
+      input: 1_500_000_000,
+      cached: 75_000_000,
+      output: 4_500_000_000,
+    });
+    expect(ratesFor('hy4-flash-free')).toEqual({
+      match: 'hy4-flash',
+      rates: { input: 70_000_000, cached: 3_000_000, output: 281_000_000 },
+    });
+    expect(ratesFor('mimo-v2.6-pro').rates).toEqual({
+      input: 435_000_000,
+      cached: 3_600_000,
+      output: 870_000_000,
+    });
+    expect(ratesFor('longcat-2.5').rates).toEqual({
+      input: 300_000_000,
+      cached: 6_000_000,
+      output: 1_200_000_000,
+    });
+
+    const qwenEmb = catalogFor('qwen3-embedding-8b');
+    expect(qwenEmb?.kind).toBe('embedding');
+    expect(qwenEmb?.output).toEqual([]);
+    expect(ratesFor('qwen3-embedding-8b').rates).toEqual({
+      input: 100_000_000,
+      cached: 100_000_000,
+      output: 0,
+    });
+  });
 });
