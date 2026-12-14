@@ -655,7 +655,8 @@ async function fetchCloudflareMetrics(
   const startIso = new Date(windowStartSec * 1_000).toISOString().replace(/\.\d+Z$/, 'Z');
   const endIso = new Date(windowEndSec * 1_000).toISOString().replace(/\.\d+Z$/, 'Z');
   const startDate = startIso.slice(0, 10);
-  const endDate = endIso.slice(0, 10);
+  // 窗口右边界为开区间 [windowStart, windowEnd)，若恰好落在 UTC 00:00:00 不把空的新一天拉进来。
+  const endDate = new Date(Math.max(windowStartSec, windowEndSec - 1) * 1_000).toISOString().slice(0, 10);
   const dbId = env.D1_DATABASE_ID?.trim() ?? '';
 
   // 合并查询 Workers CPU/调用量；若配置了 D1_DATABASE_ID 则同一次 GraphQL 请求拉取 D1 读写行数。
@@ -718,12 +719,18 @@ async function fetchCloudflareMetrics(
   const invocations = workerBuckets.reduce((sum, b) => sum + Number(b.sum?.requests ?? 0), 0);
   const cpuUs = workerBuckets.reduce((sum, b) => sum + Number(b.sum?.cpuTimeUs ?? 0), 0);
 
-  // D1 GraphQL 仅按自然日聚合（date），当跨 UTC 0 点查 24h 窗口时若起止日期相同精确对应当日，
-  // 若跨越两天则按窗口占跨日天数的比例折算，避免把 48h 的 D1 写误算进 24h 窗口。
+  // D1 GraphQL 仅按自然日聚合（date）：
+  //   - 起止在同一自然日（含精确落到 UTC 00:00:00）时精确对应当日，直接按 1.0 取值；
+  //   - 跨自然日时（例如 Cron 在 00:00:42Z 触发，[昨日, 今日] 已流逝 86,442s 而非 48h），
+  //     按窗口长度占「从 startDate 00:00Z 至 windowEnd 的实际已流逝时长」折算，
+  //     避免在每日 UTC 00:00 触发点把昨日整天 D1 读写拦腰折半。
   const d1Buckets = acc.d1AnalyticsAdaptiveGroups ?? [];
-  const daySpan = startDate === endDate ? 1 : 2;
-  const d1RowsRead = Math.round(d1Buckets.reduce((sum, b) => sum + Number(b.sum?.rowsRead ?? 0), 0) / daySpan);
-  const d1RowsWritten = Math.round(d1Buckets.reduce((sum, b) => sum + Number(b.sum?.rowsWritten ?? 0), 0) / daySpan);
+  const startDaySec = Math.floor(windowStartSec / 86_400) * 86_400;
+  const windowSpanSec = Math.max(1, windowEndSec - windowStartSec);
+  const coveredSpanSec = Math.max(windowSpanSec, windowEndSec - startDaySec);
+  const d1Scale = startDate === endDate ? 1 : windowSpanSec / coveredSpanSec;
+  const d1RowsRead = Math.round(d1Buckets.reduce((sum, b) => sum + Number(b.sum?.rowsRead ?? 0), 0) * d1Scale);
+  const d1RowsWritten = Math.round(d1Buckets.reduce((sum, b) => sum + Number(b.sum?.rowsWritten ?? 0), 0) * d1Scale);
 
   return { invocations, cpuUs, d1RowsRead, d1RowsWritten };
 }
@@ -741,15 +748,16 @@ async function fetchBilledWindowMetrics(
   if (env.ANALYTICS_SQL) {
     const startIso = new Date(windowStartSec * 1_000).toISOString();
     const endIso = new Date(windowEndSec * 1_000).toISOString();
+    // Cloudflare Analytics SQL 不支持 COALESCE()，直接 SUM() 并在下方由 nonNegInt(Number(... ?? 0)) 兜底空窗。
     const res = await env.ANALYTICS_SQL.query({
       query: `
         SELECT
           COUNT(*) AS inferences,
-          COALESCE(SUM(double7), 0) AS output_tokens,
+          SUM(double7) AS output_tokens,
           countIf(blob12 = '1') AS stream_inferences,
           countIf(blob13 = '1') AS bridged_inferences,
           countIf(blob11 != 'owned' AND blob11 != '' AND double15 > 0) AS external_transfers,
-          COALESCE(SUM(double12), 0) AS gas_fee_total
+          SUM(double12) AS gas_fee_total
         FROM events.analyticsEngine."norm_requests"
         WHERE timestamp >= $start AND timestamp < $end
       `,
