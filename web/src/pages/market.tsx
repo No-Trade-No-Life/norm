@@ -349,7 +349,7 @@ export function MarketPage() {
           </div>
 
           {catalog.isPending ? (
-            <SkeletonRows rows={10} cols={5} />
+            <SkeletonRows rows={10} cols={6} />
           ) : board.rows.length === 0 ? (
             <Empty className="border-0">{t('mk.empty_market')}</Empty>
           ) : visible.length === 0 ? (
@@ -376,8 +376,8 @@ export function MarketPage() {
                 <TableRow>
                   <TableHead>{t('mk.col_model')}</TableHead>
                   <TableHead className="text-right">{t('mk.col_best_ask')}</TableHead>
-                  <TableHead className="hidden text-right md:table-cell">{t('mk.col_official')}</TableHead>
-                  <TableHead className="hidden text-right sm:table-cell">{t('mk.col_volume')}</TableHead>
+                  <TableHead className="hidden text-right 2xl:table-cell">{t('mk.col_official')}</TableHead>
+                  <TableHead className="hidden text-right whitespace-nowrap sm:table-cell">{t('mk.col_volume')}</TableHead>
                   <TableHead className="text-right">{t('mk.col_depth')}</TableHead>
                   <TableHead className="text-right">{t('mk.col_buy_limit')}</TableHead>
                   <TableHead className="text-right">{t('mk.col_status')}</TableHead>
@@ -496,7 +496,7 @@ function TickerRow({
         <div className="flex min-w-0 items-center gap-2">
           <VendorLogo vendor={row.model.vendor} className="size-4 shrink-0" />
           <div className="min-w-0">
-            <div className="max-w-52 truncate font-mono text-xs font-medium sm:max-w-64" title={row.model.id}>
+            <div className="max-w-44 truncate font-mono text-xs font-medium sm:max-w-52" title={row.model.id}>
               {row.model.id}
             </div>
             <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
@@ -552,7 +552,7 @@ function TickerRow({
       </TableCell>
 
       {/* 官方指导价锚点 */}
-      <TableCell className="hidden text-right md:table-cell">
+      <TableCell className="hidden text-right 2xl:table-cell">
         {official ? (
           <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
             {perMillion(official.input)} / {perMillion(official.output)}
