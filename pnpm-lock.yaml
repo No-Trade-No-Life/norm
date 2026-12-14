@@ -41,9 +41,6 @@ importers:
       hono:
         specifier: ^4.13.14
         version: 4.13.21
-      linkit-react-components:
-        specifier: ^0.6.5
-        version: 0.6.5(@base-ui/react@1.9.0(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(auth-mini-react-components@0.6.11(@types/react@19.3.0)(auth-mini@0.4.14)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(lucide-react@1.78.0(@types/react@19.3.0)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       lucide-react:
         specifier: ^1.42.0
         version: 1.78.0(@types/react@19.3.0)(react@19.3.1)
@@ -1170,16 +1167,6 @@ packages:
   lightningcss@1.33.0:
     resolution: {integrity: sha512-WkUDrojuJs0xkgGf2udWxa3yGBRxPtxUkB79i6aCZLRgc7PM8fZe9TosfPDcvEpQZbuFASnHYmRLBLUbmLOIIA==}
     engines: {node: '>= 12.0.0'}
-
-  linkit-react-components@0.6.5:
-    resolution: {integrity: sha512-aTnY9aRuV3BLpdR7mWnbbhYClh/jyNcWRTZQDhVsBcUaAsNcErplC/+j36rNrW/y1oq7AHZCXFhLMogpXZ92xg==}
-    engines: {node: '>=20.10.0'}
-    peerDependencies:
-      '@base-ui/react': ^1.6.0
-      auth-mini-react-components: ^0.6.2
-      lucide-react: ^0.544.0 || ^1.0.0
-      react: ^18.0.0 || ^19.0.0
-      react-dom: ^18.0.0 || ^19.0.0
 
   lucide-react@1.78.0:
     resolution: {integrity: sha512-61NFdT5ZfAY8xs3LWKkB78GVeuiCcjYFEXeHWxWP+mQhP+UWLGsA9hJZQPtIyXRDhOvT8kgmWwAIyH5L7RIhAA==}
@@ -2328,16 +2315,6 @@ snapshots:
       lightningcss-linux-x64-musl: 1.33.0
       lightningcss-win32-arm64-msvc: 1.33.0
       lightningcss-win32-x64-msvc: 1.33.0
-
-  linkit-react-components@0.6.5(@base-ui/react@1.9.0(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(auth-mini-react-components@0.6.11(@types/react@19.3.0)(auth-mini@0.4.14)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(lucide-react@1.78.0(@types/react@19.3.0)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
-    dependencies:
-      '@base-ui/react': 1.9.0(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      auth-mini-react-components: 0.6.11(@types/react@19.3.0)(auth-mini@0.4.14)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      clsx: 2.1.1
-      lucide-react: 1.78.0(@types/react@19.3.0)(react@19.3.1)
-      react: 19.3.1
-      react-dom: 19.3.1(react@19.3.1)
-      tailwind-merge: 3.7.1
 
   lucide-react@1.78.0(@types/react@19.3.0)(react@19.3.1):
     dependencies:
