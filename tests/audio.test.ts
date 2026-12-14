@@ -462,3 +462,80 @@ describe('qwen-native 读合成应答：音频要再下载一次', () => {
     ).rejects.toThrow(/音频地址/);
   });
 });
+
+describe('DeepSeek 原生音频方言（TTS）', () => {
+  it('只接 deepseek-tts 的合成：别的型号与转写都不认', () => {
+    const codec = audioCodecFor('deepseek-native');
+    expect(codec.kinds).toEqual(['speech']);
+    expect(codec.serves({ kind: 'speech', model: 'deepseek-tts', input: '你好', voice: 'stella' })).toBe(true);
+    expect(codec.serves({ kind: 'speech', model: 'deepseek-flash', input: 'hi', voice: 'stella' })).toBe(false);
+    expect(codec.serves({ kind: 'speech', model: 'eleven_v4', input: 'hi', voice: 'stella' })).toBe(false);
+    expect(codec.serves({ kind: 'transcriptions', model: 'deepseek-tts', language: null, file: {} as any })).toBe(false);
+  });
+
+  it('合成：打 /v1/tools/tts，请求体说 text 与 voice_id，WAV 回字节、按计费字符计', async () => {
+    const codec = audioCodecFor('deepseek-native');
+    const call = codec.encode(
+      { kind: 'speech', model: 'deepseek-tts', input: '你好，世界', voice: 'stella' },
+      { contentType: 'application/json', body: '{}' },
+      'https://api.deepseek.com/',
+    );
+    expect(call.url).toBe('https://api.deepseek.com/v1/tools/tts');
+    expect(JSON.parse(call.wire.body as string)).toEqual({
+      text: '你好，世界',
+      voice_id: 'stella',
+      format: 'wav',
+      filter_markdown: true,
+    });
+    const answer = await codec.read(
+      { kind: 'speech', model: 'deepseek-tts', input: '你好，世界', voice: 'stella' },
+      new Response(new Uint8Array([1, 2, 3]), { headers: { 'Content-Type': 'audio/wav' } }),
+    );
+    expect(answer.kind).toBe('speech');
+    if (answer.kind !== 'speech') throw new Error('unreachable');
+    expect(answer.contentType).toBe('audio/wav');
+    // 计费字符：汉字算 2 个（4 个汉字 + 1 个全角逗号）→ 10；英文按 1 个。
+    expect(answer.usage.characters).toBe(10);
+    const ascii = await codec.read(
+      { kind: 'speech', model: 'deepseek-tts', input: 'hello', voice: 'tide' },
+      new Response(new Uint8Array([1])),
+    );
+    if (ascii.kind !== 'speech') throw new Error('unreachable');
+    expect(ascii.usage.characters).toBe(5);
+  });
+
+  it('音色与型号清单：stella / tide；型号 deepseek-tts 补进清单', () => {
+    const codec = audioCodecFor('deepseek-native');
+    const voices = codec.voices;
+    expect(voices?.kind).toBe('static');
+    if (voices?.kind !== 'static') throw new Error('unreachable');
+    expect(voices.voices.map((voice) => voice.id)).toEqual(['stella', 'tide']);
+    const items = codec.catalog();
+    expect(items).toHaveLength(1);
+    expect(items[0].id).toBe('deepseek-tts');
+    expect(items[0].modalities).toEqual({ input: ['text'], output: ['audio'] });
+  });
+
+  it('DeepSeek TTS 计价：按计费字符（目录里 $0.45 / 1 万计费字符）', () => {
+    expect(audioRateFor('deepseek-tts')).toEqual({ match: 'deepseek-tts', unit: 'character', nanos: 45_000 });
+    expect(quoteAudio('deepseek-tts', { ...ZERO_AUDIO_USAGE, characters: 10_000 })).toEqual({
+      match: 'deepseek-tts',
+      unit: 'character',
+      nanos: 450_000_000,
+    });
+  });
+});
+
+describe('Qwen 音色表按型号给', () => {
+  it('qwen3-tts-flash 是四个系统音色（带中文名）；cosyvoice-v3.5 没有系统音色', () => {
+    const codec = audioCodecFor('qwen-native');
+    expect(codec.voicesFor?.('qwen3-tts-flash')).toBeUndefined();
+    const voices = codec.voices;
+    if (voices?.kind !== 'static') throw new Error('unreachable');
+    expect(voices.voices.map((voice) => voice.id)).toEqual(['Cherry', 'Serena', 'Ethan', 'Chelsie']);
+    expect(voices.voices[0].name).toBe('芊悦');
+    const empty = codec.voicesFor?.('cosyvoice-v3.5-flash');
+    expect(empty?.kind).toBe('static');
+    if (empty?.kind === 'static') expect(empty.voices).toEqual([]);
+  });
+});

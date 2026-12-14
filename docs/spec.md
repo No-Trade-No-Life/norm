@@ -251,7 +251,7 @@ Worker 调用，那一笔由站点自己吃掉（SDK 常在启动时先问一次
 那一行是错的——删掉它、忘掉这条会话的亲和，换一条候选重试一次。没有这一步，一次按错清单的
 选择会让同一条会话错满亲和表的整个 TTL（7 天）。
 
-### 6.7 音频：一种入口线缆，四种上游方言
+### 6.7 音频：一种入口线缆，五种上游方言
 
 文本那层的「四方言」在音频这边只剩一种：下游只有 OpenAI 的 `/v1/audio/transcriptions` 与
 `/v1/audio/speech`。四家 SDK 里只有它把这件事件说成公共语言，Qwen LB 与 NormAI 也都对齐在
@@ -262,6 +262,7 @@ Worker 调用，那一笔由站点自己吃掉（SDK 常在启动时先问一次
 | `openai-audio` | Qwen LB、OpenAI、任何兼容实现（`openai-audio` 协议） | 请求体按原始字节转发，应答原样读：转写读 `text` 与用量，合成直接把字节交回 |
 | `qwen-native` | 百炼（`qwen` 协议） | 构造原生请求、归一化应答：转写折成 `input_audio` data URI，合成按型号的调用方式走两条原生接口，音频再从上游给的地址下载一次 |
 | `chatgpt-desktop` | 一份 ChatGPT 订阅（`openai-oauth` 协议） | 请求体按原始字节转发到桌面专属的 `/backend-api/transcribe`（地址在 Codex 根旁边），身份换成桌面客户端；应答读 `text` 与可选的时长。只接转写——订阅额度里没有合成的路 |
+| `deepseek-native` | DeepSeek（`deepseek` 协议） | 只有合成：`POST /v1/tools/tts`（Bearer 鉴权），请求体说 `{text, voice_id, format:"wav", filter_markdown:true}`，回 WAV 字节流；两个音色 `stella` / `tide`；按**计费字符**算钱（汉字算 2 个、其他算 1 个）。模型名是 Norm 侧的 `deepseek-tts`（端点本身没有型号字段），与 `deepseek-search` 同一种能力型号 |
 | `elevenlabs-native` | ElevenLabs（`elevenlabs` 协议） | 构造原生请求、归一化应答：合成打 `POST /v1/text-to-speech/{voice_id}?output_format=mp3_44100_128`（`{text, model_id}`，用量按输入字符计），转写打 `POST /v1/speech-to-text`（multipart 的 `model_id` / `file` / 可选 `language_code`，时长读 `audio_duration_secs`，缺失退到 `words[].end` 最大值）。型号表 `ELEVENLABS_AUDIO_MODELS` 在 `src/elevenlabs.ts`，按整名匹配（不收录实时转写、音乐、音效与变声器型号）。基址钉死、头换成 `xi-api-key` |
 
 音频的型号表与价目都在代码里：`qwen.ts` 说「哪个型号是转写还是合成、走哪条原生接口」，

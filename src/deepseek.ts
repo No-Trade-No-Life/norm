@@ -112,3 +112,46 @@ export const DEEPSEEK_TARIFFS: Tariff[] = [
   tariff('deepseek-v4-pro', PRO_PEAK),
   tariff('deepseek', FLASH_PEAK),
 ];
+
+/**
+ * DeepSeek 语音合成（`POST /v1/tools/tts`）：整段 HTTP，边合成边回音频字节。
+ *
+ * 与搜索同一个位置、同一个理由：它是**这一条上游契约**的事实，不是通用价目表的一部分。
+ * 端点没有型号字段（整条接口就是那一件事），Norm 侧给它起一个型号名 `deepseek-tts`，
+ * 与 `deepseek-search` 一样是一个「能力型号」：能按它上架、能按它选址、能按它计价。
+ */
+export const DEEPSEEK_TTS_MODEL = 'deepseek-tts';
+
+/** 合成端点：拼在 `https://api.deepseek.com` 之后，`Authorization: Bearer` 鉴权。 */
+export const DEEPSEEK_TTS_PATH = '/v1/tools/tts';
+
+/** 上游的两个音色。`voice_id` 不填时上游默认 `stella`。 */
+export const DEEPSEEK_TTS_VOICES = [
+  { id: 'stella', name: 'stella', note: '海星 · 女声 · 默认' },
+  { id: 'tide', name: 'tide', note: '暗潮 · 男声' },
+] as const;
+
+/** 这个型号名是不是 DeepSeek 的语音合成（整名匹配；带命名空间前缀照常剥掉）。 */
+export function deepseekTtsModelOf(model: string): boolean {
+  const name = model.trim().toLowerCase();
+  const cut = Math.max(name.lastIndexOf('/'), name.lastIndexOf(':'));
+  const bare = cut === -1 ? name : name.slice(cut + 1);
+  return bare === DEEPSEEK_TTS_MODEL;
+}
+
+/**
+ * 计费字符：官方口径「汉字算 2 个字符，英文字母、数字、空格等其他字符算 1 个」。
+ *
+ * 价目表按**计费字符**标价（$0.45 / 1 万计费字符），所以 `quoteAudio` 的 `characters`
+ * 必须是这个数——按码点数会少收一半。
+ */
+export function deepseekBillingCharacters(text: string): number {
+  let total = 0;
+  for (const ch of text) total += /[\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]/.test(ch) ? 2 : 1;
+  return total;
+}
+
+/** 合成请求体：`text` 必填；`voice_id` / `format` / `filter_markdown` 是可选的两个音色与 WAV。 */
+export function deepseekSpeechRequest({ input, voice }: { input: string; voice: string }): unknown {
+  return { text: input, voice_id: voice, format: 'wav', filter_markdown: true };
+}

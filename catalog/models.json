@@ -1,5 +1,5 @@
 {
-  "version": 8,
+  "version": 9,
   "updated_at": "2026-12-14",
   "models": [
     {
@@ -458,6 +458,24 @@
       "source": "https://api-docs.deepseek.com/quick_start/pricing",
       "checked_at": "2026-11-30",
       "note": "分时计价由 deepseek 协议处理，通用协议按 deepseek-v4.1-flash 上界。"
+    },
+    {
+      "match": "deepseek-tts",
+      "kind": "audio",
+      "billing": "other",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "audio"
+      ],
+      "price": {
+        "unit": "character",
+        "amount": "0.000045"
+      },
+      "source": "https://api-docs.deepseek.com/zh-cn/guides/tts/",
+      "checked_at": "2026-12-14",
+      "note": "官方刊例价 ¥3 / 万字符（限时 5 折 ¥1.5 / 万字符）；按美元刊例价折每计费字符 $0.000045。汉字算 2 个计费字符，其他字符算 1 个。deepseek-tts（Norm 侧型号名，上游 /v1/tools/tts 无型号字段）。"
     },
     {
       "match": "deepseek-v3.2",

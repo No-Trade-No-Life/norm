@@ -23,7 +23,7 @@ describe('协议契约（protocol schema）', () => {
       oauth: false,
       oauth_flow: null,
       stream_only: false,
-      audio: [],
+      audio: ['speech'],
       image: false,
       embedding: false,
       search: true,
@@ -124,10 +124,11 @@ describe('协议契约（protocol schema）', () => {
     expect(protocolFor('openai-oauth').search).toBe('openai-search');
   });
 
-  it('音频能力：openai-oauth 只接转写，qwen / openai-audio / elevenlabs 两个入口都认', () => {
+  it('音频能力：openai-oauth 只接转写，deepseek 只接合成，qwen / openai-audio / elevenlabs 两个入口都认', () => {
     expect(
       PROTOCOL_SCHEMAS.filter((schema) => schema.audio.length > 0).map((schema) => [schema.protocol, schema.audio]),
     ).toEqual([
+      ['deepseek', ['speech']],
       ['openai-oauth', ['transcriptions']],
       ['openai-audio', ['transcriptions', 'speech']],
       ['qwen', ['transcriptions', 'speech']],
@@ -135,6 +136,7 @@ describe('协议契约（protocol schema）', () => {
     ]);
     expect(protocolFor('openai-oauth').audio).toBe('chatgpt-desktop');
     expect(protocolFor('elevenlabs').audio).toBe('elevenlabs-native');
+    expect(protocolFor('deepseek').audio).toBe('deepseek-native');
   });
 
   it('elevenlabs：基址钉死为官方 API，凭据是 xi-api-key 头，模型清单走 /v1/models', () => {

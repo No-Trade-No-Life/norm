@@ -313,8 +313,10 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
   deepseek: {
     dialect: 'openai-responses',
     base_url: 'https://api.deepseek.com',
-    // 同一条基址上还挂着 Search API（`/v1/tools/search`）：搜索不走模型，直连就是一次调用。
+    // 同一条基址上还挂着 Search API（`/v1/tools/search`）与 TTS（`/v1/tools/tts`）：
+    // 搜索不走模型，直连就是一次调用；语音合成走 `deepseek-native` 方言，模型名 `deepseek-tts`。
     search: 'deepseek-search',
+    audio: 'deepseek-native',
     balance: 'deepseek',
     pricing: {
       mode: {
