@@ -714,6 +714,11 @@ Gas）。此时 `token_nanos = 0`、`fee_nanos = gas_fee_nanos`——请求已�
 用不了 library voice，得从可用音色清单里挑 premade 的）。
 它的模型清单来自 `GET /v1/models`，上游回的是裸数组而不是 OpenAI 的 `{data:[…]}` 形状。
 
+**DeepSeek**（`deepseek` 协议）走 `deepseek-native` 方言，只有合成：`POST /v1/tools/tts`（Bearer 鉴权），
+请求体 `{text, voice_id, format:"wav", filter_markdown:true}`，回 WAV 字节流；型号写 `deepseek-tts`，
+音色是 `stella`（海星，女声，默认）或 `tide`（暗潮，男声）。按**计费字符**计费（官方口径：汉字算 2 个
+字符，英文字母、数字、空格等算 1 个）：价目 $0.45 / 1 万计费字符。
+
 **列音色**：`GET /v1/audio/voices?model=…` 回这个合成型号可用的音色，形状
 `{object:"list", model, protocol, data:[{id, name, note}]}`——`id` 就是填进 `voice` 的那个值
 （Qwen 的 `Cherry`、ElevenLabs 的 `CwhRBWXzGAHq8TQ4Fs17`）。Qwen 与 OpenAI 回的是方言里写死的

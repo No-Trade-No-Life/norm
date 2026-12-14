@@ -33,8 +33,13 @@ describe('mergeDeclaredModels', () => {
   });
 
   it('没有图像与音频能力的协议，一个字也不替它编', () => {
-    const merged = mergeDeclaredModels([{ id: 'deepseek-v4-pro' }], ['opencode-go', 'deepseek']);
+    const merged = mergeDeclaredModels([{ id: 'deepseek-v4-pro' }], ['opencode-go', 'naive']);
     expect(merged.map((item) => item.id)).toEqual(['deepseek-v4-pro']);
+  });
+
+  it('deepseek 的音频（TTS）型号由方言声明补进清单', () => {
+    const merged = mergeDeclaredModels([{ id: 'deepseek-v4-pro' }], ['deepseek']);
+    expect(merged.map((item) => item.id)).toContain('deepseek-tts');
   });
 
   it('声明的型号带着自己的模态：下游因此知道它是收文字出图的那一行', () => {

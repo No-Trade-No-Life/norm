@@ -142,10 +142,13 @@ audioRoutes.get('/audio/voices', async (c: AudioContext) => {
   const provider =
     serving.find((row) => {
       const profile = protocolFor(row.protocol);
-      return profile.audio !== undefined && audioCodecFor(profile.audio).voices !== undefined;
+      if (profile.audio === undefined) return false;
+      const codec = audioCodecFor(profile.audio);
+      return (codec.voicesFor?.(model) ?? codec.voices) !== undefined;
     }) ?? serving[0];
   const profile = protocolFor(provider.protocol);
-  const catalog = profile.audio === undefined ? undefined : audioCodecFor(profile.audio).voices;
+  const codec = profile.audio === undefined ? undefined : audioCodecFor(profile.audio);
+  const catalog = codec === undefined ? undefined : (codec.voicesFor?.(model) ?? codec.voices);
   if (catalog === undefined) {
     fail(404, 'audio_voices_unavailable', `${provider.protocol} 列不出音色：这个方言没有对应的清单，请直接手填 voice`);
   }

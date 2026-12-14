@@ -24,6 +24,14 @@
 import type { ModelInfo } from './codecs';
 import { fail } from './http';
 import { openaiTranscriptionHeaders } from './oauth';
+import {
+  DEEPSEEK_TTS_MODEL,
+  DEEPSEEK_TTS_PATH,
+  DEEPSEEK_TTS_VOICES,
+  deepseekBillingCharacters,
+  deepseekSpeechRequest,
+  deepseekTtsModelOf,
+} from './deepseek';
 import { ZERO_AUDIO_USAGE, type AudioUsage } from './pricing';
 import {
   decodeElevenVoices,
@@ -50,7 +58,7 @@ import {
 export type AudioKind = 'transcriptions' | 'speech';
 
 /** 上游说哪一种音频方言。 */
-export type AudioDialect = 'openai-audio' | 'qwen-native' | 'chatgpt-desktop' | 'elevenlabs-native';
+export type AudioDialect = 'openai-audio' | 'qwen-native' | 'chatgpt-desktop' | 'elevenlabs-native' | 'deepseek-native';
 
 /**
  * 一次音频调用的规范形式（Hub）：下游到底要什么，与上游怎么说不相干。
@@ -117,6 +125,12 @@ export type AudioCodec = {
   catalog: () => ModelInfo[];
   /** 这条方言的音色清单从哪来；不写就是「列不出音色」，下游只能手填 voice。 */
   voices?: AudioVoiceCatalog;
+  /**
+   * 按型号取音色清单：同一个方言下不同型号可能没有同一批音色
+   * （Qwen 的 cosyvoice-v3.5 两个型号没有系统音色，只能是复刻 / 设计出来的 ID）。
+   * 写了它就先问它，返回 `undefined` 再退回 `voices`。
+   */
+  voicesFor?: (model: string) => AudioVoiceCatalog | undefined;
 };
 
 /** 一次转写最多带 24 MiB 音频（与 Qwen LB 同一上限，base64 之后仍在上游限制内）。 */
@@ -318,18 +332,26 @@ function base64Of(bytes: Uint8Array): string {
  * 三件事与 Qwen LB 逐一对应：转写走多模态生成（`input_audio` data URI）；合成按型号行
  * 的「调用方式」走多模态生成或语音合成器；合成的应答给的是一个临时地址，音频要再下载一次。
  */
-/** Qwen 的常见音色（清单问不到「有哪些音色」，这与 Qwen LB 的做法一致）。 */
-const QWEN_SPEECH_VOICES: readonly AudioVoice[] = ['Cherry', 'Serena', 'Ethan', 'Chelsie'].map((name) => ({
-  id: name,
-  name,
-  note: null,
-}));
+/**
+ * Qwen3-TTS 的四个系统音色（官方 qwen3-tts-flash 音色表：`Cherry` 芊悦、`Serena` 苏瑶、
+ * `Ethan` 晨煦、`Chelsie` 千雪；四个都说中文普通话、英语、日语、韩语等十种语言）。
+ * 清单问不到「有哪些音色」，所以写在这里；`cosyvoice-v3.5-*` 没有系统音色（见 `voicesFor`）。
+ */
+const QWEN_SPEECH_VOICES: readonly AudioVoice[] = [
+  { id: 'Cherry', name: '芊悦', note: '阳光积极、亲切自然的小姐姐（女）' },
+  { id: 'Serena', name: '苏瑶', note: '温柔小姐姐（女）' },
+  { id: 'Ethan', name: '晨煦', note: '标准普通话带部分北方口音，阳光温暖（男）' },
+  { id: 'Chelsie', name: '千雪', note: '二次元虚拟女友（女）' },
+];
 
 const qwenNative: AudioCodec = {
   dialect: 'qwen-native',
   kinds: ['transcriptions', 'speech'],
   serves: (ask) => qwenAudioModelOf(ask.model)?.kind === ask.kind,
   voices: { kind: 'static', voices: QWEN_SPEECH_VOICES },
+  // cosyvoice-v3.5-* 不支持系统音色：合成前得先复刻 / 设计一个音色，返回的 ID 填进 voice。
+  voicesFor: (model) =>
+    model.trim().toLowerCase().includes('cosyvoice-v3.5') ? { kind: 'static', voices: [] } : undefined,
   encode: (ask, wire, baseUrl) => {
     if (ask.kind === 'speech') {
       const row = qwenAudioModelOf(ask.model);
@@ -444,11 +466,45 @@ const elevenlabsNative: AudioCodec = {
     })),
 };
 
+/**
+ * DeepSeek 原生方言：只有合成（`POST /v1/tools/tts`，Bearer 鉴权，回 WAV 流）。
+ *
+ * 三处与 OpenAI 音频不同：端点叫 `/v1/tools/tts`、请求体说 `text` 与 `voice_id`（没有
+ * `input` / `model`）、按**计费字符**算钱（汉字算 2 个，其他算 1 个）。整段 HTTP 直接把
+ * 音频字节回给下游；模型名是 Norm 侧的 `deepseek-tts`（端点本身没有型号字段）。
+ */
+const deepseekNative: AudioCodec = {
+  dialect: 'deepseek-native',
+  kinds: ['speech'],
+  serves: (ask) => ask.kind === 'speech' && deepseekTtsModelOf(ask.model),
+  encode: (ask, _wire, baseUrl) => {
+    if (ask.kind !== 'speech') fail(400, 'audio_model_unpriced', `${ask.model} 不是合成型号`);
+    return {
+      url: endpointOf(baseUrl, DEEPSEEK_TTS_PATH),
+      wire: {
+        contentType: 'application/json',
+        body: JSON.stringify(deepseekSpeechRequest({ input: ask.input, voice: ask.voice })),
+      },
+    };
+  },
+  read: async (ask, reply) => ({
+    kind: 'speech',
+    audio: new Uint8Array(await reply.arrayBuffer()),
+    contentType: reply.headers.get('Content-Type') ?? 'audio/wav',
+    usage: { ...ZERO_AUDIO_USAGE, characters: deepseekBillingCharacters(ask.kind === 'speech' ? ask.input : '') },
+  }),
+  catalog: () => [
+    { id: DEEPSEEK_TTS_MODEL, owned_by: 'deepseek', modalities: { input: ['text'], output: ['audio'] } },
+  ],
+  voices: { kind: 'static', voices: DEEPSEEK_TTS_VOICES },
+};
+
 const AUDIO_CODECS: Record<AudioDialect, AudioCodec> = {
   'openai-audio': openaiAudio,
   'qwen-native': qwenNative,
   'chatgpt-desktop': chatgptDesktop,
   'elevenlabs-native': elevenlabsNative,
+  'deepseek-native': deepseekNative,
 };
 
 /** 取一条上游音频方言的编解码（与文本那条 `.dialect → dialectCodecFor` 同一个思路）。 */
