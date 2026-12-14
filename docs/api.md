@@ -710,8 +710,15 @@ Gas）。此时 `token_nanos = 0`、`fee_nanos = gas_fee_nanos`——请求已�
 **ElevenLabs**（`elevenlabs` 协议）走 `elevenlabs-native` 方言：合成用 `eleven_v4` / `eleven_multilingual_v2` /
 `eleven_flash_v2_5` 这类 TTS 型号（`POST /v1/text-to-speech/{voice_id}`，输出固定 `mp3_44100_128`，
 按输入字符计费），转写用 `scribe_v2` / `scribe_v1` 这类 STT 型号（`POST /v1/speech-to-text`，
-按音频秒数计费）。`voice` 字段换成 ElevenLabs 的 `voice_id`（例如 `21m00Tcm4TlvDq8ikWAM`）。
+按音频秒数计费）。`voice` 字段换成 ElevenLabs 的 `voice_id`（例如 `CwhRBWXzGAHq8TQ4Fs17`；免费档
+用不了 library voice，得从可用音色清单里挑 premade 的）。
 它的模型清单来自 `GET /v1/models`，上游回的是裸数组而不是 OpenAI 的 `{data:[…]}` 形状。
+
+**列音色**：`GET /v1/audio/voices?model=…` 回这个合成型号可用的音色，形状
+`{object:"list", model, protocol, data:[{id, name, note}]}`——`id` 就是填进 `voice` 的那个值
+（Qwen 的 `Cherry`、ElevenLabs 的 `CwhRBWXzGAHq8TQ4Fs17`）。Qwen 与 OpenAI 回的是方言里写死的
+固定表（不打上游），ElevenLabs 则拿着这条上游的密钥现问 `GET /v1/voices`（所以账号档位下真能用的
+音色才出现）。纯读：不扣 Gas、不写 `requests`、不动 `last_used_at`。
 
 一份 **ChatGPT 订阅**（`openai-oauth`）也能转写：它没有平台的 `/v1/audio/transcriptions`，
 只有桌面客户端的 `/backend-api/transcribe`（`chatgpt-desktop` 方言——地址在 Codex 根旁边，
@@ -729,11 +736,17 @@ curl https://norm.ntnl.io/v1/audio/transcriptions \
 #   norm 是别处那个账单结论（同一个数在 norm.fee_nanos），多两项音频用量：
 #   audio_ms（这次转写覆盖的音频毫秒数）、audio_characters（合成念的字数，转写恒为 0）
 
-# 合成：JSON，input / model / voice 三个字段缺一不可，回 WAV 字节
+# 合成：JSON，input / model / voice 三个字段缺一不可，回音频字节（OpenAI 形状是 WAV，ElevenLabs 是 MP3）
 curl https://norm.ntnl.io/v1/audio/speech \
   -H "Authorization: Bearer sk-norm-…" \
   -H "Content-Type: application/json" \
   -d '{"input":"你好，世界","model":"qwen3-tts-flash","voice":"Cherry"}' --output speech.wav
+
+# 这个合成型号有哪些音色（语音合成页的第二个选择器就靠它）
+curl 'https://norm.ntnl.io/v1/audio/voices?model=eleven_v4' \
+  -H "Authorization: Bearer sk-norm-…"
+# → 200 {"object":"list","model":"eleven_v4","protocol":"elevenlabs",
+#        "data":[{"id":"CwhRBWXzGAHq8TQ4Fs17","name":"Roger","note":"premade · male · american"}, …]}
 ```
 
 合成回的是字节，钱没法塞进音频里，所以挂在响应头上。**这四个头每一条非流式响应都带**，

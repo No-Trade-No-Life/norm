@@ -1329,3 +1329,6 @@ export type PublicModelAnalyticsResponse = {
   hosts?: PublicModelHostSlaItem[];
   rate_series?: PublicModelRatePoint[];
 };
+
+/** 一个可选音色：`id` 是发给上游的 `voice` 值，`name` / `note` 给人看（`GET /v1/audio/voices` 的 `data[]`）。 */
+export type AudioVoice = { id: string; name: string; note: string | null };

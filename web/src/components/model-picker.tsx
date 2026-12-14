@@ -21,6 +21,7 @@ export function ModelPicker({
   placeholder,
   status,
   label,
+  labels,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -29,14 +30,16 @@ export function ModelPicker({
   status: ReactNode;
   /** 这一栏叫什么：模型、音色……默认是「模型」。 */
   label?: string;
+  /** 选项的选择器显示名（`option → 显示文本`）；不写就直接显示值本身。 */
+  labels?: Record<string, string>;
 }) {
   const { t } = useI18n();
   const [manual, setManual] = useState(false);
   const items = useMemo(() => {
-    const list = options.map((option) => ({ value: option, label: option }));
-    if (value && !options.includes(value)) list.push({ value, label: value });
+    const list = options.map((option) => ({ value: option, label: labels?.[option] ?? option }));
+    if (value && !options.includes(value)) list.push({ value, label: labels?.[value] ?? value });
     return list;
-  }, [options, value]);
+  }, [options, value, labels]);
   const pickable = !manual && options.length > 0;
 
   return (
@@ -63,12 +66,26 @@ export function ModelPicker({
           <SelectContent>
             {options.map((option) => (
               <SelectItem key={option} value={option}>
-                <span className="font-mono text-xs">{option}</span>
+                {labels?.[option] === undefined ? (
+                  <span className="font-mono text-xs">{option}</span>
+                ) : (
+                  <span className="flex min-w-0 flex-col">
+                    <span className="truncate text-xs">{labels[option]}</span>
+                    <span className="truncate font-mono text-[10px] text-muted-foreground">{option}</span>
+                  </span>
+                )}
               </SelectItem>
             ))}
             {value && !options.includes(value) ? (
               <SelectItem value={value}>
-                <span className="font-mono text-xs">{value}</span>
+                {labels?.[value] === undefined ? (
+                  <span className="font-mono text-xs">{value}</span>
+                ) : (
+                  <span className="flex min-w-0 flex-col">
+                    <span className="truncate text-xs">{labels[value]}</span>
+                    <span className="truncate font-mono text-[10px] text-muted-foreground">{value}</span>
+                  </span>
+                )}
               </SelectItem>
             ) : null}
             <SelectSeparator />

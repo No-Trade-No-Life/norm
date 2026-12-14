@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { publicJson, requestJson } from './api';
+import { consumerError, publicJson, requestJson } from './api';
 import { consumerResponse } from './consumer-key';
 import { useIdentity } from './identity-context';
 import type {
@@ -26,6 +26,7 @@ import type {
   ProviderModelProbe,
   ProviderUsage,
   ModelCatalog,
+  AudioVoice,
   RequestRow,
   CctpWithdrawalQuote,
   DepositSyncResponse,
@@ -908,3 +909,30 @@ export function usePublicModelAnalytics(
 }
 
 export { PER_PAGE };
+
+/**
+ * 这个合成型号此刻可用的音色：`GET /v1/audio/voices?model=…`（转发面，消费者 Token）。
+ *
+ * 型号一变就重问一次——音色是「这条型号在上游上有哪些声音」的事实：Qwen 与 OpenAI 回的是
+ * 写死在方言里的表，ElevenLabs 回的是它账号档位下真能用的那批 voice_id（免费档用不了的
+ * library voice 不会出现）。语音合成页的第二个选择器就照它变。
+ */
+export function useAudioVoices(enabled: boolean, model: string) {
+  const { identity } = useIdentity();
+  return useQuery({
+    queryKey: ['audio-voices', identity.address, model],
+    enabled: enabled && model !== '',
+    retry: false,
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const response = await consumerResponse({
+        address: identity.address,
+        path: `/v1/audio/voices?model=${encodeURIComponent(model)}`,
+        method: 'GET',
+      });
+      if (!response.ok) throw await consumerError(response);
+      const payload = (await response.json()) as { data?: AudioVoice[] };
+      return payload.data ?? [];
+    },
+  });
+}

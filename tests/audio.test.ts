@@ -290,6 +290,47 @@ describe('ElevenLabs 原生音频方言', () => {
     expect(items.find((item) => item.id === 'eleven_v4')?.modalities).toEqual({ input: ['text'], output: ['audio'] });
     expect(items.find((item) => item.id === 'scribe_v3')?.modalities).toEqual({ input: ['audio'], output: ['text'] });
   });
+
+  it('音色清单：向上游 /v1/voices 问一次，读 voice_id 与可读标签', () => {
+    const voices = audioCodecFor('elevenlabs-native').voices;
+    expect(voices?.kind).toBe('upstream');
+    if (voices?.kind !== 'upstream') throw new Error('unreachable');
+    expect(voices.path).toBe('/v1/voices');
+    expect(
+      voices.decode({
+        voices: [
+          {
+            voice_id: 'CwhRBWXzGAHq8TQ4Fs17',
+            name: 'Roger',
+            category: 'premade',
+            labels: { gender: 'male', accent: 'american' },
+          },
+          { voice_id: 'JBFqnCBsd6RMkjVDRZzb', name: 'George' },
+          { name: '缺 voice_id 的那条' },
+        ],
+      }),
+    ).toEqual([
+      { id: 'CwhRBWXzGAHq8TQ4Fs17', name: 'Roger', note: 'premade · male · american' },
+      { id: 'JBFqnCBsd6RMkjVDRZzb', name: 'George', note: null },
+    ]);
+    // 形状不认识就当空清单，不猜。
+    expect(voices.decode({ voices: 'nope' })).toEqual([]);
+    expect(voices.decode(null)).toEqual([]);
+  });
+});
+
+describe('音频音色清单：静态表与上游表', () => {
+  it('OpenAI 与 Qwen 的固定音色写在方言里，不必问上游', () => {
+    const openai = audioCodecFor('openai-audio').voices;
+    const qwen = audioCodecFor('qwen-native').voices;
+    expect(openai?.kind).toBe('static');
+    expect(qwen?.kind).toBe('static');
+    if (openai?.kind !== 'static' || qwen?.kind !== 'static') throw new Error('unreachable');
+    expect(openai.voices.map((voice) => voice.id)).toContain('alloy');
+    expect(qwen.voices.map((voice) => voice.id)).toEqual(['Cherry', 'Serena', 'Ethan', 'Chelsie']);
+    // 只接转写的方言列不出音色：下游只能手填 voice。
+    expect(audioCodecFor('chatgpt-desktop').voices).toBeUndefined();
+  });
 });
 
 describe('ElevenLabs 计价：官方按量的价目', () => {

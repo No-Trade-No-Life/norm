@@ -26,12 +26,14 @@ import { fail } from './http';
 import { openaiTranscriptionHeaders } from './oauth';
 import { ZERO_AUDIO_USAGE, type AudioUsage } from './pricing';
 import {
+  decodeElevenVoices,
   elevenAudioModelOf,
   elevenSpeechBody,
   elevenSpeechPath,
   elevenTranscriptionWire,
   ELEVENLABS_AUDIO_MODELS,
   ELEVENLABS_STT_PATH,
+  ELEVENLABS_VOICES_PATH,
   readElevenTranscription,
 } from './elevenlabs';
 import {
@@ -73,6 +75,19 @@ export type AudioAnswer =
   | { kind: 'transcriptions'; text: string; usage: AudioUsage }
   | { kind: 'speech'; audio: Uint8Array; contentType: string; usage: AudioUsage };
 
+/** 一种可选音色：`id` 是发给上游的 `voice` 值，`name` / `note` 是给人看的那一层。 */
+export type AudioVoice = { id: string; name: string; note: string | null };
+
+/**
+ * 音色清单从哪来：
+ *
+ *   static    方言自己就知道（Qwen 的四种、OpenAI 的十来个）——不问上游，一列就是答案
+ *   upstream  上游自己有一份（ElevenLabs 的 `GET /v1/voices`）——拿这条上游的密钥问一次
+ */
+export type AudioVoiceCatalog =
+  | { kind: 'static'; voices: readonly AudioVoice[] }
+  | { kind: 'upstream'; path: string; decode: (json: unknown) => AudioVoice[] };
+
 /** 一种上游音频方言：能不能跑、怎么问、怎么读、能往清单里贡献哪些型号。 */
 export type AudioCodec = {
   dialect: AudioDialect;
@@ -100,6 +115,8 @@ export type AudioCodec = {
   read: (ask: AudioAsk, reply: Response) => Promise<AudioAnswer>;
   /** 这条方言能替上游清单补上的型号（原生方言才有；直通方言由上游自己列）。 */
   catalog: () => ModelInfo[];
+  /** 这条方言的音色清单从哪来；不写就是「列不出音色」，下游只能手填 voice。 */
+  voices?: AudioVoiceCatalog;
 };
 
 /** 一次转写最多带 24 MiB 音频（与 Qwen LB 同一上限，base64 之后仍在上游限制内）。 */
@@ -222,10 +239,26 @@ const readOpenAITranscription = async (reply: Response): Promise<AudioAnswer> =>
  * 请求体原样转发，应答原样读——转写读 `text` 与用量，合成把字节直接交回去。合成那侧的
  * 字符数只能自己数（OpenAI 不回用量），这正是按字符计价要的那个数。
  */
+/** OpenAI 的固定音色（`/v1/audio/speech` 文档里那一组）。 */
+const OPENAI_SPEECH_VOICES: readonly AudioVoice[] = [
+  'alloy',
+  'ash',
+  'ballad',
+  'coral',
+  'echo',
+  'fable',
+  'onyx',
+  'nova',
+  'sage',
+  'shimmer',
+  'verse',
+].map((name) => ({ id: name, name, note: null }));
+
 const openaiAudio: AudioCodec = {
   dialect: 'openai-audio',
   kinds: ['transcriptions', 'speech'],
   serves: () => true,
+  voices: { kind: 'static', voices: OPENAI_SPEECH_VOICES },
   encode: (ask, wire, baseUrl) => ({ url: endpointOf(baseUrl, `/audio/${ask.kind}`), wire }),
   read: async (ask, reply) => {
     if (ask.kind === 'transcriptions') return readOpenAITranscription(reply);
@@ -285,10 +318,18 @@ function base64Of(bytes: Uint8Array): string {
  * 三件事与 Qwen LB 逐一对应：转写走多模态生成（`input_audio` data URI）；合成按型号行
  * 的「调用方式」走多模态生成或语音合成器；合成的应答给的是一个临时地址，音频要再下载一次。
  */
+/** Qwen 的常见音色（清单问不到「有哪些音色」，这与 Qwen LB 的做法一致）。 */
+const QWEN_SPEECH_VOICES: readonly AudioVoice[] = ['Cherry', 'Serena', 'Ethan', 'Chelsie'].map((name) => ({
+  id: name,
+  name,
+  note: null,
+}));
+
 const qwenNative: AudioCodec = {
   dialect: 'qwen-native',
   kinds: ['transcriptions', 'speech'],
   serves: (ask) => qwenAudioModelOf(ask.model)?.kind === ask.kind,
+  voices: { kind: 'static', voices: QWEN_SPEECH_VOICES },
   encode: (ask, wire, baseUrl) => {
     if (ask.kind === 'speech') {
       const row = qwenAudioModelOf(ask.model);
@@ -359,6 +400,7 @@ const elevenlabsNative: AudioCodec = {
   dialect: 'elevenlabs-native',
   kinds: ['transcriptions', 'speech'],
   serves: (ask) => elevenAudioModelOf(ask.model)?.kind === ask.kind,
+  voices: { kind: 'upstream', path: ELEVENLABS_VOICES_PATH, decode: decodeElevenVoices },
   encode: (ask, _wire, baseUrl) => {
     if (ask.kind === 'speech') {
       return {
