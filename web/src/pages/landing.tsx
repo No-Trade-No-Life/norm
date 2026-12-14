@@ -694,12 +694,13 @@ function LiveMarketBand() {
             <p className="px-6 py-14 text-center text-[15px] text-muted-foreground">{t('ld.mk_empty')}</p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[760px] border-collapse text-left">
+              <table className="w-full min-w-[840px] border-collapse text-left">
                 <thead>
                   <tr className="border-b border-border text-[12px] tracking-[0.14em] text-muted-foreground uppercase">
                     <th className="px-6 py-4 font-medium">{t('mk.col_model')}</th>
                     <th className="px-6 py-4 text-right font-medium">{t('mk.col_best_ask')}</th>
                     <th className="px-6 py-4 text-right font-medium">{t('mk.col_official')}</th>
+                    <th className="px-6 py-4 text-right font-medium whitespace-nowrap">{t('mk.col_volume')}</th>
                     <th className="px-6 py-4 text-right font-medium">{t('mk.col_depth')}</th>
                     <th className="px-6 py-4 text-right font-medium">{t('ld.mk_col_action')}</th>
                   </tr>
@@ -751,6 +752,11 @@ function LiveMarketBand() {
                           <div className="mt-1 text-[12px] tracking-[0.1em] text-muted-foreground/70 uppercase">
                             {t('ld.mk_official_tag')}
                           </div>
+                        </td>
+                        <td className="px-6 py-4 text-right">
+                          <span className="font-mono text-[15px] font-medium tabular-nums">
+                            {item.volumeNanos > 0 ? usd(item.volumeNanos) : '—'}
+                          </span>
                         </td>
                         <td className="px-6 py-4 text-right">
                           <span className="font-mono text-[15px] tabular-nums">{item.askCount}</span>

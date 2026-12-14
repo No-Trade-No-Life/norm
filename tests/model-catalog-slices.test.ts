@@ -309,3 +309,68 @@ describe('信任只管调用，不管看见', () => {
     expect((refused as HttpError).code).toBe('model_not_served');
   });
 });
+
+
+describe('盘口按近 30 天成交金额降序与容错', () => {
+  it('绑定 ANALYTICS_SQL 时，/api/v1/market 与 /api/v1/models 附带 volume_nanos 并按成交金额降序返回', async () => {
+    const db = new DatabaseSync(':memory:');
+    migrate(db);
+    seedSite(db);
+    const analyticsSql: AnalyticsSQLBinding = {
+      async query<T extends Record<string, unknown>>() {
+        const data = [
+          { model: 'pool-only', token_billed_nanos: 900_000_000_000 },
+          { model: 'bob-listed', token_billed_nanos: 25_000_000_000 },
+          { model: 'alice-private', token_billed_nanos: 10_000_000_000 },
+        ] as unknown as T[];
+        return { data, rows: data.length, statistics: { elapsed_ms: 2, rows_read: data.length, bytes_read: 256 } };
+      },
+    };
+    const env = { ...makeEnv(db), ANALYTICS_SQL: analyticsSql } as Env;
+
+    const pubApp = new Hono<{ Bindings: Env }>();
+    pubApp.route('/api/v1', publicRoutes);
+    const marketRes = await pubApp.request('https://norm.test/api/v1/market', {}, env);
+    expect(marketRes.status).toBe(200);
+    const marketBody = (await marketRes.json()) as { models: Array<{ id: string; volume_nanos: number }> };
+    expect(marketBody.models.map((m) => [m.id, m.volume_nanos])).toEqual([
+      ['pool-only', 900_000_000_000],
+      ['bob-listed', 25_000_000_000],
+      ['alice-listed', 0],
+    ]);
+
+    const aliceCatalog = await readCatalog(env, ALICE);
+    expect((aliceCatalog.site.models as Array<{ id: string; volume_nanos: number }>).map((m) => [m.id, m.volume_nanos])).toEqual([
+      ['pool-only', 900_000_000_000],
+      ['bob-listed', 25_000_000_000],
+      ['alice-listed', 0],
+    ]);
+    expect((aliceCatalog.mine.models as Array<{ id: string; volume_nanos: number }>).map((m) => [m.id, m.volume_nanos])).toEqual([
+      ['alice-private', 10_000_000_000],
+      ['alice-listed', 0],
+    ]);
+  });
+
+  it('ANALYTICS_SQL 查询异常时静默降级为 volume_nanos = 0，不影响盘口接口可用性', async () => {
+    const db = new DatabaseSync(':memory:');
+    migrate(db);
+    seedSite(db);
+    const brokenSql: AnalyticsSQLBinding = {
+      async query() {
+        throw new Error('simulated analytics outage');
+      },
+    };
+    const env = { ...makeEnv(db), ANALYTICS_SQL: brokenSql } as Env;
+
+    const pubApp = new Hono<{ Bindings: Env }>();
+    pubApp.route('/api/v1', publicRoutes);
+    const marketRes = await pubApp.request('https://norm.test/api/v1/market', {}, env);
+    expect(marketRes.status).toBe(200);
+    const marketBody = (await marketRes.json()) as { models: Array<{ id: string; volume_nanos: number }> };
+    expect(marketBody.models.map((m) => [m.id, m.volume_nanos])).toEqual([
+      ['alice-listed', 0],
+      ['bob-listed', 0],
+      ['pool-only', 0],
+    ]);
+  });
+});

@@ -13,6 +13,7 @@ import {
   type CatalogModelRow,
 } from '../models';
 import { MAX_PRICE_RATE_BPS } from '../pricing';
+import { loadModelVolumes } from './analytics';
 import type { Protocol } from '../protocols';
 import {
   listBuyLimits,
@@ -75,27 +76,61 @@ export function catalogMeta() {
   };
 }
 
+export type VolumeCacheOpts = {
+  cacheOrigin?: string;
+  waitUntil?: (promise: Promise<unknown>) => void;
+};
+
+/** 从 Hono Context 安全提取边缘缓存选项（单测无 ExecutionContext 时优雅跳过 waitUntil）。 */
+export function volumeCacheOptsFor(c: { req: { url: string }; executionCtx: { waitUntil(promise: Promise<unknown>): void } }): VolumeCacheOpts {
+  let origin: string | undefined;
+  try {
+    origin = new URL(c.req.url).origin;
+  } catch {
+    origin = undefined;
+  }
+  return {
+    cacheOrigin: origin,
+    waitUntil: (promise) => {
+      try {
+        c.executionCtx.waitUntil(promise);
+      } catch {
+        // 单测环境无 ExecutionContext，忽略异步写缓存注册。
+      }
+    },
+  };
+}
+
+/** 为模型行附带近 30 天成交金额，并按成交金额降序、同额按模型名升序排列。 */
+function attachVolumes(
+  models: readonly CatalogModelRow[],
+  volumes: ReadonlyMap<string, number>,
+): CatalogModelRow[] {
+  return models
+    .map((model) => ({
+      ...model,
+      volume_nanos: volumes.get(model.id) ?? 0,
+    }))
+    .sort((a, b) => b.volume_nanos - a.volume_nanos || a.id.localeCompare(b.id));
+}
+
 modelCatalogRoutes.get('/', async (c: CatalogContext) => {
   const address = c.get('principal').address;
-  const site = await siteCatalog(c.env);
-  const mine = await ownedCatalog(c.env, address);
+  const [volumes, siteRaw, mineRaw] = await Promise.all([
+    loadModelVolumes(c.env, volumeCacheOptsFor(c)),
+    siteCatalogRaw(c.env),
+    ownedCatalogRaw(c.env, address),
+  ]);
   return c.json({
     fetched_at: nowSeconds(),
     // 模态可能是资料补的、价格来自资料：版本与摘要一起回，页面才说得清「这行字是哪一版」。
     catalog: catalogMeta(),
-    site,
-    mine,
+    site: { ...siteRaw, models: attachVolumes(siteRaw.models, volumes) },
+    mine: { ...mineRaw, models: attachVolumes(mineRaw.models, volumes) },
   });
 });
 
-/**
- * 全站那片切片：站点能替任何人跑的型号与逐条卖单报价。
- *
- * 别家的上游只露它标了公开的那几行（带卖家设定的 `price_rate_bps`），也不替它补协议自带的
- * 型号表——公开是**逐型号**的承诺。池子上游默认按官方价（10000 bps）兜底，若某行单独标了
- * 公开折扣倍率，则按该行的倍率挂牌。
- */
-export async function siteCatalog(
+async function siteCatalogRaw(
   env: Env,
 ): Promise<{ providers: SiteProvider[]; models: CatalogModelRow[] }> {
   const providers = await siteProviders(env);
@@ -114,9 +149,27 @@ export async function siteCatalog(
 }
 
 /**
+ * 全站那片切片：站点能替任何人跑的型号与逐条卖单报价，并附带近 30 天成交金额。
+ *
+ * 别家的上游只露它标了公开的那几行（带卖家设定的 `price_rate_bps`），也不替它补协议自带的
+ * 型号表——公开是**逐型号**的承诺。池子上游默认按官方价（10000 bps）兜底，若某行单独标了
+ * 公开折扣倍率，则按该行的倍率挂牌。
+ */
+export async function siteCatalog(
+  env: Env,
+  opts?: VolumeCacheOpts,
+): Promise<{ providers: SiteProvider[]; models: CatalogModelRow[] }> {
+  const [volumes, raw] = await Promise.all([loadModelVolumes(env, opts), siteCatalogRaw(env)]);
+  return {
+    providers: raw.providers,
+    models: attachVolumes(raw.models, volumes),
+  };
+}
+
+/**
  * 「我的」那片切片：自己名下的每条上游与它们合起来的那张表，外加自己的白名单与 BUY LIMIT。
  */
-async function ownedCatalog(
+async function ownedCatalogRaw(
   env: Env,
   address: string,
 ): Promise<{

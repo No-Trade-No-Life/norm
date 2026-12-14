@@ -5,7 +5,7 @@ import { GAS_CONTROLLER_PARAMS, listGasEpochs, loadActiveGasRates } from '../gas
 import { groupByBaseUrl } from '../base-urls';
 import { nowSeconds } from '../ids';
 import { PROTOCOL_SCHEMAS } from '../protocols';
-import { catalogMeta, siteCatalog } from './model-catalog';
+import { catalogMeta, siteCatalog, volumeCacheOptsFor } from './model-catalog';
 
 export const publicRoutes = new Hono<{ Bindings: Env }>();
 
@@ -121,7 +121,7 @@ publicRoutes.get('/base-urls', async (c) =>
  * 未开户访客直接浏览市场深度。
  */
 publicRoutes.get('/market', async (c) => {
-  const site = await siteCatalog(c.env);
+  const site = await siteCatalog(c.env, volumeCacheOptsFor(c));
   return c.json(
     {
       fetched_at: nowSeconds(),

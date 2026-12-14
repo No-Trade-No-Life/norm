@@ -59,6 +59,7 @@ import { cn } from '../lib/utils';
 type MarketTab = 'all' | 'discounted' | 'limits' | 'matchable';
 
 const SORT_LABELS: Record<MarketSortKey, CopyKey> = {
+  volume: 'mk.sort_volume',
   discount: 'mk.sort_discount',
   asks: 'mk.sort_asks',
   price: 'mk.sort_price',
@@ -83,7 +84,7 @@ export function MarketPage() {
   const [kind, setKind] = useState(ALL);
   const [vendor, setVendor] = useState(ALL);
   const [tab, setTab] = useState<MarketTab>('all');
-  const [sortBy, setSortBy] = useState<MarketSortKey>('discount');
+  const [sortBy, setSortBy] = useState<MarketSortKey>('volume');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [pulseOpen, setPulseOpen] = useState(false);
 
@@ -306,6 +307,7 @@ export function MarketPage() {
                   <SelectValue>{(current: MarketSortKey) => t(SORT_LABELS[current])}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
+                  <SelectItem value="volume">{t('mk.sort_volume')}</SelectItem>
                   <SelectItem value="discount">{t('mk.sort_discount')}</SelectItem>
                   <SelectItem value="asks">{t('mk.sort_asks')}</SelectItem>
                   <SelectItem value="price">{t('mk.sort_price')}</SelectItem>
@@ -375,6 +377,7 @@ export function MarketPage() {
                   <TableHead>{t('mk.col_model')}</TableHead>
                   <TableHead className="text-right">{t('mk.col_best_ask')}</TableHead>
                   <TableHead className="hidden text-right md:table-cell">{t('mk.col_official')}</TableHead>
+                  <TableHead className="hidden text-right sm:table-cell">{t('mk.col_volume')}</TableHead>
                   <TableHead className="text-right">{t('mk.col_depth')}</TableHead>
                   <TableHead className="text-right">{t('mk.col_buy_limit')}</TableHead>
                   <TableHead className="text-right">{t('mk.col_status')}</TableHead>
@@ -559,6 +562,13 @@ function TickerRow({
             {row.model.billing ? billingLabel(row.model.billing.kind, lang) : '—'}
           </span>
         )}
+      </TableCell>
+
+      {/* 近 30 天全站成交金额 */}
+      <TableCell className="hidden text-right sm:table-cell">
+        <span className="font-mono text-xs tabular-nums">
+          {row.volumeNanos > 0 ? usd(row.volumeNanos) : '—'}
+        </span>
       </TableCell>
 
       {/* 卖单深度（挂单数） */}
