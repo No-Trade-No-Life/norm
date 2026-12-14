@@ -12,6 +12,7 @@ const PROTOCOL_KEYS: Record<string, CopyKey> = {
   'openai-audio': 'proto.openai-audio',
   qwen: 'proto.qwen',
   naive: 'proto.naive',
+  elevenlabs: 'proto.elevenlabs',
   'github-copilot': 'proto.github-copilot',
 };
 
@@ -109,6 +110,7 @@ export const VENDOR_KEYS: Record<string, CopyKey> = {
   xiaomi: 'vendor.xiaomi',
   stepfun: 'vendor.stepfun',
   meituan: 'vendor.meituan',
+  elevenlabs: 'vendor.elevenlabs',
   unknown: 'vendor.unknown',
 };
 

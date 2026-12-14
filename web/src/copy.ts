@@ -538,6 +538,7 @@ export const COPY = {
   'proto.openai-oauth': { zh: 'OpenAI OAuth（ChatGPT 订阅）', en: 'OpenAI OAuth (ChatGPT plan)' },
   'proto.qwen': { zh: 'Qwen（百炼 · 文本 / 视觉 / 音频）', en: 'Qwen (DashScope: text / vision / audio)' },
   'proto.naive': { zh: 'Naive（NaiveAI）', en: 'Naive (NaiveAI)' },
+  'proto.elevenlabs': { zh: 'ElevenLabs（语音合成 / 转写）', en: 'ElevenLabs (speech / transcription)' },
   'proto.github-copilot': { zh: 'GitHub Copilot（订阅）', en: 'GitHub Copilot (plan)' },
   'proto.openai-audio': { zh: 'OpenAI 兼容音频', en: 'OpenAI-compatible Audio' },
   'pr.oauth_start': { zh: '连接 ChatGPT', en: 'Connect ChatGPT' },
@@ -1024,6 +1025,7 @@ export const COPY = {
   'vendor.xiaomi': { zh: '小米', en: 'Xiaomi' },
   'vendor.stepfun': { zh: '阶跃星辰', en: 'StepFun' },
   'vendor.meituan': { zh: '美团', en: 'Meituan' },
+  'vendor.elevenlabs': { zh: 'ElevenLabs', en: 'ElevenLabs' },
   'vendor.unknown': { zh: '未知', en: 'Unknown' },
   'pv.title': { zh: '可信主机', en: 'Trusted hosts' },
   'pv.desc': {
@@ -2291,6 +2293,10 @@ export const COPY = {
   'pr.protocol_hint_naive': {
     zh: '使用 NaiveAI 官方地址，只需填写 API Key。',
     en: 'Uses NaiveAI’s official endpoint. Enter your API key only.',
+  },
+  'pr.protocol_hint_elevenlabs': {
+    zh: '使用 ElevenLabs 官方地址，只需填写 API Key（xi-api-key），支持语音合成与语音转写。',
+    en: 'Uses ElevenLabs’ official endpoint. Enter your API key only (xi-api-key); supports speech synthesis and transcription.',
   },
   'pr.protocol_hint_github-copilot': {
     zh: '通过 GitHub 设备码授权连接个人 Copilot 订阅（无需填地址），调用时自动换取短期令牌。',

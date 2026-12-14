@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": 8,
   "updated_at": "2026-12-14",
   "models": [
     {
@@ -579,6 +579,168 @@
       ],
       "source": "https://www.volcengine.com/docs/82379/1099320",
       "checked_at": "2026-11-30"
+    },
+    {
+      "match": "eleven_flash_v2",
+      "kind": "audio",
+      "billing": "other",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "audio"
+      ],
+      "price": {
+        "unit": "character",
+        "amount": "0.00004"
+      },
+      "source": "https://elevenlabs.io/pricing/api",
+      "checked_at": "2026-12-14",
+      "note": "官方 $0.04 / 1,000 字符（$40 / 1M 字符）。Flash / Turbo 档，仅英文。"
+    },
+    {
+      "match": "eleven_flash_v2_5",
+      "kind": "audio",
+      "billing": "other",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "audio"
+      ],
+      "price": {
+        "unit": "character",
+        "amount": "0.00004"
+      },
+      "source": "https://elevenlabs.io/pricing/api",
+      "checked_at": "2026-12-14",
+      "note": "官方 $0.04 / 1,000 字符（$40 / 1M 字符）。Flash / Turbo 档，32 种语言。"
+    },
+    {
+      "match": "eleven_multilingual_v2",
+      "kind": "audio",
+      "billing": "other",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "audio"
+      ],
+      "price": {
+        "unit": "character",
+        "amount": "0.00008"
+      },
+      "source": "https://elevenlabs.io/pricing/api",
+      "checked_at": "2026-12-14",
+      "note": "官方 $0.08 / 1,000 字符（$80 / 1M 字符）。Multilingual v2。"
+    },
+    {
+      "match": "eleven_turbo_v2",
+      "kind": "audio",
+      "billing": "other",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "audio"
+      ],
+      "price": {
+        "unit": "character",
+        "amount": "0.00004"
+      },
+      "source": "https://elevenlabs.io/pricing/api",
+      "checked_at": "2026-12-14",
+      "note": "官方 $0.04 / 1,000 字符（$40 / 1M 字符）。Flash / Turbo 档，已弃用但仍在服务。"
+    },
+    {
+      "match": "eleven_turbo_v2_5",
+      "kind": "audio",
+      "billing": "other",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "audio"
+      ],
+      "price": {
+        "unit": "character",
+        "amount": "0.00004"
+      },
+      "source": "https://elevenlabs.io/pricing/api",
+      "checked_at": "2026-12-14",
+      "note": "官方 $0.04 / 1,000 字符（$40 / 1M 字符）。Flash / Turbo 档，已弃用但仍在服务。"
+    },
+    {
+      "match": "eleven_v3",
+      "kind": "audio",
+      "billing": "other",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "audio"
+      ],
+      "price": {
+        "unit": "character",
+        "amount": "0.00008"
+      },
+      "source": "https://elevenlabs.io/pricing/api",
+      "checked_at": "2026-12-14",
+      "note": "官方 $0.08 / 1,000 字符（$80 / 1M 字符）。Eleven v3。"
+    },
+    {
+      "match": "eleven_v3_conversational",
+      "kind": "audio",
+      "billing": "other",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "audio"
+      ],
+      "price": {
+        "unit": "character",
+        "amount": "0.00004"
+      },
+      "source": "https://elevenlabs.io/pricing/api",
+      "checked_at": "2026-12-14",
+      "note": "官方 $0.04 / 1,000 字符（$40 / 1M 字符）。Eleven v3 Conversational。"
+    },
+    {
+      "match": "eleven_v4",
+      "kind": "audio",
+      "billing": "other",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "audio"
+      ],
+      "price": {
+        "unit": "character",
+        "amount": "0.00008"
+      },
+      "source": "https://elevenlabs.io/pricing/api",
+      "checked_at": "2026-12-14",
+      "note": "官方 $0.08 / 1,000 字符（$80 / 1M 字符）。Eleven v4（旗舰）。"
+    },
+    {
+      "match": "eleven_v4_turbo",
+      "kind": "audio",
+      "billing": "other",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "audio"
+      ],
+      "price": {
+        "unit": "character",
+        "amount": "0.00004"
+      },
+      "source": "https://elevenlabs.io/pricing/api",
+      "checked_at": "2026-12-14",
+      "note": "官方 $0.04 / 1,000 字符（$40 / 1M 字符）。Eleven v4 Turbo。"
     },
     {
       "match": "ernie-5",
@@ -2766,6 +2928,60 @@
       "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
       "checked_at": "2026-12-14",
       "note": "新加坡国际站全 1M 上下文统一价 $1.50 / $4.50，缓存读 $0.075（国内 ¥10 / ¥30）。"
+    },
+    {
+      "match": "scribe_v2",
+      "kind": "audio",
+      "billing": "duration",
+      "input": [
+        "audio"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "unit": "second",
+        "amount": "0.000056"
+      },
+      "source": "https://elevenlabs.io/pricing/api",
+      "checked_at": "2026-12-14",
+      "note": "官方 $0.20 / 音频小时，按秒计费折合每秒 $0.000056（六位小数上取整）。Scribe v2。"
+    },
+    {
+      "match": "scribe_v2_medical",
+      "kind": "audio",
+      "billing": "duration",
+      "input": [
+        "audio"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "unit": "second",
+        "amount": "0.000056"
+      },
+      "source": "https://elevenlabs.io/pricing/api",
+      "checked_at": "2026-12-14",
+      "note": "官方 $0.20 / 音频小时，按秒计费折合每秒 $0.000056（六位小数上取整）。Scribe v2 Medical。"
+    },
+    {
+      "match": "scribe_v3",
+      "kind": "audio",
+      "billing": "duration",
+      "input": [
+        "audio"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "unit": "second",
+        "amount": "0.000056"
+      },
+      "source": "https://elevenlabs.io/pricing/api",
+      "checked_at": "2026-12-14",
+      "note": "官方 $0.20 / 音频小时，按秒计费折合每秒 $0.000056（六位小数上取整）。Scribe v3。"
     },
     {
       "match": "step-3.5",

@@ -207,6 +207,106 @@ describe('上游音频方言', () => {
   });
 });
 
+describe('ElevenLabs 原生音频方言', () => {
+  it('只接自己表里那一类的型号：合成 / 转写各管各的', () => {
+    const codec = audioCodecFor('elevenlabs-native');
+    expect(codec.serves({ kind: 'speech', model: 'eleven_v4', input: 'hi', voice: 'JBFqnCBsd6RMkjVDRZzb' })).toBe(true);
+    // 用转写型号去合成：表里那一行是 transcriptions，不该让它出去。
+    expect(codec.serves({ kind: 'speech', model: 'scribe_v3', input: 'hi', voice: 'v' })).toBe(false);
+    expect(
+      codec.serves({
+        kind: 'transcriptions',
+        model: 'scribe_v3',
+        language: 'zh',
+        file: { bytes: new Uint8Array([1]), filename: 'a.wav', mime: 'audio/wav' },
+      }),
+    ).toBe(true);
+    // 别家的型号（或音乐 / 实时转写这类没有对应入口的）一律不接。
+    expect(codec.serves({ kind: 'speech', model: 'gpt-4o-mini-tts', input: 'hi', voice: 'alloy' })).toBe(false);
+    expect(codec.serves({ kind: 'transcriptions', model: 'scribe_v2_realtime', language: null, file: {} as any })).toBe(false);
+  });
+
+  it('合成：声音与格式进地址，请求体只说 text 与 model_id', () => {
+    const codec = audioCodecFor('elevenlabs-native');
+    const wire = { contentType: 'application/json', body: '{"model":"eleven_v4","input":"你好","voice":"JBFqnCBsd6RMkjVDRZzb"}' };
+    const call = codec.encode({ kind: 'speech', model: 'eleven_v4', input: '你好', voice: 'JBFqnCBsd6RMkjVDRZzb' }, wire, 'https://api.elevenlabs.io/');
+    expect(call.url).toBe(
+      'https://api.elevenlabs.io/v1/text-to-speech/JBFqnCBsd6RMkjVDRZzb?output_format=mp3_44100_128',
+    );
+    expect(call.wire.contentType).toBe('application/json');
+    expect(JSON.parse(call.wire.body as string)).toEqual({ text: '你好', model_id: 'eleven_v4' });
+  });
+
+  it('转写：multipart 字段重拼成 model_id / language_code / file', () => {
+    const codec = audioCodecFor('elevenlabs-native');
+    const ask = {
+      kind: 'transcriptions' as const,
+      model: 'scribe_v3',
+      language: 'zh',
+      file: { bytes: new Uint8Array([82, 73, 70, 70]), filename: 'clip.wav', mime: 'audio/wav' },
+    };
+    const call = codec.encode(ask, { contentType: 'multipart/form-data; boundary=x', body: new Uint8Array() }, 'https://api.elevenlabs.io');
+    expect(call.url).toBe('https://api.elevenlabs.io/v1/speech-to-text');
+    expect(call.wire.contentType).toContain('multipart/form-data; boundary=');
+    const text = new TextDecoder().decode(call.wire.body as Uint8Array);
+    expect(text).toContain('name="model_id"');
+    expect(text).toContain('scribe_v3');
+    expect(text).toContain('name="language_code"');
+    expect(text).toContain('name="file"; filename="clip.wav"');
+    expect(text).toContain('Content-Type: audio/wav');
+    // `auto` 与空值不带 language_code：让上游自己认。
+    const auto = codec.encode({ ...ask, language: 'auto' }, { contentType: 'x', body: new Uint8Array() }, 'https://api.elevenlabs.io');
+    expect(new TextDecoder().decode(auto.wire.body as Uint8Array)).not.toContain('language_code');
+  });
+
+  it('转写应答：文本在 text，时长读 audio_duration_secs，缺失时退到 words 的最后一个 end', async () => {
+    const codec = audioCodecFor('elevenlabs-native');
+    const ask = { kind: 'transcriptions' as const, model: 'scribe_v3', language: null, file: {} as any };
+    expect(await codec.read(ask, Response.json({ text: '你好世界', audio_duration_secs: 2.5 }))).toEqual({
+      kind: 'transcriptions',
+      text: '你好世界',
+      usage: { ...ZERO_AUDIO_USAGE, milliseconds: 2500 },
+    });
+    expect(
+      await codec.read(ask, Response.json({ text: '嗯', words: [{ end: 0.5 }, { end: 1.25 }] })),
+    ).toEqual({ kind: 'transcriptions', text: '嗯', usage: { ...ZERO_AUDIO_USAGE, milliseconds: 1250 } });
+    await expect(codec.read(ask, Response.json({}))).rejects.toThrow(/text/);
+  });
+
+  it('合成应答：音频字节直回，用量按输入字符数', async () => {
+    const codec = audioCodecFor('elevenlabs-native');
+    const ask = { kind: 'speech' as const, model: 'eleven_v4', input: '你好世界', voice: 'v' };
+    const answer = await codec.read(ask, new Response(new Uint8Array([1, 2, 3]), { headers: { 'Content-Type': 'audio/mpeg' } }));
+    expect(answer).toEqual({
+      kind: 'speech',
+      audio: new Uint8Array([1, 2, 3]),
+      contentType: 'audio/mpeg',
+      usage: { ...ZERO_AUDIO_USAGE, characters: 4 },
+    });
+  });
+
+  it('型号清单：合成与转写各带自己的模态，音频调用才选得中那条上游', () => {
+    const items = audioCodecFor('elevenlabs-native').catalog();
+    expect(items.find((item) => item.id === 'eleven_v4')?.modalities).toEqual({ input: ['text'], output: ['audio'] });
+    expect(items.find((item) => item.id === 'scribe_v3')?.modalities).toEqual({ input: ['audio'], output: ['text'] });
+  });
+});
+
+describe('ElevenLabs 计价：官方按量的价目', () => {
+  it('合成按字符：v4 是 $0.08 / 1,000 字符，v4 Turbo 是 $0.04', () => {
+    expect(audioRateFor('eleven_v4')).toEqual({ match: 'eleven_v4', unit: 'character', nanos: 80_000 });
+    expect(audioRateFor('eleven_v4_turbo')).toEqual({ match: 'eleven_v4_turbo', unit: 'character', nanos: 40_000 });
+    const quote = quoteAudio('eleven_v4', { ...ZERO_AUDIO_USAGE, characters: 1000 });
+    expect(quote).toEqual({ match: 'eleven_v4', unit: 'character', nanos: 80_000_000 });
+  });
+
+  it('转写按秒：$0.20 / 小时折合每秒 $0.000056', () => {
+    expect(audioRateFor('scribe_v3')).toEqual({ match: 'scribe_v3', unit: 'second', nanos: 56_000 });
+    const quote = quoteAudio('scribe_v3', { ...ZERO_AUDIO_USAGE, milliseconds: 60_000 });
+    expect(quote).toEqual({ match: 'scribe_v3', unit: 'second', nanos: 3_360_000 });
+  });
+});
+
 describe('音频计价：秒 / 字符 / token 三种单位', () => {
   it('转写按秒：毫秒 × 每秒单价（单价来自模型资料里的官方指导价）', () => {
     expect(audioRateFor('qwen-audio-3.0-asr-flash')).toEqual({

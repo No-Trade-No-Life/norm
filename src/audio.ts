@@ -13,6 +13,9 @@
  *                     即 Qwen LB 那层适配逻辑。它换来的是一件原生接口不会白给的事——转写。
  *   chatgpt-desktop   ChatGPT 订阅的桌面专属转写端点（`/backend-api/transcribe`，OpenAI-LB 那条路）：
  *                     请求体同样原样转发，变的是地址与身份——它不在 Codex API 根下面，也只认桌面客户端。
+ *   elevenlabs-native  ElevenLabs（elevenlabs.io）：两条原生端点各自适配——合成走
+ *                     `/v1/text-to-speech/{voice_id}`（声音在路径里），转写走 `/v1/speech-to-text`
+ *                     （multipart 字段名不同，重拼一份）；身份头是 `xi-api-key`。
  *
  * 音频不进 `Dialect`：那种编解码是「请求体是 JSON、响应体是 JSON」的形状，音频这边一个入口是
  * multipart + 二进制、另一个入口回的是一段 WAV 字节。硬塞进四条方言的联合类型，只会让文本
@@ -22,6 +25,15 @@ import type { ModelInfo } from './codecs';
 import { fail } from './http';
 import { openaiTranscriptionHeaders } from './oauth';
 import { ZERO_AUDIO_USAGE, type AudioUsage } from './pricing';
+import {
+  elevenAudioModelOf,
+  elevenSpeechBody,
+  elevenSpeechPath,
+  elevenTranscriptionWire,
+  ELEVENLABS_AUDIO_MODELS,
+  ELEVENLABS_STT_PATH,
+  readElevenTranscription,
+} from './elevenlabs';
 import {
   audioFormatOf,
   QWEN_AUDIO_MODELS,
@@ -36,7 +48,7 @@ import {
 export type AudioKind = 'transcriptions' | 'speech';
 
 /** 上游说哪一种音频方言。 */
-export type AudioDialect = 'openai-audio' | 'qwen-native' | 'chatgpt-desktop';
+export type AudioDialect = 'openai-audio' | 'qwen-native' | 'chatgpt-desktop' | 'elevenlabs-native';
 
 /**
  * 一次音频调用的规范形式（Hub）：下游到底要什么，与上游怎么说不相干。
@@ -334,10 +346,67 @@ const qwenNative: AudioCodec = {
     })),
 };
 
+/**
+ * ElevenLabs 原生方言：两条原生端点各自把 OpenAI 音频翻一遍。
+ *
+ * 三处与 OpenAI 音频不同，都在这一个 codec 里：身份是 `xi-api-key`（不是 Bearer）、合成的声音
+ * 在**路径**里（`/v1/text-to-speech/{voice_id}?output_format=…`）、转写的字段名是
+ * `model_id` / `language_code` 而不是 `model` / `language`——所以转写不能原样转发，要重拼
+ * 一份 multipart。应答那边：合成回来是音频字节（按字符计价，只数输入），转写回来是 JSON
+ * （`text` + `audio_duration_secs`，按时长计价）。
+ */
+const elevenlabsNative: AudioCodec = {
+  dialect: 'elevenlabs-native',
+  kinds: ['transcriptions', 'speech'],
+  serves: (ask) => elevenAudioModelOf(ask.model)?.kind === ask.kind,
+  encode: (ask, _wire, baseUrl) => {
+    if (ask.kind === 'speech') {
+      return {
+        url: endpointOf(baseUrl, elevenSpeechPath(ask.voice)),
+        wire: {
+          contentType: 'application/json',
+          body: JSON.stringify(elevenSpeechBody({ model: ask.model, input: ask.input })),
+        },
+      };
+    }
+    const wire = elevenTranscriptionWire({
+      model: ask.model,
+      language: ask.language,
+      file: ask.file,
+    });
+    return { url: endpointOf(baseUrl, ELEVENLABS_STT_PATH), wire };
+  },
+  read: async (ask, reply) => {
+    if (ask.kind === 'transcriptions') {
+      const json = await upstreamJson(reply);
+      const { text, seconds } = readElevenTranscription(json);
+      if (text === '') fail(502, 'upstream_transcription_empty', '上游的转写应答里没有 text 字段');
+      return {
+        kind: 'transcriptions',
+        text,
+        usage: { ...ZERO_AUDIO_USAGE, milliseconds: Math.round((seconds ?? 0) * 1000) },
+      };
+    }
+    return {
+      kind: 'speech',
+      audio: new Uint8Array(await reply.arrayBuffer()),
+      contentType: reply.headers.get('Content-Type') ?? 'audio/mpeg',
+      usage: { ...ZERO_AUDIO_USAGE, characters: [...ask.input].length },
+    };
+  },
+  catalog: () =>
+    ELEVENLABS_AUDIO_MODELS.map(({ match, kind }) => ({
+      id: match,
+      owned_by: 'elevenlabs',
+      modalities: kind === 'transcriptions' ? { input: ['audio'], output: ['text'] } : { input: ['text'], output: ['audio'] },
+    })),
+};
+
 const AUDIO_CODECS: Record<AudioDialect, AudioCodec> = {
   'openai-audio': openaiAudio,
   'qwen-native': qwenNative,
   'chatgpt-desktop': chatgptDesktop,
+  'elevenlabs-native': elevenlabsNative,
 };
 
 /** 取一条上游音频方言的编解码（与文本那条 `.dialect → dialectCodecFor` 同一个思路）。 */
