@@ -47,6 +47,7 @@ const PROTOCOL_HINTS: Record<string, CopyKey> = {
   'openai-oauth': 'pr.protocol_hint_openai-oauth',
   qwen: 'pr.protocol_hint_qwen',
   naive: 'pr.protocol_hint_naive',
+  elevenlabs: 'pr.protocol_hint_elevenlabs',
   'github-copilot': 'pr.protocol_hint_github-copilot',
   'openai-audio': 'pr.protocol_hint_openai-audio',
 };

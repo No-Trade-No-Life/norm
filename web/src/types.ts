@@ -700,6 +700,7 @@ export const PROTOCOLS = [
   'openai-audio',
   'qwen',
   'naive',
+  'elevenlabs',
   'github-copilot',
 ] as const;
 export type Protocol = (typeof PROTOCOLS)[number];

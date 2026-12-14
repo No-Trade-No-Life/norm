@@ -66,6 +66,7 @@ export type Protocol =
   | 'openai-search'
   | 'qwen'
   | 'naive'
+  | 'elevenlabs'
   | 'github-copilot';
 
 export const PROTOCOLS: Protocol[] = [
@@ -77,6 +78,7 @@ export const PROTOCOLS: Protocol[] = [
   'openai-search',
   'qwen',
   'naive',
+  'elevenlabs',
   'github-copilot',
 ];
 
@@ -457,6 +459,29 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
   },
 
   /**
+   * elevenlabs：ElevenLabs（`elevenlabs.io`）的语音上游。它**没有聊天端点**，只有音频：
+   *   1. 合成走 `POST {base}/v1/text-to-speech/{voice_id}?output_format=…`，声音在路径里，
+   *      请求体只有 `text` 与 `model_id`；
+   *   2. 转写走 `POST {base}/v1/speech-to-text`，multipart 字段叫 `model_id` / `language_code`
+   *      （不是 OpenAI 的 `model` / `language`），所以由方言重拼一份；
+   *   3. 身份是 `xi-api-key` 头，不是 Bearer；
+   *   4. 清单 `GET {base}/v1/models` 回的是一个**数组**（`model_id`），不是 `{data:[…]}`，
+   *      读法在 `models.ts` 里按协议分派（`decodeElevenModels`）。
+   *
+   * `dialect` 仍声明 `openai-chat`（与 `openai-audio` 同一条纪律：协议类型必须有一个方言，
+   * 而它连 `/chat/completions` 都没有——文本调用会得到 ElevenLabs 自己的 404，原话交回去）。
+   * 型号表与端点在 `src/elevenlabs.ts`，价目在 `catalog/models.json`（官方指导价：合成按字符、
+   * 转写按小时折成每秒）。
+   */
+  elevenlabs: {
+    dialect: 'openai-chat',
+    base_url: 'https://api.elevenlabs.io',
+    headers: (apiKey) => ({ 'xi-api-key': apiKey }),
+    modelsPath: () => '/v1/models',
+    audio: 'elevenlabs-native',
+  },
+
+  /**
    * github-copilot：把一份 GitHub Copilot 订阅接成一条上游。对外暴露 `openai-responses`
    * 方言，由协议内部的适配器（`src/copilot-responses.ts`）与 Copilot 的 `/chat/completions`
    * 方言（含 `reasoning_text` / `reasoning_opaque` 加密思考签名）等价互译，再交给统一转译层：
@@ -527,6 +552,7 @@ const RESOLVED_PROTOCOLS: Record<Protocol, ResolvedProtocol> = {
   'openai-search': resolveProtocol('openai-search'),
   qwen: resolveProtocol('qwen'),
   naive: resolveProtocol('naive'),
+  elevenlabs: resolveProtocol('elevenlabs'),
   'github-copilot': resolveProtocol('github-copilot'),
 };
 

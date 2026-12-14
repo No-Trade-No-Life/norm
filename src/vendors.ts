@@ -52,6 +52,8 @@ const VENDOR_PREFIXES: ReadonlyArray<readonly [string, readonly string[]]> = [
   ['xiaomi', ['mimo']],
   ['stepfun', ['step-']],
   ['meituan', ['longcat']],
+  // ElevenLabs 的型号叫 `eleven_v4` / `eleven_flash_v2_5`，转写那批叫 `scribe_v3`。
+  ['elevenlabs', ['eleven_', 'scribe_']],
 ];
 
 /**

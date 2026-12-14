@@ -157,8 +157,8 @@ Norm 将「线缆方言」与「上游厂商契约」拆为两层：
 | 能力 | 入口端点 | 支持协议与计费说明 |
 |---|---|---|
 | **图像生成与编辑** | `POST /v1/images/generations`<br/>`POST /v1/models/{model}:generateContent` | `openai-oauth`、`google-gemini`（支持文生图及最多 4 张参考图编辑），按张或按 token 计费，不落库 |
-| **语音转写（ASR）** | `POST /v1/audio/transcriptions` | `openai-audio`、`qwen`、`openai-oauth`；按音频秒数计费 |
-| **语音合成（TTS）** | `POST /v1/audio/speech` | `openai-audio`、`qwen`；返回 WAV 字节流，按字符或 token 计费 |
+| **语音转写（ASR）** | `POST /v1/audio/transcriptions` | `openai-audio`、`qwen`、`openai-oauth`、`elevenlabs`；按音频秒数计费 |
+| **语音合成（TTS）** | `POST /v1/audio/speech` | `openai-audio`、`qwen`、`elevenlabs`；返回 WAV 字节流，按字符或 token 计费 |
 | **联网搜索** | `POST /v1/web-search` | 搜索作为标准型号参与上架与计价（`deepseek-search` 按次、`openai-search` 按 token），统一返回 `sources[]` |
 
 此外，每条上游均支持可选配置独立的 `http://` / `https://` HTTP CONNECT 代理隧道（[`src/proxy.ts`](src/proxy.ts) / [`src/tunnel.ts`](src/tunnel.ts)），使出站请求经指定代理出口发出。`GET /v1/models` 归并模型清单为 OpenAI 形状，不扣 Gas、不写库。

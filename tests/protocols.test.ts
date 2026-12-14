@@ -74,7 +74,7 @@ describe('协议契约（protocol schema）', () => {
     });
   });
 
-  it('钉死基址的协议只有 deepseek、opencode-go、openai-oauth、qwen、naive 与 github-copilot：哪条协议不要 base_url 是数据，不是判断', () => {
+  it('钉死基址的协议只有 deepseek、opencode-go、openai-oauth、qwen、naive、elevenlabs 与 github-copilot：哪条协议不要 base_url 是数据，不是判断', () => {
     const fixed = PROTOCOL_SCHEMAS.filter((schema) => schema.base_url !== null);
     expect(fixed.map((schema) => schema.protocol)).toEqual([
       'deepseek',
@@ -82,6 +82,7 @@ describe('协议契约（protocol schema）', () => {
       'openai-oauth',
       'qwen',
       'naive',
+      'elevenlabs',
       'github-copilot',
     ]);
   });
@@ -123,15 +124,36 @@ describe('协议契约（protocol schema）', () => {
     expect(protocolFor('openai-oauth').search).toBe('openai-search');
   });
 
-  it('音频能力：openai-oauth 只接转写，qwen 与 openai-audio 两个入口都认', () => {
+  it('音频能力：openai-oauth 只接转写，qwen / openai-audio / elevenlabs 两个入口都认', () => {
     expect(
       PROTOCOL_SCHEMAS.filter((schema) => schema.audio.length > 0).map((schema) => [schema.protocol, schema.audio]),
     ).toEqual([
       ['openai-oauth', ['transcriptions']],
       ['openai-audio', ['transcriptions', 'speech']],
       ['qwen', ['transcriptions', 'speech']],
+      ['elevenlabs', ['transcriptions', 'speech']],
     ]);
     expect(protocolFor('openai-oauth').audio).toBe('chatgpt-desktop');
+    expect(protocolFor('elevenlabs').audio).toBe('elevenlabs-native');
+  });
+
+  it('elevenlabs：基址钉死为官方 API，凭据是 xi-api-key 头，模型清单走 /v1/models', () => {
+    expect(schemaOf('elevenlabs')).toEqual({
+      protocol: 'elevenlabs',
+      dialect: 'openai-chat',
+      base_url: 'https://api.elevenlabs.io',
+      fields: ['provider_key'],
+      oauth: false,
+      oauth_flow: null,
+      stream_only: false,
+      audio: ['transcriptions', 'speech'],
+      image: false,
+      embedding: false,
+      search: false,
+      balance: false,
+    });
+    expect(protocolFor('elevenlabs').headers('sk_key')).toEqual({ 'xi-api-key': 'sk_key' });
+    expect(protocolFor('elevenlabs').modelsPath()).toBe('/v1/models');
   });
 
   it('qwen：基址是百炼的根，文本走兼容层路径，音频走原生接口', () => {
