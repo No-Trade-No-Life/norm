@@ -427,8 +427,10 @@ describe('D1 持久化、Isolate 缓存、Cron 闭环与公开 API', () => {
     const skipped = await runGasControllerCron(baseEnv, { nowSec: 1_765_100_000 });
     expect(skipped).toEqual({ status: 'skipped', reason: 'missing_credentials' });
 
+    const capturedSqlQueries: string[] = [];
     const mockAnalyticsSql: AnalyticsSQLBinding = {
-      async query<T extends Record<string, unknown>>() {
+      async query<T extends Record<string, unknown>>(req: AnalyticsSQLQuery) {
+        capturedSqlQueries.push(req.query);
         return {
           data: [
             {
@@ -473,6 +475,9 @@ describe('D1 持久化、Isolate 缓存、Cron 闭环与公开 API', () => {
 
     const run1 = await runGasControllerCron(env, { nowSec: 1_765_100_000, fetchFn: okFetch });
     expect(run1.status).toBe('appended');
+    // 回归护栏：Cloudflare Analytics SQL 不支持 COALESCE()，防止再次写入不兼容函数导致线上 Cron 每日失败。
+    expect(capturedSqlQueries).toHaveLength(1);
+    expect(capturedSqlQueries[0]).not.toMatch(/\bcoalesce\b/i);
     if (run1.status === 'appended') {
       expect(run1.epoch.epoch_id).toBe(1);
       expect(run1.epoch.billed_inferences).toBe(2_000);
@@ -497,6 +502,82 @@ describe('D1 持久化、Isolate 缓存、Cron 闭环与公开 API', () => {
     expect(run3.status).toBe('error');
     const rows = await listGasEpochs({ DB }, 10);
     expect(rows).toHaveLength(1);
+  });
+
+  it('fetchCloudflareMetrics 在 UTC 00:00:42 Cron 触发点不会将昨日 D1 读写错误折半，且精确午夜仅查单日', async () => {
+    const db = new DatabaseSync(':memory:');
+    migrate(db);
+    const { DB } = makeD1(db);
+
+    const mockAnalyticsSql: AnalyticsSQLBinding = {
+      async query<T extends Record<string, unknown>>() {
+        return {
+          data: [
+            {
+              inferences: 1_000,
+              output_tokens: 500_000,
+              stream_inferences: 900,
+              bridged_inferences: 0,
+              external_transfers: 100,
+              gas_fee_total: 5_000_000,
+            } as unknown as T,
+          ],
+          rows: 1,
+          statistics: { elapsed_ms: 3, rows_read: 1, bytes_read: 128 },
+        };
+      },
+    };
+
+    const env = {
+      DB,
+      ANALYTICS_SQL: mockAnalyticsSql,
+      CF_ANALYTICS_READ_TOKEN: 'cf-read-only-token',
+      CF_ACCOUNT_ID: 'acct-test-123',
+      D1_DATABASE_ID: 'db-test-123',
+    } as unknown as Env;
+
+    const capturedVars: Array<Record<string, string>> = [];
+    const okFetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const parsed = JSON.parse(String(init?.body ?? '{}')) as { variables?: Record<string, string> };
+      if (parsed.variables) capturedVars.push(parsed.variables);
+      return new Response(
+        JSON.stringify({
+          data: {
+            viewer: {
+              accounts: [
+                {
+                  workersInvocationsAdaptive: [{ sum: { requests: 1_300, cpuTimeUs: 90_000_000 } }],
+                  d1AnalyticsAdaptiveGroups: [{ sum: { rowsRead: 1_000_000, rowsWritten: 4_000 } }],
+                },
+              ],
+            },
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }) as unknown as typeof fetch;
+
+    // 2026-12-14T00:00:42Z：线上 Cron 真实触发时刻，覆盖 [12-13, 12-14] 共 86,442s，折算系数 ≈ 0.9995（非旧版 0.5）
+    const midnightPlus42 = Math.floor(Date.parse('2026-12-14T00:00:42Z') / 1_000);
+    const r1 = await runGasControllerCron(env, { nowSec: midnightPlus42, fetchFn: okFetch });
+    expect(r1.status).toBe('appended');
+    if (r1.status === 'appended') {
+      expect(capturedVars[0]?.sd).toBe('2026-12-13');
+      expect(capturedVars[0]?.ed).toBe('2026-12-14');
+      expect(r1.epoch.cf_d1_rows_read).toBe(Math.round(1_000_000 * (86_400 / 86_442)));
+      expect(r1.epoch.cf_d1_rows_written).toBe(Math.round(4_000 * (86_400 / 86_442)));
+    }
+
+    // 次日精确 UTC 00:00:00Z：开区间右端点回退 1 秒，sd === ed === 2026-12-14，不拉入空的新一天
+    const exactMidnight = Math.floor(Date.parse('2026-12-15T00:00:00Z') / 1_000);
+    const r2 = await runGasControllerCron(env, { nowSec: exactMidnight, fetchFn: okFetch });
+    expect(r2.status).toBe('appended');
+    if (r2.status === 'appended') {
+      expect(capturedVars[1]?.sd).toBe('2026-12-14');
+      expect(capturedVars[1]?.ed).toBe('2026-12-14');
+      expect(r2.epoch.cf_d1_rows_read).toBe(1_000_000);
+      expect(r2.epoch.cf_d1_rows_written).toBe(4_000);
+    }
   });
 
   it('公开路由 GET /api/v1/pricing 与 GET /api/v1/gas/epochs 返回最新动态费率与可复算账本', async () => {
