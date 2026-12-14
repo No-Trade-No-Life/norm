@@ -30,6 +30,9 @@ export const ELEVENLABS_STT_PATH = '/v1/speech-to-text';
 /** 型号清单端点（`GET`，回一个数组，元素带 `model_id`）。 */
 export const ELEVENLABS_MODELS_PATH = '/v1/models';
 
+/** 音色清单端点（`GET`，回 `{voices:[{voice_id,name,category,labels}]}`）。 */
+export const ELEVENLABS_VOICES_PATH = '/v1/voices';
+
 /**
  * 默认输出格式。官方默认值也是 mp3_44100_128——所有付费档都能用，不必订阅 Pro 才能开 PCM。
  * 下游没有指定格式的字段传到这里（`AudioAsk` 只有 model / input / voice 三个字段）。
@@ -185,5 +188,28 @@ export function decodeElevenModels(json: unknown): ModelInfo[] {
   return json.flatMap((entry) => {
     const id = recordOf(entry).model_id;
     return typeof id === 'string' && id.length > 0 ? [{ id, owned_by: 'elevenlabs' }] : [];
+  });
+}
+
+/**
+ * `GET /v1/voices` 的读法：`{voices:[{voice_id, name, category, labels}]}`。
+ *
+ * 下游的 `voice` 字段发的是 `voice_id`（`CwhRBWXzGAHq8TQ4Fs17` 这种），人认的是名字；
+ * 所以每条音色带两个字段：`id`（发回上游的那个）与 `name` / `note`（给人看的那一层）。
+ * 免费档的 library voice 用不了，但清单里本来就只有这个账号能用的那些。
+ */
+export function decodeElevenVoices(json: unknown): { id: string; name: string; note: string | null }[] {
+  const record = recordOf(json);
+  const voices = Array.isArray(record.voices) ? record.voices : [];
+  return voices.flatMap((entry) => {
+    const row = recordOf(entry);
+    const id = typeof row.voice_id === 'string' ? row.voice_id : '';
+    if (id === '') return [];
+    const name = typeof row.name === 'string' && row.name !== '' ? row.name : id;
+    const labels = recordOf(row.labels);
+    const bits = [row.category, labels.gender, labels.accent].filter(
+      (part): part is string => typeof part === 'string' && part !== '',
+    );
+    return [{ id, name, note: bits.length > 0 ? bits.join(' · ') : null }];
   });
 }

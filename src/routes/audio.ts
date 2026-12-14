@@ -1,5 +1,5 @@
 import { Hono, type Context } from 'hono';
-import { readSpeechAsk, readTranscriptionAsk, audioCodecFor, type AudioAsk, type AudioWire } from '../audio';
+import { readSpeechAsk, readTranscriptionAsk, audioCodecFor, type AudioAsk, type AudioVoice, type AudioWire } from '../audio';
 import type { Principal } from '../auth';
 import { hostOf } from '../base-urls';
 import { assertConsumerModel, assertConsumerUsable, needsConsumerTouch, touchConsumer } from '../consumers';
@@ -22,9 +22,9 @@ import { uuidv7 } from '../ids';
 import { logError } from '../log';
 import { MAX_PRICE_RATE_BPS, audioRateFor, quoteAudio } from '../pricing';
 import { protocolFor } from '../protocols';
-import { affinityKeyOf } from '../routing';
+import { affinityKeyOf, narrowToServingModel } from '../routing';
 import { classifyUpstreamFailure, tripNetworkDecision } from '../circuit';
-import { resolveProvider, tripProviderCooldown } from '../store';
+import { catalogProviders, modelCoverage, resolveProvider, tripProviderCooldown } from '../store';
 import { failureHeaders, receiptHeaders, recordClientError, recordFailure, settleBill, type Accounting } from './billing';
 
 /**
@@ -103,6 +103,91 @@ audioRoutes.post('/audio/speech', (c: AudioContext) =>
     }),
   ),
 );
+
+/**
+ * 音色清单：`GET /v1/audio/voices?model=…`。
+ *
+ * 语音合成页先选好合成型号，第二个选择器要列的是这个型号可用的音色——Qwen 与 OpenAI 的
+ * 音色表在方言里写死，ElevenLabs 得拿着这条上游的密钥问它一次 `GET /v1/voices`（而且
+ * 账号档位不同，能用的音色也不同：免费档用不了的 library voice 根本不会出现在清单里）。
+ * 所以这一问不是纯查表：它按与转发面同一条选址规则找出能跑这个型号的上游，再问那一条。
+ *
+ * 纯读：0 次写库、0 Gas、不更新 `last_used_at`——列一次音色不该花掉一分钱，也不该在账本
+ * 上多出一行。找不到能做这个型号的上游时回 `404 model_not_served`，与其余入口同一个含义。
+ */
+audioRoutes.get('/audio/voices', async (c: AudioContext) => {
+  const principal = c.get('principal');
+  assertConsumerUsable(c.env, principal);
+  const model = (c.req.query('model') ?? '').trim();
+  if (model === '') fail(400, 'model_required', '缺少要问音色的 model 参数：GET /v1/audio/voices?model=…');
+  await assertConsumerModel(c.env, principal, model);
+
+  const providers = await catalogProviders(c.env, principal.address, {
+    allowOwnProviders: principal.allowOwnProviders,
+    allowMarket: principal.allowMarket,
+  });
+  const ask: AudioAsk = { kind: 'speech', model, input: '', voice: '' };
+  const speechful = providers.filter((provider) => {
+    const profile = protocolFor(provider.protocol);
+    if (profile.audio === undefined) return false;
+    const codec = audioCodecFor(profile.audio);
+    return codec.kinds.includes('speech') && codec.serves(ask);
+  });
+  const coverage = await modelCoverage(c.env, speechful.map((row) => row.id), model);
+  const serving = narrowToServingModel(speechful, coverage);
+  if (serving.length === 0) {
+    fail(404, 'model_not_served', `没有上游提供合成型号 ${model}：到「上游提供商」页看哪条上游有它`);
+  }
+  // 多条都能跑时取能报音色的那一条（自有的按创建顺序在前面）：音色是上游级的事实，一条就够。
+  const provider =
+    serving.find((row) => {
+      const profile = protocolFor(row.protocol);
+      return profile.audio !== undefined && audioCodecFor(profile.audio).voices !== undefined;
+    }) ?? serving[0];
+  const profile = protocolFor(provider.protocol);
+  const catalog = profile.audio === undefined ? undefined : audioCodecFor(profile.audio).voices;
+  if (catalog === undefined) {
+    fail(404, 'audio_voices_unavailable', `${provider.protocol} 列不出音色：这个方言没有对应的清单，请直接手填 voice`);
+  }
+
+  let voices: readonly AudioVoice[];
+  if (catalog.kind === 'static') {
+    voices = catalog.voices;
+  } else {
+    let key: string;
+    try {
+      // 解封用的是持有者地址：公共池上游的密文由它自己的主人封。
+      key = await providerCredential({ env: c.env, address: provider.address, provider });
+    } catch (error) {
+      return c.json({ error: 'provider_credential_unavailable', message: (error as Error).message }, 502);
+    }
+    let reply: Response;
+    try {
+      reply = await sendUpstream({
+        env: c.env,
+        address: provider.address,
+        provider,
+        url: `${provider.base_url.replace(/\/+$/, '')}${catalog.path}`,
+        init: { method: 'GET', headers: { Accept: 'application/json', ...profile.headers(key) } },
+      });
+    } catch (error) {
+      fail(502, 'upstream_unreachable', `上游列音色不可达：${(error as Error).message}`);
+    }
+    if (!reply.ok) {
+      const text = (await reply.text()).slice(0, 200);
+      fail(502, 'upstream_voices_failed', `上游列音色回 ${reply.status}：${text}`);
+    }
+    let json: unknown;
+    try {
+      json = await reply.json();
+    } catch {
+      json = {};
+    }
+    voices = catalog.decode(json);
+  }
+
+  return c.json({ object: 'list', model, protocol: provider.protocol, data: voices });
+});
 
 async function proxyAudio(
   c: AudioContext,

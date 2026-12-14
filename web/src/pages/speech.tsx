@@ -16,10 +16,7 @@ import { candidateModels } from '../lib/catalog';
 import { usd } from '../lib/format';
 import { joinTranscript, recordClock } from '../lib/recorder';
 import { useRecorder } from '../lib/use-recorder';
-import { useModelCatalog } from '../queries';
-
-/** Qwen 的三代音色：清单问不到「有哪些音色」，所以给几个常见名字，再留一个手填。 */
-const VOICES = ['Cherry', 'Serena', 'Ethan', 'Chelsie'];
+import { useAudioVoices, useModelCatalog } from '../queries';
 
 /**
  * 录音之后要转写，所以这一侧还要一个「听得懂」的型号。清单里声明了音频输入的模型就跟着
@@ -45,7 +42,16 @@ export function SpeechPage() {
   const asrOptions = useMemo(() => candidateModels(catalog.data, { input: 'audio' }), [catalog.data]);
 
   const [model, setModel] = useState('qwen3-tts-flash');
-  const [voice, setVoice] = useState(VOICES[0]);
+  const [voice, setVoice] = useState('');
+  // 音色跟着所选合成型号走：换一个型号就问一次 `GET /v1/audio/voices?model=…`，
+  // 第二个选择器的选项随之变（ElevenLabs 的 voice_id 与 Qwen 的音色名不是同一批东西）。
+  const voicesQuery = useAudioVoices(true, model.trim());
+  const voices = useMemo(() => voicesQuery.data ?? [], [voicesQuery.data]);
+  const voiceOptions = useMemo(() => voices.map((item) => item.id), [voices]);
+  const voiceLabels = useMemo(
+    () => Object.fromEntries(voices.map((item) => [item.id, item.note === null ? item.name : `${item.name} · ${item.note}`])),
+    [voices],
+  );
   const [text, setText] = useState('');
   const [clip, setClip] = useState<{ url: string; bytes: number } | null>(null);
   const [bill, setBill] = useState<Bill | null>(null);
@@ -66,6 +72,11 @@ export function SpeechPage() {
   useEffect(() => {
     if (asrOptions.length > 0) setAsrModel((current) => (asrOptions.includes(current) ? current : asrOptions[0]));
   }, [asrOptions]);
+
+  // 型号换了之后上一批音色就不对了：当前值不在新清单里就落到第一条。
+  useEffect(() => {
+    if (voiceOptions.length > 0) setVoice((current) => (voiceOptions.includes(current) ? current : voiceOptions[0]));
+  }, [voiceOptions]);
 
   // blob URL 占着内存：换一段就释放上一段，离开页面也释放。
   const replaceClip = (next: { url: string; bytes: number } | null) => {
@@ -245,9 +256,18 @@ export function SpeechPage() {
               label={t('sp.voice')}
               value={voice}
               onChange={setVoice}
-              options={VOICES}
+              options={voiceOptions}
+              labels={voiceLabels}
               placeholder={t('sp.voice_placeholder')}
-              status={t('sp.voice_hint')}
+              status={
+                voicesQuery.isLoading
+                  ? t('sp.voices_loading')
+                  : voicesQuery.isError
+                    ? t('sp.voices_failed', { message: (voicesQuery.error as Error).message })
+                    : voices.length > 0
+                      ? t('sp.voices_count', { count: voices.length })
+                      : t('sp.voice_hint')
+              }
             />
           </div>
 
