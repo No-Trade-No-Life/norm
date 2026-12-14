@@ -256,6 +256,8 @@ export type CatalogModelRow = Omit<ModelInfo, 'modalities'> & {
   asks?: CatalogAsk[];
   /** 当前最低卖价倍率（基点）；无报价时为 null。 */
   best_ask_bps?: number | null;
+  /** 近 30 天全站成交金额（纳美元，来自 Analytics Engine token_billed_nanos 聚合）；缺省或无成交时为 0。 */
+  volume_nanos?: number;
   official: (Rates & { match: string; off_peak?: Rates }) | null;
   /**
    * 计费方式，以及它是按哪一条资料算的。

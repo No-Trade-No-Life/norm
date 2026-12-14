@@ -21,6 +21,7 @@ import { logError } from '../log';
 
 const AE_TABLE = `events.analyticsEngine."${AE_DATASET_NAME}"`;
 const PUBLIC_CACHE_TTL_SECONDS = 180;
+const MODEL_VOLUMES_CACHE_PATH = "/__cache/model-volumes-30d";
 
 export type AnalyticsWindow = '24h' | '7d' | '30d' | '90d';
 export type PublicAnalyticsWindow = '7d' | '30d';
@@ -1360,3 +1361,96 @@ analyticsPublicRoutes.get('/model', async (c) => {
     },
   );
 });
+
+
+/**
+ * 全站各模型近 30 天成交金额（纳美元，来自 Workers Analytics Engine `double15` = `token_billed_nanos`）。
+ *
+ * 供盘口接口（`GET /api/v1/market`、`GET /api/v1/models`）为每个模型附带 `volume_nanos`，
+ * 让首页与盘口列表默认按成交金额降序展示热门模型，把无人问津的冷门模型沉到底部。
+ *
+ * 容错与性能契约：
+ *   - 走 `caches.default` 边缘缓存 180 秒，与公开分析路由同口径；
+ *   - 未绑定 `ANALYTICS_SQL`、数据集尚未产生点位或查询异常时静默降级为空 Map，绝不拖垮盘口接口。
+ */
+export async function loadModelVolumes(
+  env: Env,
+  opts?: { cacheOrigin?: string; waitUntil?: (promise: Promise<unknown>) => void },
+): Promise<Map<string, number>> {
+  const sql = env.ANALYTICS_SQL;
+  if (!sql) return new Map();
+
+  const cache = typeof caches !== "undefined" && opts?.cacheOrigin ? caches.default : null;
+  const cacheKey = cache ? new Request(new URL(MODEL_VOLUMES_CACHE_PATH, opts!.cacheOrigin).toString()) : null;
+  if (cache && cacheKey) {
+    try {
+      const hit = await cache.match(cacheKey);
+      if (hit) {
+        const parsed = (await hit.json()) as Record<string, number>;
+        const cached = new Map<string, number>();
+        for (const [model, value] of Object.entries(parsed)) {
+          if (typeof value === "number" && Number.isFinite(value) && value > 0) cached.set(model, value);
+        }
+        return cached;
+      }
+    } catch {
+      // 缓存读异常直接回落查 AE，不影响主流程。
+    }
+  }
+
+  const start = windowStartIso(WINDOW_SPECS["30d"]);
+  type VolumeRow = { model: unknown; token_billed_nanos: unknown };
+  let rows: VolumeRow[] = [];
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await sql.query<VolumeRow>({
+        query: `SELECT
+           blob6 AS model,
+           SUM(double15) AS token_billed_nanos
+         FROM ${AE_TABLE}
+         WHERE timestamp >= $start AND blob6 != ''
+         GROUP BY model
+         ORDER BY token_billed_nanos DESC
+         LIMIT 500`,
+        params: { start },
+      });
+      rows = Array.isArray(res.data) ? res.data : [];
+      break;
+    } catch (error) {
+      if (isMissingDatasetError(error)) return new Map();
+      const retryable = Boolean((error as { retryable?: unknown })?.retryable);
+      if (retryable && attempt === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        continue;
+      }
+      logError("model_volumes_sql_error", error, { attempt });
+      return new Map();
+    }
+  }
+
+  const map = new Map<string, number>();
+  const serializable: Record<string, number> = {};
+  for (const row of rows) {
+    const model = String(row.model ?? "").trim();
+    const nanos = Math.round(num(row.token_billed_nanos));
+    if (model && nanos > 0) {
+      map.set(model, nanos);
+      serializable[model] = nanos;
+    }
+  }
+
+  if (cache && cacheKey) {
+    const response = new Response(JSON.stringify(serializable), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json",
+        "Cache-Control": `public, max-age=${PUBLIC_CACHE_TTL_SECONDS}`,
+      },
+    });
+    const putPromise = cache.put(cacheKey, response).catch(() => {});
+    if (opts?.waitUntil) opts.waitUntil(putPromise);
+    else void putPromise;
+  }
+
+  return map;
+}

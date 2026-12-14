@@ -120,14 +120,51 @@ describe('buildMarketBoard & sortMarketRows', () => {
     ]);
   });
 
-  it('首页公开行情条按折扣优先选出代表型号', () => {
-    const pub: PublicMarket = {
+  it('按成交金额降序优先展示热门模型，同成交额按折扣兜底', () => {
+    const withVolume: ModelCatalog = {
+      ...sampleCatalog,
+      site: {
+        ...sampleCatalog.site,
+        models: [
+          // gpt-4o-mini 折扣更大（30%）但成交额为 0；claude-3-5-sonnet 折扣小（10%）但成交额高
+          { ...sampleCatalog.site.models[0], volume_nanos: 0 },
+          { ...sampleCatalog.site.models[1], volume_nanos: 50_000_000_000 },
+        ],
+      },
+    };
+    const board = buildMarketBoard(withVolume);
+    expect(sortMarketRows(board.rows, 'volume').map((r) => [r.model.id, r.volumeNanos])).toEqual([
+      ['claude-3-5-sonnet', 50_000_000_000],
+      ['gpt-4o-mini', 0],
+    ]);
+    // 仍支持手动切回按折扣最大
+    expect(sortMarketRows(board.rows, 'discount').map((r) => r.model.id)).toEqual([
+      'gpt-4o-mini',
+      'claude-3-5-sonnet',
+    ]);
+  });
+
+  it('首页公开行情条默认按成交金额降序选出热门模型，无成交额时按折扣兜底', () => {
+    const pubWithVolume: PublicMarket = {
+      fetched_at: 1700000100,
+      providers: sampleCatalog.site.providers,
+      models: [
+        { ...sampleCatalog.site.models[0], volume_nanos: 1_000_000_000 },
+        { ...sampleCatalog.site.models[1], volume_nanos: 80_000_000_000 },
+      ],
+    };
+    expect(buildPublicHighlights(pubWithVolume, 5).map((h) => [h.model.id, h.volumeNanos])).toEqual([
+      ['claude-3-5-sonnet', 80_000_000_000],
+      ['gpt-4o-mini', 1_000_000_000],
+    ]);
+
+    // 所有模型均无成交额时回退到折扣最大优先
+    const pubNoVolume: PublicMarket = {
       fetched_at: 1700000100,
       providers: sampleCatalog.site.providers,
       models: sampleCatalog.site.models,
     };
-    const highlights = buildPublicHighlights(pub, 5);
-    expect(highlights.map((h) => [h.model.id, h.discountPct])).toEqual([
+    expect(buildPublicHighlights(pubNoVolume, 5).map((h) => [h.model.id, h.discountPct])).toEqual([
       ['gpt-4o-mini', 30],
       ['claude-3-5-sonnet', 10],
     ]);

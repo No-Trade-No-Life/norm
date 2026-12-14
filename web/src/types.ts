@@ -746,6 +746,8 @@ export type CatalogModel = {
   asks?: CatalogAsk[];
   /** 最低卖价倍率（基点）；无挂牌时为 null。 */
   best_ask_bps?: number | null;
+  /** 近 30 天全站成交金额（纳美元）；缺省或无成交时为 0。 */
+  volume_nanos?: number;
   created?: number;
   owned_by?: string;
   /**

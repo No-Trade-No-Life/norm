@@ -41,6 +41,8 @@ export type MarketTickerRow = {
   status: MarketMatchStatus;
   /** 相对官方指导价的最大折扣百分比（0..99.99，例如 8000 bps -> 20）。 */
   discountPct: number;
+  /** 近 30 天全站成交金额（纳美元）。 */
+  volumeNanos: number;
 };
 
 export type MarketSummary = {
@@ -52,7 +54,7 @@ export type MarketSummary = {
   bestDiscountPct: number;
 };
 
-export type MarketSortKey = 'discount' | 'asks' | 'price' | 'name';
+export type MarketSortKey = 'volume' | 'discount' | 'asks' | 'price' | 'name';
 
 /** 把基点格式化为紧凑的百分比（例如 8000 -> "80%", 8250 -> "82.5%", 10000 -> "100%"）。 */
 export function formatBpsPercent(bps: number): string {
@@ -204,6 +206,7 @@ export function buildMarketBoard(catalog: ModelCatalog | undefined): {
       buyLimitBps,
       status,
       discountPct: discountPercentOf(bestAskBps),
+      volumeNanos: model.volume_nanos ?? 0,
     };
   });
 
@@ -232,12 +235,13 @@ export function buildMarketBoard(catalog: ModelCatalog | undefined): {
   };
 }
 
-/** 首页用的公开行情列表：优先展示有折扣、有官方价、多卖家的代表性模型。 */
+/** 首页用的公开行情列表：默认按近 30 天成交金额降序展示热门模型，同成交额时按折扣、官方价与卖单数兜底。 */
 export function buildPublicHighlights(market: PublicMarket | undefined, limit = 8): Array<{
   model: CatalogModel;
   bestAskBps: number;
   askCount: number;
   discountPct: number;
+  volumeNanos: number;
   hosts: string[];
 }> {
   if (!market) return [];
@@ -252,10 +256,12 @@ export function buildPublicHighlights(market: PublicMarket | undefined, limit = 
         bestAskBps,
         askCount: asks.length || model.providers.length,
         discountPct: discountPercentOf(bestAskBps),
+        volumeNanos: model.volume_nanos ?? 0,
         hosts,
       };
     })
     .sort((a, b) => {
+      if (a.volumeNanos !== b.volumeNanos) return b.volumeNanos - a.volumeNanos;
       if (a.discountPct !== b.discountPct) return b.discountPct - a.discountPct;
       const aHasOfficial = a.model.official !== null ? 1 : 0;
       const bHasOfficial = b.model.official !== null ? 1 : 0;
@@ -266,9 +272,18 @@ export function buildPublicHighlights(market: PublicMarket | undefined, limit = 
     .slice(0, limit);
 }
 
-/** 盘口排序：按折扣最大、卖单最多、输入单价最低、或名称字母序。 */
+/** 盘口排序：默认按成交金额降序，也支持按折扣最大、卖单最多、输出单价最低、或名称字母序。 */
 export function sortMarketRows(rows: readonly MarketTickerRow[], sortBy: MarketSortKey): MarketTickerRow[] {
   return [...rows].sort((a, b) => {
+    if (sortBy === 'volume') {
+      if (a.volumeNanos !== b.volumeNanos) return b.volumeNanos - a.volumeNanos;
+      if (a.discountPct !== b.discountPct) return b.discountPct - a.discountPct;
+      if (a.marketAsks.length !== b.marketAsks.length) return b.marketAsks.length - a.marketAsks.length;
+      const aHasPrice = a.model.official !== null ? 1 : 0;
+      const bHasPrice = b.model.official !== null ? 1 : 0;
+      if (aHasPrice !== bHasPrice) return bHasPrice - aHasPrice;
+      return a.model.id.localeCompare(b.model.id);
+    }
     if (sortBy === 'discount') {
       if (a.discountPct !== b.discountPct) return b.discountPct - a.discountPct;
       if (a.marketAsks.length !== b.marketAsks.length) return b.marketAsks.length - a.marketAsks.length;
