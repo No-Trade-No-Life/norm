@@ -202,3 +202,120 @@ export function formatSignedNanosCompact(nanos: number): string {
   if (abs >= 1_000) return `${sign}${(abs / 1_000).toFixed(1)}k`;
   return `${sign}${Math.round(abs)}`;
 }
+
+export type InferenceGasEstimateInput = {
+  /** 出站输出 token 数（按 ×4B / 1024 向上取整为 KB；入站 token 不计 CPU）。 */
+  outputTokens: number;
+  /** 是否流式 SSE。 */
+  stream: boolean;
+  /** 是否跨协议方言桥接。 */
+  bridged: boolean;
+  /** 是否调用他人/公共池上游（跨用户 Token 价值转移额外 +1 行 D1 写 = +1,000 nUSD）。 */
+  publicPool: boolean;
+  /** 除入口预留 5 行外的额外 D1 选址实测行读（默认 0）。 */
+  extraD1ReadRows?: number;
+};
+
+export type InferenceGasEstimate = {
+  outputKb: number;
+  d1ReadRows: number;
+  d1WriteRows: number;
+  fixedWorkerInvocation: number;
+  fixedLogEvent: number;
+  fixedD1Reads: number;
+  fixedD1Writes: number;
+  fixedAeWrite: number;
+  fixedTotal: number;
+  cpuBase: number;
+  cpuOutput: number;
+  cpuBridge: number;
+  cpuStream: number;
+  cpuTotal: number;
+  baselineCpuTotal: number;
+  cpuDeltaVsBaseline: number;
+  readSubsidy: number;
+  autoTunedTotal: number;
+  totalNanos: number;
+  baselineTotalNanos: number;
+  deltaVsBaseline: number;
+  fixedSharePct: number;
+  autoSharePct: number;
+};
+
+/** 试算器快捷出站 token 档位（与 src/gas.ts 的 4B/token 口径一致）。 */
+export const OUTPUT_TOKEN_PRESETS = [0, 256, 1_024, 4_096] as const;
+
+/**
+ * 与 src/gas.ts::GasMeter 同构的单次推理 Gas 精确公式拆解：
+ *   Gas = 固定单价项（写死在代码，永不自动调）
+ *       + 旋钮 ① 通道 A（cpu_multiplier_bps 联动缩放 4 项 CPU）
+ *       + 旋钮 ② 通道 B（read_subsidy_nanos 定额分摊）
+ * 注：GAS_MARGIN_BPS = 0（1.0× 纯成本）。
+ */
+export function estimateInferenceGas(
+  baseline: BaselineRates,
+  active: BaselineRates,
+  input: InferenceGasEstimateInput,
+): InferenceGasEstimate {
+  const safeTokens = Number.isFinite(input.outputTokens) && input.outputTokens > 0 ? input.outputTokens : 0;
+  const outputKb = safeTokens > 0 ? Math.ceil((safeTokens * 4) / 1024) : 0;
+  const extraReads =
+    input.extraD1ReadRows !== undefined && Number.isFinite(input.extraD1ReadRows) && input.extraD1ReadRows > 0
+      ? Math.floor(input.extraD1ReadRows)
+      : 0;
+  const d1ReadRows = STATIC_NON_CONTROLLED_GAS.d1_reads + extraReads;
+  const d1WriteRows = 2 + (input.publicPool ? 1 : 0);
+
+  const fixedWorkerInvocation = STATIC_NON_CONTROLLED_GAS.worker_invocation;
+  const fixedLogEvent = STATIC_NON_CONTROLLED_GAS.log_event;
+  const fixedD1Reads = d1ReadRows * 1;
+  const fixedD1Writes = d1WriteRows * 1_000;
+  const fixedAeWrite = STATIC_NON_CONTROLLED_GAS.ae_write;
+  const fixedTotal = fixedWorkerInvocation + fixedLogEvent + fixedD1Reads + fixedD1Writes + fixedAeWrite;
+
+  const cpuBase = active.cpu_base;
+  const cpuOutput = outputKb * active.cpu_per_kb;
+  const cpuBridge = input.bridged ? active.cpu_bridge : 0;
+  const cpuStream = input.stream ? active.cpu_stream : 0;
+  const cpuTotal = cpuBase + cpuOutput + cpuBridge + cpuStream;
+
+  const baselineCpuTotal =
+    baseline.cpu_base +
+    outputKb * baseline.cpu_per_kb +
+    (input.bridged ? baseline.cpu_bridge : 0) +
+    (input.stream ? baseline.cpu_stream : 0);
+
+  const readSubsidy = active.read_subsidy;
+  const autoTunedTotal = cpuTotal + readSubsidy;
+  const totalNanos = fixedTotal + autoTunedTotal;
+  const baselineTotalNanos = fixedTotal + baselineCpuTotal + baseline.read_subsidy;
+
+  const fixedSharePct = totalNanos > 0 ? (fixedTotal / totalNanos) * 100 : 0;
+  const autoSharePct = totalNanos > 0 ? (autoTunedTotal / totalNanos) * 100 : 0;
+
+  return {
+    outputKb,
+    d1ReadRows,
+    d1WriteRows,
+    fixedWorkerInvocation,
+    fixedLogEvent,
+    fixedD1Reads,
+    fixedD1Writes,
+    fixedAeWrite,
+    fixedTotal,
+    cpuBase,
+    cpuOutput,
+    cpuBridge,
+    cpuStream,
+    cpuTotal,
+    baselineCpuTotal,
+    cpuDeltaVsBaseline: cpuTotal - baselineCpuTotal,
+    readSubsidy,
+    autoTunedTotal,
+    totalNanos,
+    baselineTotalNanos,
+    deltaVsBaseline: totalNanos - baselineTotalNanos,
+    fixedSharePct,
+    autoSharePct,
+  };
+}

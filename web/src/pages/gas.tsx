@@ -16,6 +16,7 @@ import {
 } from 'recharts';
 
 import { CHART_COLORS, TOOLTIP_CONTENT_STYLE } from '../components/analytics/chart-primitives';
+import { GasFormulaPanel } from '../components/gas-formula-panel';
 import { GasReconciliationPanel, type ReconciliationSourceSelection } from '../components/gas-reconciliation-panel';
 import { Empty, ErrorNote, PageHeader, Section, SkeletonRows } from '../components/page';
 import { Badge } from '../components/ui/badge';
@@ -165,6 +166,8 @@ export default function GasDashboardPage() {
           sub={t('gas.kpi_pool_sub')}
         />
       </div>
+
+      <GasFormulaPanel data={data} isPending={epochsQ.isPending} baseline={baseline} active={active} />
 
       <GasReconciliationPanel
         data={data}

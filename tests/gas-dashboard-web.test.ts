@@ -4,6 +4,7 @@ import {
   buildCompositionBars,
   buildEpochChartSeries,
   buildRateCompareRows,
+  estimateInferenceGas,
   clampTrackPct,
   extractActiveRates,
   extractBaselineRates,
@@ -192,5 +193,66 @@ describe('gas-dashboard 前端纯计算逻辑', () => {
     expect(epView.channelB.nextReadSubsidyNanos).toBe(35);
     expect(formatBytesCompact(14_753_792)).toBe('14.75 MB');
     expect(formatUsdFromNanos(11_670_840)).toBe('$0.0117');
+  });
+
+  it('estimateInferenceGas separates fixed constants from the 2 auto-tuned knobs accurately', () => {
+    const baseline = {
+      cpu_base: 558,
+      cpu_per_kb: 448,
+      cpu_bridge: 100,
+      cpu_stream: 60,
+      read_subsidy: 0,
+    };
+    const active = {
+      cpu_base: 540,
+      cpu_per_kb: 433,
+      cpu_bridge: 97,
+      cpu_stream: 58,
+      read_subsidy: 40,
+    };
+
+    // 256 tokens -> 256 * 4 = 1024 B = 1 KB, stream=true, own upstream (2 D1 writes)
+    const s1 = estimateInferenceGas(baseline, active, {
+      outputTokens: 256,
+      stream: true,
+      bridged: false,
+      publicPool: false,
+    });
+    expect(s1.outputKb).toBe(1);
+    expect(s1.fixedTotal).toBe(2_565);
+    expect(s1.cpuTotal).toBe(540 + 433 + 58);
+    expect(s1.baselineCpuTotal).toBe(558 + 448 + 60);
+    expect(s1.cpuDeltaVsBaseline).toBe(-35);
+    expect(s1.readSubsidy).toBe(40);
+    expect(s1.totalNanos).toBe(2_565 + 1_031 + 40);
+    expect(s1.deltaVsBaseline).toBe(5);
+    expect(s1.fixedSharePct + s1.autoSharePct).toBeCloseTo(100, 6);
+
+    // Public pool adds +1 D1 write (+1,000 fixed), bridged adds cpu_bridge, 1025 tokens -> 5 KB
+    const s2 = estimateInferenceGas(baseline, active, {
+      outputTokens: 1_025,
+      stream: false,
+      bridged: true,
+      publicPool: true,
+      extraD1ReadRows: 8,
+    });
+    expect(s2.outputKb).toBe(5);
+    expect(s2.d1ReadRows).toBe(13);
+    expect(s2.d1WriteRows).toBe(3);
+    expect(s2.fixedTotal).toBe(300 + 10 + 13 + 3_000 + 250);
+    expect(s2.cpuTotal).toBe(540 + 5 * 433 + 97);
+    expect(s2.readSubsidy).toBe(40);
+    expect(s2.totalNanos).toBe(s2.fixedTotal + s2.cpuTotal + 40);
+
+    // 0 tokens -> 0 KB
+    const s0 = estimateInferenceGas(baseline, active, {
+      outputTokens: 0,
+      stream: false,
+      bridged: false,
+      publicPool: false,
+    });
+    expect(s0.outputKb).toBe(0);
+    expect(s0.cpuTotal).toBe(540);
+    expect(s0.fixedTotal).toBe(2_565);
   });
 });
