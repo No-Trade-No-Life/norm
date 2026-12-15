@@ -12,7 +12,7 @@ import {
   toNanos,
   unitPriceNanos,
 } from '../src/catalog';
-import { ratesFor } from '../src/pricing';
+import { listingAnchor, ratesFor } from '../src/pricing';
 
 /** 一条最小合规卡片；每个反例只破坏一处，断言它真的被拦住。 */
 const base = () => ({
@@ -204,6 +204,18 @@ describe('catalogFor / 账本同源', () => {
     const wildcard = catalogFor('gpt-6.3-unlisted');
     expect(wildcard?.match).toBe('gpt-6.3');
     expect(wildcard?.price).toBeUndefined();
+  });
+
+  it('DeepSeek Flash 与退役旧名都带官方价，可以公开上架', () => {
+    for (const model of ['deepseek-flash', 'deepseek-v4-flash']) {
+      const entry = catalogFor(model);
+      expect(entry?.price).toEqual({ input: '0.30', cached: '0.006', output: '1.20' });
+      expect(listingAnchor(model, 10_000)?.rates).toEqual({
+        input: 300_000_000,
+        cached: 6_000_000,
+        output: 1_200_000_000,
+      });
+    }
   });
 
   it('账本读的就是这份资料的价，不存在第二张表', () => {
