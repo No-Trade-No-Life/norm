@@ -1,6 +1,6 @@
 {
-  "version": 9,
-  "updated_at": "2026-12-14",
+  "version": 10,
+  "updated_at": "2026-12-15",
   "models": [
     {
       "match": "chat-latest",
@@ -455,9 +455,14 @@
       "output": [
         "text"
       ],
+      "price": {
+        "input": "0.30",
+        "cached": "0.006",
+        "output": "1.20"
+      },
       "source": "https://api-docs.deepseek.com/quick_start/pricing",
-      "checked_at": "2026-11-30",
-      "note": "分时计价由 deepseek 协议处理，通用协议按 deepseek-v4.1-flash 上界。"
+      "checked_at": "2026-12-15",
+      "note": "高峰价 $0.30 / $1.20 / 缓存命中 $0.006；低峰减半 $0.15 / $0.60 / 缓存 $0.003。deepseek 协议按请求时段分档，通用协议按高峰价上界。"
     },
     {
       "match": "deepseek-tts",
@@ -501,8 +506,14 @@
       "output": [
         "text"
       ],
+      "price": {
+        "input": "0.30",
+        "cached": "0.006",
+        "output": "1.20"
+      },
       "source": "https://api-docs.deepseek.com/quick_start/pricing",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-12-15",
+      "note": "退役旧名（含 deepseek-v4-flash-vision-exp），仍被接受；请求由 DeepSeek-V4.1-Flash-1017 按 Flash 价计费，高峰价 $0.30 / $1.20 / 缓存命中 $0.006，低峰减半。"
     },
     {
       "match": "deepseek-v4-pro",
