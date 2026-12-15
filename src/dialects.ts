@@ -1245,6 +1245,8 @@ export function carriesOutput(dialect: Dialect, data: string): boolean {
  */
 export function streamError(dialect: Dialect, data: string): string | null {
   if (data.length === 0 || data === '[DONE]') return null;
+  // 正常文本增量帧里不含 error/failed 关键字，先做 O(n) 字节扫描跳过 99.9% 的冗余 JSON.parse。
+  if (!data.includes('error') && (dialect !== 'openai-responses' || !data.includes('failed'))) return null;
   let json: Raw;
   try {
     json = JSON.parse(data) as Raw;
@@ -1341,6 +1343,12 @@ export function usageSniffer(dialect: Dialect): { push(data: string): void; usag
   return {
     push(data) {
       if (data.length === 0 || data === '[DONE]') return;
+      // 非用量帧跳过 JSON.parse：四家方言的用量字段都带 usage / usageMetadata 关键字。
+      if (dialect === 'google-gemini') {
+        if (!data.includes('usageMetadata')) return;
+      } else if (!data.includes('usage')) {
+        return;
+      }
       let json: Raw;
       try {
         json = JSON.parse(data) as Raw;
@@ -1382,6 +1390,13 @@ const EMITTERS: Record<Dialect, (id: string, model: string) => StreamEmitter> = 
  * 时只做判断不写入，判定与写入共用同一处方言知识。
  */
 function terminalEvent(dialect: Dialect, data: string, feeNanos: number | null): Raw | null {
+  if (dialect === 'openai-responses') {
+    if (!data.includes('response.completed')) return null;
+  } else if (dialect === 'anthropic-messages') {
+    if (!data.includes('message_delta')) return null;
+  } else {
+    return null;
+  }
   let json: Raw;
   try {
     json = JSON.parse(data) as Raw;

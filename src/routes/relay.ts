@@ -108,6 +108,7 @@ const obj = (value: unknown): Record<string, unknown> =>
  * 我们自己要来的那一条不该突然出现在没要求的客户端面前。
  */
 function usageOnlyFrame(payload: string): boolean {
+  if (!payload.includes('usage')) return false;
   try {
     const json = JSON.parse(payload) as Record<string, unknown>;
     const choices = json.choices;
@@ -783,8 +784,8 @@ function passThroughStream(accounting: Accounting & { reply: Response; dialect: 
     if (accounting.firstTokenMs === undefined && carriesOutput(dialect, payload)) {
       accounting.firstTokenMs = Date.now() - accounting.startedAt;
     }
-    // 上游也可能在 200 的流里说「我失败了」。记下来，收尾时按它算账。
-    if (upstreamError === null) upstreamError = streamError(dialect, payload);
+    // 上游也可能在 200 的流里说「我失败了」。仅在首字尚未吐出前需要检测（已有输出即按正常计费）。
+    if (upstreamError === null && accounting.firstTokenMs === undefined) upstreamError = streamError(dialect, payload);
   };
   const requestId = accounting.requestId;
   let buffer = '';
@@ -863,14 +864,34 @@ function passThroughStream(accounting: Accounting & { reply: Response; dialect: 
               // 内容一个字节都不改（这几条路的客户端是第三方 SDK），只有收尾帧
               // 在放行前补一个费用字段；顺带把用量读出来，不读，这几条路的
               // 流式调用在账本上就是 0 / 0 / 0。
+              // 热路径完全同步：整块攒完一次性 encode/enqueue，仅在扣住收尾帧时触发异步放行。
               buffer += decoder.decode(value, { stream: true });
               const lines = buffer.split('\n');
               buffer = lines.pop() ?? '';
-              for (const line of lines) await relayLine(line);
+              const out: string[] = [];
+              for (const line of lines) {
+                const payload = line.startsWith('data:') ? line.slice(5).trim() : '';
+                const data = payload.length > 0 && payload !== '[DONE]' ? payload : '';
+                if (data.length > 0) noteFrame(data);
+                if (held !== null) {
+                  if (out.length > 0) {
+                    push(encoder.encode(out.join('')));
+                    out.length = 0;
+                  }
+                  await releaseHeld();
+                }
+                if (data.length > 0 && carriesFinalUsage(dialect, data)) {
+                  held = data;
+                  continue;
+                }
+                out.push(`${line}\n`);
+              }
+              if (out.length > 0) push(encoder.encode(out.join('')));
             } else {
               buffer += decoder.decode(value, { stream: true });
               const lines = buffer.split('\n');
               buffer = lines.pop() ?? '';
+              const out: string[] = [];
               for (const line of lines) {
                 // 上游提供商的 `[DONE]` 由我们自己发：这样 norm 一定排在它前面。
                 if (line.trim() === 'data: [DONE]') continue;
@@ -880,8 +901,9 @@ function passThroughStream(accounting: Accounting & { reply: Response; dialect: 
                   // 我们自己要来记账的那条用量帧：客户端没要就不转发。
                   if (!wantsUsage && usageOnlyFrame(payload)) continue;
                 }
-                push(encoder.encode(`${line}\n`));
+                out.push(`${line}\n`);
               }
+              if (out.length > 0) push(encoder.encode(out.join('')));
             }
           }
 
