@@ -62,6 +62,9 @@ importers:
       subtls:
         specifier: ^0.5.0
         version: 0.5.0
+      workers-fetch-proxy:
+        specifier: 1.1.0
+        version: 1.1.0
     devDependencies:
       '@cloudflare/vite-plugin':
         specifier: ^2.0.1
@@ -1481,6 +1484,9 @@ packages:
     engines: {node: '>=16'}
     hasBin: true
 
+  workers-fetch-proxy@1.1.0:
+    resolution: {integrity: sha512-3IsY8joRFTUiyJGX3IajBWJpWF8cx89w7HJ97CKzgXA3qyYGwmNj8YfSFcAnsm/0pf2JhL8KDIHYJbXD57ZWVg==}
+
   ws@8.23.1:
     resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
     engines: {node: '>=10.0.0'}
@@ -2600,6 +2606,10 @@ snapshots:
       '@cloudflare/workerd-linux-64': 1.20261207.1
       '@cloudflare/workerd-linux-arm64': 1.20261207.1
       '@cloudflare/workerd-windows-64': 1.20261207.1
+
+  workers-fetch-proxy@1.1.0:
+    dependencies:
+      subtls: 0.5.0
 
   ws@8.23.1: {}
 

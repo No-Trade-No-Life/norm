@@ -34,6 +34,12 @@ describe('streamError', () => {
     expect(streamError('openai-chat', 'not json')).toBeNull();
   });
 
+  it('文本内容恰好包含 error / failed 关键字时不会误判为流错误', () => {
+    expect(streamError('openai-chat', JSON.stringify({ choices: [{ delta: { content: 'handle error and failed cases' } }] }))).toBeNull();
+    expect(streamError('openai-responses', JSON.stringify({ type: 'response.output_text.delta', delta: 'error failed' }))).toBeNull();
+    expect(streamError('anthropic-messages', JSON.stringify({ type: 'content_block_delta', delta: { type: 'text_delta', text: 'error' } }))).toBeNull();
+  });
+
   it('只有 code 时也交得出话，不是空字符串', () => {
     const message = streamError('openai-chat', JSON.stringify({ error: { code: 'quota_exceeded' } }));
     expect(message).toBe('quota_exceeded');
