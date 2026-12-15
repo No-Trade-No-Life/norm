@@ -591,6 +591,71 @@ export type Pricing = {
 };
 
 /** `/api/v1/gas/epochs`：自动 Gas 控制器公开只追加账本（供独立复算）。 */
+export type CfOfficialRateEntry = {
+  list_price: string;
+  included_monthly: string;
+  nanos_per_unit?: number;
+  nanos_per_gb_day?: number;
+  unit: string;
+};
+
+export type CfOfficialRates = {
+  worker_invocation: CfOfficialRateEntry;
+  worker_cpu_ms: CfOfficialRateEntry;
+  worker_log_event: CfOfficialRateEntry;
+  d1_row_read: CfOfficialRateEntry;
+  d1_row_write: CfOfficialRateEntry;
+  d1_storage_gb_month: CfOfficialRateEntry;
+  ae_write: CfOfficialRateEntry;
+  ae_read_query: CfOfficialRateEntry;
+};
+
+export type LiveGasTelemetry24h = {
+  window_start: number;
+  window_end: number;
+  fetched_at: number;
+  source: 'analytics_sql';
+  cf_invocations: number;
+  cf_cpu_us: number;
+  cf_log_events: number;
+  cf_d1_rows_read: number;
+  cf_d1_rows_written: number;
+  cf_d1_read_queries: number;
+  cf_d1_write_queries: number;
+  cf_d1_storage_bytes: number;
+  cf_ae_writes: number;
+  cf_ae_reads: number | null;
+  billed_inferences: number;
+  billed_output_tokens: number;
+  stream_inferences: number;
+  bridged_inferences: number;
+  external_transfers: number;
+  gas_fee_total_nanos: number;
+  billed_gas_total_nanos: number;
+  billed_worker_invocation_nanos: number;
+  billed_log_event_nanos: number;
+  billed_cpu_nanos: number;
+  billed_read_subsidy_nanos: number;
+  billed_d1_read_nanos: number;
+  billed_d1_write_nanos: number;
+  billed_ae_write_nanos: number;
+  actual_worker_invocation_nanos: number;
+  actual_cpu_nanos: number;
+  actual_log_event_nanos: number;
+  actual_d1_read_nanos: number;
+  actual_d1_write_nanos: number;
+  actual_d1_storage_nanos: number;
+  actual_ae_write_nanos: number;
+  actual_total_nanos: number;
+  datasets: {
+    workers: boolean;
+    d1: boolean;
+    d1_storage: boolean;
+    ae_writes: boolean;
+    logs: boolean;
+  };
+};
+
 export type GasEpoch = {
   epoch_id: number;
   effective_at: number;
@@ -600,10 +665,18 @@ export type GasEpoch = {
   cf_cpu_us: number;
   cf_d1_rows_read: number;
   cf_d1_rows_written: number;
+  cf_d1_storage_bytes?: number;
+  cf_ae_writes?: number;
+  cf_ae_reads?: number | null;
+  cf_log_events?: number;
   billed_inferences: number;
   billed_output_tokens: number;
   billed_cpu_nanos: number;
   billed_read_subsidy_nanos: number;
+  billed_d1_read_nanos?: number;
+  billed_d1_write_nanos?: number;
+  billed_gas_total_nanos?: number;
+  billed_ae_write_nanos?: number;
   actual_cpu_nanos: number;
   actual_read_cost_nanos: number;
   accountable_read_cost_nanos: number;
@@ -655,6 +728,7 @@ export type GasEpochsResponse = {
       horizon_windows?: number;
     };
   };
+  official_rates?: CfOfficialRates;
   active: {
     epoch_id: number;
     effective_at: number;
@@ -665,6 +739,7 @@ export type GasEpochsResponse = {
     cpu_stream: number;
     read_subsidy: number;
   };
+  live_24h?: LiveGasTelemetry24h | null;
   epochs: GasEpoch[];
 };
 
