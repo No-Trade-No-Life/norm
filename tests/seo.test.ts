@@ -47,9 +47,8 @@ describe('SEO / GEO 构建期快照与源码对齐', () => {
     expect(snap.protocols.length).toBe(PROTOCOL_SCHEMAS.length);
     expect(snap.gas.schedule.worker_invocation).toBe(GAS_SCHEDULE.worker_invocation);
     expect(snap.gas.steadyPassthroughNanos).toBe(GAS_ENTRY_BASE_NANOS + GAS_FORWARD_BASE_NANOS + GAS_SETTLE_NANOS);
-    expect(snap.wrangler.baseVaultAddress).toMatch(/^0x[0-9a-fA-F]{40}$/);
-    expect(snap.wrangler.depositRouterAddress).toMatch(/^0x[0-9a-fA-F]{40}$/);
-    expect(snap.wrangler.baseCctpRouterAddress).toMatch(/^0x[0-9a-fA-F]{40}$/);
+    expect(snap.wrangler.baseVaultUrl).toMatch(/^https:\/\//);
+    expect(snap.wrangler.baseUsdcAddress).toMatch(/^0x[0-9a-fA-F]{40}$/);
   });
 
   it('构建产出完全确定（无系统时钟或随机依赖）', () => {

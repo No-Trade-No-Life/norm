@@ -174,6 +174,28 @@ export function FundsPage() {
     }
   }, [data, gasMode, mode]);
 
+  // 无 Durable Object 后台轮询后，前端对在途代发提现每 4 秒自动推进一次状态直到终态。
+  const inFlightWithdrawalId = useMemo(() => {
+    const list = data?.withdrawals ?? [];
+    const active = list.find(
+      (item) =>
+        item.mode === 'relay' &&
+        (item.status === 'pending' || item.status === 'submitted') &&
+        item.cctp_forward_state !== 'FAILED',
+    );
+    return active?.id ?? null;
+  }, [data?.withdrawals]);
+
+  useEffect(() => {
+    if (!inFlightWithdrawalId) return;
+    const timer = window.setInterval(() => {
+      if (!refreshWithdrawal.isPending) {
+        refreshWithdrawal.mutate(inFlightWithdrawalId);
+      }
+    }, 4_000);
+    return () => window.clearInterval(timer);
+  }, [inFlightWithdrawalId, refreshWithdrawal]);
+
   const handleSync = useCallback(
     (silentNoChange = false) => {
       if (!data?.enabled || syncDeposit.isPending) return;
@@ -560,10 +582,12 @@ export function FundsPage() {
 
   const castCommand = useMemo(() => {
     if (!activeVoucher) return '';
-    if (activeVoucher.cctp?.router_address) {
+    const resolvedVault = activeVoucher.vault_address ?? reserveData?.vault_address ?? null;
+    const resolvedCctpRouter = activeVoucher.cctp?.router_address ?? reserveData?.cctp_router_address ?? null;
+    if (activeVoucher.cctp && resolvedCctpRouter) {
       const c = activeVoucher.cctp;
       return [
-        `cast send ${c.router_address}`,
+        `cast send ${resolvedCctpRouter}`,
         '"withdrawViaCctp(bytes32,uint32,bytes32,uint256,uint256,uint32,bytes,bytes)"',
         c.salt,
         String(c.destination_domain),
@@ -577,9 +601,9 @@ export function FundsPage() {
         '--private-key "$ETH_PRIVATE_KEY"',
       ].join(' ');
     }
-    if (!activeVoucher.vault_address) return '';
+    if (!resolvedVault) return '';
     return [
-      `cast send ${activeVoucher.vault_address}`,
+      `cast send ${resolvedVault}`,
       '"withdraw(bytes32,address,uint256,bytes)"',
       activeVoucher.withdraw_id,
       activeVoucher.recipient,
@@ -588,7 +612,7 @@ export function FundsPage() {
       '--rpc-url https://mainnet.base.org',
       '--private-key "$ETH_PRIVATE_KEY"',
     ].join(' ');
-  }, [activeVoucher]);
+  }, [activeVoucher, reserveData?.vault_address, reserveData?.cctp_router_address]);
 
   const unifiedDepositEnabled = Boolean(data?.unified_deposit_enabled);
   const depositRails = useMemo(() => data?.deposit_rails ?? reserveData?.deposit_rails ?? [], [data, reserveData]);
@@ -1035,6 +1059,23 @@ export function FundsPage() {
               label: t('fn.res_vault_onchain'),
               value: reserveData?.onchain ? formatUsdcRaw(reserveData.onchain.vault_usdc_raw) : '—',
             },
+            ...(reserveData?.hot_cold_cap_enabled || reserveData?.onchain?.cold_usdc_raw
+              ? [
+                  {
+                    label: t('fn.res_cold_onchain'),
+                    value: reserveData?.onchain?.cold_usdc_raw
+                      ? formatUsdcRaw(reserveData.onchain.cold_usdc_raw)
+                      : '—',
+                  },
+                  {
+                    label: t('fn.res_hot_cap'),
+                    value:
+                      reserveData?.hot_float_max_raw !== null && reserveData?.hot_float_max_raw !== undefined
+                        ? formatUsdcRaw(reserveData.hot_float_max_raw)
+                        : '—',
+                  },
+                ]
+              : []),
             {
               label: t('fn.res_unswept'),
               value: reserveData ? formatUsdcRaw(reserveData.ledger.total_unswept_usdc_raw) : '—',
@@ -1143,6 +1184,54 @@ export function FundsPage() {
               {reserveData?.signer_address ?? <span className="text-muted-foreground">—</span>}
             </dd>
           </div>
+          {reserveData?.authority_address ? (
+            <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+              <dt className="w-full shrink-0 text-muted-foreground sm:w-48">{t('fn.res_authority_addr')}</dt>
+              <dd className="min-w-0 flex-1 font-mono break-all">
+                <a
+                  href={`${explorerUrl}/address/${reserveData.authority_address}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 hover:underline"
+                >
+                  {reserveData.authority_address}
+                  <ExternalLinkIcon className="size-3 shrink-0 text-muted-foreground" />
+                </a>
+              </dd>
+            </div>
+          ) : null}
+          {reserveData?.cold_treasury_address ? (
+            <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+              <dt className="w-full shrink-0 text-muted-foreground sm:w-48">{t('fn.res_cold_treasury')}</dt>
+              <dd className="min-w-0 flex-1 font-mono break-all">
+                <a
+                  href={`${explorerUrl}/address/${reserveData.cold_treasury_address}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 hover:underline"
+                >
+                  {reserveData.cold_treasury_address}
+                  <ExternalLinkIcon className="size-3 shrink-0 text-muted-foreground" />
+                </a>
+              </dd>
+            </div>
+          ) : null}
+          {reserveData?.basevault_url ? (
+            <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+              <dt className="w-full shrink-0 text-muted-foreground sm:w-48">{t('fn.res_basevault_service')}</dt>
+              <dd className="min-w-0 flex-1 font-mono break-all">
+                <a
+                  href={reserveData.basevault_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 hover:underline"
+                >
+                  {reserveData.basevault_url}
+                  <ExternalLinkIcon className="size-3 shrink-0 text-muted-foreground" />
+                </a>
+              </dd>
+            </div>
+          ) : null}
         </dl>
 
         {/* 公开站点 Gas 提取审计记录 */}

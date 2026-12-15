@@ -1,4 +1,4 @@
-import { bindings, defineConfig, exports, triggers } from 'cf/config';
+import { bindings, defineConfig, triggers } from 'cf/config';
 
 export default defineConfig({
   worker: {
@@ -25,14 +25,13 @@ export default defineConfig({
 
     domains: ['norm.ntnl.io'],
 
-    // 每日 UTC 00:00 自动执行一次双通道水库 PI Gas 校准（路径 A：24h 整周期，避开昼夜反相共振）。
-    triggers: [triggers.scheduled({ schedule: '0 0 * * *' })],
-
-    // 无权限 Base 代发中继：单实例 SQLite Durable Object 串行分配 Relayer Nonce、广播 EIP-712 提现支票、
-    // 金库现金不足时单笔原子 sweepAndWithdraw 归集并出金、通过 alarm 追踪链上回执确认。
-    exports: {
-      BaseRelayerDO: exports.durableObject({ storage: 'sqlite' }),
-    },
+    // 定时任务：
+    //   - 每日 UTC 00:00：执行双通道水库 PI Gas 校准（路径 A：24h 整周期，避开昼夜反相共振）；
+    //   - 每 5 分钟：唤醒独立 BaseVault 无状态中继（POST /api/v1/relayer/tick），兜底推进在途提现与 Spoke -> Base CCTP 归集。
+    triggers: [
+      triggers.scheduled({ schedule: '0 0 * * *' }),
+      triggers.scheduled({ schedule: '*/5 * * * *' }),
+    ],
 
     env: {
       DB: bindings.d1({
@@ -40,10 +39,6 @@ export default defineConfig({
         name: 'norm',
       }),
       ASSETS: bindings.assets(),
-      BASE_RELAYER: bindings.durableObject({
-        worker: 'norm',
-        exportName: 'BaseRelayerDO',
-      }),
 
       // 请求级分析抄送（Workers Analytics Engine，90 天滚动保留）：
       // 面向用户级与全站级聚合分析，避免给 D1 `requests` 表加二级索引或全表扫描；
@@ -83,35 +78,9 @@ export default defineConfig({
       // 这一条是站点主账户：池子里的上游都用它的密钥付钱、替全站兜底。
       POOL_ADMIN_ADDRESSES: bindings.text('75A9RSbK1rvZUQ1ZA8Wp247AwutTJhUdTJ9dt77YtkY5'),
 
-      // 链上资金金库配置（Base 原生 USDC · 不可升级 NormVault；WITHDRAW_SIGNER_KEY 为显式信任例外，见 docs/vault.md）：
-      // BASE_VAULT_ADDRESS 与 BASE_SWEEPER_INIT_CODE_HASH 留空时链上接口优雅降级为「未激活」，两项都非空才启用。
-      // 当前值指向 2026-11-29 在 Base 主网部署的 NormVault（部署记录见 docs/vault.md 第 6 节）；
-      // SIGNER 地址必须与 Secret `WITHDRAW_SIGNER_KEY` 推导出的地址一致，否则签票会被拒绝。
-      BASE_CHAIN_ID: bindings.text('8453'),
-      BASE_RPC_URL: bindings.text(
-        'https://mainnet.base.org,https://base-rpc.publicnode.com,https://base.drpc.org',
-      ),
-      BASE_USDC_ADDRESS: bindings.text('0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913'),
-      BASE_VAULT_ADDRESS: bindings.text('0xfa43B9c0202252Ab397F5AcFD7a67Ac807878fD8'),
-      BASE_SWEEPER_INIT_CODE_HASH: bindings.text(
-        '0xbdea7cd588d706c5cfcf366e457503599c51accdc45c8e223c20ec2387e6aa77',
-      ),
-      BASE_WITHDRAW_SIGNER_ADDRESS: bindings.text('0x4D0844c9f52523c6b8C0867fEB17C5f55C11A22C'),
-      BASE_EXPLORER_URL: bindings.text('https://basescan.org'),
-
-      // Circle CCTP v2 跨链提现路由（部署在 Base，复用上述 NormVault，部署记录见 docs/vault.md 第 7 节）：
-      BASE_CCTP_TOKEN_MESSENGER_ADDRESS: bindings.text('0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d'),
-      BASE_CCTP_MESSAGE_TRANSMITTER_ADDRESS: bindings.text(
-        '0x81D40F21F12A8F0E3252Bccb954D722d4c464B64',
-      ),
-      BASE_CCTP_ROUTER_ADDRESS: bindings.text('0x807B51E26aac32ff7243DD803492F188c072861e'),
-
-      // 多链同址统一 EVM 充值路由（NormDepositRouter，Base / Arbitrum / OP / Polygon 四链确定性同址，部署记录见 docs/vault.md 第 7 节）：
-      DEPOSIT_ROUTER_ADDRESS: bindings.text('0x8601f9C5a12C658ac6aBe7fB1c3D37bfbc6CFAca'),
-      DEPOSIT_SWEEPER_INIT_CODE_HASH: bindings.text(
-        '0x80bd2bb51c83921cc009a64568d42df6ed59b609b7bbc08a75bc3b00345c790a',
-      ),
-      DEPOSIT_ENABLED_RAILS: bindings.text('evm-base-usdc,arb-usdc,op-usdc,polygon-usdc'),
+      // 独立链上 USDC 结算基础设施（BaseVault，https://github.com/zccz14/BaseVault）：
+      // Norm 本身不再持有任何链上签名或中继私钥，所有充提与公开储备校验通过 BASEVAULT_URL + Secret BASEVAULT_API_KEY 委托给独立 BaseVault。
+      BASEVAULT_URL: bindings.text('https://norm-vault.ntnl.io'),
 
       // 有权发起「提取站点实收 Gas 费」的地址（受守恒式严格限制，绝不挪用用户余额，且公开记账）。
       GAS_TREASURY_ADDRESSES: bindings.text('75A9RSbK1rvZUQ1ZA8Wp247AwutTJhUdTJ9dt77YtkY5'),

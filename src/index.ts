@@ -24,7 +24,7 @@ import { vaultPublicRoutes, vaultSignedRoutes } from './routes/vault';
 import { analyticsPublicRoutes, analyticsSignedRoutes } from './routes/analytics';
 import { SITE_RATE_LIMIT_RETRY_AFTER, checkSiteRateLimit } from './rate-limit';
 import { runGasControllerCron } from './gas-controller';
-export { BaseRelayerDO } from './relayer-do';
+import { tickBaseVaultRelayer } from './vault';
 
 /**
  * 两个面各放一份身份：管理面是 `Identity`（地址 + 是否新开户），转发面是 `Principal`
@@ -190,10 +190,14 @@ export default {
   fetch: app.fetch,
   request: app.request.bind(app),
   /**
-   * 每日 UTC 00:00 触发一次自动 Gas 双通道水库 PI 校准（路径 A）。
-   * 严格 fail-closed：缺凭据或外部 GraphQL 异常时安全跳过，绝不影响在线转发。
+   * 定时任务分发：
+   *   - 每日 UTC 00:00：自动 Gas 双通道水库 PI 校准（路径 A，严格 fail-closed）；
+   *   - 每 5 分钟：兜底唤醒独立 BaseVault 无状态中继推进在途提现与 Spoke -> Base CCTP 归集。
    */
-  scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): void {
-    ctx.waitUntil(runGasControllerCron(env));
+  scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): void {
+    if (!controller.cron || controller.cron === '0 0 * * *') {
+      ctx.waitUntil(runGasControllerCron(env));
+    }
+    ctx.waitUntil(tickBaseVaultRelayer(env));
   },
 };

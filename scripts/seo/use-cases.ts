@@ -616,7 +616,7 @@ export function renderComparePage(snap: SeoSnapshot): string {
           </tr>
           <tr>
             <td><strong>${bi('资金托管与提现', 'Funds & withdrawal')}</strong></td>
-            <td>${biRaw('不可升级 Base USDC <code>NormVault</code> + <a href="/api/v1/funds/reserve">实时公开验资</a> + 永久 EIP-712 自领支票。', 'Immutable Base USDC <code>NormVault</code> + <a href="/api/v1/funds/reserve">live reserve audit</a> + perpetual EIP-712 withdrawal vouchers.')}</td>
+            <td>${biRaw('不可升级 Base USDC <code>BaseVault</code> + <a href="/api/v1/funds/reserve">实时公开验资</a> + 永久 EIP-712 自领支票。', 'Immutable Base USDC <code>BaseVault</code> + <a href="/api/v1/funds/reserve">live reserve audit</a> + perpetual EIP-712 withdrawal vouchers.')}</td>
             <td>${bi('平台托管预付余额，通常不可原路退回。', 'Custodial prepaid credits; typically non-refundable.')}</td>
             <td>${bi('随时跑路归零，无任何可核验储备。', 'High rug-pull risk; zero verifiable reserve.')}</td>
             <td>${bi('预付余额分散沉淀在各家厂商账户里。', 'Prepaid balances fragmented across vendor accounts.')}</td>

@@ -40,7 +40,7 @@ export function buildRootJsonLd(snap: SeoSnapshot) {
     },
     {
       q: 'How do accounts, privacy, and USDC payments work on Norm?',
-      a: 'No signup, email, password, or cookies are required: your browser generates a local Ed25519 keypair (Solana id.json compatible) for management (/api/v1/*) while inference (/v1/*) accepts only standard sk-norm-… Bearer tokens. Deposits share one deterministic 0x address across Base, Arbitrum, Optimism, and Polygon via NormDepositRouter, settling into the immutable Base mainnet USDC NormVault with public reserve audits at /api/v1/funds/reserve.',
+      a: 'No signup, email, password, or cookies are required: your browser generates a local Ed25519 keypair (Solana id.json compatible) for management (/api/v1/*) while inference (/v1/*) accepts only standard sk-norm-… Bearer tokens. Deposits share one deterministic 0x address across Base, Arbitrum, Optimism, and Polygon via BaseVaultDepositRouter, settling into the immutable Base mainnet USDC BaseVault with public reserve audits at /api/v1/funds/reserve.',
     },
   ];
 
@@ -80,7 +80,7 @@ export function buildRootJsonLd(snap: SeoSnapshot) {
           `${snap.catalogCount} supervised model specifications (${snap.pricedCount} official retail price anchors) verified by SHA-256`,
           'Zero data retention (ZDR) with AES-256-GCM key sealing and byte-for-byte reproducible builds (/api/v1/attestation)',
           'Dual-plane Ed25519 management vs sk-norm-… Bearer token isolation',
-          'Immutable Base mainnet USDC NormVault & 4-chain unified EVM deposits (Base, Arbitrum, OP, Polygon)',
+          'Immutable Base mainnet USDC BaseVault & 4-chain unified EVM deposits (Base, Arbitrum, OP, Polygon)',
         ],
         offers: {
           '@type': 'Offer',
@@ -191,7 +191,7 @@ export function renderRootFallbackHtml(snap: SeoSnapshot): string {
             <li><a href="/models/">AI Model Catalog &amp; Official Pricing (${snap.catalogCount} specs across ${esc(vendorList)})</a></li>
             <li><a href="/pricing/">Dynamic Gas Schedule, DeepSeek Time Tiers &amp; Multimodal Rates</a></li>
             <li><a href="/docs/">API Reference, 4×4 Dialect Matrix &amp; SDK / Claude Code Quickstart</a></li>
-            <li><a href="/security/">Zero Data Retention, Reproducible Build Attestation &amp; Base USDC NormVault</a></li>
+            <li><a href="/security/">Zero Data Retention, Reproducible Build Attestation &amp; Base USDC BaseVault</a></li>
             <li><a href="/zh/">Norm 中文概览与常见问题</a></li>
             <li><a href="/llms.txt">llms.txt</a> · <a href="/llms-full.txt">llms-full.txt</a> · <a href="/api/v1/market">Live Order Book JSON</a> · <a href="/api/v1/attestation">Live Build Attestation</a></li>
           </ul>

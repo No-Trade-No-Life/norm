@@ -4,7 +4,6 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Env } from '../src/env';
-import { evmAddressFromPrivateKey } from '../src/evm';
 import {
   availableNanos,
   chargeSettlement,
@@ -17,7 +16,6 @@ import { createUserWithdrawal } from '../src/vault';
 const MIGRATIONS = fileURLToPath(new URL('../migrations', import.meta.url));
 const ALICE = 'alice-concurrent';
 const BOB = 'bob-concurrent-upstream';
-const SIGNER_KEY = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
 const RECIPIENT = '0x90F79bf6EB2c4f870365E785982E1f101E93b906';
 
 function migrate(db: DatabaseSync): void {
@@ -99,17 +97,58 @@ function env(db: DatabaseSync): Env {
     AFFINITY_TTL_SECONDS: '604800',
     POOL_ADMIN_ADDRESSES: '',
     NORM_MASTER_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-    BASE_CHAIN_ID: '8453',
-    BASE_VAULT_ADDRESS: '0x1111111111111111111111111111111111111111',
-    BASE_SWEEPER_INIT_CODE_HASH: '0x' + 'aa'.repeat(32),
-    BASE_WITHDRAW_SIGNER_ADDRESS: evmAddressFromPrivateKey(SIGNER_KEY),
-    WITHDRAW_SIGNER_KEY: SIGNER_KEY,
+    BASEVAULT_URL: 'https://vault.test',
+    BASEVAULT_API_KEY: 'bv_test_key',
     ATTEST_COMMIT: 'test',
     ATTEST_BUILT_AT: 'test',
     ATTEST_SOURCE_SHA256: 'test',
     ATTEST_ASSETS_SHA256: 'test',
     ATTEST_RUN_URL: 'test',
   } as unknown as Env;
+}
+
+
+function mockBaseVaultFetch(): typeof fetch {
+  return (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const body = init?.body ? JSON.parse(String(init.body)) : {};
+    const id = String(body.id ?? "wd-mock");
+    const wid = "0x" + Buffer.from(id).toString("hex").padEnd(64, "0").slice(0, 64);
+    const withdrawal = {
+      id,
+      kind: "user",
+      withdraw_id_hex: wid,
+      rail: body.rail ?? "base-usdc",
+      mode: body.mode ?? "self",
+      recipient: body.recipient ?? RECIPIENT,
+      amount_usdc_raw: Number(body.amount_usdc_raw ?? 0),
+      voucher_sig: "0x" + "cd".repeat(65),
+      status: body.mode === "self" ? "self_claim" : "pending",
+      tx_hash: null,
+      last_error: null,
+      cctp_salt_hex: null,
+      cctp_dest_domain: null,
+      cctp_max_fee_raw: null,
+      cctp_min_finality: null,
+      cctp_hook_data: null,
+      cctp_dest_tx_hash: null,
+      cctp_forward_state: null,
+      created_at: 1_700_000_200,
+      updated_at: 1_700_000_200,
+      voucher: {
+        chain_id: 8453,
+        vault_address: "0x1111111111111111111111111111111111111111",
+        usdc_address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        withdraw_id: wid,
+        recipient: body.recipient ?? RECIPIENT,
+        amount_usdc_raw: String(body.amount_usdc_raw ?? 0),
+        signature: "0x" + "cd".repeat(65),
+      },
+    };
+    return new Response(JSON.stringify({ idempotent_replay: false, withdrawal }), {
+      status: 201,
+      headers: { "Content-Type": "application/json" },
+    });
+  }) as typeof fetch;
 }
 
 function seedAccount(db: DatabaseSync, address: string, rechargeNanos: number): void {
@@ -248,7 +287,7 @@ describe('扣款与提现的并发不变量（原子 SQL，不再有 3 次乐观
 
     const results = await Promise.allSettled(
       Array.from({ length: 8 }, () =>
-        createUserWithdrawal(envs, ALICE, { recipient: RECIPIENT, amount_nanos: amount, mode: 'self' }),
+        createUserWithdrawal(envs, ALICE, { recipient: RECIPIENT, amount_nanos: amount, mode: 'self' }, { fetcher: mockBaseVaultFetch() }),
       ),
     );
 
@@ -281,7 +320,7 @@ describe('扣款与提现的并发不变量（原子 SQL，不再有 3 次乐观
     const results = await Promise.all([
       ...Array.from({ length: 10 }, () => chargeSettlement(envs, record(gasFee, tokenFee, BOB), false)),
       ...Array.from({ length: 4 }, () =>
-        createUserWithdrawal(envs, ALICE, { recipient: RECIPIENT, amount_nanos: withdrawal, mode: 'self' }),
+        createUserWithdrawal(envs, ALICE, { recipient: RECIPIENT, amount_nanos: withdrawal, mode: 'self' }, { fetcher: mockBaseVaultFetch() }),
       ),
     ]);
 

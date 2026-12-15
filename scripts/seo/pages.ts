@@ -58,7 +58,7 @@ export function renderZhOverviewPage(snap: SeoSnapshot): string {
     },
     {
       q: '如何注册账号与充值提现？',
-      a: '无需注册、邮箱、密码或 Cookie。打开 https://norm.ntnl.io 浏览器本地即生成 Ed25519 密钥对（兼容 Solana id.json），公钥即账号地址。资金通过不可升级的 Base 主网 USDC 金库（NormVault）与四链同址充值路由（Base / Arbitrum / OP / Polygon）结算，支持交易所直充与无审批随时提现，全站储备匿名公开于 /api/v1/funds/reserve。',
+      a: '无需注册、邮箱、密码或 Cookie。打开 https://norm.ntnl.io 浏览器本地即生成 Ed25519 密钥对（兼容 Solana id.json），公钥即账号地址。资金通过不可升级的 Base 主网 USDC 金库（BaseVault）与四链同址充值路由（Base / Arbitrum / OP / Polygon）结算，支持交易所直充与无审批随时提现，全站储备匿名公开于 /api/v1/funds/reserve。',
     },
     {
       q: '支持哪些模型协议与编程工具？',
@@ -736,7 +736,7 @@ export function renderDocsPage(snap: SeoSnapshot): string {
     ['GET', '/api/v1/base-urls', 'Objective aggregate view of upstream hostnames serving the network (without platform bias).'],
     ['GET', '/api/v1/stats', 'Site-wide principal count, enabled providers, request volume, and aggregate Gas/Token counters.'],
     ['GET', '/api/v1/attestation', 'Live commit, build timestamp, source_sha256, assets_sha256, GitHub Actions run URL, and ZDR policy codes (no-store).'],
-    ['GET', '/api/v1/funds/reserve', 'Public on-chain reserve audit: NormVault & NormDepositRouter addresses, live Base USDC balance, user positive balances, and gas conservation.'],
+    ['GET', '/api/v1/funds/reserve', 'Public on-chain reserve audit: BaseVault & BaseVaultDepositRouter addresses, live Base USDC balance, user positive balances, and gas conservation.'],
     ['GET', '/api/v1/funds/cctp-quote', 'Real-time Circle CCTP v2 cross-chain withdrawal fee quote across Arbitrum, OP, Polygon, Ethereum, and Avalanche.'],
     ['GET', '/api/v1/health', 'Liveness probe returning service version and Unix timestamp.'],
   ];
@@ -979,12 +979,12 @@ export function renderSecurityPage(snap: SeoSnapshot): string {
       a: 'No. Prompts, responses, and unsealed upstream keys exist only in Worker memory during request forwarding and are never logged or written to D1. D1 stores only AES-256-GCM encrypted upstream keys (AAD bound to address|providerId), SHA-256 hashes of sk-norm-… consumer tokens, and minimal billing counters.',
     },
     {
-      q: 'Is NormVault upgradeable or controlled by an admin key?',
-      a: 'NormVault has no owner, guardian, pause, setSigner, adminWithdraw, or upgrade proxy; USDC, SIGNER, and SWEEPER_INIT_CODE_HASH are immutable constructor parameters. However, Norm explicitly documents that WITHDRAW_SIGNER_KEY (the immutable SIGNER signing EIP-712 withdrawal vouchers) is a trust exception at the same trust tier as NORM_MASTER_KEY — mitigated by keeping the contract minimal, publishing real-time reserve audits at /api/v1/funds/reserve, and encouraging small on-demand balances.',
+      q: 'Is BaseVault upgradeable or controlled by an admin key?',
+      a: 'BaseVault has no owner, guardian, pause, setSigner, adminWithdraw, or upgrade proxy; USDC, SIGNER, and SWEEPER_INIT_CODE_HASH are immutable constructor parameters. However, Norm explicitly documents that WITHDRAW_SIGNER_KEY (the immutable SIGNER signing EIP-712 withdrawal vouchers) is a trust exception at the same trust tier as NORM_MASTER_KEY — mitigated by keeping the contract minimal, publishing real-time reserve audits at /api/v1/funds/reserve, and encouraging small on-demand balances.',
     },
     {
       q: 'Which blockchains are supported for USDC deposits and withdrawals?',
-      a: 'Every user receives a deterministic CREATE2 deposit address shared identically across Base, Arbitrum, Optimism, and Polygon via NormDepositRouter (so cross-chain deposit mistakes are eliminated and exchange withdrawals work directly without signing). Cross-chain deposits sweep back to the unified Base NormVault via 0-fee Circle CCTP v2 Standard; withdrawals support Base direct and multi-chain EVM via NormCctpRouter.',
+      a: 'Every user receives a deterministic CREATE2 deposit address shared identically across Base, Arbitrum, Optimism, and Polygon via BaseVaultDepositRouter (so cross-chain deposit mistakes are eliminated and exchange withdrawals work directly without signing). Cross-chain deposits sweep back to the unified Base BaseVault via 0-fee Circle CCTP v2 Standard; withdrawals support Base direct and multi-chain EVM via BaseVaultCctpRouter.',
     },
   ];
 
@@ -1001,7 +1001,7 @@ export function renderSecurityPage(snap: SeoSnapshot): string {
         headline: 'Norm Security Architecture: Zero Data Retention, Reproducible Builds & Immutable Base USDC Vault',
         url: `${SITE_URL}/security/`,
         description:
-          'Explicit security model for Norm: what is defended, what is not defended, how to independently verify live source/asset SHA-256 hashes, and Base mainnet immutable NormVault contract addresses.',
+          'Explicit security model for Norm: what is defended, what is not defended, how to independently verify live source/asset SHA-256 hashes, and Base mainnet immutable BaseVault contract addresses.',
         author: { '@id': `${SITE_URL}/#organization` },
       },
       {
@@ -1016,9 +1016,9 @@ export function renderSecurityPage(snap: SeoSnapshot): string {
   };
 
   const contracts = [
-    ['NormVault (immutable USDC vault)', wrangler.baseVaultAddress, 'No owner, no guardian, no pause, no proxy upgrade. CREATE2 sweeping + EIP-712 vouchers only.'],
-    ['NormDepositRouter (4-chain unified deposit)', wrangler.depositRouterAddress, 'Same deterministic 0x address across Base, Arbitrum, Optimism, and Polygon; 0-fee CCTP v2 Standard sweep to Base.'],
-    ['NormCctpRouter (CCTP v2 withdrawals)', wrangler.baseCctpRouterAddress, 'Permissionless single-tx cross-chain native USDC withdrawals via Circle CCTP v2 Forwarding.'],
+    ['BaseVault (immutable USDC vault)', wrangler.baseVaultAddress, 'No owner, no guardian, no pause, no proxy upgrade. CREATE2 sweeping + EIP-712 vouchers only.'],
+    ['BaseVaultDepositRouter (4-chain unified deposit)', wrangler.depositRouterAddress, 'Same deterministic 0x address across Base, Arbitrum, Optimism, and Polygon; 0-fee CCTP v2 Standard sweep to Base.'],
+    ['BaseVaultCctpRouter (CCTP v2 withdrawals)', wrangler.baseCctpRouterAddress, 'Permissionless single-tx cross-chain native USDC withdrawals via Circle CCTP v2 Forwarding.'],
     ['Base Native USDC', wrangler.baseUsdcAddress, `Chain ID ${wrangler.baseChainId} (Base Mainnet).`],
     ['Voucher SIGNER (immutable)', wrangler.baseWithdrawSignerAddress, 'Explicit trust exception — signs perpetual EIP-712 withdrawal vouchers; same trust tier as NORM_MASTER_KEY.'],
   ];
@@ -1133,7 +1133,7 @@ Withdrawable Site Gas = (Total Deposits − User Withdrawals) − Sum(Positive U
     canonicalPath: '/security/',
     title: 'Security, Zero Data Retention & Immutable Base USDC Vault · Norm',
     description:
-      'Norm verifiable security architecture: zero data retention (ZDR), byte-for-byte reproducible Cloudflare Worker builds (/api/v1/attestation), AES-256-GCM key sealing, Ed25519 identity, explicit threat boundaries, and immutable Base mainnet USDC NormVault contracts.',
+      'Norm verifiable security architecture: zero data retention (ZDR), byte-for-byte reproducible Cloudflare Worker builds (/api/v1/attestation), AES-256-GCM key sealing, Ed25519 identity, explicit threat boundaries, and immutable Base mainnet USDC BaseVault contracts.',
     ogType: 'article',
     jsonLd,
     activeNav: 'security',

@@ -992,12 +992,14 @@ export type ReserveLedger = {
 
 export type FundsReserve = {
   enabled: boolean;
+  basevault_url?: string | null;
   rail: string;
   chain_id: number;
   usdc_address: string;
   vault_address: string | null;
   sweeper_init_code_hash: string | null;
   signer_address: string | null;
+  authority_address?: string | null;
   explorer_url: string;
   withdraw_signing_enabled: boolean;
   relay_enabled: boolean;
@@ -1007,18 +1009,29 @@ export type FundsReserve = {
   unified_deposit_enabled?: boolean;
   deposit_router_address?: string | null;
   deposit_sweeper_init_code_hash?: string | null;
+  hot_cold_cap_enabled?: boolean;
+  cold_treasury_address?: string | null;
+  hot_float_max_raw?: number | null;
+  hot_float_target_raw?: number | null;
   deposit_rails?: DepositRailInfo[];
   withdrawal_rails: WithdrawalRailInfo[];
   relay_fee_nanos: number;
   min_relay_withdraw_nanos: number;
   min_self_withdraw_nanos: number;
   ledger: ReserveLedger;
-  onchain: { vault_usdc_raw: string; checked_at: number } | null;
+  onchain: {
+    vault_usdc_raw: string;
+    cold_usdc_raw?: string | null;
+    hot_exposure_raw?: string | null;
+    total_onchain_usdc_raw?: string | null;
+    checked_at: number;
+  } | null;
   recent_gas_withdrawals: PublicGasWithdrawal[];
 };
 
 export type FundsOverview = {
   enabled: boolean;
+  basevault_url?: string | null;
   rail: string;
   chain_id: number;
   usdc_address: string;
