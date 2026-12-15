@@ -1,8 +1,6 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { createServer } from 'node:net';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ed25519 } from '@noble/curves/ed25519.js';
@@ -11,39 +9,27 @@ import app from '../src/index';
 import { sha256Hex, signingMessage } from '../src/crypto';
 import { base58, nowSeconds } from '../src/ids';
 import {
-  BaseRpcClient,
-  checksumAddress,
-  computeCreate2Address,
-  decodeUint256,
-  encodeWithdrawCall,
-  evmAddressFromPrivateKey,
-  normAddressToBytes32,
-  recoverWithdrawalSigner,
-  signEip1559Transaction,
-} from '../src/evm';
-import { BaseRelayerDO } from '../src/relayer-do';
-import {
   BASE_USDC_RAIL,
   RELAY_FEE_NANOS,
   createGasWithdrawal,
   createUserWithdrawal,
-  deriveUserBaseDepositAddress,
   getReserveSnapshot,
+  normalizeEvmAddress,
   refreshUserWithdrawal,
-  syncBaseDeposit,
+  syncAllDeposits,
+  tickBaseVaultRelayer,
+  watermarkRailKey,
 } from '../src/vault';
 
 const MIGRATIONS = fileURLToPath(new URL('../migrations', import.meta.url));
-const CONTRACTS_DIR = fileURLToPath(new URL('../contracts', import.meta.url));
-
-// Foundry Anvil 默认测试私钥（公开常量，仅用于本地测试）
-const SIGNER_KEY = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
-const SIGNER_ADDR = evmAddressFromPrivateKey(SIGNER_KEY);
-const RELAYER_KEY = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d';
-const RELAYER_ADDR = evmAddressFromPrivateKey(RELAYER_KEY);
-const SELF_CLAIMER_KEY = '0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a';
-const EXCHANGE_RECIPIENT = '0x90F79bf6EB2c4f870365E785982E1f101E93b906';
+const RECIPIENT = '0x90F79bf6EB2c4f870365E785982E1f101E93b906';
 const TREASURY_RECIPIENT = '0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65';
+const MOCK_VAULT_ADDR = '0x1111111111111111111111111111111111111111';
+const MOCK_ROUTER_ADDR = '0x2222222222222222222222222222222222222222';
+const MOCK_CCTP_ADDR = '0x3333333333333333333333333333333333333333';
+const MOCK_COLD_ADDR = '0x056fcd786E381d6bb883C2DCd93f09851981FCA3';
+const MOCK_AUTH_ADDR = '0xfD1f0484efEc76236b9DD457876381b6C94B183E';
+const MOCK_DEPOSIT_ADDR = '0x4444444444444444444444444444444444444444';
 
 function makeIdentity(seedByte: number) {
   const priv = new Uint8Array(32).fill(seedByte);
@@ -58,20 +44,14 @@ function migrate(db: DatabaseSync): void {
   }
 }
 
-/** 跑真 SQLite 的 D1 适配器（支持 prepare/bind/first/all/run/batch）。 */
 function d1(db: DatabaseSync): Env['DB'] {
-  type BoundStatement = {
-    sql: string;
-    params: (string | number | null)[];
+  type Bound = {
     first: <T>() => Promise<T | null>;
     all: <T>() => Promise<{ results: T[]; meta: { changes: number; rows_written: number; rows_read: number } }>;
     run: () => Promise<{ success: true; meta: { changes: number; rows_written: number; rows_read: number } }>;
   };
-
-  function makeStmt(sql: string, params: (string | number | null)[]): BoundStatement {
+  function makeStmt(sql: string, params: (string | number | null)[]): Bound {
     return {
-      sql,
-      params,
       async first<T>() {
         return ((db.prepare(sql).get(...params) as T | undefined) ?? null);
       },
@@ -86,24 +66,20 @@ function d1(db: DatabaseSync): Env['DB'] {
       },
     };
   }
-
   return {
     prepare(sql: string) {
-      const base = makeStmt(sql, []);
       return {
-        ...base,
+        ...makeStmt(sql, []),
         bind(...params: (string | number | null)[]) {
           return makeStmt(sql, params);
         },
       };
     },
-    async batch(statements: BoundStatement[]) {
+    async batch(statements: Bound[]) {
       db.exec('BEGIN');
       try {
         const out = [];
-        for (const stmt of statements) {
-          out.push(await stmt.run());
-        }
+        for (const stmt of statements) out.push(await stmt.run());
         db.exec('COMMIT');
         return out;
       } catch (err) {
@@ -114,59 +90,20 @@ function d1(db: DatabaseSync): Env['DB'] {
   } as unknown as Env['DB'];
 }
 
-function makeFakeDoState(): DurableObjectState {
-  const kv = new Map<string, unknown>();
-  let alarmAt: number | null = null;
-  return {
-    storage: {
-      async get<T>(key: string) {
-        return kv.get(key) as T | undefined;
-      },
-      async put(key: string, value: unknown) {
-        kv.set(key, value);
-      },
-      async delete(key: string) {
-        return kv.delete(key);
-      },
-      async getAlarm() {
-        return alarmAt;
-      },
-      async setAlarm(time: number | Date) {
-        alarmAt = typeof time === 'number' ? time : time.getTime();
-      },
-    },
-  } as unknown as DurableObjectState;
-}
-
-function attachRelayer(env: Env, rpcFactory?: (url: string | string[]) => BaseRpcClient): BaseRelayerDO {
-  const relayer = new BaseRelayerDO(makeFakeDoState(), env, rpcFactory);
-  env.BASE_RELAYER = {
-    idFromName(name: string) {
-      return name as unknown as DurableObjectId;
-    },
-    get() {
-      return {
-        fetch: (input: RequestInfo | URL, init?: RequestInit) => relayer.fetch(new Request(input, init)),
-      } as unknown as DurableObjectStub;
-    },
-  } as unknown as DurableObjectNamespace;
-  return relayer;
-}
-
-function signedHeaders(identity: ReturnType<typeof makeIdentity>, method: string, path: string, body = ''): Record<string, string> {
+async function signedHeaders(identity: ReturnType<typeof makeIdentity>, method: string, path: string, body = ''): Promise<Record<string, string>> {
   const timestamp = String(nowSeconds());
   const msg = signingMessage({
     method,
     path: path.split('?')[0]!,
     timestamp,
-    bodySha256Hex: sha256Hex(new TextEncoder().encode(body)),
+    bodySha256Hex: await sha256Hex(new TextEncoder().encode(body)),
   });
   const sig = base58.encode(ed25519.sign(msg, identity.priv));
   return {
-    ...(body ? { 'Content-Type': 'application/json' } : {}),
     'X-Norm-Address': identity.address,
     'X-Norm-Timestamp': timestamp,
     'X-Norm-Signature': sig,
+    ...(body ? { 'Content-Type': 'application/json' } : {}),
   };
 }
 
@@ -174,20 +111,13 @@ function baseEnv(db: DatabaseSync, overrides: Partial<Env> = {}): Env {
   return {
     DB: d1(db),
     ASSETS: { fetch: async () => new Response('ok') } as unknown as Fetcher,
-    MIN_BALANCE_NANOS: '10000',
     SIGNATURE_WINDOW_SECONDS: '60',
     AFFINITY_TTL_SECONDS: '604800',
     POOL_ADMIN_ADDRESSES: '',
     NORM_MASTER_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-    BASE_CHAIN_ID: '8453',
-    BASE_RPC_URL: 'http://127.0.0.1:0',
-    BASE_USDC_ADDRESS: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
-    BASE_VAULT_ADDRESS: '0x1111111111111111111111111111111111111111',
-    BASE_SWEEPER_INIT_CODE_HASH: '0x' + 'aa'.repeat(32),
-    BASE_WITHDRAW_SIGNER_ADDRESS: SIGNER_ADDR,
-    BASE_EXPLORER_URL: 'https://basescan.org',
-    WITHDRAW_SIGNER_KEY: SIGNER_KEY,
-    RELAYER_ETH_KEY: RELAYER_KEY,
+    BASEVAULT_URL: 'https://norm-vault.test',
+    BASEVAULT_API_KEY: 'bv_test_secret',
+    GAS_TREASURY_ADDRESSES: '',
     ATTEST_COMMIT: 'test',
     ATTEST_BUILT_AT: 'test',
     ATTEST_SOURCE_SHA256: 'test',
@@ -197,428 +127,536 @@ function baseEnv(db: DatabaseSync, overrides: Partial<Env> = {}): Env {
   };
 }
 
-describe('链上资金金库路由与账本不变量（SQLite 真库）', () => {
-  it('未配置合约地址时线上接口平稳降级，公开验资免签、个人资金必须验签', async () => {
+type MockBaseVaultState = {
+  baseCumulative: number;
+  arbCumulative: number;
+  failNextCreateWithdrawal: boolean;
+  tickCount: number;
+  withdrawals: Map<string, Record<string, unknown>>;
+};
+
+function createMockBaseVault(state: MockBaseVaultState): typeof fetch {
+  return (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url);
+    const method = (init?.method ?? 'GET').toUpperCase();
+    const auth = (init?.headers as Record<string, string> | undefined)?.Authorization;
+
+    const json = (data: unknown, status = 200) =>
+      new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
+
+    if (method === 'GET' && url.pathname === '/api/v1/health') {
+      return json({
+        ok: true,
+        enabled: true,
+        chain_id: 8453,
+        withdraw_signing_enabled: true,
+        relay_enabled: true,
+        cctp_enabled: true,
+        hot_cold_cap_enabled: true,
+        timestamp: nowSeconds(),
+      });
+    }
+
+    if (method === 'GET' && url.pathname === '/api/v1/rails') {
+      return json({
+        deposit_rails: [
+          {
+            rail: 'base-usdc',
+            name: 'Base',
+            short_name: 'Base',
+            chain_id: 8453,
+            cctp_domain: 6,
+            usdc_address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+            explorer_url: 'https://basescan.org',
+            is_base: true,
+          },
+          {
+            rail: 'arb-usdc',
+            name: 'Arbitrum One',
+            short_name: 'Arbitrum',
+            chain_id: 42161,
+            cctp_domain: 3,
+            usdc_address: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831',
+            explorer_url: 'https://arbiscan.io',
+            is_base: false,
+          },
+        ],
+        withdrawal_rails: [
+          {
+            rail: 'base-usdc',
+            name: 'Base',
+            short_name: 'Base',
+            chain_id: 8453,
+            cctp_domain: 6,
+            usdc_address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+            explorer_url: 'https://basescan.org',
+            is_cctp: false,
+            enabled: true,
+            estimated_seconds: 5,
+          },
+          {
+            rail: 'arb-usdc',
+            name: 'Arbitrum One',
+            short_name: 'Arbitrum',
+            chain_id: 42161,
+            cctp_domain: 3,
+            usdc_address: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831',
+            explorer_url: 'https://arbiscan.io',
+            is_cctp: true,
+            enabled: true,
+            estimated_seconds: 20,
+          },
+        ],
+      });
+    }
+
+    if (method === 'GET' && url.pathname === '/api/v1/reserve') {
+      return json({
+        enabled: true,
+        chain_id: 8453,
+        usdc_address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+        vault_address: MOCK_VAULT_ADDR,
+        deposit_router_address: MOCK_ROUTER_ADDR,
+        deposit_sweeper_init_code_hash: '0x80bd2bb51c83921cc009a64568d42df6ed59b609b7bbc08a75bc3b00345c790a',
+        signer_address: '0x5555555555555555555555555555555555555555',
+        authority_address: MOCK_AUTH_ADDR,
+        explorer_url: 'https://basescan.org',
+        withdraw_signing_enabled: true,
+        relay_enabled: true,
+        cctp_enabled: true,
+        cctp_router_address: MOCK_CCTP_ADDR,
+        cctp_token_messenger_address: '0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d',
+        hot_cold_cap_enabled: true,
+        cold_treasury_address: MOCK_COLD_ADDR,
+        hot_float_max_raw: 500_000_000,
+        hot_float_target_raw: 250_000_000,
+        deposit_rails: [],
+        withdrawal_rails: [],
+        reserve: {
+          total_observed_deposits_raw: state.baseCumulative + state.arbCumulative,
+          total_issued_withdrawals_raw: 0,
+          total_rebalanced_to_cold_raw: 0,
+          expected_onchain_usdc_raw: state.baseCumulative + state.arbCumulative,
+          total_unswept_usdc_raw: state.arbCumulative,
+          base_unswept_usdc_raw: 0,
+          in_flight_cctp_usdc_raw: 0,
+          tracked_slot_rails: 2,
+        },
+        onchain: {
+          vault_usdc_raw: String(state.baseCumulative),
+          cold_usdc_raw: '100000000',
+          hot_exposure_raw: String(state.baseCumulative),
+          total_onchain_usdc_raw: String(state.baseCumulative + state.arbCumulative + 100_000_000),
+          delta_vs_expected_raw: '100000000',
+          signer_address: '0x5555555555555555555555555555555555555555',
+          authority_address: MOCK_AUTH_ADDR,
+          checked_at: nowSeconds(),
+        },
+        recent_cctp_sweeps: [],
+      });
+    }
+
+    if (method === 'GET' && url.pathname === '/api/v1/cctp/quote') {
+      const rail = url.searchParams.get('rail') ?? '';
+      const amount = Number(url.searchParams.get('amount_usdc_raw') ?? '0');
+      if (rail !== 'arb-usdc') {
+        return json({ error: { code: 'invalid_rail', message: 'unsupported rail' } }, 400);
+      }
+      if (amount < 200_000) {
+        return json({ error: { code: 'amount_below_cctp_fee', message: 'amount too small for CCTP' } }, 400);
+      }
+      return json({
+        rail,
+        destination_domain: 3,
+        amount_usdc_raw: amount,
+        protocol_fee_bps: 1,
+        protocol_fee_usdc_raw: 1_000,
+        forward_fee_usdc_raw: 50_000,
+        estimated_cctp_fee_usdc_raw: 51_000,
+        max_fee_usdc_raw: 70_000,
+        min_finality_threshold: 1000,
+        estimated_receive_usdc_raw: amount - 51_000,
+        min_receive_usdc_raw: amount - 70_000,
+        estimated_seconds: 20,
+      });
+    }
+
+    if (auth !== 'Bearer bv_test_secret') {
+      return json({ error: { code: 'unauthorized', message: 'bad api key' } }, 401);
+    }
+
+    if (method === 'GET' && url.pathname.startsWith('/api/v1/deposits/')) {
+      const slotId = decodeURIComponent(url.pathname.slice('/api/v1/deposits/'.length));
+      return json({
+        slot_id: slotId,
+        slot_hex: '0x' + '11'.repeat(32),
+        deposit_address: MOCK_DEPOSIT_ADDR,
+        deposit_router_address: MOCK_ROUTER_ADDR,
+        sweeper_init_code_hash: '0x80bd2bb51c83921cc009a64568d42df6ed59b609b7bbc08a75bc3b00345c790a',
+        total_observed_cumulative_raw: state.baseCumulative + state.arbCumulative,
+        total_unswept_usdc_raw: state.arbCumulative,
+        rails: [
+          {
+            rail: 'base-usdc',
+            name: 'Base',
+            short_name: 'Base',
+            chain_id: 8453,
+            cctp_domain: 6,
+            usdc_address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+            explorer_url: 'https://basescan.org',
+            is_base: true,
+            observed_cumulative_raw: state.baseCumulative,
+            unswept_usdc_raw: 0,
+            updated_at: nowSeconds(),
+          },
+          {
+            rail: 'arb-usdc',
+            name: 'Arbitrum One',
+            short_name: 'Arbitrum',
+            chain_id: 42161,
+            cctp_domain: 3,
+            usdc_address: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831',
+            explorer_url: 'https://arbiscan.io',
+            is_base: false,
+            observed_cumulative_raw: state.arbCumulative,
+            unswept_usdc_raw: state.arbCumulative,
+            updated_at: nowSeconds(),
+          },
+        ],
+      });
+    }
+
+    if (method === 'POST' && url.pathname.endsWith('/sync') && url.pathname.startsWith('/api/v1/deposits/')) {
+      const slotId = decodeURIComponent(url.pathname.slice('/api/v1/deposits/'.length, -'/sync'.length));
+      return json({
+        slot_id: slotId,
+        slot_hex: '0x' + '11'.repeat(32),
+        deposit_address: MOCK_DEPOSIT_ADDR,
+        total_cumulative_usdc_raw: state.baseCumulative + state.arbCumulative,
+        total_swept_usdc_raw: state.baseCumulative,
+        total_unswept_usdc_raw: state.arbCumulative,
+        total_observed_delta_raw: state.baseCumulative + state.arbCumulative,
+        rails: [
+          {
+            rail: 'base-usdc',
+            name: 'Base',
+            short_name: 'Base',
+            chain_id: 8453,
+            cctp_domain: 6,
+            usdc_address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+            explorer_url: 'https://basescan.org',
+            is_base: true,
+            swept_usdc_raw: state.baseCumulative,
+            unswept_usdc_raw: 0,
+            cumulative_usdc_raw: state.baseCumulative,
+            previous_observed_raw: 0,
+            observed_delta_raw: state.baseCumulative,
+            should_trigger_sweep: false,
+            error: null,
+          },
+          {
+            rail: 'arb-usdc',
+            name: 'Arbitrum One',
+            short_name: 'Arbitrum',
+            chain_id: 42161,
+            cctp_domain: 3,
+            usdc_address: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831',
+            explorer_url: 'https://arbiscan.io',
+            is_base: false,
+            swept_usdc_raw: 0,
+            unswept_usdc_raw: state.arbCumulative,
+            cumulative_usdc_raw: state.arbCumulative,
+            previous_observed_raw: 0,
+            observed_delta_raw: state.arbCumulative,
+            should_trigger_sweep: false,
+            error: null,
+          },
+        ],
+        sweep_rails: [],
+      });
+    }
+
+    if (method === 'POST' && url.pathname === '/api/v1/withdrawals') {
+      if (state.failNextCreateWithdrawal) {
+        state.failNextCreateWithdrawal = false;
+        return json({ error: { code: 'internal_error', message: 'simulated transient outage' } }, 502);
+      }
+      const body = JSON.parse(String(init?.body ?? '{}')) as {
+        id: string;
+        rail: string;
+        mode: 'relay' | 'self';
+        recipient: string;
+        amount_usdc_raw: number;
+      };
+      const existing = state.withdrawals.get(body.id);
+      if (existing) {
+        return json({ idempotent_replay: true, withdrawal: existing }, 200);
+      }
+      const isCctp = body.rail !== BASE_USDC_RAIL;
+      const now = nowSeconds();
+      const wid = "0x" + Buffer.from(body.id).toString("hex").padEnd(64, "0").slice(0, 64);
+      const record = {
+        id: body.id,
+        kind: 'user',
+        withdraw_id_hex: wid,
+        rail: body.rail,
+        mode: body.mode,
+        recipient: body.recipient,
+        amount_usdc_raw: body.amount_usdc_raw,
+        voucher_sig: '0x' + 'bb'.repeat(65),
+        status: body.mode === 'self' ? 'self_claim' : 'submitted',
+        tx_hash: body.mode === 'relay' ? '0x' + 'cc'.repeat(32) : null,
+        last_error: null,
+        cctp_salt_hex: isCctp ? '0x' + 'dd'.repeat(32) : null,
+        cctp_dest_domain: isCctp ? 3 : null,
+        cctp_max_fee_raw: isCctp ? 70_000 : null,
+        cctp_min_finality: isCctp ? 1000 : null,
+        cctp_hook_data: isCctp ? '0x636374702d666f72776172640000000000000000000000000000000000000000' : null,
+        cctp_dest_tx_hash: null,
+        cctp_forward_state: isCctp && body.mode === 'relay' ? 'PENDING' : null,
+        created_at: now,
+        updated_at: now,
+        voucher: {
+          chain_id: 8453,
+          vault_address: MOCK_VAULT_ADDR,
+          usdc_address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+          withdraw_id: wid,
+          recipient: body.recipient,
+          amount_usdc_raw: String(body.amount_usdc_raw),
+          signature: '0x' + 'bb'.repeat(65),
+          ...(isCctp
+            ? {
+                cctp: {
+                  router_address: MOCK_CCTP_ADDR,
+                  token_messenger_address: '0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d',
+                  salt: '0x' + 'dd'.repeat(32),
+                  destination_domain: 3,
+                  mint_recipient: '0x000000000000000000000000' + body.recipient.slice(2).toLowerCase(),
+                  max_fee_usdc_raw: '70000',
+                  min_finality_threshold: 1000,
+                  hook_data: '0x636374702d666f72776172640000000000000000000000000000000000000000',
+                },
+              }
+            : {}),
+        },
+      };
+      state.withdrawals.set(body.id, record);
+      return json({ idempotent_replay: false, withdrawal: record }, 201);
+    }
+
+    if (method === 'POST' && url.pathname.endsWith('/refresh') && url.pathname.startsWith('/api/v1/withdrawals/')) {
+      const id = decodeURIComponent(url.pathname.slice('/api/v1/withdrawals/'.length, -'/refresh'.length));
+      const existing = state.withdrawals.get(id);
+      if (!existing) return json({ error: { code: 'not_found', message: 'missing' } }, 404);
+      existing.status = 'confirmed';
+      if (existing.cctp_dest_domain !== null) {
+        existing.cctp_forward_state = 'CONFIRMED';
+        existing.cctp_dest_tx_hash = '0x' + 'ee'.repeat(32);
+      }
+      return json({ withdrawal: existing }, 200);
+    }
+
+    if (method === 'POST' && url.pathname === '/api/v1/relayer/tick') {
+      state.tickCount += 1;
+      return json({ withdrawals_processed: 0, sweeps_processed: 0, pending_withdrawals: 0, pending_sweeps: 0 });
+    }
+
+    return json({ error: { code: 'not_found', message: `unhandled ${method} ${url.pathname}` } }, 404);
+  }) as typeof fetch;
+}
+
+describe('Norm BaseVault 结算迁移适配层', () => {
+  it('EIP-55 地址校验接受合法大小写并拒绝错误校验和与非法长度', () => {
+    expect(normalizeEvmAddress(RECIPIENT)).toBe(RECIPIENT);
+    expect(normalizeEvmAddress(RECIPIENT.toLowerCase())).toBe(RECIPIENT);
+    expect(normalizeEvmAddress('0x90f79bf6EB2c4f870365E785982E1f101E93b906')).toBeNull();
+    expect(normalizeEvmAddress('0x1234')).toBeNull();
+  });
+
+  it('未配置 BASEVAULT_URL 时优雅降级：公开验资 enabled=false，写接口返 503', async () => {
     const db = new DatabaseSync(':memory:');
     migrate(db);
     const alice = makeIdentity(1);
-    const env = baseEnv(db, { BASE_VAULT_ADDRESS: '', BASE_SWEEPER_INIT_CODE_HASH: '' });
+    const env = baseEnv(db, { BASEVAULT_URL: '', BASEVAULT_API_KEY: '' });
 
-    // 公开验资无需签名
-    const reserveRes = await app.request('https://norm.test/api/v1/funds/reserve', {}, env);
+    const reserveRes = await app.request('http://norm.test/api/v1/funds/reserve', undefined, env);
     expect(reserveRes.status).toBe(200);
-    const reserveBody = (await reserveRes.json()) as { enabled: boolean; ledger: { total_recharge_nanos: number } };
-    expect(reserveBody.enabled).toBe(false);
-    expect(reserveBody.ledger.total_recharge_nanos).toBe(0);
+    const reserveJson = (await reserveRes.json()) as { enabled: boolean; vault_address: string | null };
+    expect(reserveJson.enabled).toBe(false);
+    expect(reserveJson.vault_address).toBeNull();
 
-    // 个人资金必须签名
-    const unauth = await app.request('https://norm.test/api/v1/funds', {}, env);
-    expect(unauth.status).toBe(401);
-
-    // 带签名访问返回 enabled: false
-    const authed = await app.request('https://norm.test/api/v1/funds', {
-      headers: signedHeaders(alice, 'GET', '/api/v1/funds'),
-    }, env);
-    expect(authed.status).toBe(200);
-    const body = (await authed.json()) as { enabled: boolean; deposit_address: string | null };
-    expect(body.enabled).toBe(false);
-    expect(body.deposit_address).toBeNull();
-
-    // 未配置合约时同步水表返回 503
-    const syncRes = await app.request('https://norm.test/api/v1/funds/sync', {
-      method: 'POST',
-      headers: signedHeaders(alice, 'POST', '/api/v1/funds/sync'),
-    }, env);
+    const syncRes = await app.request(
+      'http://norm.test/api/v1/funds/sync',
+      { method: 'POST', headers: await signedHeaders(alice, 'POST', '/api/v1/funds/sync') },
+      env,
+    );
     expect(syncRes.status).toBe(503);
   });
 
-  it('单调水表增量入账幂等、不重复记账，并准确追踪未归集余额', async () => {
+  it('多链水表同步：bv:<rail> 与历史水表完全隔离且重复同步幂等不重记', async () => {
     const db = new DatabaseSync(':memory:');
     migrate(db);
     const alice = makeIdentity(2);
-    db.prepare('INSERT INTO principals (address, created_at) VALUES (?, ?)').run(alice.address, 1_700_000_000);
+    const now = nowSeconds();
+    db.prepare('INSERT INTO principals (address, created_at, recharge_nanos) VALUES (?, ?, ?)').run(
+      alice.address,
+      now,
+      50_000_000_000,
+    );
+    // 模拟历史旧 NormVault/NormDepositRouter 水表行（不应与新 bv:* 冲突）
+    db.prepare(
+      'INSERT INTO deposit_watermarks (address, rail, synced_usdc_raw, unswept_usdc_raw, updated_at) VALUES (?, ?, ?, ?, ?)',
+    ).run(alice.address, 'evm-base-usdc', 50_000_000, 0, now);
+
+    const state: MockBaseVaultState = {
+      baseCumulative: 10_000_000, // $10 on Base
+      arbCumulative: 2_500_000, // $2.50 on Arbitrum
+      failNextCreateWithdrawal: false,
+      tickCount: 0,
+      withdrawals: new Map(),
+    };
+    const fetcher = createMockBaseVault(state);
     const env = baseEnv(db);
 
-    let chainState = { sweptTotal: 0n, unsweptBalance: 25_000_000n }; // $25 未归集
-    const fakeRpc = {
-      getDepositState: async () => chainState,
-    } as unknown as BaseRpcClient;
+    const first = await syncAllDeposits(env, alice.address, { fetcher });
+    expect(first.credited_nanos).toBe(12_500_000_000);
+    expect(first.balance_nanos).toBe(62_500_000_000);
+    expect(first.deposit_address).toBe(MOCK_DEPOSIT_ADDR);
 
-    const r1 = await syncBaseDeposit(env, alice.address, { rpc: fakeRpc });
-    expect(r1.credited_nanos).toBe(25_000_000_000);
-    expect(r1.balance_nanos).toBe(25_000_000_000);
-    expect(r1.unswept_usdc_raw).toBe(25_000_000);
-
-    // 同一水表再次同步：0 增量
-    const r2 = await syncBaseDeposit(env, alice.address, { rpc: fakeRpc });
-    expect(r2.credited_nanos).toBe(0);
-    expect(r2.balance_nanos).toBe(25_000_000_000);
-
-    // 归集了 25 USDC 后，用户又新充 10 USDC（swept=25, unswept=10, cumulative=35）
-    chainState = { sweptTotal: 25_000_000n, unsweptBalance: 10_000_000n };
-    const r3 = await syncBaseDeposit(env, alice.address, { rpc: fakeRpc });
-    expect(r3.credited_nanos).toBe(10_000_000_000);
-    expect(r3.balance_nanos).toBe(35_000_000_000);
-
-    const ledgerRows = db.prepare('SELECT kind, amount_nanos FROM ledger WHERE address = ? ORDER BY rowid').all(alice.address);
-    expect(ledgerRows).toEqual([
-      { kind: 'recharge', amount_nanos: 25_000_000_000 },
-      { kind: 'recharge', amount_nanos: 10_000_000_000 },
+    // 确认新水表写在 bv:base-usdc 与 bv:arb-usdc，历史行未被改动
+    const wmRows = db
+      .prepare('SELECT rail, synced_usdc_raw FROM deposit_watermarks WHERE address = ? ORDER BY rail')
+      .all(alice.address) as Array<{ rail: string; synced_usdc_raw: number }>;
+    expect(wmRows).toEqual([
+      { rail: watermarkRailKey('arb-usdc'), synced_usdc_raw: 2_500_000 },
+      { rail: watermarkRailKey('base-usdc'), synced_usdc_raw: 10_000_000 },
+      { rail: 'evm-base-usdc', synced_usdc_raw: 50_000_000 },
     ]);
+
+    // 再次同步幂等：credited_nanos = 0
+    const second = await syncAllDeposits(env, alice.address, { fetcher });
+    expect(second.credited_nanos).toBe(0);
+    expect(second.balance_nanos).toBe(62_500_000_000);
   });
 
-  it('提现绝不透支、严格校验地址与精度，代发费准确计入 Gas 并保护用户正余额', async () => {
+  it('提现全流程 + 跨服务瞬时故障按原 id 幂等补签恢复 + CCTP 跨链推进确认', async () => {
     const db = new DatabaseSync(':memory:');
     migrate(db);
     const alice = makeIdentity(3);
-    const bobOverdraft = makeIdentity(4);
-    const treasury = makeIdentity(5);
+    db.prepare('INSERT INTO principals (address, created_at, recharge_nanos) VALUES (?, ?, ?)').run(
+      alice.address,
+      nowSeconds(),
+      20_000_000_000, // $20
+    );
 
-    // Alice 充值 $10，消耗 $2 Gas（余额 $8）
+    const state: MockBaseVaultState = {
+      baseCumulative: 20_000_000,
+      arbCumulative: 0,
+      failNextCreateWithdrawal: true,
+      tickCount: 0,
+      withdrawals: new Map(),
+    };
+    const fetcher = createMockBaseVault(state);
+    const env = baseEnv(db);
+
+    // 1. 首次发 Base 代发提现遭遇 BaseVault 瞬时 502：本地已扣账落单并标记待补签
+    await expect(
+      createUserWithdrawal(
+        env,
+        alice.address,
+        { rail: 'base-usdc', recipient: RECIPIENT, amount_nanos: 5_000_000_000, mode: 'relay' },
+        { fetcher },
+      ),
+    ).rejects.toMatchObject({ status: 502 });
+
+    const pendingRow = db
+      .prepare('SELECT id, voucher_sig, last_error FROM withdrawals WHERE address = ?')
+      .get(alice.address) as { id: string; voucher_sig: string; last_error: string };
+    expect(pendingRow.voucher_sig).toBe('');
+    expect(pendingRow.last_error).toContain('待补签');
+
+    // 2. 调用 refreshUserWithdrawal：用同一 id 幂等重放成功拿到支票，绝不重复扣款
+    const recovered = await refreshUserWithdrawal(env, alice.address, pendingRow.id, { fetcher });
+    expect(recovered.withdrawal.status).toBe('submitted');
+    expect(recovered.withdrawal.voucher_sig).toBe('0x' + 'bb'.repeat(65));
+    expect(recovered.voucher.vault_address).toBe(MOCK_VAULT_ADDR);
+
+    // 3. 再刷新一次收敛为 confirmed
+    const confirmed = await refreshUserWithdrawal(env, alice.address, pendingRow.id, { fetcher });
+    expect(confirmed.withdrawal.status).toBe('confirmed');
+
+    // 4. 发起一笔 Arbitrum CCTP 跨链提现（先报价预检，再扣账广播并推进到 CONFIRMED）
+    const cctp = await createUserWithdrawal(
+      env,
+      alice.address,
+      { rail: 'arb-usdc', recipient: RECIPIENT, amount_nanos: 3_000_000_000, mode: 'relay' },
+      { fetcher },
+    );
+    expect(cctp.withdrawal.cctp_dest_domain).toBe(3);
+    expect(cctp.withdrawal.cctp_forward_state).toBe('PENDING');
+    expect(cctp.withdrawal.relay_fee_nanos).toBe(RELAY_FEE_NANOS);
+    expect(cctp.voucher.cctp?.router_address).toBe(MOCK_CCTP_ADDR);
+
+    const cctpDone = await refreshUserWithdrawal(env, alice.address, cctp.withdrawal.id, { fetcher });
+    expect(cctpDone.withdrawal.status).toBe('confirmed');
+    expect(cctpDone.withdrawal.cctp_forward_state).toBe('CONFIRMED');
+    expect(cctpDone.withdrawal.cctp_dest_tx_hash).toBe('0x' + 'ee'.repeat(32));
+
+    // 5. 余额精确守恒：$20 - $5 - $3 = $12（两笔各含 $0.01 代发费）
+    expect(cctp.balance_nanos).toBe(12_000_000_000);
+  });
+
+  it('站点实收 Gas 提取受白名单与守恒式硬锁死，并验证定时 relayer tick', async () => {
+    const db = new DatabaseSync(':memory:');
+    migrate(db);
+    const treasury = makeIdentity(4);
+    const user = makeIdentity(5);
+    const now = nowSeconds();
+    // 用户充值 $10、消费 $2 Gas（剩余 $8 正余额），因此可提站点实收 Gas = $2
     db.prepare(
       'INSERT INTO principals (address, created_at, recharge_nanos, gas_spend_nanos) VALUES (?, ?, ?, ?)',
-    ).run(alice.address, 1_700_000_000, 10_000_000_000, 2_000_000_000);
-    // Bob 历史欠费 -$0.50（无充值，消费 $0.50 Gas）
-    db.prepare(
-      'INSERT INTO principals (address, created_at, recharge_nanos, gas_spend_nanos) VALUES (?, ?, ?, ?)',
-    ).run(bobOverdraft.address, 1_700_000_000, 0, 500_000_000);
-    db.prepare('INSERT INTO principals (address, created_at) VALUES (?, ?)').run(treasury.address, 1_700_000_000);
+    ).run(user.address, now, 10_000_000_000, 2_000_000_000);
 
+    const state: MockBaseVaultState = {
+      baseCumulative: 10_000_000,
+      arbCumulative: 0,
+      failNextCreateWithdrawal: false,
+      tickCount: 0,
+      withdrawals: new Map(),
+    };
+    const fetcher = createMockBaseVault(state);
     const env = baseEnv(db, { GAS_TREASURY_ADDRESSES: treasury.address });
 
-    // Bob 欠费不能提现（与 ALLOW_OVERDRAFT 取值无关）
+    // 非白名单拒绝 403
     await expect(
-      createUserWithdrawal(env, bobOverdraft.address, {
-        recipient: EXCHANGE_RECIPIENT,
-        amount_nanos: 100_000_000,
-        mode: 'self',
-      }),
-    ).rejects.toMatchObject({ status: 402, code: 'insufficient_balance' });
-
-    // Alice 不能超额提现
-    await expect(
-      createUserWithdrawal(env, alice.address, {
-        recipient: EXCHANGE_RECIPIENT,
-        amount_nanos: 8_001_000_000,
-        mode: 'self',
-      }),
-    ).rejects.toMatchObject({ status: 402, code: 'insufficient_balance' });
-
-    // 精度不是 1,000 nUSD 整数倍被拒
-    await expect(
-      createUserWithdrawal(env, alice.address, {
-        recipient: EXCHANGE_RECIPIENT,
-        amount_nanos: 100_000_500,
-        mode: 'self',
-      }),
-    ).rejects.toMatchObject({ status: 400, code: 'invalid_amount_precision' });
-
-    // 非法地址被拒
-    await expect(
-      createUserWithdrawal(env, alice.address, {
-        recipient: '0x0000000000000000000000000000000000000000',
-        amount_nanos: 100_000_000,
-        mode: 'self',
-      }),
-    ).rejects.toMatchObject({ status: 400, code: 'invalid_recipient' });
-
-    // Alice 自领 $1.00（0 手续费），得到可验证的 EIP-712 支票
-    const selfW = await createUserWithdrawal(env, alice.address, {
-      recipient: EXCHANGE_RECIPIENT.toLowerCase(),
-      amount_nanos: 1_000_000_000,
-      mode: 'self',
-    });
-    expect(selfW.withdrawal.status).toBe('self_claim');
-    expect(selfW.withdrawal.relay_fee_nanos).toBe(0);
-    expect(selfW.withdrawal.net_usdc_raw).toBe(1_000_000);
-    expect(selfW.balance_nanos).toBe(7_000_000_000);
-    expect(
-      recoverWithdrawalSigner(selfW.withdrawal.voucher_sig, {
-        chainId: 8453n,
-        vaultAddress: env.BASE_VAULT_ADDRESS!,
-        withdrawIdHex: selfW.withdrawal.withdraw_id_hex,
-        recipient: checksumAddress(EXCHANGE_RECIPIENT),
-        amountUsdcRaw: 1_000_000n,
-      }),
-    ).toBe(SIGNER_ADDR);
-
-    // 此时：Σrecharge = 10, Σuser_withdraw = 1 -> 净流入 = 9
-    // Σmax(avail, 0) = Alice(7) + Bob(0) = 7
-    // 理论实收可提 Gas = 9 - 7 = $2.00（正好等于 Alice 实付的 $2 Gas，自动扣除了 Bob 的 -$0.50 透支！）
-    const snap = await getReserveSnapshot(env);
-    expect(snap.total_recharge_nanos).toBe(10_000_000_000);
-    expect(snap.total_user_withdraw_nanos).toBe(1_000_000_000);
-    expect(snap.positive_balances_nanos).toBe(7_000_000_000);
-    expect(snap.overdraft_deficit_nanos).toBe(500_000_000);
-    expect(snap.withdrawable_gas_nanos).toBe(2_000_000_000);
-
-    // 非 Treasury 地址尝试提 Gas -> 403
-    await expect(
-      createGasWithdrawal(env, alice.address, {
-        recipient: TREASURY_RECIPIENT,
-        amount_nanos: 1_000_000_000,
-        mode: 'self',
-      }),
+      createGasWithdrawal(env, user.address, { recipient: TREASURY_RECIPIENT, amount_nanos: 1_000_000_000 }, { fetcher }),
     ).rejects.toMatchObject({ status: 403, code: 'forbidden' });
 
-    // Treasury 试图多提 1,000 nUSD -> 守恒式原子拦截
+    // 超过 $2 守恒上限拒绝 400
     await expect(
-      createGasWithdrawal(env, treasury.address, {
-        recipient: TREASURY_RECIPIENT,
-        amount_nanos: 2_000_001_000,
-        mode: 'self',
-      }),
+      createGasWithdrawal(
+        env,
+        treasury.address,
+        { recipient: TREASURY_RECIPIENT, amount_nanos: 2_500_000_000 },
+        { fetcher },
+      ),
     ).rejects.toMatchObject({ status: 400, code: 'exceeds_withdrawable_gas' });
 
-    // Treasury 提 $1.50 成功，剩余可提精确变为 $0.50
-    const g1 = await createGasWithdrawal(env, treasury.address, {
-      recipient: TREASURY_RECIPIENT,
-      amount_nanos: 1_500_000_000,
-      mode: 'self',
-    });
-    expect(g1.net_usdc_raw).toBe(1_500_000);
-    const snapAfter = await getReserveSnapshot(env);
-    expect(snapAfter.withdrawable_gas_nanos).toBe(500_000_000);
-    expect(snapAfter.expected_onchain_usdc_nanos).toBe(7_500_000_000); // Alice 7 + 剩余 Gas 0.5
+    // 提取 $1.50 成功，剩余可提精确为 $0.50
+    const gasWd = await createGasWithdrawal(
+      env,
+      treasury.address,
+      { recipient: TREASURY_RECIPIENT, amount_nanos: 1_500_000_000, mode: 'relay' },
+      { fetcher },
+    );
+    expect(gasWd.withdrawal.id.startsWith('gas-')).toBe(true);
+    expect(gasWd.withdrawal.status).toBe('submitted');
+
+    const snap = await getReserveSnapshot(env);
+    expect(snap.withdrawable_gas_nanos).toBe(500_000_000);
+    expect(snap.expected_onchain_usdc_nanos).toBe(8_500_000_000);
+
+    await tickBaseVaultRelayer(env, { fetcher });
+    expect(state.tickCount).toBe(1);
   });
-});
-
-// ---------------------------------------------------------------------------
-// Anvil 真链端到端闭环（本地有 anvil + forge 时自动执行，CI 无 Foundry 时自动跳过）
-// ---------------------------------------------------------------------------
-
-function toolExists(cmd: string): boolean {
-  try {
-    execFileSync('which', [cmd], { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const srv = createServer();
-    srv.listen(0, '127.0.0.1', () => {
-      const addr = srv.address();
-      if (!addr || typeof addr === 'string') return reject(new Error('failed to allocate port'));
-      const port = addr.port;
-      srv.close(() => resolve(port));
-    });
-  });
-}
-
-const hasFoundry = toolExists('anvil') && toolExists('forge') && existsSync(join(CONTRACTS_DIR, 'src/NormVault.sol'));
-
-describe.skipIf(!hasFoundry)('Anvil 本地真链全闭环（CREATE2 + 水表 + sweepAndWithdraw + 自领防重放 + 站点 Gas）', () => {
-  let anvilProc: ChildProcess | null = null;
-
-  afterAll(() => {
-    if (anvilProc && !anvilProc.killed) {
-      anvilProc.kill('SIGTERM');
-    }
-  });
-
-  it(
-    'TS 密码学/ABI/DO 中继与真实编译的 NormVault.sol 逐字节一致并走通全流程',
-    async () => {
-      // 1. 编译合约并读取 artifact
-      execFileSync('forge', ['build', '--root', CONTRACTS_DIR], { stdio: 'pipe' });
-      const usdcArtifact = JSON.parse(
-        readFileSync(join(CONTRACTS_DIR, 'out/NormVault.t.sol/MockUSDC.json'), 'utf8'),
-      ) as { bytecode: { object: string } };
-      const vaultArtifact = JSON.parse(
-        readFileSync(join(CONTRACTS_DIR, 'out/NormVault.sol/NormVault.json'), 'utf8'),
-      ) as { bytecode: { object: string } };
-
-      // 2. 启动独立端口的本地 Anvil 节点
-      const port = await freePort();
-      const rpcUrl = `http://127.0.0.1:${port}`;
-      anvilProc = spawn('anvil', ['--port', String(port), '--chain-id', '31337', '--silent'], {
-        stdio: 'ignore',
-      });
-
-      const rpc = new BaseRpcClient(rpcUrl);
-      for (let i = 0; i < 40; i += 1) {
-        try {
-          await rpc.call('eth_blockNumber', []);
-          break;
-        } catch {
-          await new Promise((r) => setTimeout(r, 100));
-        }
-      }
-
-      async function waitReceipt<T = Record<string, unknown>>(txHash: string): Promise<T> {
-        for (let i = 0; i < 40; i += 1) {
-          const r = await rpc.call<T | null>('eth_getTransactionReceipt', [txHash]);
-          if (r) return r;
-          await new Promise((res) => setTimeout(res, 50));
-        }
-        throw new Error(`等待交易回执超时：${txHash}`);
-      }
-
-      // 3. 部署 MockUSDC 与 NormVault（由 Anvil #0 部署，SIGNER = SIGNER_ADDR）
-      const deployUsdcTx = await rpc.call<string>('eth_sendTransaction', [
-        { from: SIGNER_ADDR, data: usdcArtifact.bytecode.object },
-      ]);
-      const usdcReceipt = await waitReceipt<{ contractAddress: string }>(deployUsdcTx);
-      const usdcAddress = checksumAddress(usdcReceipt.contractAddress);
-
-      const vaultCtorArgs =
-        usdcAddress.slice(2).toLowerCase().padStart(64, '0') +
-        SIGNER_ADDR.slice(2).toLowerCase().padStart(64, '0');
-      const deployVaultTx = await rpc.call<string>('eth_sendTransaction', [
-        { from: SIGNER_ADDR, data: vaultArtifact.bytecode.object + vaultCtorArgs },
-      ]);
-      const vaultReceipt = await waitReceipt<{ contractAddress: string }>(deployVaultTx);
-      const vaultAddress = checksumAddress(vaultReceipt.contractAddress);
-
-      // 读取链上 SWEEPER_INIT_CODE_HASH()
-      const initHashSel = '0x' + Buffer.from(
-        // keccak256("SWEEPER_INIT_CODE_HASH()") 前 4 字节
-        (await import('@noble/hashes/sha3.js')).keccak_256(new TextEncoder().encode('SWEEPER_INIT_CODE_HASH()')).subarray(0, 4),
-      ).toString('hex');
-      const sweeperInitCodeHash = (await rpc.ethCall(vaultAddress, initHashSel, 'latest')).toLowerCase();
-
-      // 4. 初始化内存 SQLite D1 与 Env + BaseRelayerDO
-      const db = new DatabaseSync(':memory:');
-      migrate(db);
-      const alice = makeIdentity(11);
-      const treasury = makeIdentity(12);
-      db.prepare('INSERT INTO principals (address, created_at) VALUES (?, ?)').run(alice.address, 1_700_000_000);
-      db.prepare('INSERT INTO principals (address, created_at) VALUES (?, ?)').run(treasury.address, 1_700_000_000);
-
-      const env = baseEnv(db, {
-        BASE_CHAIN_ID: '31337',
-        BASE_RPC_URL: rpcUrl,
-        BASE_USDC_ADDRESS: usdcAddress,
-        BASE_VAULT_ADDRESS: vaultAddress,
-        BASE_SWEEPER_INIT_CODE_HASH: sweeperInitCodeHash,
-        BASE_WITHDRAW_SIGNER_ADDRESS: SIGNER_ADDR,
-        BASE_CONFIRMATION_TAG: 'latest',
-        GAS_TREASURY_ADDRESSES: treasury.address,
-      });
-      attachRelayer(env);
-
-      // 5. 核对 TS 离线推导的 CREATE2 地址与 Solidity depositAddress(bytes32) 逐字节一致
-      const tsDepositAddr = deriveUserBaseDepositAddress(env, alice.address)!;
-      const depAddrSel = '0x' + Buffer.from(
-        (await import('@noble/hashes/sha3.js')).keccak_256(new TextEncoder().encode('depositAddress(bytes32)')).subarray(0, 4),
-      ).toString('hex');
-      const onchainDepositRaw = await rpc.ethCall(
-        vaultAddress,
-        depAddrSel + normAddressToBytes32(alice.address).slice(2),
-        'latest',
-      );
-      const onchainDepositAddr = checksumAddress('0x' + onchainDepositRaw.slice(-40));
-      expect(tsDepositAddr).toBe(onchainDepositAddr);
-      expect(computeCreate2Address(vaultAddress, normAddressToBytes32(alice.address), sweeperInitCodeHash)).toBe(
-        onchainDepositAddr,
-      );
-
-      // 6. 模拟交易所直接提币 50 USDC 到 Alice 专属充值地址（此时 NormVault 自身余额为 0！）
-      const mintSel = '0x40c10f19'; // mint(address,uint256)
-      const mintCalldata =
-        mintSel +
-        tsDepositAddr.slice(2).toLowerCase().padStart(64, '0') +
-        (50_000_000n).toString(16).padStart(64, '0');
-      const mintTx = await rpc.call<string>('eth_sendTransaction', [{ from: SIGNER_ADDR, to: usdcAddress, data: mintCalldata }]);
-      await waitReceipt(mintTx);
-      expect(await rpc.getErc20Balance(usdcAddress, vaultAddress)).toBe(0n);
-
-      // 7. 抄水表同步入账
-      const sync1 = await syncBaseDeposit(env, alice.address);
-      expect(sync1.credited_nanos).toBe(50_000_000_000);
-      expect(sync1.unswept_usdc_raw).toBe(50_000_000);
-
-      // 8. Alice 发起 $20 代发直提（Vault 现金为 0，RelayerDO 自动触发原子 sweepAndWithdraw！）
-      const relayW = await createUserWithdrawal(env, alice.address, {
-        recipient: EXCHANGE_RECIPIENT,
-        amount_nanos: 20_000_000_000,
-        mode: 'relay',
-      });
-      expect(relayW.withdrawal.status).toBe('confirmed');
-      expect(relayW.withdrawal.tx_hash).toMatch(/^0x[0-9a-f]{64}$/);
-      expect(relayW.withdrawal.relay_fee_nanos).toBe(RELAY_FEE_NANOS);
-      expect(relayW.withdrawal.net_usdc_raw).toBe(19_990_000); // $19.99
-
-      // 核对链上余额：交易所收到 19.99 USDC，Vault 留下 30.01 USDC，充值地址已清空
-      expect(await rpc.getErc20Balance(usdcAddress, EXCHANGE_RECIPIENT)).toBe(19_990_000n);
-      expect(await rpc.getErc20Balance(usdcAddress, vaultAddress)).toBe(30_010_000n);
-      expect(await rpc.getErc20Balance(usdcAddress, tsDepositAddr)).toBe(0n);
-
-      // 核对水表已被清零未归集标记，再次同步 0 增量
-      const wmAfter = db
-        .prepare('SELECT unswept_usdc_raw FROM deposit_watermarks WHERE address = ? AND rail = ?')
-        .get(alice.address, BASE_USDC_RAIL) as { unswept_usdc_raw: number };
-      expect(wmAfter.unswept_usdc_raw).toBe(0);
-      const sync2 = await syncBaseDeposit(env, alice.address);
-      expect(sync2.credited_nanos).toBe(0);
-      expect(sync2.swept_usdc_raw).toBe(50_000_000);
-
-      // 9. Alice 发起 $5 钱包自领（0 手续费），由任意外部钱包用 EIP-1559 交易在链上自领
-      const selfW = await createUserWithdrawal(env, alice.address, {
-        recipient: EXCHANGE_RECIPIENT,
-        amount_nanos: 5_000_000_000,
-        mode: 'self',
-      });
-      expect(selfW.withdrawal.status).toBe('self_claim');
-
-      const selfClaimerAddr = evmAddressFromPrivateKey(SELF_CLAIMER_KEY);
-      const claimData = encodeWithdrawCall(
-        selfW.withdrawal.withdraw_id_hex,
-        selfW.withdrawal.recipient,
-        BigInt(selfW.withdrawal.net_usdc_raw),
-        selfW.withdrawal.voucher_sig,
-      );
-      const [nonce, fees] = await Promise.all([
-        rpc.getTransactionCount(selfClaimerAddr, 'pending'),
-        rpc.getFeeParams(),
-      ]);
-      const { rawTx } = signEip1559Transaction(SELF_CLAIMER_KEY, {
-        chainId: 31337n,
-        nonce,
-        maxPriorityFeePerGas: fees.maxPriorityFeePerGas,
-        maxFeePerGas: fees.maxFeePerGas,
-        gasLimit: 180_000n,
-        to: vaultAddress,
-        data: claimData,
-      });
-      const claimHash = await rpc.sendRawTransaction(rawTx);
-      let claimReceipt = await rpc.getTransactionReceipt(claimHash);
-      for (let i = 0; !claimReceipt && i < 20; i += 1) {
-        await new Promise((r) => setTimeout(r, 50));
-        claimReceipt = await rpc.getTransactionReceipt(claimHash);
-      }
-      expect(claimReceipt?.status).toBe('0x1');
-      expect(await rpc.getErc20Balance(usdcAddress, EXCHANGE_RECIPIENT)).toBe(24_990_000n);
-
-      // 刷新状态 → 自动确认
-      const refreshed = await refreshUserWithdrawal(env, alice.address, selfW.withdrawal.id);
-      expect(refreshed.status).toBe('confirmed');
-
-      // 同一张支票绝不能重放
-      await expect(rpc.estimateGas(selfClaimerAddr, vaultAddress, claimData)).rejects.toThrow();
-
-      // 10. 站点提取实收 Gas（$0.01 代发费）走同一条无特权支票 + RelayerDO 路径
-      const snap = await getReserveSnapshot(env);
-      expect(snap.withdrawable_gas_nanos).toBe(10_000_000); // 恰好 $0.01
-      const gasW = await createGasWithdrawal(env, treasury.address, {
-        recipient: TREASURY_RECIPIENT,
-        amount_nanos: 10_000_000,
-        mode: 'relay',
-      });
-      expect(gasW.status).toBe('confirmed');
-      expect(await rpc.getErc20Balance(usdcAddress, TREASURY_RECIPIENT)).toBe(10_000n);
-      // 最终链上 Vault 剩余 25.00 USDC，恰好等于 Alice 剩余可用余额 $25.00，一分不差！
-      const vaultRemaining = await rpc.getErc20Balance(usdcAddress, vaultAddress);
-      expect(vaultRemaining).toBe(25_000_000n);
-      const finalSnap = await getReserveSnapshot(env);
-      expect(finalSnap.positive_balances_nanos).toBe(25_000_000_000);
-      expect(finalSnap.expected_onchain_usdc_nanos).toBe(25_000_000_000);
-      expect(finalSnap.withdrawable_gas_nanos).toBe(0);
-      expect(decodeUint256('0x' + vaultRemaining.toString(16).padStart(64, '0'))).toBe(25_000_000n);
-    },
-    30_000,
-  );
 });

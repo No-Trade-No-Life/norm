@@ -13,7 +13,7 @@
 
 ## Overview (English)
 
-**Norm** (`https://norm.ntnl.io`) runs on a single Cloudflare Worker (Hono + same-origin static assets), one D1 SQLite database, one Durable Object (`BaseRelayerDO`), Analytics Engine, and immutable Base mainnet USDC contracts (`NormVault`, `NormDepositRouter`, `NormCctpRouter`).
+**Norm** (`https://norm.ntnl.io`) runs on a single Cloudflare Worker (Hono + same-origin static assets), one D1 SQLite database, and Analytics Engine, delegating on-chain USDC settlement to an independent **[BaseVault](https://github.com/zccz14/BaseVault)** instance (`https://norm-vault.ntnl.io`).
 
 It serves **two cleanly separated modes** under one browser-local Ed25519 identity and one `sk-norm-…` consumer API key:
 
@@ -25,7 +25,7 @@ It serves **two cleanly separated modes** under one browser-local Ed25519 identi
 - **Zero Data Retention (ZDR) &amp; Reproducible Builds**: Prompts, responses, and unsealed upstream keys stay strictly in Worker memory. Upstream keys are sealed at rest with AES-256-GCM; consumer tokens are stored only as SHA-256 hashes. Verify live code anytime with `pnpm install && pnpm build && pnpm attest` against [`/api/v1/attestation`](https://norm.ntnl.io/api/v1/attestation).
 - **4 Native Dialects → 12 Upstream Protocols**: Drop-in compatibility with OpenAI Chat Completions (`/v1/chat/completions`), OpenAI Responses (`/v1/responses`), Anthropic Messages (`/v1/messages`, incl. Claude Code), and Google Gemini (`/v1/models/{model}:generateContent`), plus images, audio transcription/TTS, and web search.
 - **1.0× Cost Dynamic Gas**: Metered in integer nano-USD starting at 300 nUSD (Worker invocation) plus actual Cloudflare CPU, D1, and Analytics Engine costs (`GAS_MARGIN_BPS = 0`) — live schedule in [`src/gas.ts`](src/gas.ts) and [`/api/v1/pricing`](https://norm.ntnl.io/api/v1/pricing).
-- **Multi-Chain Native USDC &amp; Public Reserve Audit**: One deterministic `0x` deposit address shared across Base, Arbitrum, Optimism, and Polygon (`NormDepositRouter`), sweeping at 0% fee via Circle CCTP v2 into the immutable Base `NormVault`. Live reserve audit at [`/api/v1/funds/reserve`](https://norm.ntnl.io/api/v1/funds/reserve).
+- **Multi-Chain Native USDC &amp; Public Reserve Audit**: One deterministic `0x` deposit address shared across Base, Arbitrum, Optimism, and Polygon (`BaseVaultDepositRouter`), sweeping at 0% fee via Circle CCTP v2 into Base `BaseVault` with cold-treasury float caps and zero-downtime signer rotation. Live reserve audit at [`/api/v1/funds/reserve`](https://norm.ntnl.io/api/v1/funds/reserve).
 
 ```bash
 # OpenAI SDK / Codex CLI / curl
@@ -44,7 +44,7 @@ claude
 
 ## 这是什么
 
-Norm 由单个 Cloudflare Worker（Hono + 同源 SPA）、一个 D1 数据库、一个无权限链上代发中继 Durable Object（`BaseRelayerDO`）、Workers Analytics Engine 数据集与 Base 主网不可升级 USDC 金库（`NormVault`）构成。
+Norm 由单个 Cloudflare Worker（Hono + 同源 SPA）、一个 D1 数据库与 Workers Analytics Engine 数据集构成，链上多链 USDC 结算委托给独立开源基础设施 [BaseVault](https://github.com/zccz14/BaseVault)（`norm-vault.ntnl.io`）。
 
 同一套引擎并行承载两种使用方式，共用一套密钥体系与一把消费 Token（`sk-norm-…`）：
 
@@ -100,22 +100,22 @@ flowchart LR
     direction TB
     Admin["管理面：账户 / 上游与挂牌 / 白名单 / BUY LIMIT / Token / 盘口"]
     Relay["转发面：自有优先 · 最低价撮合 · 会话亲和<br/>四方言互通桥 · 多模态 · 纳美元记账"]
-    DO["BaseRelayerDO<br/>无权限代发与归集中继"]
+    BV["BaseVault<br/>独立 USDC 出入金服务<br/>norm-vault.ntnl.io"]
     D1[("D1<br/>AES-256-GCM 密文 · 账本 · 盘口")]
     AE[("Analytics Engine<br/>请求级分析抄送")]
     Admin --> D1
     Relay --> D1
     Relay --> AE
-    Admin --> DO
+    Admin -->|"API Key / 幂等支票"| BV
   end
 
   Relay -->|"内存现解现用<br/>零内容留存"| Upstream["上游提供商（自有私有 / P2P 卖方）<br/>OpenAI · Anthropic · Gemini · DeepSeek · Copilot · Qwen 等"]
-  DO -->|"多链同址归集 / EIP-712 支票<br/>Circle CCTP v2"| Vault["Base 主网 NormVault<br/>不可升级 USDC 金库"]
+  BV -->|"多链同址归集 / EIP-712 支票<br/>Circle CCTP v2 / 冷热水位"| Vault["Base 主网 BaseVault<br/>USDC 统一流动性金库"]
 ```
 
 | 承诺 | 落地方式 |
 |---|---|
-| **Serverless，单一部署** | 单个 Cloudflare Worker（Hono + 同源静态资源）+ D1 + `BaseRelayerDO` + Analytics Engine。无常驻业务服务器，静态资源边缘直出，有请求才计费 |
+| **Serverless，单一部署** | 单个 Cloudflare Worker（Hono + 同源静态资源）+ D1 + Analytics Engine，链上结算完全解耦至独立 BaseVault Worker。无常驻业务服务器，静态资源边缘直出，有请求才计费 |
 | **用户自带密钥（BYOK）** | 上游密钥仅在创建或更换时经请求体传一次，服务端以 Worker secret（`NORM_MASTER_KEY`）做 AES-256-GCM 封装入 D1（AAD 绑定 `address\|providerId`），转发时在内存现解现用，不落明文、不写日志 |
 | **管理与消费严格隔离** | `/api/v1/*` 只认 Ed25519 签名（可管理资源、不能消费），`/v1/*` 只认 `sk-norm-…` Token（可消费、不能改配置） |
 | **零留存（ZDR）与可复现构建** | 不留存请求体、响应体与明文密钥，D1 仅保存记账所需最小字段；源码与前端产物 SHA-256 公开在 `/api/v1/attestation`，任何人可独立构建复算 |
@@ -178,14 +178,14 @@ Norm 将「线缆方言」与「上游厂商契约」拆为两层：
 
 完整单价拆解与降本记录见 [`docs/economics.md`](docs/economics.md)。
 
-### Base 统一流动性金库与多链 USDC 出入金
+### Base 统一流动性金库与多链 USDC 出入金（BaseVault）
 
-Norm 在 Base 主网（Chain ID `8453`）部署不可升级资金金库 [`NormVault`](contracts/src/NormVault.sol)（`0xfa43B9c0202252Ab397F5AcFD7a67Ac807878fD8`），无 `owner`、无 `pause`、无升级代理与管理后门：
+Norm 将链上多链 USDC 结算委托给独立开源基础设施 **[BaseVault](https://github.com/zccz14/BaseVault)**（生产实例 `https://norm-vault.ntnl.io`），Norm Worker 本身不持有任何链上私钥，也没有 Durable Object：
 
-- **四链同址零扫链充值**：通过确定性合约 [`NormDepositRouter`](contracts/src/NormDepositRouter.sol)（`0x8601f9C5a12C658ac6aBe7fB1c3D37bfbc6CFAca`），同一用户在 **Base / Arbitrum / OP / Polygon** 四条链上拥有完全一致的无私钥 `0x…` 专属充值地址，支持交易所直接提币。同步时仅靠 `eth_call` 读取单调水表原子入账，无需 7×24 后台扫链；非 Base 链余额经 Circle CCTP v2 Standard（`0` 协议费）攒批归集回 Base 单池。
-- **多链 USDC 提现**：每次提现签发一张无过期时间的 EIP-712 永久支票：
-  - **Base 直提**：支持代发直提（`relay`，固定代发费 `$0.01`，最低 `$0.10`，由 `BaseRelayerDO` 代付 ETH Gas 上链）或钱包自领逃生（`self`，`$0` 手续费，最低 `$0.01`，直接调用 `NormVault.withdraw`）。
-  - **EVM 跨链提现**：经 [`NormCctpRouter`](contracts/src/NormCctpRouter.sol) + Circle CCTP v2 Forwarding Service 直达 **Arbitrum / OP / Polygon / Ethereum / Avalanche**，Circle 跨链费 `0` 加价透传。
+- **四链同址零扫链充值**：通过确定性合约 `BaseVaultDepositRouter`，同一用户在 **Base / Arbitrum / OP / Polygon** 四条链上拥有完全一致的无私钥 `0x…` 专属充值地址，支持交易所直接提币。同步时仅靠单调水表原子入账，无需 7×24 后台扫链；非 Base 链余额经 Circle CCTP v2 Standard（`0` 协议费）攒批归集回 Base 单池。
+- **多链 USDC 提现与冷热安全**：每次提现先在 Norm D1 原子扣账再按同 `id` 幂等请求 BaseVault 签发无过期时间的 EIP-712 永久支票，同时具备 `authority` 零停机热签票轮换与冷金库水位封顶护栏：
+  - **Base 直提**：支持代发直提（`relay`，固定代发费 `$0.01`，最低 `$0.10`，由 BaseVault 无状态中继代付 ETH Gas 上链）或钱包自领逃生（`self`，`$0` 手续费，最低 `$0.01`，直接调用 `BaseVault.withdraw`）。
+  - **EVM 跨链提现**：经 `BaseVaultCctpRouter` + Circle CCTP v2 Forwarding Service 直达 **Arbitrum / OP / Polygon / Ethereum / Avalanche**，Circle 跨链费 `0` 加价透传。
 - **全站匿名公开验资**：`GET /api/v1/funds/reserve` 实时公开全站充值、提现、用户正余额合计、站点可提/已提 Gas、在途 CCTP 归集与链上金库实时 USDC 余额，全程微美元守恒。详见 [`docs/vault.md`](docs/vault.md)。
 
 ## 安全边界与可复现构建
@@ -193,7 +193,7 @@ Norm 在 Base 主网（Chain ID `8453`）部署不可升级资金金库 [`NormVa
 Norm 将「防什么、不防什么」明确写在明处：
 
 - **防什么**：拖库（D1 仅存 AES-256-GCM 密文与 Token SHA-256）、会话劫持（无密码、无 Cookie、无服务端会话）、管理面重放（60 秒时间窗 + 幂等键）、暗中篡改转发目的地（`base_url` 钉死入库）、静默篡改线上代码（源码与前端产物哈希公开）。
-- **不防什么**：转发运行期必须在内存中接触明文密钥与内容，同时获取 `NORM_MASTER_KEY` 与 D1 可解封上游密钥；链上出金的 `WITHDRAW_SIGNER_KEY` 是与 `NORM_MASTER_KEY` 同级的显式信任例外（源于链下微计费、零摩擦接入与去托管的不可能三角，详见 [`docs/vault.md`](docs/vault.md)）；Cloudflare 托管运行时本身不在自证范围内；信任白名单按精确主机名过滤，不构成上游官方身份的密码学证明。
+- **不防什么**：转发运行期必须在内存中接触明文密钥与内容，同时获取 `NORM_MASTER_KEY` 与 D1 可解封上游密钥；链上出金的 `BASEVAULT_API_KEY`（及 BaseVault 侧热签票 `WITHDRAW_SIGNER_KEY`，受冷金库水位封顶与 `authority` 轮换约束）是与 `NORM_MASTER_KEY` 同级的显式信任例外（源于链下微计费、零摩擦接入与去托管的不可能三角，详见 [`docs/vault.md`](docs/vault.md)）；Cloudflare 托管运行时本身不在自证范围内；信任白名单按精确主机名过滤，不构成上游官方身份的密码学证明。
 
 **本地复算线上运行代码：**
 

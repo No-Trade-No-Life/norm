@@ -74,6 +74,7 @@ export type WranglerFacts = {
   affinityTtlSeconds: number;
   baseChainId: string;
   baseUsdcAddress: string;
+  baseVaultUrl: string;
   baseVaultAddress: string;
   baseWithdrawSignerAddress: string;
   baseCctpRouterAddress: string;
@@ -204,11 +205,12 @@ export function parseWranglerFacts(configText: string): WranglerFacts {
     signatureWindowSeconds: Number(readVar('SIGNATURE_WINDOW_SECONDS', '60')),
     affinityTtlSeconds: Number(readVar('AFFINITY_TTL_SECONDS', '604800')),
     baseChainId: readVar('BASE_CHAIN_ID', '8453'),
-    baseUsdcAddress: readVar('BASE_USDC_ADDRESS'),
-    baseVaultAddress: readVar('BASE_VAULT_ADDRESS'),
-    baseWithdrawSignerAddress: readVar('BASE_WITHDRAW_SIGNER_ADDRESS'),
-    baseCctpRouterAddress: readVar('BASE_CCTP_ROUTER_ADDRESS'),
-    depositRouterAddress: readVar('DEPOSIT_ROUTER_ADDRESS'),
+    baseUsdcAddress: readVar('BASE_USDC_ADDRESS', '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913'),
+    baseVaultUrl: readVar('BASEVAULT_URL', 'https://norm-vault.ntnl.io'),
+    baseVaultAddress: readVar('BASE_VAULT_ADDRESS', 'See https://norm-vault.ntnl.io/api/v1/reserve'),
+    baseWithdrawSignerAddress: readVar('BASE_WITHDRAW_SIGNER_ADDRESS', 'Live on-chain BaseVault.signer()'),
+    baseCctpRouterAddress: readVar('BASE_CCTP_ROUTER_ADDRESS', 'See https://norm-vault.ntnl.io/api/v1/reserve'),
+    depositRouterAddress: readVar('DEPOSIT_ROUTER_ADDRESS', 'See https://norm-vault.ntnl.io/api/v1/reserve'),
     depositEnabledRails: railsRaw
       .split(',')
       .map((item) => item.trim())
