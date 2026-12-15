@@ -1,4 +1,4 @@
-import { bindings, defineConfig, triggers } from 'cf/config';
+import { bindings, defineConfig, exports, triggers } from 'cf/config';
 
 export default defineConfig({
   worker: {
@@ -32,6 +32,11 @@ export default defineConfig({
       triggers.scheduled({ schedule: '0 0 * * *' }),
       triggers.scheduled({ schedule: '*/5 * * * *' }),
     ],
+
+    // 声明删除已迁至独立 BaseVault 的历史 BaseRelayerDO Durable Object 类（满足 Cloudflare 10064 删类迁移约束）。
+    exports: {
+      BaseRelayerDO: exports.durableObject({ state: 'deleted' }),
+    },
 
     env: {
       DB: bindings.d1({
