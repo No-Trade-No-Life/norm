@@ -119,6 +119,18 @@ export type GasEpochObservation = {
   billed_d1_read_nanos: number;
   /** 窗口内推理侧已计费的 D1 行写成本（纳美元），用于与全库 D1 写做正交差。 */
   billed_d1_write_nanos: number;
+  /** D1 主库存储字节峰值（d1StorageAdaptiveGroups.max.databaseSizeBytes）。 */
+  cf_d1_storage_bytes?: number;
+  /** Workers Analytics Engine 写入数据点数（norm_requests 窗口内写入数）。 */
+  cf_ae_writes?: number;
+  /** Workers Analytics Engine 读取查询次数（null = Cloudflare 项目级 API 暂未公开）。 */
+  cf_ae_reads?: number | null;
+  /** Workers Logs 异常/自定义日志事件条数（scriptName='norm'）。 */
+  cf_log_events?: number;
+  /** 窗口内 Norm 账单实收 Gas 总额（纳美元，SUM(gas_billed_nanos)）。 */
+  billed_gas_total_nanos?: number;
+  /** 窗口内推理账单已收 AE 写入费（纳美元，billed_inferences × 250）。 */
+  billed_ae_write_nanos?: number;
 };
 
 export type GasEpochRecord = {
@@ -130,12 +142,18 @@ export type GasEpochRecord = {
   cf_cpu_us: number;
   cf_d1_rows_read: number;
   cf_d1_rows_written: number;
+  cf_d1_storage_bytes: number;
+  cf_ae_writes: number;
+  cf_ae_reads: number | null;
+  cf_log_events: number;
   billed_inferences: number;
   billed_output_tokens: number;
   billed_cpu_nanos: number;
   billed_read_subsidy_nanos: number;
   billed_d1_read_nanos: number;
   billed_d1_write_nanos: number;
+  billed_gas_total_nanos: number;
+  billed_ae_write_nanos: number;
   actual_cpu_nanos: number;
   actual_read_cost_nanos: number;
   accountable_read_cost_nanos: number;
@@ -259,12 +277,18 @@ export function stepGasController(
   const cfCpuUs = nonNegInt(obs.cf_cpu_us);
   const cfD1Read = nonNegInt(obs.cf_d1_rows_read);
   const cfD1Write = nonNegInt(obs.cf_d1_rows_written);
+  const cfD1StorageBytes = nonNegInt(obs.cf_d1_storage_bytes ?? 0);
+  const cfAeWrites = nonNegInt(obs.cf_ae_writes ?? 0);
+  const cfAeReads = obs.cf_ae_reads === undefined || obs.cf_ae_reads === null ? null : nonNegInt(obs.cf_ae_reads);
+  const cfLogEvents = nonNegInt(obs.cf_log_events ?? 0);
   const billedInferences = nonNegInt(obs.billed_inferences);
   const billedOutputTokens = nonNegInt(obs.billed_output_tokens);
   const billedCpuNanos = nonNegInt(obs.billed_cpu_nanos);
   const billedReadSubsidyNanos = nonNegInt(obs.billed_read_subsidy_nanos);
   const billedD1ReadNanos = nonNegInt(obs.billed_d1_read_nanos);
   const billedD1WriteNanos = nonNegInt(obs.billed_d1_write_nanos);
+  const billedGasTotalNanos = nonNegInt(obs.billed_gas_total_nanos ?? 0);
+  const billedAeWriteNanos = nonNegInt(obs.billed_ae_write_nanos ?? billedInferences * GAS_SCHEDULE.ae_write);
 
   // ── 1. 正交物理成本核算 ──────────────────────────────────────────────────────
   // 通道 A：全站实测 CPU 成本（已天然涵盖推理 + 只读 + 管理面 + 拒单的 CPU）。
@@ -327,12 +351,18 @@ export function stepGasController(
       cf_cpu_us: cfCpuUs,
       cf_d1_rows_read: cfD1Read,
       cf_d1_rows_written: cfD1Write,
+      cf_d1_storage_bytes: cfD1StorageBytes,
+      cf_ae_writes: cfAeWrites,
+      cf_ae_reads: cfAeReads,
+      cf_log_events: cfLogEvents,
       billed_inferences: billedInferences,
       billed_output_tokens: billedOutputTokens,
       billed_cpu_nanos: billedCpuNanos,
       billed_read_subsidy_nanos: billedReadSubsidyNanos,
       billed_d1_read_nanos: billedD1ReadNanos,
       billed_d1_write_nanos: billedD1WriteNanos,
+      billed_gas_total_nanos: billedGasTotalNanos,
+      billed_ae_write_nanos: billedAeWriteNanos,
       actual_cpu_nanos: actualCpuNanos,
       actual_read_cost_nanos: actualReadCostNanos,
       accountable_read_cost_nanos: accountableReadCostNanos,
@@ -426,12 +456,18 @@ export function stepGasController(
     cf_cpu_us: cfCpuUs,
     cf_d1_rows_read: cfD1Read,
     cf_d1_rows_written: cfD1Write,
+    cf_d1_storage_bytes: cfD1StorageBytes,
+    cf_ae_writes: cfAeWrites,
+    cf_ae_reads: cfAeReads,
+    cf_log_events: cfLogEvents,
     billed_inferences: billedInferences,
     billed_output_tokens: billedOutputTokens,
     billed_cpu_nanos: billedCpuNanos,
     billed_read_subsidy_nanos: billedReadSubsidyNanos,
     billed_d1_read_nanos: billedD1ReadNanos,
     billed_d1_write_nanos: billedD1WriteNanos,
+    billed_gas_total_nanos: billedGasTotalNanos,
+    billed_ae_write_nanos: billedAeWriteNanos,
     actual_cpu_nanos: actualCpuNanos,
     actual_read_cost_nanos: actualReadCostNanos,
     accountable_read_cost_nanos: accountableReadCostNanos,
@@ -557,8 +593,9 @@ export async function appendGasEpoch(env: Pick<Env, 'DB'>, draft: GasEpochDraft)
     `INSERT INTO gas_epochs (
        effective_at, window_start, window_end,
        cf_invocations, cf_cpu_us, cf_d1_rows_read, cf_d1_rows_written,
+       cf_d1_storage_bytes, cf_ae_writes, cf_ae_reads, cf_log_events,
        billed_inferences, billed_output_tokens, billed_cpu_nanos, billed_read_subsidy_nanos,
-       billed_d1_read_nanos, billed_d1_write_nanos,
+       billed_d1_read_nanos, billed_d1_write_nanos, billed_gas_total_nanos, billed_ae_write_nanos,
        actual_cpu_nanos, actual_read_cost_nanos, accountable_read_cost_nanos,
        read_ratio_bps, read_anomaly_clamped,
        cpu_ff_bps, cpu_pool_nanos, cpu_work_ewma_nanos,
@@ -569,7 +606,8 @@ export async function appendGasEpoch(env: Pick<Env, 'DB'>, draft: GasEpochDraft)
        ?, ?, ?,
        ?, ?, ?, ?,
        ?, ?, ?, ?,
-       ?, ?,
+       ?, ?, ?, ?,
+       ?, ?, ?, ?,
        ?, ?, ?,
        ?, ?,
        ?, ?, ?,
@@ -586,12 +624,18 @@ export async function appendGasEpoch(env: Pick<Env, 'DB'>, draft: GasEpochDraft)
       draft.cf_cpu_us,
       draft.cf_d1_rows_read,
       draft.cf_d1_rows_written,
+      draft.cf_d1_storage_bytes,
+      draft.cf_ae_writes,
+      draft.cf_ae_reads,
+      draft.cf_log_events,
       draft.billed_inferences,
       draft.billed_output_tokens,
       draft.billed_cpu_nanos,
       draft.billed_read_subsidy_nanos,
       draft.billed_d1_read_nanos,
       draft.billed_d1_write_nanos,
+      draft.billed_gas_total_nanos,
+      draft.billed_ae_write_nanos,
       draft.actual_cpu_nanos,
       draft.actual_read_cost_nanos,
       draft.accountable_read_cost_nanos,
@@ -628,6 +672,7 @@ type CfMetricsSnapshot = {
   cpuUs: number;
   d1RowsRead: number;
   d1RowsWritten: number;
+  d1StorageBytes: number;
 };
 
 type BilledWindowSnapshot = {
@@ -637,6 +682,9 @@ type BilledWindowSnapshot = {
   bridgedInferences: number;
   externalTransfers: number;
   gasFeeTotalNanos: number;
+  gasBilledTotalNanos: number;
+  aeWrites: number;
+  logEvents: number;
 };
 
 /** 通过最小权限只读 Token 从 Cloudflare GraphQL 拉取过去 24h 的 Workers 与 D1 权威计量。 */
@@ -659,12 +707,16 @@ async function fetchCloudflareMetrics(
   const endDate = new Date(Math.max(windowStartSec, windowEndSec - 1) * 1_000).toISOString().slice(0, 10);
   const dbId = env.D1_DATABASE_ID?.trim() ?? '';
 
-  // 合并查询 Workers CPU/调用量；若配置了 D1_DATABASE_ID 则同一次 GraphQL 请求拉取 D1 读写行数。
+  // 合并查询 Workers CPU/调用量；若配置了 D1_DATABASE_ID 则同一次 GraphQL 请求拉取 D1 读写行数与存储字节峰值。
   const d1Fragment = dbId
     ? `d1AnalyticsAdaptiveGroups(
          limit: 100,
          filter: { date_geq: $sd, date_leq: $ed, databaseId: $db }
-       ) { sum { rowsRead rowsWritten } }`
+       ) { sum { rowsRead rowsWritten } }
+       d1StorageAdaptiveGroups(
+         limit: 100,
+         filter: { date_geq: $sd, date_leq: $ed, databaseId: $db }
+       ) { max { databaseSizeBytes } }`
     : '';
 
   const query = `query($acc: String!, $s: Time!, $e: Time!${dbId ? ', $sd: Date!, $ed: Date!, $db: String!' : ''}) {
@@ -706,6 +758,7 @@ async function fetchCloudflareMetrics(
         accounts?: Array<{
           workersInvocationsAdaptive?: Array<{ sum?: { requests?: number; cpuTimeUs?: number } }>;
           d1AnalyticsAdaptiveGroups?: Array<{ sum?: { rowsRead?: number; rowsWritten?: number } }>;
+          d1StorageAdaptiveGroups?: Array<{ max?: { databaseSizeBytes?: number } }>;
         }>;
       };
     };
@@ -731,8 +784,13 @@ async function fetchCloudflareMetrics(
   const d1Scale = startDate === endDate ? 1 : windowSpanSec / coveredSpanSec;
   const d1RowsRead = Math.round(d1Buckets.reduce((sum, b) => sum + Number(b.sum?.rowsRead ?? 0), 0) * d1Scale);
   const d1RowsWritten = Math.round(d1Buckets.reduce((sum, b) => sum + Number(b.sum?.rowsWritten ?? 0), 0) * d1Scale);
+  const d1StorageBuckets = acc.d1StorageAdaptiveGroups ?? [];
+  const d1StorageBytes = d1StorageBuckets.reduce(
+    (max, b) => Math.max(max, nonNegInt(Number(b.max?.databaseSizeBytes ?? 0))),
+    0,
+  );
 
-  return { invocations, cpuUs, d1RowsRead, d1RowsWritten };
+  return { invocations, cpuUs, d1RowsRead, d1RowsWritten, d1StorageBytes };
 }
 
 /**
@@ -757,20 +815,39 @@ async function fetchBilledWindowMetrics(
           countIf(blob12 = '1') AS stream_inferences,
           countIf(blob13 = '1') AS bridged_inferences,
           countIf(blob11 != 'owned' AND blob11 != '' AND double15 > 0) AS external_transfers,
-          SUM(double12) AS gas_fee_total
+          SUM(double12) AS gas_fee_total,
+          SUM(double13) AS gas_billed_total
         FROM events.analyticsEngine."norm_requests"
         WHERE timestamp >= $start AND timestamp < $end
       `,
       params: { start: startIso, end: endIso },
     });
+    let logEvents = 0;
+    try {
+      const logRes = await env.ANALYTICS_SQL.query({
+        query: `
+          SELECT COUNT(*) AS log_events
+          FROM logs.workersLogs
+          WHERE scriptName = 'norm' AND timestamp >= $start AND timestamp < $end
+        `,
+        params: { start: startIso, end: endIso },
+      });
+      logEvents = nonNegInt(Number((logRes.data?.[0] as Record<string, unknown> | undefined)?.log_events ?? 0));
+    } catch {
+      logEvents = 0;
+    }
     const row = (res.data?.[0] ?? {}) as Record<string, unknown>;
+    const inferences = nonNegInt(Number(row.inferences ?? 0));
     return {
-      inferences: nonNegInt(Number(row.inferences ?? 0)),
+      inferences,
       outputTokens: nonNegInt(Number(row.output_tokens ?? 0)),
       streamInferences: nonNegInt(Number(row.stream_inferences ?? 0)),
       bridgedInferences: nonNegInt(Number(row.bridged_inferences ?? 0)),
       externalTransfers: nonNegInt(Number(row.external_transfers ?? 0)),
       gasFeeTotalNanos: nonNegInt(Number(row.gas_fee_total ?? 0)),
+      gasBilledTotalNanos: nonNegInt(Number(row.gas_billed_total ?? row.gas_fee_total ?? 0)),
+      aeWrites: inferences,
+      logEvents,
     };
   }
 
@@ -779,6 +856,7 @@ async function fetchBilledWindowMetrics(
        COUNT(*) AS inferences,
        COALESCE(SUM(output_tokens), 0) AS output_tokens,
        COALESCE(SUM(gas_fee_nanos), 0) AS gas_fee_total,
+       COALESCE(SUM(gas_billed_nanos), 0) AS gas_billed_total,
        COALESCE(SUM(CASE WHEN provider_user IS NOT NULL AND provider_user != address AND token_billed_nanos > 0 THEN 1 ELSE 0 END), 0) AS external_transfers
      FROM requests
      WHERE created_at >= ? AND created_at < ?`,
@@ -788,16 +866,21 @@ async function fetchBilledWindowMetrics(
       inferences: number;
       output_tokens: number;
       gas_fee_total: number;
+      gas_billed_total: number;
       external_transfers: number;
     }>();
 
+  const inferences = nonNegInt(row?.inferences ?? 0);
   return {
-    inferences: nonNegInt(row?.inferences ?? 0),
+    inferences,
     outputTokens: nonNegInt(row?.output_tokens ?? 0),
     streamInferences: 0,
     bridgedInferences: 0,
     externalTransfers: nonNegInt(row?.external_transfers ?? 0),
     gasFeeTotalNanos: nonNegInt(row?.gas_fee_total ?? 0),
+    gasBilledTotalNanos: nonNegInt(row?.gas_billed_total ?? row?.gas_fee_total ?? 0),
+    aeWrites: inferences,
+    logEvents: 0,
   };
 }
 
@@ -861,12 +944,18 @@ export async function runGasControllerCron(
         cf_cpu_us: cf.cpuUs,
         cf_d1_rows_read: cf.d1RowsRead,
         cf_d1_rows_written: cf.d1RowsWritten,
+        cf_d1_storage_bytes: cf.d1StorageBytes,
+        cf_ae_writes: billed.aeWrites,
+        cf_ae_reads: null,
+        cf_log_events: billed.logEvents,
         billed_inferences: billed.inferences,
         billed_output_tokens: billed.outputTokens,
         billed_cpu_nanos: billedCpuNanos,
         billed_read_subsidy_nanos: billedReadSubsidyNanos,
         billed_d1_read_nanos: billedD1ReadNanos,
         billed_d1_write_nanos: billedD1WriteNanos,
+        billed_gas_total_nanos: billed.gasBilledTotalNanos,
+        billed_ae_write_nanos: billed.inferences * GAS_SCHEDULE.ae_write,
       },
       nowSec,
       'cron',

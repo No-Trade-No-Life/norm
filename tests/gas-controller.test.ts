@@ -3,6 +3,12 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Hono } from 'hono';
+import {
+  CF_OFFICIAL_RATES,
+  d1StorageDailyCostNanos,
+  loadLiveGasTelemetry24h,
+  resetLiveGasTelemetryCacheForTests,
+} from '../src/gas-telemetry';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Env } from '../src/env';
 import {
@@ -431,6 +437,13 @@ describe('D1 持久化、Isolate 缓存、Cron 闭环与公开 API', () => {
     const mockAnalyticsSql: AnalyticsSQLBinding = {
       async query<T extends Record<string, unknown>>(req: AnalyticsSQLQuery) {
         capturedSqlQueries.push(req.query);
+        if (req.query.includes('logs.workersLogs')) {
+          return {
+            data: [{ log_events: 7 } as unknown as T],
+            rows: 1,
+            statistics: { elapsed_ms: 2, rows_read: 1, bytes_read: 32 },
+          };
+        }
         return {
           data: [
             {
@@ -440,6 +453,7 @@ describe('D1 持久化、Isolate 缓存、Cron 闭环与公开 API', () => {
               bridged_inferences: 400,
               external_transfers: 200,
               gas_fee_total: 6_500_000,
+              gas_billed_total: 6_480_000,
             } as unknown as T,
           ],
           rows: 1,
@@ -465,6 +479,7 @@ describe('D1 持久化、Isolate 缓存、Cron 闭环与公开 API', () => {
                 {
                   workersInvocationsAdaptive: [{ sum: { requests: 2_700, cpuTimeUs: 180_000_000 } }],
                   d1AnalyticsAdaptiveGroups: [{ sum: { rowsRead: 50_000, rowsWritten: 4_400 } }],
+                  d1StorageAdaptiveGroups: [{ max: { databaseSizeBytes: 14_753_792 } }],
                 },
               ],
             },
@@ -476,12 +491,20 @@ describe('D1 持久化、Isolate 缓存、Cron 闭环与公开 API', () => {
     const run1 = await runGasControllerCron(env, { nowSec: 1_765_100_000, fetchFn: okFetch });
     expect(run1.status).toBe('appended');
     // 回归护栏：Cloudflare Analytics SQL 不支持 COALESCE()，防止再次写入不兼容函数导致线上 Cron 每日失败。
-    expect(capturedSqlQueries).toHaveLength(1);
-    expect(capturedSqlQueries[0]).not.toMatch(/\bcoalesce\b/i);
+    expect(capturedSqlQueries.length).toBeGreaterThanOrEqual(1);
+    for (const q of capturedSqlQueries) {
+      expect(q).not.toMatch(/\bcoalesce\b/i);
+    }
     if (run1.status === 'appended') {
       expect(run1.epoch.epoch_id).toBe(1);
       expect(run1.epoch.billed_inferences).toBe(2_000);
       expect(run1.epoch.cf_invocations).toBe(2_700);
+      expect(run1.epoch.cf_d1_storage_bytes).toBe(14_753_792);
+      expect(run1.epoch.cf_ae_writes).toBe(2_000);
+      expect(run1.epoch.cf_ae_reads).toBeNull();
+      expect(run1.epoch.cf_log_events).toBe(7);
+      expect(run1.epoch.billed_gas_total_nanos).toBe(6_480_000);
+      expect(run1.epoch.billed_ae_write_nanos).toBe(500_000);
       expect(run1.epoch.read_subsidy_nanos).toBeGreaterThan(0);
       // 夹具口径：2,700 次调用 / 180,000,000 µs 的 CF 实测 CPU 在旧定额下是「实测算高、乘数上调」的场景；
       // 2026-12-11 定额上调到 558/448 后同样的实测值落到定额之下（乘数 9,543），
@@ -631,12 +654,90 @@ describe('D1 持久化、Isolate 缓存、Cron 闭环与公开 API', () => {
     expect(epochsRes.status).toBe(200);
     const epochsBody = (await epochsRes.json()) as {
       params: typeof GAS_CONTROLLER_PARAMS;
+      official_rates: typeof CF_OFFICIAL_RATES;
       active: { epoch_id: number; cpu_multiplier_bps: number; read_subsidy: number };
+      live_24h: null;
       epochs: Array<{ epoch_id: number }>;
     };
     expect(epochsBody.params.algorithm).toBe('dual_channel_reservoir_pi_v1');
+    expect(epochsBody.official_rates.d1_storage_gb_month.list_price).toBe('$0.75 / GB-month');
+    expect(epochsBody.official_rates.ae_read_query.nanos_per_unit).toBe(1_000);
+    expect(epochsBody.live_24h).toBeNull();
     expect(epochsBody.active.epoch_id).toBe(epoch.epoch_id);
     expect(epochsBody.epochs).toHaveLength(1);
     expect(epochsBody.epochs[0].epoch_id).toBe(epoch.epoch_id);
+  });
+
+  it('loadLiveGasTelemetry24h 聚合 5 张 Cloudflare 数据集、命中 5 分钟缓存且支持局部降级', async () => {
+    resetLiveGasTelemetryCacheForTests();
+    expect(d1StorageDailyCostNanos(0)).toBe(0);
+    expect(d1StorageDailyCostNanos(1_000_000_000)).toBe(25_000_000);
+
+    let sqlCalls = 0;
+    const mockSql: AnalyticsSQLBinding = {
+      async query<T extends Record<string, unknown>>(req: AnalyticsSQLQuery) {
+        sqlCalls += 1;
+        expect(req.query).not.toMatch(/\bcoalesce\b/i);
+        expect(req.query).not.toMatch(/\baccountTag\b/i);
+        if (req.query.includes('events.workersInvocations')) {
+          return { data: [{ reqs: 3_000, cpu_us: 200_000_000 } as unknown as T], rows: 1, statistics: { elapsed_ms: 1, rows_read: 1, bytes_read: 64 } };
+        }
+        if (req.query.includes('events.d1BackendRequest')) {
+          return {
+            data: [{ rows_read: 120_000, rows_written: 4_800, read_queries: 9_000, write_queries: 2_500 } as unknown as T],
+            rows: 1,
+            statistics: { elapsed_ms: 1, rows_read: 1, bytes_read: 64 },
+          };
+        }
+        if (req.query.includes('states.d1Storage')) {
+          return { data: [{ max_bytes: 20_000_000 } as unknown as T], rows: 1, statistics: { elapsed_ms: 1, rows_read: 1, bytes_read: 64 } };
+        }
+        if (req.query.includes('logs.workersLogs')) {
+          return { data: [{ log_events: 4 } as unknown as T], rows: 1, statistics: { elapsed_ms: 1, rows_read: 1, bytes_read: 64 } };
+        }
+        return {
+          data: [
+            {
+              inferences: 2_000,
+              output_tokens: 800_000,
+              stream_inferences: 1_200,
+              bridged_inferences: 300,
+              external_transfers: 100,
+              gas_fee_total: 8_200_000,
+              gas_billed_total: 8_150_000,
+            } as unknown as T,
+          ],
+          rows: 1,
+          statistics: { elapsed_ms: 1, rows_read: 1, bytes_read: 64 },
+        };
+      },
+    };
+
+    const env = { ANALYTICS_SQL: mockSql, D1_DATABASE_ID: 'db-live-1' } as unknown as Env;
+    const t0 = 1_797_300_000_000;
+    const s1 = await loadLiveGasTelemetry24h(env, DEFAULT_DYNAMIC_GAS_RATES, { nowMs: t0 });
+    expect(s1).not.toBeNull();
+    expect(sqlCalls).toBe(5);
+    expect(s1!.cf_invocations).toBe(3_000);
+    expect(s1!.cf_cpu_us).toBe(200_000_000);
+    expect(s1!.cf_d1_rows_read).toBe(120_000);
+    expect(s1!.cf_d1_rows_written).toBe(4_800);
+    expect(s1!.cf_d1_storage_bytes).toBe(20_000_000);
+    expect(s1!.actual_d1_storage_nanos).toBe(500_000);
+    expect(s1!.cf_ae_writes).toBe(2_000);
+    expect(s1!.cf_ae_reads).toBeNull();
+    expect(s1!.cf_log_events).toBe(4);
+    expect(s1!.billed_gas_total_nanos).toBe(8_150_000);
+    expect(s1!.billed_ae_write_nanos).toBe(500_000);
+
+    // 5 分钟内命中缓存：0 次新查询
+    const s2 = await loadLiveGasTelemetry24h(env, DEFAULT_DYNAMIC_GAS_RATES, { nowMs: t0 + 60_000 });
+    expect(s2).toBe(s1);
+    expect(sqlCalls).toBe(5);
+
+    // 过期后重新查询
+    const s3 = await loadLiveGasTelemetry24h(env, DEFAULT_DYNAMIC_GAS_RATES, { nowMs: t0 + 301_000 });
+    expect(s3).not.toBeNull();
+    expect(sqlCalls).toBe(10);
   });
 });

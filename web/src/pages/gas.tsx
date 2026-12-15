@@ -16,6 +16,7 @@ import {
 } from 'recharts';
 
 import { CHART_COLORS, TOOLTIP_CONTENT_STYLE } from '../components/analytics/chart-primitives';
+import { GasReconciliationPanel, type ReconciliationSourceSelection } from '../components/gas-reconciliation-panel';
 import { Empty, ErrorNote, PageHeader, Section, SkeletonRows } from '../components/page';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -61,6 +62,7 @@ const ROW_LABEL_KEYS: Record<RateCompareRow['id'], CopyKey> = {
 export default function GasDashboardPage() {
   const { t } = useI18n();
   const [limit, setLimit] = useState<30 | 90>(30);
+  const [recSelection, setRecSelection] = useState<ReconciliationSourceSelection>('live');
   const epochsQ = useGasEpochs(limit);
   const data = epochsQ.data;
 
@@ -163,6 +165,13 @@ export default function GasDashboardPage() {
           sub={t('gas.kpi_pool_sub')}
         />
       </div>
+
+      <GasReconciliationPanel
+        data={data}
+        isPending={epochsQ.isPending}
+        selection={recSelection}
+        onSelect={setRecSelection}
+      />
 
       <Section title={t('gas.baseline_title')} description={t('gas.baseline_desc')} bodyClassName="p-4">
         {epochsQ.isPending ? (
@@ -345,7 +354,11 @@ export default function GasDashboardPage() {
         </>
       )}
 
-      <Section title={t('gas.ledger_title')} description={t('gas.ledger_desc')} bodyClassName="p-0">
+      <Section
+        title={t('gas.ledger_title')}
+        description={`${t('gas.ledger_desc')} ${t('gas.ledger_click_hint')}`}
+        bodyClassName="p-0"
+      >
         {epochsQ.isPending ? (
           <SkeletonRows rows={4} cols={6} />
         ) : !data?.epochs.length ? (
@@ -378,7 +391,14 @@ export default function GasDashboardPage() {
                       ? 'destructive'
                       : 'outline';
                   return (
-                    <TableRow key={ep.epoch_id}>
+                    <TableRow
+                      key={ep.epoch_id}
+                      className={cn(
+                        'cursor-pointer transition-colors hover:bg-muted/40',
+                        recSelection === ep.epoch_id && 'bg-muted/50',
+                      )}
+                      onClick={() => setRecSelection(ep.epoch_id)}
+                    >
                       <TableCell>#{ep.epoch_id}</TableCell>
                       <TableCell className="text-muted-foreground">{formatUtcShort(ep.effective_at)}</TableCell>
                       <TableCell className="text-right">{ep.billed_inferences.toLocaleString('en-US')}</TableCell>

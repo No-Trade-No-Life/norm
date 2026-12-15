@@ -11,7 +11,14 @@ import {
   nextDailyUtcCron,
   typicalRequestGas,
 } from '../web/src/lib/gas-dashboard';
-import type { GasEpoch, GasEpochsResponse } from '../web/src/types';
+import {
+  buildReconciliationFromEpoch,
+  buildReconciliationFromLive,
+  DEFAULT_CF_OFFICIAL_RATES,
+  formatBytesCompact,
+  formatUsdFromNanos,
+} from '../web/src/lib/gas-reconciliation';
+import type { GasEpoch, GasEpochsResponse, LiveGasTelemetry24h } from '../web/src/types';
 
 function makeEpoch(overrides: Partial<GasEpoch> = {}): GasEpoch {
   return {
@@ -122,5 +129,68 @@ describe('gas-dashboard 前端纯计算逻辑', () => {
     const cron = nextDailyUtcCron(Date.UTC(2026, 11, 11, 20, 30, 0));
     expect(cron.nextUtcLabel).toBe('2026-12-12 00:00');
     expect(cron.countdown).toBe('3h 30m');
+  });
+
+  it('将实时 24h 与历史 Epoch 物理真值逐项映射为 8 行官方价与账单对账明细', () => {
+    const live: LiveGasTelemetry24h = {
+      window_start: 1_797_206_400,
+      window_end: 1_797_292_800,
+      fetched_at: 1_797_292_800,
+      source: 'analytics_sql',
+      cf_invocations: 3_000,
+      cf_cpu_us: 200_000_000,
+      cf_log_events: 6,
+      cf_d1_rows_read: 2_000_000,
+      cf_d1_rows_written: 4_500,
+      cf_d1_read_queries: 12_000,
+      cf_d1_write_queries: 2_500,
+      cf_d1_storage_bytes: 15_000_000,
+      cf_ae_writes: 2_000,
+      cf_ae_reads: null,
+      billed_inferences: 2_000,
+      billed_output_tokens: 1_000_000,
+      stream_inferences: 1_500,
+      bridged_inferences: 200,
+      external_transfers: 100,
+      gas_fee_total_nanos: 10_500_000,
+      billed_gas_total_nanos: 10_400_000,
+      billed_worker_invocation_nanos: 600_000,
+      billed_log_event_nanos: 20_000,
+      billed_cpu_nanos: 4_200_000,
+      billed_read_subsidy_nanos: 80_000,
+      billed_d1_read_nanos: 10_000,
+      billed_d1_write_nanos: 4_100_000,
+      billed_ae_write_nanos: 500_000,
+      actual_worker_invocation_nanos: 900_000,
+      actual_cpu_nanos: 4_000_000,
+      actual_log_event_nanos: 3_600,
+      actual_d1_read_nanos: 2_000_000,
+      actual_d1_write_nanos: 4_500_000,
+      actual_d1_storage_nanos: 375_000,
+      actual_ae_write_nanos: 500_000,
+      actual_total_nanos: 12_278_600,
+      datasets: { workers: true, d1: true, d1_storage: true, ae_writes: true, logs: true },
+    };
+
+    const liveView = buildReconciliationFromLive(live, DEFAULT_CF_OFFICIAL_RATES);
+    expect(liveView.rows).toHaveLength(8);
+    expect(liveView.rows.find((r) => r.id === 'd1_storage')?.usageText).toBe('15.00 MB');
+    expect(liveView.rows.find((r) => r.id === 'd1_storage')?.cfCostNanos).toBe(375_000);
+    expect(liveView.rows.find((r) => r.id === 'ae_write')?.deltaNanos).toBe(0);
+    expect(liveView.rows.find((r) => r.id === 'ae_read')?.observed).toBe(false);
+    expect(liveView.rows.find((r) => r.id === 'ae_read')?.listPriceText).toBe('$1.00 / 1M queries');
+    expect(liveView.normTotalIsExact).toBe(true);
+    expect(liveView.coveragePct).toBeCloseTo((10_400_000 / 12_278_600) * 100, 2);
+
+    const epView = buildReconciliationFromEpoch(
+      makeEpoch({ cf_d1_storage_bytes: 14_753_792, cf_ae_writes: 2_000, cf_log_events: 5, billed_gas_total_nanos: 7_500_000 }),
+      DEFAULT_CF_OFFICIAL_RATES,
+    );
+    expect(epView.mode).toBe('epoch');
+    expect(epView.rows).toHaveLength(8);
+    expect(epView.channelA.nextMultBps).toBe(10_650);
+    expect(epView.channelB.nextReadSubsidyNanos).toBe(35);
+    expect(formatBytesCompact(14_753_792)).toBe('14.75 MB');
+    expect(formatUsdFromNanos(11_670_840)).toBe('$0.0117');
   });
 });
