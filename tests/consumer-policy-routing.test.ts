@@ -603,6 +603,36 @@ describe('GET /v1/models：上游范围与型号白名单', () => {
     expect(counters.writes).toBe(0);
   });
 
+  it('模型列表 = 自有 + 已信任市场提供方：别家只露公开行，未信任的整条不露', async () => {
+    const db = migrate();
+    seedOwnerProvider(db, 'own-model');
+    seedMarket(db, { model: 'listed-model' });
+    // 同一个卖家还有一条没公开的私有型号：别家看不见。
+    seedListing(db, { providerId: 'prv_seller', model: 'seller-private', bps: 10_000, isPublic: 0 });
+    // 另一条市场提供方的主机不在白名单里：整条不进入列表。
+    seedPrincipal(db, 'untrusted-seller', 0);
+    seedProvider(db, {
+      id: 'prv_untrusted',
+      address: 'untrusted-seller',
+      baseUrl: 'https://untrusted.example.com/v1',
+    });
+    seedListing(db, { providerId: 'prv_untrusted', model: 'untrusted-model', bps: 10_000 });
+
+    const app = modelsApp(principalOf());
+    const env = makeEnv(db, { reads: 0, writes: 0, sql: [] });
+    const response = await app.request('/v1/models', {}, env as never);
+    const body = (await response.json()) as { data: Array<{ id: string }> };
+    // 有自有上游也不再把市场整批挤掉（不再整表级自有优先）。
+    expect(body.data.map((item) => item.id)).toEqual(['listed-model', 'own-model']);
+
+    const listed = await app.request('/v1/models/listed-model', {}, env as never);
+    expect(listed.status).toBe(200);
+    await expect(app.request('/v1/models/seller-private', {}, env as never)).rejects.toMatchObject({
+      status: 404,
+      code: 'model_not_found',
+    });
+  });
+
   it('禁止市场且没有自有上游时清单为空（0 写库）', async () => {
     const db = migrate();
     seedPrincipal(db, ME);

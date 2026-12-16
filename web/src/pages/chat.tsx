@@ -17,7 +17,7 @@ import { useI18n } from '../i18n';
 import { useIdentity } from '../identity-context';
 import { readChatStream } from '../lib/chat-stream';
 import { errorText } from '../lib/error-text';
-import { catalogModels } from '../lib/model-catalog';
+import { selectableModels } from '../lib/model-catalog';
 import { useModelCatalog } from '../queries';
 
 /**
@@ -40,10 +40,10 @@ export function ChatPage() {
   const { identity } = useIdentity();
   const queryClient = useQueryClient();
 
-  // 先能选：清单来自模型目录的全站那片（加上自己独有的私有型号），不看白名单——
-  // 信任管的是调用，不是看见；真调不通时转发面会说清该把哪条主机加进白名单。
+  // 模型列表 = 自有上游 + 已经信任的市场提供方；未信任的市场模型不出现在选择器里，
+  // 要选它们先到市场 / 可信上游页把主机加进白名单。
   const catalog = useModelCatalog(true);
-  const options = useMemo(() => catalogModels(catalog.data).map((item) => item.id), [catalog.data]);
+  const options = useMemo(() => selectableModels(catalog.data).map((item) => item.id), [catalog.data]);
 
   const [model, setModel] = useState('');
   const [turns, setTurns] = useState<Turn[]>([]);

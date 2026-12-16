@@ -36,6 +36,7 @@ const catalog: ModelCatalog = {
     providers: [
       siteProvider({ id: 'gemini', protocol: 'google-gemini' }),
       siteProvider({ id: 'responses', protocol: 'openai-responses' }),
+      siteProvider({ id: 'untrusted', protocol: 'google-gemini' }),
     ],
     models: [
     {
@@ -66,6 +67,15 @@ const catalog: ModelCatalog = {
       facts: null,
       modalities: { input: ['audio'], output: ['text'], declared: 1 },
     },
+    {
+      id: 'untrusted-image',
+      vendor: 'google',
+      providers: ['untrusted'],
+      official: null,
+      billing: null,
+      facts: null,
+      modalities: { input: ['text'], output: ['image'], declared: 1 },
+    },
     ],
   },
   mine: {
@@ -82,7 +92,7 @@ const catalog: ModelCatalog = {
         modalities: { input: ['text'], output: ['image'], declared: 1 },
       },
     ],
-    trusted_hosts: [],
+    trusted_hosts: ['gemini.example', 'responses.example'],
   },
 };
 
@@ -107,6 +117,11 @@ describe('candidateModels', () => {
   it('音频按上游自述的模态筛，不按模型名猜', () => {
     expect(candidateModels(catalog, { input: 'audio' })).toEqual(['qwen-audio-3.0-asr-flash']);
     expect(candidateModels(catalog, { output: 'audio' })).toEqual([]);
+  });
+
+  it('未信任的市场提供方不进模型列表：先去可信上游页加白名单', () => {
+    expect(candidateModels(catalog, { output: 'image' })).toEqual(['gemini-2.5-flash-image']);
+    expect(candidateModels(catalog, { protocols: ['google-gemini'] })).toEqual(['gemini-2.5-flash-image', 'gemini-2.5-pro']);
   });
 
   it('总表还没回来时是空清单，不是报错', () => {

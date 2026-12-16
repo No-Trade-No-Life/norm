@@ -4,10 +4,10 @@ import type { Principal } from '../auth';
 import { hostOf } from '../base-urls';
 import { fail } from '../http';
 import { randomToken } from '../ids';
-import { declaredModelsFor, mergeDeclaredModels, parseModalitiesText, unionModels } from '../models';
-import { catalogProviders, listModelsOfProviders, listProviders, type ProviderModelRow } from '../store';
+import { declaredModelsFor, parseModalitiesText, unionModels } from '../models';
+import { catalogProviders, listModelsOfProviders, type ProviderModelRow, type ProviderRow } from '../store';
 import { listConsumerModels } from '../consumers';
-import { type ModelInfo, type Protocol } from '../protocols';
+import { type ModelInfo } from '../protocols';
 
 type ModelsContext = Context<{ Bindings: Env; Variables: { principal: Principal } }>;
 
@@ -24,12 +24,14 @@ type ModelsContext = Context<{ Bindings: Env; Variables: { principal: Principal 
  * 归一成 `{object:"list", data:[{id, object:"model", …}]}`——各家 SDK 里只有它
  * 是通用形状（`/v1/messages` 那种入口天生没有列模型的方法）。
  *
- * 清单回答的是「这个账户现在能调什么」：账户里启用中的每条上游各读一次表，
- * 同名的合成一行（`unionModels`）。
+ * 清单回答的是「这个账户现在能调什么」，全站统一一条规则：模型列表 = 自有上游 +
+ * 已经信任的市场提供方。市场提供方指公共池里的上游，以及公开上架了型号且主机名命中
+ * 当前账户信任白名单的别家上游；自有与公共池读整张表，别家只露公开上架的那几行
+ * （公开是逐型号的承诺）。同名的合成一行（`unionModels`）。
  *
  * 还有些型号根本问不出来，只能由协议声明：图像工具方言与音频原生方言的型号表写在
- * 代码里（见 `declaredModelsFor`）。它们不属于这张表，但属于账户里启用的那些协议，
- * 所以按启用情况一并报出；否则下游网关永远发现不了图片型号，图像入口也就永远选不中
+ * 代码里（见 `declaredModelsFor`）。它们属于自有与公共池提供方启用的那些协议，按这份
+ * 清单的来源一并报出；否则下游网关永远发现不了图片型号，图像入口也就永远选不中
  * 真正的那条上游。
  */
 export const modelRoutes = new Hono<{ Bindings: Env; Variables: { principal: Principal } }>();
@@ -56,15 +58,15 @@ modelRoutes.get('/', async (c: ModelsContext) => {
   const items: ModelInfo[] = [];
   const hosts: string[] = [];
   for (const provider of providers) {
-    const list = rows.get(provider.id) ?? [];
-    const declared = declaredModelsFor(provider.protocol);
+    const list = visibleRows(provider, rows.get(provider.id) ?? [], address);
+    const declared = declaredModelsOf(provider, address);
     if (list.length === 0 && declared.length === 0) continue;
     hosts.push(hostOf(provider.base_url));
     for (const row of list) items.push(modelInfoOf(row));
     items.push(...declared);
   }
 
-  const merged = mergeDeclaredModels(unionModels(items), await enabledProtocols(c.env, address));
+  const merged = unionModels(items);
   const visible = allowed === null ? merged : merged.filter((item) => allowed.has(item.id));
 
   return c.json({
@@ -105,8 +107,10 @@ modelRoutes.get('/:model{.+}', async (c: ModelsContext) => {
   );
 
   for (const provider of providers) {
-    const row = (rows.get(provider.id) ?? []).find((entry) => entry.model === wanted);
-    const found = row === undefined ? declaredModelsFor(provider.protocol).find((item) => item.id === wanted) : modelInfoOf(row);
+    const list = visibleRows(provider, rows.get(provider.id) ?? [], address);
+    const row = list.find((entry) => entry.model === wanted);
+    const found =
+      row === undefined ? declaredModelsOf(provider, address).find((item) => item.id === wanted) : modelInfoOf(row);
     if (found === undefined) continue;
     return c.json({
       ...modelShape(found),
@@ -119,6 +123,22 @@ modelRoutes.get('/:model{.+}', async (c: ModelsContext) => {
   }
   fail(404, 'model_not_found', `没有上游提供 ${wanted}：GET /v1/models 看全部`);
 });
+
+/** 对外可见的清单行：自有与公共池读整张表，别家只读公开上架的那几行。 */
+function visibleRows(
+  provider: ProviderRow,
+  rows: readonly ProviderModelRow[],
+  address: string,
+): readonly ProviderModelRow[] {
+  if (provider.address === address || provider.scope === 'pool') return rows;
+  return rows.filter((row) => row.is_public === 1);
+}
+
+/** 协议声明的型号属于自有与公共池提供方；别家只承诺公开上架的那几行，不补声明型号。 */
+function declaredModelsOf(provider: ProviderRow, address: string): ModelInfo[] {
+  if (provider.address !== address && provider.scope !== 'pool') return [];
+  return declaredModelsFor(provider.protocol);
+}
 
 /** 一行表记录在出口方言里的形状：名字 + 模态（有就说，没有就不编）。 */
 function modelInfoOf(row: ProviderModelRow): ModelInfo {
@@ -170,12 +190,3 @@ function zeroReceipt({
   };
 }
 
-/**
- * 账户里启用的那些上游的协议：清单要替它们报出问不出来、只能声明的型号。
- *
- * 纯读：与选址那次读同一张 `providers` 表，不写 `last_used_at`、不动亲和。
- */
-async function enabledProtocols(env: Env, address: string): Promise<Protocol[]> {
-  const providers = await listProviders(env, address);
-  return providers.filter((provider) => provider.enabled === 1).map((provider) => provider.protocol);
-}

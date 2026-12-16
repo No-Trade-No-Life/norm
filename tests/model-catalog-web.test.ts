@@ -13,9 +13,10 @@ import {
   filtered,
   groupCatalog,
   modalityKey,
+  selectableModels,
 } from '../web/src/lib/model-catalog';
 import type { ProviderView } from '../web/src/lib/model-catalog';
-import type { CatalogModel } from '../web/src/types';
+import type { CatalogModel, ModelCatalog } from '../web/src/types';
 
 /** 一条上游：筛选只看标签与协议，其余字段给个最小形状。 */
 function provider(id: string, label: string, protocol: ProviderView['protocol'] = 'openai-chat'): ProviderView {
@@ -220,5 +221,87 @@ describe('计数与筛选态', () => {
     const byId = new Map(views.map((v) => [v.id, v]));
     expect(byId.get('p_own')).toMatchObject({ mine: true, label: '我的私密备注' });
     expect(byId.get('p_other')).toMatchObject({ mine: false, label: null });
+  });
+});
+
+describe('selectableModels：模型列表 = 自有 + 已信任市场提供方', () => {
+  const bareModel = (id: string, providers: string[]): CatalogModel => ({
+    id,
+    vendor: 'unknown',
+    providers,
+    official: null,
+    billing: null,
+    facts: null,
+    modalities: null,
+  });
+
+  const catalog: ModelCatalog = {
+    fetched_at: 0,
+    site: {
+      providers: [
+        {
+          id: 'trusted-market',
+          base_url: 'https://trusted.example/v1',
+          host: 'trusted.example',
+          protocol: 'openai-chat',
+          scope: 'private',
+          count: 1,
+          public_models: 1,
+          models_fetched_at: 1,
+        },
+        {
+          id: 'untrusted-market',
+          base_url: 'https://untrusted.example/v1',
+          host: 'untrusted.example',
+          protocol: 'openai-chat',
+          scope: 'pool',
+          count: 1,
+          public_models: 0,
+          models_fetched_at: 1,
+        },
+      ],
+      models: [
+        bareModel('shared', ['untrusted-market', 'trusted-market']),
+        bareModel('untrusted-only', ['untrusted-market']),
+      ],
+    },
+    mine: {
+      providers: [
+        {
+          id: 'mine',
+          base_url: 'https://mine.example/v1',
+          host: 'mine.example',
+          protocol: 'openai-chat',
+          scope: 'private',
+          count: 1,
+          public_models: 0,
+          models_fetched_at: 1,
+          label: null,
+          enabled: 1,
+        },
+        {
+          id: 'mine-off',
+          base_url: 'https://off.example/v1',
+          host: 'off.example',
+          protocol: 'openai-chat',
+          scope: 'private',
+          count: 1,
+          public_models: 0,
+          models_fetched_at: 1,
+          label: null,
+          enabled: 0,
+        },
+      ],
+      models: [bareModel('own', ['mine']), bareModel('own-off', ['mine-off'])],
+      trusted_hosts: ['trusted.example'],
+    },
+  };
+
+  it('只留自有启用中的上游与主机已信任的市场提供方（同名有一条满足即可）', () => {
+    expect(selectableModels(catalog).map((model) => model.id)).toEqual(['own', 'shared']);
+  });
+
+  it('目录还没回来时是空清单', () => {
+    expect(selectableModels(undefined)).toEqual([]);
   });
 });

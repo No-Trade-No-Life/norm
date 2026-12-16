@@ -29,6 +29,7 @@ import {
   type ConsumerStatus,
 } from '../lib/consumer-policy';
 import { usd, when } from '../lib/format';
+import { selectableModels } from '../lib/model-catalog';
 import { cn } from '../lib/utils';
 import {
   useConsumers,
@@ -362,11 +363,9 @@ function ConfigureDialog({ consumer, onClose }: { consumer: Consumer; onClose: (
   const [error, setError] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
 
-  // 模型目录只用来「点一下就加」：取自有上游与全站两份清单的并集，去掉已经在白名单里的。
+  // 模型列表 = 自有上游 + 已经信任的市场提供方；目录只用来「点一下就加」。
   const suggestions = useMemo(() => {
-    const ids = new Set<string>();
-    for (const model of catalog.data?.mine.models ?? []) ids.add(model.id);
-    for (const model of catalog.data?.site.models ?? []) ids.add(model.id);
+    const ids = new Set(selectableModels(catalog.data).map((model) => model.id));
     const query = modelInput.trim().toLowerCase();
     return [...ids]
       .filter((id) => !models.includes(id))
