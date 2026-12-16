@@ -893,9 +893,9 @@ export type OwnedProvider = Omit<SiteProvider, 'count'> & {
 /**
  * 模型目录：两片。
  *
- * `site` 全站一致——站点现在能替任何人跑哪些型号，谁读都是这一份；
+ * `site` 全站一致——站点现在能替任何人跑哪些型号，谁读都是这一份，供市场与目录浏览；
  * `mine` 这个账户独有——自己名下的上游、它们的清单，以及自己的信任主机白名单。
- * 信任管的是调用，不是看见：看着全站目录挑好，真调不通时再按错误话去加白名单。
+ * 选择器与 `GET /v1/models` 的模型列表统一为「自有 + 已经信任的市场提供方」。
  */
 export type ModelCatalog = {
   fetched_at: number;

@@ -86,6 +86,24 @@ export function catalogModels(catalog: ModelCatalog | undefined): CatalogModel[]
   return rows.sort((left, right) => left.id.localeCompare(right.id));
 }
 
+/**
+ * 可选模型列表：全站统一的「自有 + 已经信任的市场提供方」。
+ *
+ * 市场提供方（公共池、别家公开上架）只有主机名命中账户信任白名单才进入列表；模型只要
+ * 有一条满足条件的上游提供就保留（`catalogProviders` 已经把「自有 / 已信任 / 启用」
+ * 合成在那份视图里）。
+ */
+export function selectableModels(catalog: ModelCatalog | undefined): CatalogModel[] {
+  if (!catalog) return [];
+  const providers = new Map(catalogProviders(catalog).map((provider) => [provider.id, provider]));
+  return catalogModels(catalog).filter((model) =>
+    model.providers.some((id) => {
+      const provider = providers.get(id);
+      return provider !== undefined && provider.enabled === 1 && provider.trusted;
+    }),
+  );
+}
+
 /** 筛选器的「全部」取值：任何轴上的 all 都是不过滤。 */
 export const ALL = 'all';
 

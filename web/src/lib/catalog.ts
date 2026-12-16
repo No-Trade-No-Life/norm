@@ -1,4 +1,4 @@
-import { catalogModels, catalogProviders } from './model-catalog';
+import { catalogProviders, selectableModels } from './model-catalog';
 import type { ModelCatalog, ModelKind, Protocol } from '../types';
 
 /**
@@ -9,8 +9,9 @@ import type { ModelCatalog, ModelKind, Protocol } from '../types';
  * 每个工具页的入口只认其中一部分——图像走 Gemini、联网搜索走 Responses、音频看模态——
  * 所以筛选条件在这里写成一次查询，页面不各自记一套规则。
  *
- * 挑的是**全站目录**，不是「我这个账户此刻调得通的」：先让人能选，真调不通时由转发面
- * 说清楚（信任范围内没有可用的上游）。自己独有的私有型号也在这里——那是自己的。
+ * 候选模型遵循全站统一的模型列表口径：自有上游 + 已经信任的市场提供方（公共池或别家
+ * 公开上架且主机命中信任白名单）。未信任的市场模型不出现在选择器里；要去用它们，先在
+ * 市场 / 可信上游页把主机加进白名单。自己独有的私有型号也在这里——那是自己的。
  *
  * 模态只认上游自己的声明：没声明就是没有，绝不按模型名猜（`models.tsx` 同一口径）。
  */
@@ -28,15 +29,15 @@ export type ModelFilter = {
 export function candidateModels(catalog: ModelCatalog | undefined, filter: ModelFilter): string[] {
   if (!catalog) return [];
   const wanted = filter.protocols ? new Set<string>(filter.protocols) : null;
-  // 禁用的上游不参与选址，这里也不该被推荐：它现在打不出去。
+  // 禁用的上游不参与选址，这里也不该被推荐：它现在打不出去；未信任的市场上游同理。
   const byId = new Map(
     catalogProviders(catalog)
-      .filter((provider) => provider.enabled === 1)
+      .filter((provider) => provider.enabled === 1 && provider.trusted)
       .map((provider) => [provider.id, provider]),
   );
   const usable = new Set<string>();
 
-  for (const model of catalogModels(catalog)) {
+  for (const model of selectableModels(catalog)) {
     const serving = model.providers.map((id) => byId.get(id)).filter((provider) => provider !== undefined);
     if (!serving.some((provider) => wanted === null || wanted.has(provider.protocol))) continue;
     if (filter.kind && model.kind !== filter.kind) continue;

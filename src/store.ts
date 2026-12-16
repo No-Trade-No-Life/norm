@@ -1468,11 +1468,13 @@ export async function failNoCandidate(
 }
 
 /**
- * 列清单要问的那几条上游：启用中、本账户能用的那些。
+ * 模型列表的候选上游：自有 + 已经信任的市场提供方。
  *
- * 与转发面的 `narrowToTrusted` + `narrowToOwned` 同一条规矩——名下有启用中的上游就只问它们，
- * 一条都没有时才问命中当前用户信任白名单的公共池上游——区别只在这里**不挑一条**。
+ * 自有 = 当前账户名下启用中的上游；市场 = 公共池里的上游，或别家公开上架了型号的上游。
+ * 市场提供方只有在主机名命中当前账户的信任白名单（`user_trusted_hosts`）时才进入列表；
+ * 不做「有自有就把市场整批退出」——自有优先只属于同一型号选址时的偏好，不是列表裁剪规则。
  *
+ * 钥匙的 `allow_own_providers` / `allow_market` 是另一层收窄：禁哪一边就整批去掉哪一边。
  * 纯读：不改 `last_used_at`、不动亲和、不计费。
  */
 export async function catalogProviders(
@@ -1483,20 +1485,21 @@ export async function catalogProviders(
   const allowOwnProviders = policy.allowOwnProviders ?? true;
   const allowMarket = policy.allowMarket ?? true;
   const { results } = await env.DB.prepare(
-    `SELECT * FROM providers
-      WHERE revoked_at IS NULL AND enabled = 1 AND (address = ? OR scope = 'pool')
-      ORDER BY created_at, id`,
+    `SELECT * FROM providers p
+      WHERE p.revoked_at IS NULL AND p.enabled = 1
+        AND (p.address = ?
+             OR p.scope = 'pool'
+             OR EXISTS (SELECT 1 FROM provider_models m
+                         WHERE m.provider_id = p.id AND m.is_public = 1))
+      ORDER BY p.created_at, p.id`,
   )
     .bind(address)
     .all<ProviderRow>();
-  // 钥匙的上游范围先收窄，再走原有的「自有优先、池子兜底」：禁自有之后池子就是唯一来源，
-  // 禁市场之后只剩自有那几条——这与转发面选址同一条规矩，清单不该报出这把钥匙用不了的来源。
   const own = results.filter((row) => row.address === address && allowOwnProviders);
-  if (own.length > 0) return own;
   const market = results.filter((row) => row.address !== address && allowMarket);
-  if (market.length === 0) return [];
+  if (market.length === 0) return own;
   const trustedHosts = await trustedHostSet(env, address);
-  return [...narrowToTrusted(market, address, trustedHosts)];
+  return [...own, ...narrowToTrusted(market, address, trustedHosts)];
 }
 
 /** 结算第一段的结果：钱扣了没有、这一段实际写了几行、账怎么记。 */
