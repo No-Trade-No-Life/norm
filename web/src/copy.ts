@@ -2108,6 +2108,10 @@ export const COPY = {
   'fn.auto_sync': { zh: '每 15 秒自动检测', en: 'Auto-check every 15s' },
   'fn.sync_credited': { zh: '已检测到新充值并入账 {amount}！', en: 'Credited {amount} from new on-chain deposit!' },
   'fn.sync_no_new': { zh: '已是最新状态，暂未检测到新的链上充值。', en: 'Up to date — no new on-chain deposits found yet.' },
+  'fn.sync_partial_error': {
+    zh: '部分网络同步失败（{details}），暂无法确认这些网络上的新充值，请稍后重试。',
+    en: 'Some networks failed to sync ({details}); new deposits on those networks could not be checked yet. Please retry shortly.',
+  },
   'fn.wm_synced': { zh: '已入账累计', en: 'Credited total' },
   'fn.wm_unswept': { zh: '地址待归集', en: 'Unswept at address' },
   'fn.withdraw_title': { zh: 'USDC 提现（Base / EVM CCTP v2）', en: 'Withdraw USDC (Base / EVM CCTP v2)' },

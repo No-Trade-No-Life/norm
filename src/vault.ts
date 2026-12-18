@@ -411,6 +411,10 @@ export async function syncAllDeposits(
 
   for (const item of synced.rails) {
     if (item.error) {
+      logError('basevault_deposit_rail_sync_failed', new Error(item.error), {
+        address,
+        rail: item.rail,
+      });
       rails.push({
         rail: item.rail,
         name: item.name,

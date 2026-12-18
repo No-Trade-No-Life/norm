@@ -1147,6 +1147,23 @@ export type FundsOverview = {
   withdrawals: WithdrawalRecord[];
 };
 
+export type DepositRailSyncItem = {
+  rail: string;
+  name: string;
+  short_name: string;
+  chain_id: number;
+  explorer_url: string;
+  deposit_address: string;
+  legacy: boolean;
+  swept_usdc_raw: number;
+  unswept_usdc_raw: number;
+  cumulative_usdc_raw: number;
+  synced_usdc_raw: number;
+  credited_nanos: number;
+  should_trigger_sweep: boolean;
+  error: string | null;
+};
+
 export type DepositSyncResponse = {
   rail: string;
   deposit_address: string;
@@ -1157,6 +1174,8 @@ export type DepositSyncResponse = {
   credited_nanos: number;
   balance_nanos: number;
   should_trigger_sweep: boolean;
+  rails?: DepositRailSyncItem[];
+  sweep_rails?: string[];
 };
 
 /* ── Analytics Engine 只读图表类型 ─────────────────────────────────────────── */
