@@ -145,6 +145,7 @@ export function FundsPage() {
   // 充值自动检测
   const [autoSync, setAutoSync] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [syncPartialError, setSyncPartialError] = useState<string | null>(null);
 
   // 用户提现表单
   const [rail, setRail] = useState('base-usdc');
@@ -199,11 +200,23 @@ export function FundsPage() {
   const handleSync = useCallback(
     (silentNoChange = false) => {
       if (!data?.enabled || syncDeposit.isPending) return;
+      if (!silentNoChange) {
+        setSyncNotice(null);
+        setSyncPartialError(null);
+      }
       syncDeposit.mutate(undefined, {
         onSuccess: (res) => {
+          const failedRails = (res.rails ?? []).filter((item) => Boolean(item.error));
+          if (failedRails.length > 0) {
+            const details = failedRails.map((item) => `${item.short_name}: ${item.error}`).join('; ');
+            setSyncPartialError(t('fn.sync_partial_error', { details }));
+          } else {
+            setSyncPartialError(null);
+          }
+
           if (res.credited_nanos > 0) {
             setSyncNotice(t('fn.sync_credited', { amount: usd(res.credited_nanos) }));
-          } else if (!silentNoChange) {
+          } else if (failedRails.length === 0 && !silentNoChange) {
             setSyncNotice(t('fn.sync_no_new'));
           }
         },
@@ -678,6 +691,7 @@ export function FundsPage() {
           bodyClassName="flex flex-col gap-3 p-4"
         >
           {syncDeposit.isError ? <ErrorNote message={(syncDeposit.error as Error).message} /> : null}
+          {syncPartialError ? <ErrorNote message={syncPartialError} /> : null}
           {syncNotice ? (
             <div className="rounded-lg border border-border bg-muted/50 px-3 py-2 text-xs text-foreground">
               {syncNotice}
