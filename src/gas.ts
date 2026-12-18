@@ -134,6 +134,8 @@ export const D1_ROW_WRITES = {
    * 没设预算的钥匙（默认）完全不执行这条 UPDATE，稳态 0 行写、0 Gas。
    */
   consumer_budget: 1,
+  /** INSERT / UPDATE video_jobs（WITHOUT ROWID 聚簇表，PRIMARY KEY (address, job_id)，0 二级索引）：1 行。 */
+  video_job_write: 1,
 } as const;
 
 /**
@@ -210,6 +212,9 @@ export const GAS_TOKEN_TRANSFER_NANOS = D1_ROW_WRITES.token_transfer * GAS_SCHED
 
 /** 写一次会话亲和的成本（1,000 纳：affinities WITHOUT ROWID 1 行）。 */
 export const GAS_AFFINITY_UPSERT_NANOS = D1_ROW_WRITES.affinity_upsert * GAS_SCHEDULE.d1_row_write;
+
+/** 写入或更新一条异步视频任务句柄的成本（1,000 纳：video_jobs WITHOUT ROWID 1 行）。 */
+export const GAS_VIDEO_JOB_WRITE_NANOS = D1_ROW_WRITES.video_job_write * GAS_SCHEDULE.d1_row_write;
 
 /** 一次完整结算的最低 Gas 底线（不含转发 CPU：入口 315 + 结算 2,250 = 2,565 纳）。 */
 export const GAS_FLOOR_NANOS = applyGasMargin(GAS_ENTRY_BASE_NANOS + GAS_SETTLE_NANOS);

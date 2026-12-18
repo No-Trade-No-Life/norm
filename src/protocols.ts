@@ -33,6 +33,8 @@ import type { SearchDialect } from './search';
 import type { BalanceDialect } from './balance';
 import type { ImageDialect } from './images';
 import type { EmbeddingDialect } from './embeddings';
+import type { VideoDialect } from './videos';
+import { PIXVERSE_BALANCE_PATH, PIXVERSE_BASE_URL, pixverseHeaders } from './pixverse';
 import { DEEPSEEK_HOLIDAYS, DEEPSEEK_PEAK_WEEKDAYS, DEEPSEEK_PEAK_WINDOWS_UTC, DEEPSEEK_TARIFFS } from './deepseek';
 import { OAUTH_CLIENT_VERSION, openaiHeaders } from './oauth';
 import { copilotHeaders } from './copilot';
@@ -67,6 +69,7 @@ export type Protocol =
   | 'qwen'
   | 'naive'
   | 'elevenlabs'
+  | 'pixverse'
   | 'github-copilot';
 
 export const PROTOCOLS: Protocol[] = [
@@ -79,6 +82,7 @@ export const PROTOCOLS: Protocol[] = [
   'qwen',
   'naive',
   'elevenlabs',
+  'pixverse',
   'github-copilot',
 ];
 
@@ -156,6 +160,8 @@ export type ProtocolSchema = {
    */
   /** 这条协议支不支持向量嵌入（`POST /v1/embeddings`）。 */
   embedding: boolean;
+  /** 这条协议支不支持异步视频生成（`POST /v1/videos`）。 */
+  video: boolean;
   balance: boolean;
 };
 
@@ -229,6 +235,8 @@ export type ProtocolProfile = {
   image?: ImageDialect;
   /** 这条协议的向量嵌入方言（见 `src/embeddings.ts`）。不写 = 不支持 `/v1/embeddings`。 */
   embedding?: EmbeddingDialect;
+  /** 这条协议的异步视频方言（见 `src/videos.ts`）。不写 = 不支持 `/v1/videos`。 */
+  video?: VideoDialect;
   /**
    * 这条协议的上游余额 / 额度查询方言（见 `src/balance.ts`）。
    * 不写 = 这条上游没有凭据可查的余额或额度端点。
@@ -295,6 +303,7 @@ export type ResolvedProtocol = {
   audio?: AudioDialect;
   image?: ImageDialect;
   embedding?: EmbeddingDialect;
+  video?: VideoDialect;
   search?: SearchDialect;
   balance?: BalanceDialect;
 };
@@ -484,6 +493,22 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
   },
 
   /**
+   * pixverse：爱诗科技 PixVerse（app-api.pixverse.ai）的异步视频上游。它没有聊天与 /models
+   * 端点，只有视频生成与只读余额查询：
+   *   1. 基址钉死为 https://app-api.pixverse.ai，鉴权头为 API-KEY + 每次请求唯一 UUID Ai-trace-id；
+   *   2. 声明支持 pixverse-v7（3–60s、480p–2K、T2V / I2V / 多参考 Fusion）与 pixverse-v6（含首尾帧）；
+   *   3. 探活与余额查询复用只读的 GET /openapi/v2/account/balance。
+   */
+  pixverse: {
+    dialect: 'openai-chat',
+    base_url: PIXVERSE_BASE_URL,
+    headers: (apiKey) => pixverseHeaders(apiKey),
+    modelsPath: () => PIXVERSE_BALANCE_PATH,
+    video: 'pixverse-native',
+    balance: 'pixverse',
+  },
+
+  /**
    * github-copilot：把一份 GitHub Copilot 订阅接成一条上游。对外暴露 `openai-responses`
    * 方言，由协议内部的适配器（`src/copilot-responses.ts`）与 Copilot 的 `/chat/completions`
    * 方言（含 `reasoning_text` / `reasoning_opaque` 加密思考签名）等价互译，再交给统一转译层：
@@ -537,6 +562,7 @@ function resolveProtocol(protocol: Protocol): ResolvedProtocol {
     ...(profile.audio === undefined ? {} : { audio: profile.audio }),
     ...(profile.image === undefined ? {} : { image: profile.image }),
     ...(profile.embedding === undefined ? {} : { embedding: profile.embedding }),
+    ...(profile.video === undefined ? {} : { video: profile.video }),
     ...(profile.search === undefined ? {} : { search: profile.search }),
     ...(profile.balance === undefined ? {} : { balance: profile.balance }),
   };
@@ -555,6 +581,7 @@ const RESOLVED_PROTOCOLS: Record<Protocol, ResolvedProtocol> = {
   qwen: resolveProtocol('qwen'),
   naive: resolveProtocol('naive'),
   elevenlabs: resolveProtocol('elevenlabs'),
+  pixverse: resolveProtocol('pixverse'),
   'github-copilot': resolveProtocol('github-copilot'),
 };
 
@@ -579,6 +606,7 @@ export function schemaOf(protocol: Protocol): ProtocolSchema {
     audio: profile.audio === undefined ? [] : audioCodecFor(profile.audio).kinds,
     image: profile.image !== undefined,
     embedding: profile.embedding !== undefined,
+    video: profile.video !== undefined,
     search: profile.search !== undefined,
     balance: profile.balance !== undefined,
   };

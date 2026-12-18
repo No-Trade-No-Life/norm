@@ -17,6 +17,7 @@ import { modelRoutes } from './routes/models';
 import { audioRoutes } from './routes/audio';
 import { embeddingRoutes } from './routes/embeddings';
 import { imageRoutes } from './routes/images';
+import { videoRoutes } from './routes/videos';
 import { searchRoutes } from './routes/search';
 import { relayRoutes } from './routes/relay';
 import { requestQueryRoutes } from './routes/requests';
@@ -153,6 +154,7 @@ function relayOnly() {
   relay.route('/', audioRoutes);
   relay.route('/', embeddingRoutes);
   relay.route('/', imageRoutes);
+  relay.route('/', videoRoutes);
   relay.route('/', searchRoutes);
   relay.route('/', relayRoutes);
   // 请求费用查询：网关按它结账。与上面几条同一把 Token、同一个账户，只是读而不写。

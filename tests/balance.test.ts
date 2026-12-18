@@ -9,6 +9,7 @@ import {
   balanceErrorText,
   decodeCopilotBalance,
   decodeDeepSeekBalance,
+  decodePixVerseBalance,
   decodeOpenAIOAuthBalance,
   decodeOpenCodeGoBalance,
   probeProviderBalance,
@@ -579,5 +580,31 @@ describe('GET /api/v1/providers/:id/balance 路由', () => {
     expect(body.ok).toBe(true);
     expect(body.available).toBe(true);
     expect(body.balances).toEqual([{ currency: 'USD', total: '42.00', granted: '2.00', topped_up: '40.00' }]);
+  });
+});
+
+
+describe('decodePixVerseBalance', () => {
+  it('合并 credit_monthly 与 credit_package 为总 CREDITS 余额', () => {
+    const out = decodePixVerseBalance({
+      ErrCode: 0,
+      ErrMsg: 'success',
+      Resp: { account_id: 12345, credit_monthly: 500, credit_package: 1750 },
+    });
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    expect(out.snapshot.available).toBe(true);
+    expect(out.snapshot.balances).toEqual([
+      { currency: 'CREDITS', total: '2250', granted: '500', topped_up: '1750' },
+    ]);
+  });
+
+  it('ErrCode 非 0 时判为失败', () => {
+    const out = decodePixVerseBalance({
+      ErrCode: 10005,
+      ErrMsg: 'invalid api key',
+      Resp: null,
+    });
+    expect(out.ok).toBe(false);
   });
 });

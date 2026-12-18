@@ -31,7 +31,7 @@ import {
   GAS_SETTLE_NANOS,
   GAS_TOKEN_TRANSFER_NANOS,
 } from '../../src/gas';
-import { AUDIO_RATES, IMAGE_RATES, MAX_PRICE_RATE_BPS, type AudioRate, type ImageRate } from '../../src/pricing';
+import { AUDIO_RATES, IMAGE_RATES, VIDEO_RATES, MAX_PRICE_RATE_BPS, type AudioRate, type ImageRate, type VideoRate } from '../../src/pricing';
 import { DIALECTS, PROTOCOL_SCHEMAS, type ProtocolSchema } from '../../src/protocols';
 import { vendorOf } from '../../src/vendors';
 
@@ -162,6 +162,7 @@ export type SeoSnapshot = {
   };
   audioRates: readonly AudioRate[];
   imageRates: readonly ImageRate[];
+  videoRates: readonly VideoRate[];
   wrangler: WranglerFacts;
 };
 
@@ -360,6 +361,7 @@ export function buildSeoSnapshot(wranglerJsoncText: string): SeoSnapshot {
     },
     audioRates: AUDIO_RATES,
     imageRates: IMAGE_RATES,
+    videoRates: VIDEO_RATES,
     wrangler,
   };
 }

@@ -11,6 +11,8 @@
  */
 import { audioCodecFor } from './audio';
 import { imageCodecFor } from './images';
+import { isPixVerseBalanceOk } from './pixverse';
+import { videoCodecFor } from './videos';
 import { dialectCodecFor, type Modalities, type ModelInfo } from './codecs';
 import type { Env } from './env';
 import { decodeOauthModels } from './oauth';
@@ -120,6 +122,20 @@ export async function probeProviderModels({
   // 被「清单里没有它」划掉——那条规则本来是用来记住「上游自己承认跑不了」的。
   // 清单形状由协议决定：OAuth 那条回 `{models:[{slug}]}`，ElevenLabs 回一个裸数组
   // （`[{model_id,…}]`），别的方言一律走 codec。
+  // PixVerse 没有 /models 清单端点，改用只读余额接口探活：HTTP 200 下也必须校验 ErrCode === 0。
+  if (provider.protocol === 'pixverse') {
+    if (!isPixVerseBalanceOk(parsed)) {
+      return {
+        ok: false,
+        kind: 'upstream',
+        status: 400,
+        content_type: 'application/json',
+        body: JSON.stringify(parsed),
+      };
+    }
+    return { ok: true, items: declaredModelsFor('pixverse'), latency_ms: Date.now() - startedAt };
+  }
+
   const read =
     provider.protocol === 'openai-oauth'
       ? decodeOauthModels
@@ -140,7 +156,8 @@ export function declaredModelsFor(protocol: Protocol): ModelInfo[] {
   const profile = protocolFor(protocol);
   const audio = profile.audio === undefined ? [] : audioCodecFor(profile.audio).catalog();
   const image = profile.image === undefined ? [] : imageCodecFor(profile.image).catalog();
-  return [...audio, ...image];
+  const video = profile.video === undefined ? [] : videoCodecFor(profile.video).catalog();
+  return [...audio, ...image, ...video];
 }
 
 /**

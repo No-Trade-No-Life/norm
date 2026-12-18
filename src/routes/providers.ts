@@ -9,7 +9,7 @@ import { hostOf } from '../base-urls';
 import { parseModalitiesInput, parseModalitiesText, probeErrorText, probeProviderModels } from '../models';
 import { balanceErrorText, probeProviderBalance } from '../balance';
 import { catalogFor, isUnitPrice, priceNanos, toNanos } from '../catalog';
-import { MAX_PRICE_RATE_BPS, applyBps, imageRateFor, imageRatesAtBps, rateBps } from '../pricing';
+import { MAX_PRICE_RATE_BPS, applyBps, imageRateFor, imageRatesAtBps, rateBps, videoRateFor, videoRatesAtBps } from '../pricing';
 import { normalizeModelName } from '../model-names';
 import { isSearchModel, searchModelFor } from '../search';
 import { DEEPSEEK_SEARCH_CALL_NANOS } from '../deepseek';
@@ -20,6 +20,7 @@ import {
   clearProviderCooldown,
   dropProviderModel,
   ensureProviderSearchModel,
+  ensureProviderVideoModels,
   dropProviderModels,
   findProvider,
   findProviderModel,
@@ -223,6 +224,7 @@ providerRoutes.post('/', async (c) => {
   // 唯一在这里落地的一行是**搜索型号**：它不在任何一家的 `/models` 里（协议自带的能力），
   // 不主动写一行，就永远没人能上架它、也没人能按型号单独调它。
   await ensureProviderSearchModel(c.env, id, protocol, now);
+  await ensureProviderVideoModels(c.env, id, protocol, now);
 
   return c.json({ id, scope }, 201);
 });
@@ -308,9 +310,10 @@ function providerModelView(row: ProviderModelRow, protocol: Protocol) {
   // 或按上游报的 token 与通用价目表）。还要这条上游**真的**带这个搜索型号，否则那一行只是
   // 一个与型号同名的字符串。
   const search = isSearchModel(row.model) && searchModelFor(protocol) === row.model ? row.model : null;
-  // 图像型号的官方价在价目表里：命中的那条资料只说了 `billing: other`，每张多少钱不在那里。
+  // 图像与视频型号的官方价在价目表里：命中的那条资料只说了 `billing` 类别，具体分档单价在 pricing.ts。
   const imageRate = imageRateFor(row.model);
-  const canList = price !== undefined || search !== null || imageRate !== null;
+  const videoRate = videoRateFor(row.model);
+  const canList = price !== undefined || search !== null || imageRate !== null || videoRate !== null;
   const tokenPrice = price !== undefined && !isUnitPrice(price) ? price : null;
   const unitPrice = price !== undefined && isUnitPrice(price) ? price : null;
   return {
@@ -347,6 +350,13 @@ function providerModelView(row: ProviderModelRow, protocol: Protocol) {
                     high: usdOf(imageRate.nanos.high),
                   },
                 }),
+            ...(videoRate === null
+              ? {}
+              : {
+                  video_price: Object.fromEntries(
+                    Object.entries(videoRate.nanos).filter((entry): entry is [string, number] => entry[1] !== undefined).map(([res, nanos]) => [res, usdOf(nanos)]),
+                  ),
+                }),
             source: official.source,
             checked_at: official.checked_at,
             ...(official.note === undefined ? {} : { note: official.note }),
@@ -358,6 +368,7 @@ function providerModelView(row: ProviderModelRow, protocol: Protocol) {
         ? null
         : { unit: unitPrice.unit, nanos: applyBps(toNanos(unitPrice.amount), row.price_rate_bps) },
     image_rates: imageRate === null ? null : imageRatesAtBps(row.model, row.price_rate_bps),
+    video_rates: videoRate === null ? null : videoRatesAtBps(row.model, row.price_rate_bps),
   };
 }
 
@@ -502,13 +513,14 @@ providerRoutes.patch('/:id/models/:model{.+}', async (c) => {
     // （按成功调用一口价，或上游报的 token 与通用价目表），写在 `search.ts` 与
     // `GET /api/v1/pricing` 里，一样可核对。
     const search = isSearchModel(model) && searchModelFor(provider.protocol) === model;
-    // 图像型号的锚点在图像价目表里（每张多少钱），不在 `catalog/models.json` 的 `price` 上。
+    // 图像与视频型号的锚点在 pricing.ts 的分档价目表里，不在 `catalog/models.json` 的 `price` 上。
     const image = imageRateFor(model) !== null;
-    if (!search && !image && (official === null || official.price === undefined)) {
+    const video = videoRateFor(model) !== null;
+    if (!search && !image && !video && (official === null || official.price === undefined)) {
       fail(
         400,
         'model_not_listable',
-        `模型资料里没有 ${model} 的官方指导价，不能上架：先在 catalog/models.json（或图像价目表 pricing.ts）收录它的价目`,
+        `模型资料里没有 ${model} 的官方指导价，不能上架：先在 catalog/models.json（或 pricing.ts 图像/视频价目表）收录它的价目`,
       );
     }
   }
@@ -586,6 +598,7 @@ providerRoutes.post('/:id/models/apply', async (c) => {
   // 搜索型号可能被手删过，这条上游也可能早于「搜索是一种型号」：拉一次清单就补回来，
   // 否则这条上游的搜索能力再也上不了架。
   await ensureProviderSearchModel(c.env, provider.id, provider.protocol, at);
+  await ensureProviderVideoModels(c.env, provider.id, provider.protocol, at);
   const rows = await listProviderModels(c.env, provider.id);
   const fresh = await findProvider(c.env, address, provider.id);
   return c.json({

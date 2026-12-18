@@ -14,6 +14,7 @@ const PROTOCOL_KEYS: Record<string, CopyKey> = {
   naive: 'proto.naive',
   elevenlabs: 'proto.elevenlabs',
   'github-copilot': 'proto.github-copilot',
+  pixverse: 'proto.pixverse',
 };
 
 /** 枚举值原样兜底，避免后端新增取值被前端吞掉。 */
@@ -60,7 +61,7 @@ export const MODEL_KIND_ROUTES: Record<string, { endpoint: string; toolPath: str
   embedding: { endpoint: 'POST /v1/embeddings', toolPath: '/embeddings' },
   image: { endpoint: 'POST /v1/images/generations', toolPath: '/images' },
   audio: { endpoint: 'POST /v1/audio/transcriptions · /v1/audio/speech', toolPath: '/transcriptions' },
-  video: { endpoint: '—', toolPath: null },
+  video: { endpoint: 'POST /v1/videos · GET /v1/videos/:id', toolPath: '/videos' },
   search: { endpoint: 'POST /v1/web-search', toolPath: '/web-search' },
 };
 
@@ -111,6 +112,7 @@ export const VENDOR_KEYS: Record<string, CopyKey> = {
   stepfun: 'vendor.stepfun',
   meituan: 'vendor.meituan',
   elevenlabs: 'vendor.elevenlabs',
+  pixverse: 'vendor.pixverse',
   unknown: 'vendor.unknown',
 };
 

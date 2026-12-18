@@ -172,6 +172,7 @@ Norm 把**线缆方言（`Dialect`）**和**上游协议契约（`Protocol`）**
 | `qwen` | `openai-chat` | `{base}/compatible-mode/v1/chat/completions` | 百炼：文本与视觉零翻译复用 `openai-chat`（`image_url` 内容块原样透传）；音频走 `qwen-native` 方言（原生多模态生成 / 语音合成器），因为兼容层没有转写端点 |
 | `elevenlabs` | `openai-chat` | `{base}`（没有聊天端点） | 零翻译复用 `openai-chat` 的壳子只是为了满足协议必须有方言；ElevenLabs 没有聊天端点，文本请求会拿到它自己的 404 原话。基址钉死 `https://api.elevenlabs.io`，头换成 `xi-api-key`，音频走 `elevenlabs-native` 方言（合成与转写两条原生端点，见 6.7）；模型清单读 `GET /v1/models`（上游回裸数组，见 `src/elevenlabs.ts`） |
 | `naive` | `openai-chat` | `{base}/chat/completions` | NaiveAI（`api.naive.ai/v1`，官方只有 Chat Completions 与 Anthropic Messages，没有 Responses）：零翻译复用 `openai-chat`；钉死官方基址，并叠加一条请求契约 `drop_service_tier`——`ultrafast` 贵 10 倍且上游不回显档位，接住了就无法核对，转发层在发出去之前把它删掉 |
+| `pixverse` | `openai-chat` | `{base}`（没有聊天端点） | PixVerse 官方异步视频 API（基址钉死 `https://app-api.pixverse.ai`，鉴权头 `API-KEY` + 每次新 UUID `Ai-trace-id`），支持 `pixverse-v7`（3–60s，480p–2K，文生/图生/多参考 Fusion 融合）与 `pixverse-v6`（含首尾帧插值），只读余额与探活走 `GET /openapi/v2/account/balance` |
 | `github-copilot` | `openai-responses` | `{base}/chat/completions` | 对外暴露 `openai-responses` 方言，协议内部通过 `src/copilot-responses.ts` 与 Copilot `/chat/completions` 方言（含 `reasoning_text` / `reasoning_opaque` 思考签名）等价互译；基址钉死为 `https://api.githubcopilot.com`，并叠加**两层凭据**（凭据来自 GitHub 的设备码 OAuth——公共客户端 `Iv1.b507a08c87ecfe98`，发的 `ghu_` 令牌；转发前在 `api.github.com/copilot_internal/v2/token` 换一枚约半小时有效的 Copilot 令牌写回库，见 `src/copilot.ts`；PAT 换不出来，因为该端点只认它认得的 App）与客户端身份头（`Copilot-Integration-Id: vscode-chat` + `Editor-Version` + `Editor-Plugin-Version` + `X-GitHub-Api-Version`，缺一个网关就拒）；换令牌应答里的 `endpoints.api` 故意不用，地址永远是协议的常量 |
 
 四种方言都支持流式：同方言直通时上游 SSE 原样透传（仅 `openai-chat` 入口在流末补一条 `norm` 事件与 `data: [DONE]`）；跨方言时由 `src/codecs.ts` 拆成规范事件，再由 `src/dialects.ts` 渲染成入口方言自己的 SSE 帧。
@@ -362,6 +363,14 @@ Exa、Bing，或者一家自己的搜索服务——都可以包成同一条方�
 - 向量嵌入模型不再混在输出模态中，而是以 `kind: "embedding"`、`output: []` 独立存在（未来多模态嵌入的输入模态仍可自由组合，如 `gemini-embedding-2` 的 `text / image / audio / video / file`）；
 - 独立转发端点 `POST /v1/embeddings` 对齐 OpenAI Embeddings 形状：OpenAI 兼容上游直通，Google Gemini 自动桥接到 `:embedContent` / `:batchEmbedContents`，按输入 token 计费（`output = 0`），并配套独立控制台工具页 `/embeddings`（支持批量编码与余弦相似度矩阵）；
 - 转发面按类型守门：聊天入口调 `embedding` 模型返回 `400 model_is_embedding`，`/v1/embeddings` 调非嵌入模型返回 `400 model_not_embedding`。
+
+### 6.10 异步视频转发面（`POST /v1/videos` · `GET /v1/videos/:id`）
+
+下游采用 2026 年行业最大公约数（对齐 OpenRouter Videos API）的统一异步形状，单入口覆盖文生视频（T2V）、图生视频（I2V）、首尾帧插值（Transition）与多模态参考融合（Fusion / `@name` 绑定）：
+
+- **两段式生命周期与原子幂等结算**：`POST /v1/videos` 提交时仅收本次请求 Gas 并写入最小路由账表 `video_jobs`（`WITHOUT ROWID`，主键 `(address, job_id)`），返回 `202 Accepted`；`GET /v1/videos/:id` 轮询原上游，首次见到 `completed` 时通过 `UPDATE video_jobs SET status = 'completed', settled = 1 WHERE address = ? AND job_id = ? AND settled = 0` 原子抢占结算权后再扣视频费（审核未通过或生成失败不收视频费）。
+- **严格 ZDR**：`video_jobs` 仅存归属地址、上游绑定与计费秒数（含参考视频实际时长之和向上取整），绝不存 prompt、参考素材 URL 或输出视频 URL；已完成任务再次轮询仍直向上游取回最新链接而不重复扣费。
+- **按类型守门**：聊天入口误调 `kind = "video"` 模型返回 `400 model_is_video`。
 
 ## 7. ZDR 与可信发布
 

@@ -50,6 +50,7 @@ const PROTOCOL_HINTS: Record<string, CopyKey> = {
   elevenlabs: 'pr.protocol_hint_elevenlabs',
   'github-copilot': 'pr.protocol_hint_github-copilot',
   'openai-audio': 'pr.protocol_hint_openai-audio',
+  pixverse: 'pr.protocol_hint_pixverse',
 };
 
 function protocolHintKey(protocol: string): CopyKey {

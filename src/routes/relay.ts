@@ -38,6 +38,7 @@ import { logError } from '../log';
 import { isModelNotServed } from '../models';
 import { isEmbeddingModel } from '../embeddings';
 import { isSearchModel } from '../search';
+import { isVideoModel } from '../videos';
 import { quote, ZERO_AUDIO_USAGE, listingAnchor } from '../pricing';
 import { providerCredential } from '../credentials';
 import { classifyStreamError, classifyUpstreamFailure, tripCredentialDecision, tripNetworkDecision } from '../circuit';
@@ -227,6 +228,9 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
   }
   if (isEmbeddingModel(model)) {
     fail(400, 'model_is_embedding', `${model} 是向量嵌入模型：走 POST /v1/embeddings，别按聊天调它`);
+  }
+  if (isVideoModel(model)) {
+    fail(400, 'model_is_video', `${model} 是视频生成模型：走 POST /v1/videos，别按聊天调它`);
   }
   stream = entry.stream ?? raw.stream === true;
   // 客户端有没有要求用量：OpenAI 兼容的流默认**不**回 usage，要它得显式 include_usage。

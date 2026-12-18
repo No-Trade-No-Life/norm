@@ -819,6 +819,15 @@ curl https://norm.ntnl.io/v1/requests/query \
 |---|---|---|
 | POST | `/v1/embeddings` | OpenAI Embeddings 兼容入口：入参 `{model, input: string \| string[], dimensions?, encoding_format?: "float" \| "base64", user?}`，回 `{object: "list", data: [{object: "embedding", index, embedding}], model, usage: {prompt_tokens, total_tokens}, cost_usd_nanos, norm}`；OpenAI 兼容协议（`openai-chat` / `openai-responses` / `opencode-go` / `qwen` / `naive`）直通各自 `/embeddings` 端点，`google-gemini` 自动桥接到 `:embedContent` / `:batchEmbedContents`；按输入 token 计费（`output = 0`），命中模型目录官方指导价 × 挂牌倍率；在聊天入口误调 `kind = "embedding"` 模型返回 `400 model_is_embedding`（并按全站口径扣 Gas），在 `/v1/embeddings` 调非嵌入模型返回 `400 model_not_embedding` |
 
+## 视频（只认 Bearer 消费者密钥）
+
+统一异步视频转发面，单入口覆盖文生视频、图生视频、首尾帧插值与多参考融合（当前支持 `pixverse` 上游协议的 `pixverse-v7` 与 `pixverse-v6`）：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/v1/videos` | 提交异步视频任务，返回 `202 Accepted` 与 `id: "vid_…"`（本次仅收提交 Gas）。入参：`{model, prompt?, duration? (1–60), resolution? ("480p"\|"720p"\|"1080p"\|"2k"), aspect_ratio?, generate_audio?, seed?, frame_images?: [{frame_type: "first_frame"\|"last_frame", url}], input_references?: [{type: "image"\|"video"\|"audio", url, name?}]}`（兼容 `seconds` / `size` / `quality` / `image_url` 别名）。 |
+| GET | `/v1/videos/:id` | 按任务 ID 定向轮询原上游，统一状态机 `pending` / `in_progress` / `completed` / `failed` / `cancelled` / `expired`。首次 `completed` 时按分辨率每秒单价 × `(输出秒数 + ceil(Σ参考视频实际秒数))` 原子幂等结算视频费并返回 `urls[]`；重复轮询永不重复扣费，失败/审核不通过不收视频费。 |
+
 ## 图像（只认 Bearer 消费者密钥）
 
 下游只有一种形状：OpenAI 的 `/v1/images/generations`。上游不一定有这个概念——ChatGPT 订阅

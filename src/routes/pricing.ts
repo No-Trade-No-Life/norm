@@ -3,7 +3,7 @@ import type { Env } from '../env';
 import { minBalanceNanos } from '../env';
 import { D1_ROW_WRITES, GAS_MARGIN_BPS, gasFloorFor, gasScheduleFor } from '../gas';
 import { GAS_CONTROLLER_PARAMS, loadActiveGasRates } from '../gas-controller';
-import { AUDIO_RATES, DEFAULT_RATES, IMAGE_RATES, MODEL_RATES } from '../pricing';
+import { AUDIO_RATES, DEFAULT_RATES, IMAGE_RATES, MODEL_RATES, VIDEO_RATES } from '../pricing';
 import { PROTOCOLS, protocolFor } from '../protocols';
 
 /**
@@ -48,6 +48,11 @@ pricingRoutes.get('/', async (c) => {
         unit: 'nanos per image',
         note: '每张 1024×1024 的价，按质量分档；更大的尺寸按像素数等比折算。',
         models: IMAGE_RATES,
+      },
+      video: {
+        unit: 'nanos per second',
+        note: '按输出分辨率分档计费（每秒纳美元）；含参考视频时按官方规则累加输入视频计费秒数。',
+        models: VIDEO_RATES,
       },
       gas_fee: {
         nanos: floorNanos,
