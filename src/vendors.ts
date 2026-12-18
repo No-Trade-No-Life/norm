@@ -54,6 +54,8 @@ const VENDOR_PREFIXES: ReadonlyArray<readonly [string, readonly string[]]> = [
   ['meituan', ['longcat']],
   // ElevenLabs 的型号叫 `eleven_v4` / `eleven_flash_v2_5`，转写那批叫 `scribe_v3`。
   ['elevenlabs', ['eleven_', 'scribe_']],
+  // 爱诗科技 PixVerse 视频生成型号（pixverse / pixverse-v7 / pixverse-v6）。
+  ['pixverse', ['pixverse']],
 ];
 
 /**

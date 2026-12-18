@@ -1,6 +1,6 @@
 {
   "version": 10,
-  "updated_at": "2026-12-15",
+  "updated_at": "2026-12-18",
   "models": [
     {
       "match": "chat-latest",
@@ -2656,6 +2656,41 @@
       ],
       "source": "https://pixverse.ai",
       "checked_at": "2026-11-30"
+    },
+    {
+      "match": "pixverse-v6",
+      "kind": "video",
+      "billing": "duration",
+      "input": [
+        "text",
+        "image",
+        "video"
+      ],
+      "output": [
+        "video",
+        "audio"
+      ],
+      "source": "https://docs.platform.pixverse.ai/pixverse-api-pricing-2394995m0",
+      "checked_at": "2026-12-18",
+      "note": "支持 1–15 秒文生/图生/首尾帧/多参考视频，按分辨率与音频分档计费（详见 /api/v1/pricing）。"
+    },
+    {
+      "match": "pixverse-v7",
+      "kind": "video",
+      "billing": "duration",
+      "input": [
+        "text",
+        "image",
+        "audio",
+        "video"
+      ],
+      "output": [
+        "video",
+        "audio"
+      ],
+      "source": "https://docs.platform.pixverse.ai/pixverse-api-pricing-2394995m0",
+      "checked_at": "2026-12-18",
+      "note": "新一代旗舰，支持 3–60 秒、480p–2K、有声无声同价（480p $0.036/s · 720p $0.071/s · 1080p $0.142/s · 2K $0.267/s）；含参考视频时累加计费。"
     },
     {
       "match": "qwen-audio",

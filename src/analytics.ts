@@ -101,7 +101,7 @@ export const AE_COLUMNS = {
   },
 } as const;
 
-export type RequestKind = 'chat' | 'audio' | 'image' | 'search' | 'embedding';
+export type RequestKind = 'chat' | 'audio' | 'image' | 'video' | 'search' | 'embedding';
 
 /** 仅用于分析抄送的转发上下文维度（不写入 D1 `requests`）。 */
 export type RequestTelemetry = {

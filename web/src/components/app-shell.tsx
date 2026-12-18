@@ -4,6 +4,7 @@ import {
   ChevronLeftIcon,
   FileAudioIcon,
   FileCheck2Icon,
+  FilmIcon,
   GaugeIcon,
   ImageIcon,
   InfoIcon,
@@ -96,6 +97,7 @@ function SidebarBody({ collapsed, onNavigate }: { collapsed: boolean; onNavigate
       items: [
         { to: '/chat', labelKey: 'nav.chat', icon: <MessagesSquareIcon /> },
         { to: '/images', labelKey: 'nav.images', icon: <ImageIcon /> },
+        { to: '/videos', labelKey: 'nav.videos', icon: <FilmIcon /> },
         { to: '/embeddings', labelKey: 'nav.embeddings', icon: <WaypointsIcon /> },
         { to: '/web-search', labelKey: 'nav.web_search', icon: <SearchIcon /> },
         { to: '/transcriptions', labelKey: 'nav.transcriptions', icon: <FileAudioIcon /> },

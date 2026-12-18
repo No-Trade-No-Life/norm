@@ -25,6 +25,7 @@ describe('协议契约（protocol schema）', () => {
       stream_only: false,
       audio: ['speech'],
       image: false,
+      video: false,
       embedding: false,
       search: true,
       balance: true,
@@ -51,6 +52,7 @@ describe('协议契约（protocol schema）', () => {
       stream_only: false,
       audio: [],
       image: false,
+      video: false,
       embedding: true,
       search: false,
       balance: true,
@@ -68,6 +70,7 @@ describe('协议契约（protocol schema）', () => {
       stream_only: true,
       audio: ['transcriptions'],
       image: true,
+      video: false,
       embedding: false,
       search: true,
       balance: true,
@@ -83,8 +86,33 @@ describe('协议契约（protocol schema）', () => {
       'qwen',
       'naive',
       'elevenlabs',
+      'pixverse',
       'github-copilot',
     ]);
+  });
+
+  it('视频能力只落在 pixverse 上，且基址钉死、鉴权走 API-KEY + Ai-trace-id、支持余额探活', () => {
+    expect(PROTOCOL_SCHEMAS.filter((schema) => schema.video).map((schema) => schema.protocol)).toEqual(['pixverse']);
+    expect(protocolFor('pixverse').video).toBe('pixverse-native');
+    expect(schemaOf('pixverse')).toEqual({
+      protocol: 'pixverse',
+      dialect: 'openai-chat',
+      base_url: 'https://app-api.pixverse.ai',
+      fields: ['provider_key'],
+      oauth: false,
+      oauth_flow: null,
+      stream_only: false,
+      audio: [],
+      image: false,
+      video: true,
+      embedding: false,
+      search: false,
+      balance: true,
+    });
+    const h = protocolFor('pixverse').headers('pv_key');
+    expect(h['API-KEY']).toBe('pv_key');
+    expect(h['Ai-trace-id']).toMatch(/^[0-9a-f-]{36}$/);
+    expect(protocolFor('pixverse').modelsPath()).toBe('/openapi/v2/account/balance');
   });
 
   it('图像能力只落在 openai-oauth 上：订阅上游没有 Images 端点，出图走 image_generation 工具', () => {
@@ -97,6 +125,7 @@ describe('协议契约（protocol schema）', () => {
       'deepseek',
       'opencode-go',
       'openai-oauth',
+      'pixverse',
       'github-copilot',
     ]);
   });
@@ -150,6 +179,7 @@ describe('协议契约（protocol schema）', () => {
       stream_only: false,
       audio: ['transcriptions', 'speech'],
       image: false,
+      video: false,
       embedding: false,
       search: false,
       balance: false,
@@ -169,6 +199,7 @@ describe('协议契约（protocol schema）', () => {
       stream_only: false,
       audio: ['transcriptions', 'speech'],
       image: false,
+      video: false,
       embedding: true,
       search: false,
       balance: false,
@@ -190,6 +221,7 @@ describe('协议契约（protocol schema）', () => {
       stream_only: false,
       audio: ['transcriptions', 'speech'],
       image: false,
+      video: false,
       embedding: false,
       search: false,
       balance: false,
@@ -207,6 +239,7 @@ describe('协议契约（protocol schema）', () => {
       stream_only: false,
       audio: [],
       image: false,
+      video: false,
       embedding: true,
       search: false,
       balance: false,
@@ -389,6 +422,7 @@ describe('github-copilot 协议', () => {
       stream_only: false,
       audio: [],
       image: false,
+      video: false,
       embedding: false,
       search: false,
       balance: true,

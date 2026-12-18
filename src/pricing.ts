@@ -408,3 +408,116 @@ export function imageRatesAtBps(
     high: applyBps(rate.nanos.high, priceRateBps),
   };
 }
+
+/* ── 视频：按分辨率分档的每秒单价 ──────────────────────────────────
+ *
+ * 视频生成按「计费秒数 × 分辨率单价」计费（与图像同理，没有兜底价：认不出的型号或
+ * 不支持的分辨率在转发前即 400 拒绝）。官方价以 PixVerse 225 Credits = $1 精确换算：
+ *   - pixverse-v7（有声无声同价）：
+ *       480p  8 Credits/s  = 35,555,556 nUSD/s
+ *       720p  16 Credits/s = 71,111,111 nUSD/s
+ *       1080p 32 Credits/s = 142,222,222 nUSD/s
+ *       2k    60 Credits/s = 266,666,667 nUSD/s
+ *   - pixverse-v6（标准档取无声价，开启音频按官方档位上浮）：
+ *       480p  7 Credits/s  = 31,111,111 nUSD/s（有声 9 Credits/s = 40,000,000）
+ *       720p  9 Credits/s  = 40,000,000 nUSD/s（有声 12 Credits/s = 53,333,333）
+ *       1080p 18 Credits/s = 80,000,000 nUSD/s（有声 23 Credits/s = 102,222,222）
+ */
+
+export type VideoResolutionKey = '480p' | '720p' | '1080p' | '2k';
+
+/** 视频价目的一行：一个型号前缀，各分辨率每秒单价（纳美元 / 秒）。 */
+export type VideoRate = {
+  match: string;
+  nanos: Partial<Record<VideoResolutionKey, number>>;
+  /** 开启同步音频时的各分辨率单价；省略表示与无声同价（如 pixverse-v7）。 */
+  audio_nanos?: Partial<Record<VideoResolutionKey, number>>;
+};
+
+export const VIDEO_RATES: VideoRate[] = [
+  {
+    match: 'pixverse-v7',
+    nanos: {
+      '480p': 35_555_556,
+      '720p': 71_111_111,
+      '1080p': 142_222_222,
+      '2k': 266_666_667,
+    },
+  },
+  {
+    match: 'pixverse-v6',
+    nanos: {
+      '480p': 31_111_111,
+      '720p': 40_000_000,
+      '1080p': 80_000_000,
+    },
+    audio_nanos: {
+      '480p': 40_000_000,
+      '720p': 53_333_333,
+      '1080p': 102_222_222,
+    },
+  },
+];
+
+/** 一个型号的视频价目；没收录就是 null（没有兜底价）。 */
+export function videoRateFor(model: string): VideoRate | null {
+  return longestMatch(VIDEO_RATES, model);
+}
+
+/** 一次视频调用的计费事实：分辨率、输出秒数、参考视频计费秒数与是否生成同步音频。 */
+export type VideoUsage = {
+  resolution: VideoResolutionKey;
+  durationSeconds: number;
+  inputVideoSeconds?: number;
+  generateAudio?: boolean;
+};
+
+export type VideoQuote = {
+  match: string;
+  unit: 'second';
+  per_second_nanos: number;
+  billable_seconds: number;
+  nanos: number;
+};
+
+/**
+ * 把一次视频生成折成钱。型号未收录或不支持所选分辨率时返回 null。
+ *
+ * `priceRateBps` 是这一单的挂牌倍率（基点，10000 = 100% 官方价）：公开上架的视频型号
+ * 按倍率结算，与 token / 音频 / 图像同一条公式；自有上游恒为 10000。
+ */
+export function quoteVideo(
+  model: string,
+  usage: VideoUsage,
+  priceRateBps: number = MAX_PRICE_RATE_BPS,
+): VideoQuote | null {
+  const rate = videoRateFor(model);
+  if (rate === null) return null;
+  const table = usage.generateAudio && rate.audio_nanos ? rate.audio_nanos : rate.nanos;
+  const basePerSec = table[usage.resolution];
+  if (basePerSec === undefined) return null;
+  const perSecond = applyBps(basePerSec, priceRateBps);
+  const billableSeconds = Math.max(usage.durationSeconds, 0) + Math.max(usage.inputVideoSeconds ?? 0, 0);
+  return {
+    match: priceRateBps === MAX_PRICE_RATE_BPS ? rate.match : `${rate.match}@${priceRateBps}bps`,
+    unit: 'second',
+    per_second_nanos: perSecond,
+    billable_seconds: billableSeconds,
+    nanos: perSecond * billableSeconds,
+  };
+}
+
+/** 上架后的挂单价：每秒在各分辨率档要多少纳美元。 */
+export function videoRatesAtBps(
+  model: string,
+  priceRateBps: number,
+): Partial<Record<VideoResolutionKey, number>> | null {
+  const rate = videoRateFor(model);
+  if (rate === null) return null;
+  const out: Partial<Record<VideoResolutionKey, number>> = {};
+  for (const key of ['480p', '720p', '1080p', '2k'] as const) {
+    const val = rate.nanos[key];
+    if (val !== undefined) out[key] = applyBps(val, priceRateBps);
+  }
+  return out;
+}

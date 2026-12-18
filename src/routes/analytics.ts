@@ -247,6 +247,7 @@ analyticsSignedRoutes.get('/usage/series', async (c) => {
     image_pixels: unknown;
     search_requests: unknown;
     embedding_requests: unknown;
+    video_requests: unknown;
     p50_latency_ms: unknown;
     p95_latency_ms: unknown;
     tps_tokens: unknown;
@@ -279,6 +280,7 @@ analyticsSignedRoutes.get('/usage/series', async (c) => {
          SUM(double11) AS image_pixels,
          countIf(blob8 = 'search') AS search_requests,
          countIf(blob8 = 'embedding') AS embedding_requests,
+         countIf(blob8 = 'video') AS video_requests,
          quantileWeighted(0.50, double2, "sampleInterval") AS p50_latency_ms,
          quantileWeighted(0.95, double2, "sampleInterval") AS p95_latency_ms,
          sumIf(double7, double7 > 0) AS tps_tokens,
@@ -341,6 +343,7 @@ analyticsSignedRoutes.get('/usage/series', async (c) => {
       image_pixels: Math.round(num(row.image_pixels)),
       search_requests: Math.round(num(row.search_requests)),
       embedding_requests: Math.round(num(row.embedding_requests)),
+      video_requests: Math.round(num(row.video_requests)),
       p50_latency_ms: optInt(row.p50_latency_ms),
       p95_latency_ms: optInt(row.p95_latency_ms),
       streamed_requests: ttft?.streamed ?? 0,
@@ -1172,13 +1175,13 @@ analyticsPublicRoutes.get('/market', async (c) => {
 
     const kindByDay = new Map<
       string,
-      { bucket: string; chat: number; embedding: number; image: number; audio: number; search: number }
+      { bucket: string; chat: number; embedding: number; image: number; audio: number; video: number; search: number }
     >();
     for (const row of kindRows) {
       const bucket = normalizeBucket(row.bucket);
       let entry = kindByDay.get(bucket);
       if (!entry) {
-        entry = { bucket, chat: 0, embedding: 0, image: 0, audio: 0, search: 0 };
+        entry = { bucket, chat: 0, embedding: 0, image: 0, audio: 0, video: 0, search: 0 };
         kindByDay.set(bucket, entry);
       }
       const kind = String(row.kind ?? '');
@@ -1188,6 +1191,7 @@ analyticsPublicRoutes.get('/market', async (c) => {
       else if (kind === 'audio') entry.audio += reqs;
       else if (kind === 'search') entry.search += reqs;
       else if (kind === 'embedding') entry.embedding += reqs;
+      else if (kind === 'video') entry.video += reqs;
     }
 
     return {

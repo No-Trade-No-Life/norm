@@ -15,12 +15,13 @@ import { providerCredential } from './credentials';
 import type { Env } from './env';
 import { nowSeconds } from './ids';
 import { openaiHeaders } from './oauth';
+import { PIXVERSE_BALANCE_PATH, pixverseHeaders, unwrapPixVerseEnvelope } from './pixverse';
 import { protocolFor, type Protocol } from './protocols';
 import { unsealProviderKey } from './seal';
 import { sendUpstream } from './tunnel';
 
 /** 支持查询上游余额 / 额度的协议方言。 */
-export type BalanceDialect = 'deepseek' | 'opencode-go' | 'openai-oauth' | 'github-copilot';
+export type BalanceDialect = 'deepseek' | 'opencode-go' | 'openai-oauth' | 'github-copilot' | 'pixverse';
 
 /** 金额余额（保留字符串精度，避免浮点误差）。 */
 export type BalanceAmount = {
@@ -146,11 +147,25 @@ const githubCopilotAdapter: BalanceAdapter = {
   decode: decodeCopilotBalance,
 };
 
+const pixverseAdapter: BalanceAdapter = {
+  dialect: 'pixverse',
+  async request({ env, address, provider }) {
+    const key = await providerCredential({ env, address, provider });
+    const baseUrl = provider.base_url.replace(/\/+$/, '');
+    return {
+      url: `${baseUrl}${PIXVERSE_BALANCE_PATH}`,
+      headers: { Accept: 'application/json', ...pixverseHeaders(key) },
+    };
+  },
+  decode: decodePixVerseBalance,
+};
+
 const BALANCE_ADAPTERS: Record<BalanceDialect, BalanceAdapter> = {
   deepseek: deepseekAdapter,
   'opencode-go': opencodeGoAdapter,
   'openai-oauth': openaiOAuthAdapter,
   'github-copilot': githubCopilotAdapter,
+  pixverse: pixverseAdapter,
 };
 
 export async function probeProviderBalance({
@@ -497,6 +512,44 @@ function parseCopilotPercent(value: unknown): number | null {
   if (raw === null) return null;
   // GitHub 正常回 0..100，个别接口形态回 (0, 1) 小数：严格开区间按比例还原。
   return clampPercent(raw > 0 && raw < 1 ? raw * 100 : raw);
+}
+
+/**
+ * PixVerse：`GET https://app-api.pixverse.ai/openapi/v2/account/balance`
+ * 形状：`{ ErrCode: 0, Resp: { account_id, credit_monthly, credit_package } }`
+ * 两类积分均以 Credits 计价（225 Credits = $1 USD）：`credit_monthly` 为月度周期额度，
+ * `credit_package` 为充值包永久额度，合计为可用总 Credits。
+ */
+export function decodePixVerseBalance(json: unknown): DecodeResult {
+  const body = asRecord(json);
+  if (body === null) return { ok: false, message: 'PixVerse 余额响应不是 JSON 对象' };
+  const unwrapped = unwrapPixVerseEnvelope<Record<string, unknown>>(body);
+  if (!unwrapped.ok) {
+    return { ok: false, message: `PixVerse 余额接口报错：${unwrapped.message}` };
+  }
+  const resp = unwrapped.resp;
+  const monthly = finiteNumber(resp.credit_monthly) ?? 0;
+  const pkg = finiteNumber(resp.credit_package) ?? 0;
+  const total = Math.max(0, monthly + pkg);
+  const balances: BalanceAmount[] = [
+    {
+      currency: 'CREDITS',
+      total: String(total),
+      granted: String(Math.max(0, monthly)),
+      topped_up: String(Math.max(0, pkg)),
+    },
+  ];
+  return {
+    ok: true,
+    snapshot: {
+      available: total > 0,
+      plan: null,
+      unlimited: false,
+      balances,
+      windows: [],
+      raw: body,
+    },
+  };
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {

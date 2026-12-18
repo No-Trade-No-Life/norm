@@ -32,6 +32,10 @@ const ERROR_CODE_COPY: Record<string, CopyKey> = {
   embedding_not_served: 'err.embedding_not_served',
   model_is_embedding: 'err.model_is_embedding',
   model_not_embedding: 'err.model_not_embedding',
+  video_not_served: 'err.video_not_served',
+  model_is_video: 'err.model_is_video',
+  video_job_not_found: 'err.video_job_not_found',
+  video_model_unpriced: 'err.video_model_unpriced',
 };
 
 /**

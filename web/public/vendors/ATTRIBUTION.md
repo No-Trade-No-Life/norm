@@ -9,6 +9,7 @@
   `@lobehub/icons-static-svg`（MIT）。
 - `xiaomi` `meituan`：取自 [Simple Icons](https://simpleicons.org)（CC0 1.0）。
 - `elevenlabs`：按 ElevenLabs 的品牌标记（两根竖条）自绘的极简版本，不含其官方字标。
+- `pixverse`：按视频帧与播放三角自绘的极简单色版本，不含其官方字标。
 
 两套图标都是 24×24 的单色图形，页面用 CSS mask 上色，颜色跟随文字。
 换掉某个厂商的图标 = 替换同名文件，不必改代码。

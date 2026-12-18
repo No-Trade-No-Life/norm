@@ -184,6 +184,7 @@ export function renderLlmsFullTxt(snap: SeoSnapshot): string {
     const caps = [
       p.stream_only ? 'stream-only' : 'stream+sync',
       p.image ? 'images' : null,
+      p.video ? 'videos' : null,
       p.audio.length ? `audio:${p.audio.join('/')}` : null,
       p.embedding ? 'embeddings' : null,
       p.search ? 'web-search' : null,
@@ -265,6 +266,7 @@ export function renderLlmsFullTxt(snap: SeoSnapshot): string {
     '- `POST /v1/models/{model}:generateContent` & `:streamGenerateContent` (`google-gemini` dialect)',
     '- `POST /v1/embeddings` (OpenAI-compatible & Gemini vector embeddings)',
     '- `POST /v1/images/generations` (per-image quality pricing)',
+    '- `POST /v1/videos` & `GET /v1/videos/{id}` (async video generation: T2V, I2V, transition, multi-reference Fusion; per-second resolution pricing)',
     '- `POST /v1/audio/transcriptions` (per-second duration pricing)',
     '- `POST /v1/audio/speech` (per-character or token pricing)',
     '- `POST /v1/web-search` (upstream web search)',

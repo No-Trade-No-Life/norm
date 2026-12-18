@@ -416,11 +416,17 @@ export function ProviderModelsPage() {
                                       })
                                   : row.official.image_price !== undefined
                                     ? t('mp.official_image_price', {
-                                        low: `$${row.official.image_price.low}`,
-                                        medium: `$${row.official.image_price.medium}`,
-                                        high: `$${row.official.image_price.high}`,
+                                        low: `${row.official.image_price.low}`,
+                                        medium: `${row.official.image_price.medium}`,
+                                        high: `${row.official.image_price.high}`,
                                       })
-                                    : t('mp.official_no_price')}
+                                    : row.official.video_price !== undefined
+                                      ? t('mp.official_video_price', {
+                                          tiers: Object.entries(row.official.video_price)
+                                            .map(([res, price]) => `${res} ${price}/s`)
+                                            .join(' · '),
+                                        })
+                                      : t('mp.official_no_price')}
                               </span>
                               <span>
                                 {row.official.input.join('+') || '—'} → {row.official.output.join('+') || '—'}

@@ -181,6 +181,8 @@ export type ProviderModelOfficial = {
    * 每张多少钱不在模型资料里，在图像价目表（`pricing.ts` 的 `IMAGE_RATES`）里。
    */
   image_price?: { low: string; medium: string; high: string };
+  /** 官方视频每秒价（美元 / 秒，按分辨率档位）。 */
+  video_price?: Partial<Record<'480p' | '720p' | '1080p' | '2k', string>>;
   source: string;
   checked_at: string;
   note?: string;
@@ -214,6 +216,8 @@ export type ProviderModel = {
   unit_rates: { unit: 'second' | 'character'; nanos: number } | null;
   /** 正式挂单价（纳美元 / 张，低 / 中 / 高）；按张计费的图像型号才有。 */
   image_rates: { low: number; medium: number; high: number } | null;
+  /** 正式挂单价（纳美元 / 秒，按分辨率档位）；视频型号才有。 */
+  video_rates?: Partial<Record<'480p' | '720p' | '1080p' | '2k', number>> | null;
 };
 
 /** 一条上游的清单（`GET /api/v1/providers/:id/models`）。没有第二份名单，这就是全部。 */
@@ -777,6 +781,7 @@ export const PROTOCOLS = [
   'naive',
   'elevenlabs',
   'github-copilot',
+  'pixverse',
 ] as const;
 export type Protocol = (typeof PROTOCOLS)[number];
 
@@ -803,6 +808,8 @@ export type ProtocolSchema = {
   audio: Array<'transcriptions' | 'speech'>;
   /** 这条协议支不支持向量嵌入（`POST /v1/embeddings`）。 */
   embedding?: boolean;
+  /** 这条协议支不支持异步视频生成（`POST /v1/videos`）。 */
+  video?: boolean;
   /** 这条协议支不支持查询上游余额 / 额度（兼容旧缓存响应，按可选读）。 */
   balance?: boolean;
 };
@@ -1203,6 +1210,7 @@ export type UsageSeriesPoint = {
   image_pixels: number;
   search_requests: number;
   embedding_requests?: number;
+  video_requests?: number;
   p50_latency_ms: number | null;
   p95_latency_ms: number | null;
   streamed_requests: number;
@@ -1388,6 +1396,7 @@ export type PublicMarketKindPoint = {
   embedding?: number;
   image: number;
   audio: number;
+  video?: number;
   search: number;
 };
 

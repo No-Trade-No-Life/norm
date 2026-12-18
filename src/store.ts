@@ -2,6 +2,7 @@ import { writeRequestPoint, type RequestTelemetry } from './analytics';
 import type { Env } from './env';
 import { audioCodecFor, type AudioAsk } from './audio';
 import { imageCodecFor, type ImageAsk } from './images';
+import { videoCodecFor, type VideoAsk, type VideoJobStatus, type VideoResolution } from './videos';
 import { type Modalities, type ModelInfo, protocolFor, type Protocol } from './protocols';
 import { searchModelFor, type SearchDialect } from './search';
 import { hostOf } from './base-urls';
@@ -671,6 +672,37 @@ export async function ensureProviderSearchModel(
   return (inserted.meta.changes ?? 0) > 0;
 }
 
+/**
+ * 把一条视频专属协议（如 `pixverse`）声明的视频型号写入 `provider_models`。
+ *
+ * 与 `ensureProviderSearchModel` 同理：PixVerse 没有 `/models` 清单端点，新建上游或拉取清单时
+ * 主动补齐声明型号（`pixverse-v7` / `pixverse-v6`），否则上游新建后无法立刻在公开市场上架。
+ * 幂等：`ON CONFLICT DO NOTHING`。
+ */
+export async function ensureProviderVideoModels(
+  env: Env,
+  providerId: string,
+  protocol: Protocol,
+  at: number,
+): Promise<number> {
+  const dialect = protocolFor(protocol).video;
+  if (dialect === undefined) return 0;
+  const models = videoCodecFor(dialect).catalog();
+  if (models.length === 0) return 0;
+  const stmt = env.DB.prepare(
+    `INSERT INTO provider_models (provider_id, model, fetched_at, modalities)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(provider_id, model) DO NOTHING`,
+  );
+  let added = 0;
+  for (const item of models) {
+    const modalities = item.modalities ? JSON.stringify(item.modalities) : null;
+    const res = await stmt.bind(providerId, item.id, at, modalities).run();
+    added += res.meta.changes ?? 0;
+  }
+  return added;
+}
+
 /** 一条上游的清单行：名字、模态（JSON 文本，NULL = 上游没说）、这一行最后确认的时刻。 */
 export type ProviderModelRow = {
   model: string;
@@ -1009,6 +1041,8 @@ export type ResolveRequest = {
   image?: ImageAsk;
   /** 向量嵌入调用：只选声明了 `embedding` 方言的上游。 */
   embedding?: true;
+  /** 这一次是一次异步视频生成调用：只有「视频方言做得了它」的上游才进候选。 */
+  video?: VideoAsk;
   /**
    * 这把消费者钥匙允不允许走主账户名下的自有上游（默认允许）。
    *
@@ -1103,6 +1137,11 @@ async function pinnedProvider(
   }
   if (request.embedding && protocolFor(provider.protocol).embedding === undefined) {
     return null;
+  }
+  const video = request.video;
+  if (video !== undefined) {
+    const dialect = protocolFor(provider.protocol).video;
+    if (dialect === undefined || !videoCodecFor(dialect).serves(video)) return null;
   }
   // 公共池硬白名单 + 自有优先：钉住的是他人上游时，主机名必须仍在当前用户的信任白名单内，
   // 且自己名下没有启用中的自有上游，才直接沿用亲和快路径。
@@ -1279,6 +1318,18 @@ export async function resolveProvider(
     pool = pool.filter((row) => protocolFor(row.protocol).embedding !== undefined);
     if (pool.length === 0) {
       fail(404, 'embedding_not_served', `没有上游能接这次向量嵌入调用${model ? `：${model}` : ''}`);
+    }
+  }
+
+  // 视频调用同理：只有声明了视频方言、且那条方言认得这个型号的上游才进候选。
+  const video = request.video;
+  if (video !== undefined) {
+    pool = pool.filter((row) => {
+      const dialect = protocolFor(row.protocol).video;
+      return dialect !== undefined && videoCodecFor(dialect).serves(video);
+    });
+    if (pool.length === 0) {
+      fail(404, 'video_not_served', `没有上游能接这次视频生成调用：${video.model}`);
     }
   }
 
@@ -1775,4 +1826,143 @@ function requestInsert(env: Env, row: RequestRecord, trail: SettlementTrail) {
     row.firstTokenMs,
     row.at,
   );
+}
+
+
+/* ── 异步视频任务最小路由账表（video_jobs，严格 ZDR） ──────────────────── */
+
+export type VideoJobRow = {
+  address: string;
+  job_id: string;
+  consumer_id: string;
+  provider_id: string;
+  provider_user: string;
+  protocol: Protocol;
+  via: 'owned' | 'public' | 'pool';
+  listing_rate_bps: number | null;
+  model: string;
+  upstream_job_id: string;
+  resolution: VideoResolution;
+  aspect_ratio: string | null;
+  duration_seconds: number;
+  input_video_seconds: number;
+  billable_seconds: number;
+  generate_audio: number;
+  status: VideoJobStatus;
+  settled: number;
+  created_at: number;
+  updated_at: number;
+};
+
+export type NewVideoJob = Omit<VideoJobRow, 'settled'>;
+
+/** 写入一条新提交的异步视频任务句柄（WITHOUT ROWID 聚簇表，1 行写）。 */
+export async function createVideoJob(env: Env, job: NewVideoJob, gas?: GasMeter): Promise<void> {
+  const res = await env.DB.prepare(
+    `INSERT INTO video_jobs (
+       address, job_id, consumer_id, provider_id, provider_user, protocol, via,
+       listing_rate_bps, model, upstream_job_id, resolution, aspect_ratio,
+       duration_seconds, input_video_seconds, billable_seconds, generate_audio, status, settled,
+       created_at, updated_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+  )
+    .bind(
+      job.address,
+      job.job_id,
+      job.consumer_id,
+      job.provider_id,
+      job.provider_user,
+      job.protocol,
+      job.via,
+      job.listing_rate_bps,
+      job.model,
+      job.upstream_job_id,
+      job.resolution,
+      job.aspect_ratio,
+      job.duration_seconds,
+      job.input_video_seconds,
+      job.billable_seconds,
+      job.generate_audio,
+      job.status,
+      job.created_at,
+      job.updated_at,
+    )
+    .run();
+  gas?.report(res.meta);
+}
+
+/** 按调用方地址 + 任务 ID 精确查询任务句柄（隔离账户，绝不跨户越权轮询）。 */
+export async function findVideoJob(
+  env: Env,
+  address: string,
+  jobId: string,
+  gas?: GasMeter,
+): Promise<VideoJobRow | null> {
+  const { results, meta } = await env.DB.prepare(
+    `SELECT address, job_id, consumer_id, provider_id, provider_user, protocol, via,
+            listing_rate_bps, model, upstream_job_id, resolution, aspect_ratio,
+            duration_seconds, input_video_seconds, billable_seconds, generate_audio, status, settled,
+            created_at, updated_at
+       FROM video_jobs
+      WHERE address = ? AND job_id = ?`,
+  )
+    .bind(address, jobId)
+    .all<VideoJobRow>();
+  gas?.report(meta);
+  return results[0] ?? null;
+}
+
+/** 按主键读取上游记录（供异步任务轮询定向回原上游，允许命中公共池/市场卖方上游）。 */
+export async function findProviderById(
+  env: Env,
+  providerId: string,
+  gas?: GasMeter,
+): Promise<ProviderRow | null> {
+  const { results, meta } = await env.DB.prepare(
+    'SELECT * FROM providers WHERE id = ? AND revoked_at IS NULL',
+  )
+    .bind(providerId)
+    .all<ProviderRow>();
+  gas?.report(meta);
+  return results[0] ?? null;
+}
+
+/** 更新非结算状态推进（如 pending → in_progress，或失败/取消/过期终态）。 */
+export async function updateVideoJobStatus(
+  env: Env,
+  address: string,
+  jobId: string,
+  status: Exclude<VideoJobStatus, 'completed'>,
+  updatedAt: number,
+  gas?: GasMeter,
+): Promise<void> {
+  const res = await env.DB.prepare(
+    `UPDATE video_jobs SET status = ?, updated_at = ?
+      WHERE address = ? AND job_id = ? AND settled = 0`,
+  )
+    .bind(status, updatedAt, address, jobId)
+    .run();
+  gas?.report(res.meta);
+}
+
+/**
+ * 原子抢占终态视频费结算权（并发轮询幂等保护）：
+ * 只有第一个把 `settled` 从 0 翻成 1 的轮询请求返回 `true`，才真正扣除视频生成费用；
+ * 后续重复或并发轮询均返回 `false`（只收轮询 Gas，绝不重复扣视频费）。
+ */
+export async function claimVideoJobSettlement(
+  env: Env,
+  address: string,
+  jobId: string,
+  updatedAt: number,
+  gas?: GasMeter,
+): Promise<boolean> {
+  const res = await env.DB.prepare(
+    `UPDATE video_jobs SET status = 'completed', settled = 1, updated_at = ?
+      WHERE address = ? AND job_id = ? AND settled = 0`,
+  )
+    .bind(updatedAt, address, jobId)
+    .run();
+  gas?.report(res.meta);
+  return (res.meta.changes ?? 0) === 1;
 }
