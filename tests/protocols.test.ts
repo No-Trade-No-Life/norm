@@ -86,6 +86,7 @@ describe('协议契约（protocol schema）', () => {
       'qwen',
       'naive',
       'elevenlabs',
+      'edge-tts',
       'pixverse',
       'github-copilot',
     ]);
@@ -162,10 +163,12 @@ describe('协议契约（protocol schema）', () => {
       ['openai-audio', ['transcriptions', 'speech']],
       ['qwen', ['transcriptions', 'speech']],
       ['elevenlabs', ['transcriptions', 'speech']],
+      ['edge-tts', ['speech']],
     ]);
     expect(protocolFor('openai-oauth').audio).toBe('chatgpt-desktop');
     expect(protocolFor('elevenlabs').audio).toBe('elevenlabs-native');
     expect(protocolFor('deepseek').audio).toBe('deepseek-native');
+    expect(protocolFor('edge-tts').audio).toBe('edge-tts-native');
   });
 
   it('elevenlabs：基址钉死为官方 API，凭据是 xi-api-key 头，模型清单走 /v1/models', () => {
@@ -186,6 +189,26 @@ describe('协议契约（protocol schema）', () => {
     });
     expect(protocolFor('elevenlabs').headers('sk_key')).toEqual({ 'xi-api-key': 'sk_key' });
     expect(protocolFor('elevenlabs').modelsPath()).toBe('/v1/models');
+  });
+
+  it('edge-tts：免 API Key、基址钉死为 speech.platform.bing.com，仅支持语音合成', () => {
+    expect(schemaOf('edge-tts')).toEqual({
+      protocol: 'edge-tts',
+      dialect: 'openai-chat',
+      base_url: 'https://speech.platform.bing.com',
+      fields: [],
+      oauth: false,
+      oauth_flow: null,
+      stream_only: false,
+      audio: ['speech'],
+      image: false,
+      video: false,
+      embedding: false,
+      search: false,
+      balance: false,
+    });
+    expect(protocolFor('edge-tts').keyless).toBe(true);
+    expect(protocolFor('edge-tts').modelsPath()).toContain('/consumer/speech/synthesize/readaloud/voices/list');
   });
 
   it('qwen：基址是百炼的根，文本走兼容层路径，音频走原生接口', () => {

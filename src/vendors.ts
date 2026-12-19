@@ -56,6 +56,8 @@ const VENDOR_PREFIXES: ReadonlyArray<readonly [string, readonly string[]]> = [
   ['elevenlabs', ['eleven_', 'scribe_']],
   // 爱诗科技 PixVerse 视频生成型号（pixverse / pixverse-v7 / pixverse-v6）。
   ['pixverse', ['pixverse']],
+  // Microsoft Edge 在线神经语音（edge-tts）。
+  ['microsoft', ['edge-tts']],
 ];
 
 /**

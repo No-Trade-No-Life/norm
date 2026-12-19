@@ -703,6 +703,37 @@ export async function ensureProviderVideoModels(
   return added;
 }
 
+/**
+ * 把免密钥单模型音频协议（`edge-tts`）声明的模型主动写入 `provider_models`。
+ *
+ * 与 `ensureProviderVideoModels` 同理：Edge TTS 没有 `/models` 清单端点，新建上游或拉取清单时
+ * 主动补齐 `edge-tts`，以便立即可用于 `/v1/models?kind=tts`、`/v1/audio/voices` 与公开市场上架。
+ */
+export async function ensureProviderAudioModels(
+  env: Env,
+  providerId: string,
+  protocol: Protocol,
+  at: number,
+): Promise<number> {
+  if (protocol !== 'edge-tts') return 0;
+  const dialect = protocolFor(protocol).audio;
+  if (dialect === undefined) return 0;
+  const models = audioCodecFor(dialect).catalog();
+  if (models.length === 0) return 0;
+  const stmt = env.DB.prepare(
+    `INSERT INTO provider_models (provider_id, model, fetched_at, modalities)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(provider_id, model) DO NOTHING`,
+  );
+  let added = 0;
+  for (const item of models) {
+    const modalities = item.modalities ? JSON.stringify(item.modalities) : null;
+    const res = await stmt.bind(providerId, item.id, at, modalities).run();
+    added += res.meta.changes ?? 0;
+  }
+  return added;
+}
+
 /** 一条上游的清单行：名字、模态（JSON 文本，NULL = 上游没说）、这一行最后确认的时刻。 */
 export type ProviderModelRow = {
   model: string;

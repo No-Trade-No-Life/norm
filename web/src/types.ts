@@ -780,6 +780,7 @@ export const PROTOCOLS = [
   'qwen',
   'naive',
   'elevenlabs',
+  'edge-tts',
   'github-copilot',
   'pixverse',
 ] as const;

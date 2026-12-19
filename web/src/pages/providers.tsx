@@ -48,6 +48,7 @@ const PROTOCOL_HINTS: Record<string, CopyKey> = {
   qwen: 'pr.protocol_hint_qwen',
   naive: 'pr.protocol_hint_naive',
   elevenlabs: 'pr.protocol_hint_elevenlabs',
+  'edge-tts': 'pr.protocol_hint_edge-tts',
   'github-copilot': 'pr.protocol_hint_github-copilot',
   'openai-audio': 'pr.protocol_hint_openai-audio',
   pixverse: 'pr.protocol_hint_pixverse',
@@ -572,6 +573,7 @@ function NewProviderDialog({
   const schemas = protocols.data ?? [];
   const schema = schemas.find((item) => item.protocol === protocol) ?? null;
   const asksBaseUrl = schema?.fields.includes('base_url') === true;
+  const asksKey = schema?.fields.includes('provider_key') === true;
 
   const reset = () => {
     setLabel('');
@@ -584,8 +586,8 @@ function NewProviderDialog({
 
   const submit = async () => {
     setError(null);
-    // 只有真正决定「这条上游能不能用」的字段才拦人：标签不填就不填。
-    if (!providerKey.trim() || (asksBaseUrl && !baseUrl.trim())) {
+    // 只有真正决定「这条上游能不能用」的字段才拦人：标签不填就不填；免密钥协议不拦 provider_key。
+    if ((asksKey && !providerKey.trim()) || (asksBaseUrl && !baseUrl.trim())) {
       setError(t('pr.missing'));
       return;
     }
@@ -595,7 +597,7 @@ function NewProviderDialog({
       await create.mutateAsync({
         // 标签可选：留空就不发，服务端存「没有标签」，页面用主机名认这条上游。
         ...(label.trim() ? { label: label.trim() } : {}),
-        provider_key: providerKey.trim(),
+        ...(asksKey ? { provider_key: providerKey.trim() } : {}),
         protocol,
         enabled,
         ...(asksBaseUrl ? { base_url: baseUrl.trim() } : {}),
@@ -678,7 +680,9 @@ function NewProviderDialog({
                 </div>
               )}
 
-              {schema.oauth_flow === 'device' ? (
+              {!asksKey ? (
+                <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_key_none')}</p>
+              ) : schema.oauth_flow === 'device' ? (
                 <CopilotConnect onConnected={setProviderKey} />
               ) : schema.oauth ? (
                 <OAuthConnect onConnected={setProviderKey} />
@@ -767,6 +771,7 @@ function EditProviderDialog({ provider, onClose }: { provider: Provider; onClose
   const schemas = protocols.data ?? [];
   const schema = schemas.find((item) => item.protocol === protocol) ?? null;
   const asksBaseUrl = schema?.fields.includes('base_url') === true;
+  const asksKey = schema?.fields.includes('provider_key') === true;
 
   const changeProtocol = (value: string) => {
     const previous = schemas.find((item) => item.protocol === protocol);
@@ -877,29 +882,33 @@ function EditProviderDialog({ provider, onClose }: { provider: Provider; onClose
                 </div>
               )}
 
-              <div className="flex flex-col gap-1.5">
-                {/* 已保存的密钥只以提示的形式露一半：可核对、可替换，但读不出明文。 */}
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <span>{t('pr.field_key_current')}</span>
-                  <code className="rounded bg-muted/60 px-1.5 py-0.5 text-foreground">{provider.key_hint}</code>
+              {!asksKey ? (
+                <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_key_none')}</p>
+              ) : (
+                <div className="flex flex-col gap-1.5">
+                  {/* 已保存的密钥只以提示的形式露一半：可核对、可替换，但读不出明文。 */}
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <span>{t('pr.field_key_current')}</span>
+                    <code className="rounded bg-muted/60 px-1.5 py-0.5 text-foreground">{provider.key_hint}</code>
+                  </div>
+                  {schema.oauth ? (
+                    <OAuthConnect onConnected={setProviderKey} />
+                  ) : (
+                    <>
+                      <Label>{t('pr.field_key')}</Label>
+                      <Input
+                        type="password"
+                        value={providerKey}
+                        onChange={(event) => setProviderKey(event.target.value)}
+                        placeholder={t('pr.field_key_keep')}
+                        autoComplete="off"
+                        spellCheck={false}
+                      />
+                      <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_key_edit_hint')}</p>
+                    </>
+                  )}
                 </div>
-                {schema.oauth ? (
-                  <OAuthConnect onConnected={setProviderKey} />
-                ) : (
-                  <>
-                    <Label>{t('pr.field_key')}</Label>
-                    <Input
-                      type="password"
-                      value={providerKey}
-                      onChange={(event) => setProviderKey(event.target.value)}
-                      placeholder={t('pr.field_key_keep')}
-                      autoComplete="off"
-                      spellCheck={false}
-                    />
-                    <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_key_edit_hint')}</p>
-                  </>
-                )}
-              </div>
+              )}
             </>
           )}
 
