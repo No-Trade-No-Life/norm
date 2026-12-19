@@ -34,6 +34,7 @@ import type { BalanceDialect } from './balance';
 import type { ImageDialect } from './images';
 import type { EmbeddingDialect } from './embeddings';
 import type { VideoDialect } from './videos';
+import { EDGE_TTS_BASE_URL, edgeHttpHeaders, edgeVoicesPath } from './edge-tts';
 import { PIXVERSE_BALANCE_PATH, PIXVERSE_BASE_URL, pixverseHeaders } from './pixverse';
 import { DEEPSEEK_HOLIDAYS, DEEPSEEK_PEAK_WEEKDAYS, DEEPSEEK_PEAK_WINDOWS_UTC, DEEPSEEK_TARIFFS } from './deepseek';
 import { OAUTH_CLIENT_VERSION, openaiHeaders } from './oauth';
@@ -69,6 +70,7 @@ export type Protocol =
   | 'qwen'
   | 'naive'
   | 'elevenlabs'
+  | 'edge-tts'
   | 'pixverse'
   | 'github-copilot';
 
@@ -82,6 +84,7 @@ export const PROTOCOLS: Protocol[] = [
   'qwen',
   'naive',
   'elevenlabs',
+  'edge-tts',
   'pixverse',
   'github-copilot',
 ];
@@ -125,7 +128,7 @@ export type ProtocolSchema = {
   dialect: Dialect;
   /** 这条协议钉死的上游基址；null = 由用户填。 */
   base_url: string | null;
-  /** 配置一条这种上游要填的字段，按表单顺序；`provider_key` 是唯一恒有的那个。 */
+  /** 配置一条这种上游要填的字段，按表单顺序；免密钥协议（如 `edge-tts`）不含 `provider_key`。 */
   fields: Array<'base_url' | 'provider_key'>;
   /** 凭据是一对 OAuth 令牌：前端要渲染「连接」这一步，而不是一个密钥输入框。 */
   oauth: boolean;
@@ -201,6 +204,8 @@ export type ProtocolProfile = {
   oauth?: true;
   /** 凭据怎么来：`pkce` = 授权码，`device` = 设备码。不写 = 用户自己贴密钥。 */
   oauth_flow?: 'pkce' | 'device';
+  /** 上游公开免鉴权（如 Microsoft Edge TTS）：不需要填写 API Key，建商与转发均跳过密钥。 */
+  keyless?: true;
   /**
    * 凭据是一枚长效令牌，转发前要拿它去换一枚短命令牌（GitHub Copilot：`gho_…` → `tid=…`）。
    * 与 `oauth` 同一层意思：这是**凭据契约**，不是编解码——换算在 `src/copilot.ts`，
@@ -293,6 +298,7 @@ export type ResolvedProtocol = {
   pricing?: ProtocolPricing;
   oauth?: true;
   oauth_flow?: 'pkce' | 'device';
+  keyless?: true;
   copilot?: true;
   stream_only?: true;
   store_false?: true;
@@ -493,6 +499,20 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
   },
 
   /**
+   * edge-tts：Microsoft Edge 在线神经语音（Read Aloud / Edge TTS）。免 API Key、固定基址为
+   * `https://speech.platform.bing.com`，音色清单走 Bing voices/list（含 300+ 神经音色），
+   * 合成走 WebSocket + Sec-MS-GEC v2 签名，模型单价 0 美元（仅收 Norm 正常 Gas）。
+   */
+  'edge-tts': {
+    dialect: 'openai-chat',
+    base_url: EDGE_TTS_BASE_URL,
+    headers: () => edgeHttpHeaders(),
+    modelsPath: () => edgeVoicesPath(),
+    keyless: true,
+    audio: 'edge-tts-native',
+  },
+
+  /**
    * pixverse：爱诗科技 PixVerse（app-api.pixverse.ai）的异步视频上游。它没有聊天与 /models
    * 端点，只有视频生成与只读余额查询：
    *   1. 基址钉死为 https://app-api.pixverse.ai，鉴权头为 API-KEY + 每次请求唯一 UUID Ai-trace-id；
@@ -552,6 +572,7 @@ function resolveProtocol(protocol: Protocol): ResolvedProtocol {
     ...(profile.pricing === undefined ? {} : { pricing: profile.pricing }),
     ...(profile.oauth === undefined ? {} : { oauth: profile.oauth }),
     ...(profile.oauth_flow === undefined ? {} : { oauth_flow: profile.oauth_flow }),
+    ...(profile.keyless === undefined ? {} : { keyless: profile.keyless }),
     ...(profile.copilot === undefined ? {} : { copilot: profile.copilot }),
     ...(profile.stream_only === undefined ? {} : { stream_only: profile.stream_only }),
     ...(profile.store_false === undefined ? {} : { store_false: profile.store_false }),
@@ -581,6 +602,7 @@ const RESOLVED_PROTOCOLS: Record<Protocol, ResolvedProtocol> = {
   qwen: resolveProtocol('qwen'),
   naive: resolveProtocol('naive'),
   elevenlabs: resolveProtocol('elevenlabs'),
+  'edge-tts': resolveProtocol('edge-tts'),
   pixverse: resolveProtocol('pixverse'),
   'github-copilot': resolveProtocol('github-copilot'),
 };
@@ -594,11 +616,14 @@ export function protocolFor(protocol: Protocol): ResolvedProtocol {
 export function schemaOf(protocol: Protocol): ProtocolSchema {
   const profile = protocolFor(protocol);
   const fixed = profile.base_url ?? null;
+  const fields: Array<'base_url' | 'provider_key'> = [];
+  if (fixed === null) fields.push('base_url');
+  if (profile.keyless !== true) fields.push('provider_key');
   return {
     protocol,
     dialect: profile.dialect,
     base_url: fixed,
-    fields: fixed === null ? ['base_url', 'provider_key'] : ['provider_key'],
+    fields,
     oauth: profile.oauth === true,
     oauth_flow: profile.oauth_flow ?? null,
     stream_only: profile.stream_only === true,

@@ -13,6 +13,7 @@ const PROTOCOL_KEYS: Record<string, CopyKey> = {
   qwen: 'proto.qwen',
   naive: 'proto.naive',
   elevenlabs: 'proto.elevenlabs',
+  'edge-tts': 'proto.edge-tts',
   'github-copilot': 'proto.github-copilot',
   pixverse: 'proto.pixverse',
 };
@@ -113,6 +114,7 @@ export const VENDOR_KEYS: Record<string, CopyKey> = {
   meituan: 'vendor.meituan',
   elevenlabs: 'vendor.elevenlabs',
   pixverse: 'vendor.pixverse',
+  microsoft: 'vendor.microsoft',
   unknown: 'vendor.unknown',
 };
 

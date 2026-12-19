@@ -546,6 +546,7 @@ export const COPY = {
   'proto.qwen': { zh: 'Qwen（百炼 · 文本 / 视觉 / 音频）', en: 'Qwen (DashScope: text / vision / audio)' },
   'proto.naive': { zh: 'Naive（NaiveAI）', en: 'Naive (NaiveAI)' },
   'proto.elevenlabs': { zh: 'ElevenLabs（语音合成 / 转写）', en: 'ElevenLabs (speech / transcription)' },
+  'proto.edge-tts': { zh: 'Microsoft Edge TTS（免费神经语音）', en: 'Microsoft Edge TTS (free neural speech)' },
   'proto.pixverse': { zh: 'PixVerse（异步视频生成 V7 / V6）', en: 'PixVerse (async video V7 / V6)' },
   'proto.github-copilot': { zh: 'GitHub Copilot（订阅）', en: 'GitHub Copilot (plan)' },
   'proto.openai-audio': { zh: 'OpenAI 兼容音频', en: 'OpenAI-compatible Audio' },
@@ -1039,6 +1040,7 @@ export const COPY = {
   'vendor.meituan': { zh: '美团', en: 'Meituan' },
   'vendor.elevenlabs': { zh: 'ElevenLabs', en: 'ElevenLabs' },
   'vendor.pixverse': { zh: 'PixVerse', en: 'PixVerse' },
+  'vendor.microsoft': { zh: 'Microsoft', en: 'Microsoft' },
   'vendor.unknown': { zh: '未知', en: 'Unknown' },
   'pv.title': { zh: '可信主机', en: 'Trusted hosts' },
   'pv.desc': {
@@ -2441,6 +2443,14 @@ export const COPY = {
   'pr.protocol_hint_elevenlabs': {
     zh: '使用 ElevenLabs 官方地址，只需填写 API Key（xi-api-key），支持语音合成与语音转写。',
     en: 'Uses ElevenLabs’ official endpoint. Enter your API key only (xi-api-key); supports speech synthesis and transcription.',
+  },
+  'pr.protocol_hint_edge-tts': {
+    zh: '直连 Microsoft Edge 公开神经语音服务（基址固定 speech.platform.bing.com），无需 API Key，支持 300+ 多语种神经音色（模型费 $0，仅计 Norm 正常转发 Gas）。',
+    en: 'Connects directly to Microsoft Edge public neural TTS (pinned to speech.platform.bing.com). No API key required; 300+ neural voices ($0 model fee, standard Norm relay gas only).',
+  },
+  'pr.field_key_none': {
+    zh: '该协议为公开免鉴权接口，无需填写 API Key。',
+    en: 'This protocol is public and requires no API key.',
   },
   'pr.protocol_hint_github-copilot': {
     zh: '通过 GitHub 设备码授权连接个人 Copilot 订阅（无需填地址），调用时自动换取短期令牌。',

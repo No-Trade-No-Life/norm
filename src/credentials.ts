@@ -38,6 +38,7 @@ export async function providerCredential({
   address: string;
   provider: CredentialTarget;
 }): Promise<string> {
+  if (protocolFor(provider.protocol).keyless === true) return '';
   const sealed = await unsealProviderKey({ env, address, providerId: provider.id, sealed: provider.sealed_key });
   // 只有两种协议解出来的不是「一把能直接用的密钥」：Copilot 要先换一枚短命令牌，
   // OpenAI OAuth 要先换新一对令牌。其余协议密钥就是密钥，一个字节都不碰。

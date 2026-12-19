@@ -45,6 +45,15 @@ import {
   readElevenTranscription,
 } from './elevenlabs';
 import {
+  decodeEdgeVoices,
+  EDGE_TTS_MODEL,
+  edgeHttpHeaders,
+  edgeTtsModelOf,
+  edgeVoicesPath,
+  synthesizeEdgeSpeech,
+  type EdgeWsOpener,
+} from './edge-tts';
+import {
   audioFormatOf,
   QWEN_AUDIO_MODELS,
   qwenAudioModelOf,
@@ -54,11 +63,18 @@ import {
   readQwenTranscription,
 } from './qwen';
 
+
 /** 音频的两类调用：听写（音频→文本）与合成（文本→音频）。 */
 export type AudioKind = 'transcriptions' | 'speech';
 
 /** 上游说哪一种音频方言。 */
-export type AudioDialect = 'openai-audio' | 'qwen-native' | 'chatgpt-desktop' | 'elevenlabs-native' | 'deepseek-native';
+export type AudioDialect =
+  | 'openai-audio'
+  | 'qwen-native'
+  | 'chatgpt-desktop'
+  | 'elevenlabs-native'
+  | 'deepseek-native'
+  | 'edge-tts-native';
 
 /**
  * 一次音频调用的规范形式（Hub）：下游到底要什么，与上游怎么说不相干。
@@ -73,7 +89,7 @@ export type AudioAsk =
       language: string | null;
       file: { bytes: Uint8Array; filename: string; mime: string };
     }
-  | { kind: 'speech'; model: string; input: string; voice: string };
+  | { kind: 'speech'; model: string; input: string; voice: string; speed?: number };
 
 /** 下游送来的原始字节与它的类型。直通方言把它们一个字节不改地发出去。 */
 export type AudioWire = { contentType: string; body: BodyInit };
@@ -94,7 +110,24 @@ export type AudioVoice = { id: string; name: string; note: string | null };
  */
 export type AudioVoiceCatalog =
   | { kind: 'static'; voices: readonly AudioVoice[] }
-  | { kind: 'upstream'; path: string; decode: (json: unknown) => AudioVoice[] };
+  | {
+      kind: 'upstream';
+      path: string | (() => string);
+      headers?: (providerKey: string) => Record<string, string>;
+      decode: (json: unknown) => AudioVoice[];
+    };
+
+export type AudioExecuteContext = {
+  ask: AudioAsk;
+  wire: AudioWire;
+  baseUrl: string;
+  providerKey: string;
+  openWebSocket: EdgeWsOpener;
+};
+
+export type AudioExecuteResult =
+  | { ok: true; status: number; answer: AudioAnswer }
+  | { ok: false; status: number; body: string; contentType?: string; headers?: Headers };
 
 /** 一种上游音频方言：能不能跑、怎么问、怎么读、能往清单里贡献哪些型号。 */
 export type AudioCodec = {
@@ -121,6 +154,11 @@ export type AudioCodec = {
   headers?: (providerKey: string) => Record<string, string>;
   /** 上游的成功应答 → 规范应答。 */
   read: (ask: AudioAsk, reply: Response) => Promise<AudioAnswer>;
+  /**
+   * 非标准 HTTP POST 协议（如 WebSocket 语音合成 Edge TTS）的自定义执行钩子。
+   * 存在时由音频转发路由优先调用，仍复用同一套选址、熔断与结算管道。
+   */
+  execute?: (ctx: AudioExecuteContext) => Promise<AudioExecuteResult>;
   /** 这条方言能替上游清单补上的型号（原生方言才有；直通方言由上游自己列）。 */
   catalog: () => ModelInfo[];
   /** 这条方言的音色清单从哪来；不写就是「列不出音色」，下游只能手填 voice。 */
@@ -206,12 +244,13 @@ export function readSpeechAsk({ rawBody, contentType }: { rawBody: string; conte
   const model = textOf(raw.model);
   const input = typeof raw.input === 'string' ? raw.input : '';
   const voice = textOf(raw.voice);
+  const speed = typeof raw.speed === 'number' && Number.isFinite(raw.speed) && raw.speed > 0 ? raw.speed : undefined;
   if (model === '') fail(400, 'model_required', '合成请求缺少 model 字段');
   if (input === '') fail(400, 'audio_input_required', '合成请求缺少要念的 input');
   if (voice === '') fail(400, 'audio_voice_required', '合成请求缺少 voice：Qwen 的音色不能留空');
 
   return {
-    ask: { kind: 'speech', model, input, voice },
+    ask: { kind: 'speech', model, input, voice, ...(speed === undefined ? {} : { speed }) },
     wire: { contentType: contentType === '' ? 'application/json' : contentType, body: rawBody },
   };
 }
@@ -499,12 +538,68 @@ const deepseekNative: AudioCodec = {
   voices: { kind: 'static', voices: DEEPSEEK_TTS_VOICES },
 };
 
+/**
+ * Microsoft Edge TTS 原生方言：免 API Key、音色清单走 Bing voices/list、合成走 WebSocket + Sec-MS-GEC v2。
+ */
+const edgeTtsNative: AudioCodec = {
+  dialect: 'edge-tts-native',
+  kinds: ['speech'],
+  serves: (ask) => ask.kind === 'speech' && edgeTtsModelOf(ask.model),
+  voices: {
+    kind: 'upstream',
+    path: () => edgeVoicesPath(),
+    headers: () => edgeHttpHeaders(),
+    decode: decodeEdgeVoices,
+  },
+  encode: (ask, _wire, baseUrl) => {
+    if (ask.kind !== 'speech') fail(400, 'audio_model_unpriced', `${ask.model} 不是合成型号`);
+    return {
+      url: endpointOf(baseUrl, '/consumer/speech/synthesize/readaloud/edge/v1'),
+      wire: { contentType: 'application/json', body: '' },
+    };
+  },
+  read: async () => fail(502, 'upstream_speech_empty', 'Edge TTS 仅通过 WebSocket 执行'),
+  execute: async ({ ask, baseUrl, openWebSocket }) => {
+    if (ask.kind !== 'speech') fail(400, 'audio_model_unpriced', `${ask.model} 不是合成型号`);
+    const result = await synthesizeEdgeSpeech({
+      baseUrl,
+      voice: ask.voice,
+      input: ask.input,
+      speed: ask.speed,
+      openSocket: openWebSocket,
+    });
+    if (!result.ok) {
+      return {
+        ok: false,
+        status: result.status,
+        body: result.body,
+        contentType: result.contentType,
+        headers: result.headers,
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      answer: {
+        kind: 'speech',
+        audio: result.audio,
+        contentType: result.contentType,
+        usage: { ...ZERO_AUDIO_USAGE, characters: result.characters },
+      },
+    };
+  },
+  catalog: () => [
+    { id: EDGE_TTS_MODEL, owned_by: 'microsoft', modalities: { input: ['text'], output: ['audio'] } },
+  ],
+};
+
 const AUDIO_CODECS: Record<AudioDialect, AudioCodec> = {
   'openai-audio': openaiAudio,
   'qwen-native': qwenNative,
   'chatgpt-desktop': chatgptDesktop,
   'elevenlabs-native': elevenlabsNative,
   'deepseek-native': deepseekNative,
+  'edge-tts-native': edgeTtsNative,
 };
 
 /** 取一条上游音频方言的编解码（与文本那条 `.dialect → dialectCodecFor` 同一个思路）。 */

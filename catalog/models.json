@@ -1,6 +1,6 @@
 {
   "version": 10,
-  "updated_at": "2026-12-18",
+  "updated_at": "2026-12-19",
   "models": [
     {
       "match": "chat-latest",
@@ -608,6 +608,20 @@
       ],
       "source": "https://www.volcengine.com/docs/82379/1099320",
       "checked_at": "2026-11-30"
+    },
+    {
+      "match": "edge-tts",
+      "kind": "audio",
+      "billing": "other",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "audio"
+      ],
+      "source": "https://learn.microsoft.com/en-us/azure/ai-services/speech-service/language-support?tabs=tts",
+      "checked_at": "2026-12-19",
+      "note": "Microsoft Edge 在线免费神经语音合成（Read Aloud，支持 300+ 多语种神经音色），模型费 $0，仅计 Norm 转发 Gas。"
     },
     {
       "match": "eleven_flash_v2",

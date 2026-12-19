@@ -9,7 +9,7 @@ import { hostOf } from '../base-urls';
 import { parseModalitiesInput, parseModalitiesText, probeErrorText, probeProviderModels } from '../models';
 import { balanceErrorText, probeProviderBalance } from '../balance';
 import { catalogFor, isUnitPrice, priceNanos, toNanos } from '../catalog';
-import { MAX_PRICE_RATE_BPS, applyBps, imageRateFor, imageRatesAtBps, rateBps, videoRateFor, videoRatesAtBps } from '../pricing';
+import { MAX_PRICE_RATE_BPS, applyBps, audioRateFor, imageRateFor, imageRatesAtBps, rateBps, videoRateFor, videoRatesAtBps } from '../pricing';
 import { normalizeModelName } from '../model-names';
 import { isSearchModel, searchModelFor } from '../search';
 import { DEEPSEEK_SEARCH_CALL_NANOS } from '../deepseek';
@@ -19,6 +19,7 @@ import {
   applyProviderModels,
   clearProviderCooldown,
   dropProviderModel,
+  ensureProviderAudioModels,
   ensureProviderSearchModel,
   ensureProviderVideoModels,
   dropProviderModels,
@@ -175,16 +176,17 @@ providerRoutes.post('/', async (c) => {
   }
   const baseUrl = fixedBaseUrl ?? givenBaseUrl;
   if (!baseUrl || !hostOf(baseUrl)) fail(400, 'base_url_invalid', 'base_url 必须是绝对 URL');
-  if (!body.provider_key?.trim()) fail(400, 'provider_key_missing', '缺少 provider_key');
+  const keyless = profile.keyless === true;
+  if (!keyless && !body.provider_key?.trim()) fail(400, 'provider_key_missing', '缺少 provider_key');
 
   const now = nowSeconds();
   const address = c.get('principal').address;
   // 上游提供商不按时间被扫描，只是一个被引用的名字：UUID v4。
   const id = uuidv4();
 
-  // 明文只活在这几行里：封装后立刻丢弃，既不进 D1 也不进日志。
-  const providerKey = body.provider_key.trim();
-  const oauth = credentialFor(protocol, providerKey);
+  // 明文只活在这几行里：封装后立刻丢弃，既不进 D1 也不进日志。免密钥协议封装空串、提示为「—」。
+  const providerKey = keyless ? '' : (body.provider_key ?? '').trim();
+  const oauth = keyless ? null : credentialFor(protocol, providerKey);
   const sealedKey = await sealProviderKey({ env: c.env, address, providerId: id, providerKey });
   // 代理地址和密钥一样进门就封装：里面通常带着 user:pass，明文不该在库里过夜。
   const proxyUrl = (body.proxy_url ?? '').trim();
@@ -205,7 +207,7 @@ providerRoutes.post('/', async (c) => {
       address,
       label,
       baseUrl,
-      hintOf(providerKey, oauth),
+      keyless ? '—' : hintOf(providerKey, oauth),
       sealedKey,
       KDF,
       protocol,
@@ -225,6 +227,7 @@ providerRoutes.post('/', async (c) => {
   // 不主动写一行，就永远没人能上架它、也没人能按型号单独调它。
   await ensureProviderSearchModel(c.env, id, protocol, now);
   await ensureProviderVideoModels(c.env, id, protocol, now);
+  await ensureProviderAudioModels(c.env, id, protocol, now);
 
   return c.json({ id, scope }, 201);
 });
@@ -310,10 +313,12 @@ function providerModelView(row: ProviderModelRow, protocol: Protocol) {
   // 或按上游报的 token 与通用价目表）。还要这条上游**真的**带这个搜索型号，否则那一行只是
   // 一个与型号同名的字符串。
   const search = isSearchModel(row.model) && searchModelFor(protocol) === row.model ? row.model : null;
-  // 图像与视频型号的官方价在价目表里：命中的那条资料只说了 `billing` 类别，具体分档单价在 pricing.ts。
+  // 音频 / 图像 / 视频型号的官方价可能在 pricing.ts 里（如 0 元的 edge-tts 或分档价目表）。
+  const audioRate = audioRateFor(row.model);
   const imageRate = imageRateFor(row.model);
   const videoRate = videoRateFor(row.model);
-  const canList = price !== undefined || search !== null || imageRate !== null || videoRate !== null;
+  const canList =
+    price !== undefined || search !== null || audioRate !== null || imageRate !== null || videoRate !== null;
   const tokenPrice = price !== undefined && !isUnitPrice(price) ? price : null;
   const unitPrice = price !== undefined && isUnitPrice(price) ? price : null;
   return {
@@ -364,9 +369,11 @@ function providerModelView(row: ProviderModelRow, protocol: Protocol) {
     can_list: canList,
     rates: tokenPrice === null ? null : rateBps(priceNanos(tokenPrice), row.price_rate_bps),
     unit_rates:
-      unitPrice === null
-        ? null
-        : { unit: unitPrice.unit, nanos: applyBps(toNanos(unitPrice.amount), row.price_rate_bps) },
+      unitPrice !== null
+        ? { unit: unitPrice.unit, nanos: applyBps(toNanos(unitPrice.amount), row.price_rate_bps) }
+        : audioRate !== null && audioRate.unit !== 'token'
+          ? { unit: audioRate.unit, nanos: applyBps(audioRate.nanos, row.price_rate_bps) }
+          : null,
     image_rates: imageRate === null ? null : imageRatesAtBps(row.model, row.price_rate_bps),
     video_rates: videoRate === null ? null : videoRatesAtBps(row.model, row.price_rate_bps),
   };
@@ -513,10 +520,11 @@ providerRoutes.patch('/:id/models/:model{.+}', async (c) => {
     // （按成功调用一口价，或上游报的 token 与通用价目表），写在 `search.ts` 与
     // `GET /api/v1/pricing` 里，一样可核对。
     const search = isSearchModel(model) && searchModelFor(provider.protocol) === model;
-    // 图像与视频型号的锚点在 pricing.ts 的分档价目表里，不在 `catalog/models.json` 的 `price` 上。
+    // 音频 / 图像 / 视频型号的锚点可能在 pricing.ts 价目表里（如免费 edge-tts 或分档价目表）。
+    const audio = audioRateFor(model) !== null;
     const image = imageRateFor(model) !== null;
     const video = videoRateFor(model) !== null;
-    if (!search && !image && !video && (official === null || official.price === undefined)) {
+    if (!search && !audio && !image && !video && (official === null || official.price === undefined)) {
       fail(
         400,
         'model_not_listable',
@@ -599,6 +607,7 @@ providerRoutes.post('/:id/models/apply', async (c) => {
   // 否则这条上游的搜索能力再也上不了架。
   await ensureProviderSearchModel(c.env, provider.id, provider.protocol, at);
   await ensureProviderVideoModels(c.env, provider.id, provider.protocol, at);
+  await ensureProviderAudioModels(c.env, provider.id, provider.protocol, at);
   const rows = await listProviderModels(c.env, provider.id);
   const fresh = await findProvider(c.env, address, provider.id);
   return c.json({
@@ -685,12 +694,15 @@ providerRoutes.patch('/:id', async (c) => {
   }
   if (!hostOf(baseUrl)) fail(400, 'base_url_invalid', 'base_url 必须是绝对 URL');
 
-  const nextKey = body.provider_key?.trim() ?? '';
-  const oauth = credentialFor(nextKey === '' ? null : protocol, nextKey);
-  const sealedKey = nextKey
-    ? await sealProviderKey({ env: c.env, address, providerId: existing.id, providerKey: nextKey })
-    : existing.sealed_key;
-  const keyHint = nextKey ? hintOf(nextKey, oauth) : existing.key_hint;
+  const nextKeyless = protocolFor(protocol).keyless === true;
+  const nextKey = nextKeyless ? '' : (body.provider_key?.trim() ?? '');
+  const oauth = nextKeyless ? null : credentialFor(nextKey === '' ? null : protocol, nextKey);
+  const sealedKey = nextKeyless
+    ? await sealProviderKey({ env: c.env, address, providerId: existing.id, providerKey: '' })
+    : nextKey
+      ? await sealProviderKey({ env: c.env, address, providerId: existing.id, providerKey: nextKey })
+      : existing.sealed_key;
+  const keyHint = nextKeyless ? '—' : nextKey ? hintOf(nextKey, oauth) : existing.key_hint;
 
   // 代理有三种意思：字段没提 = 不动；空串 = 拆掉；有值 = 换一条。
   const givenProxy = body.proxy_url === undefined ? undefined : (body.proxy_url ?? '').trim();

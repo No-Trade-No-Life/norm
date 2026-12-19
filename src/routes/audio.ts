@@ -5,6 +5,7 @@ import { hostOf } from '../base-urls';
 import { assertConsumerModel, assertConsumerUsable, needsConsumerTouch, touchConsumer } from '../consumers';
 import { providerCredential } from '../credentials';
 import { sendUpstream } from '../tunnel';
+import { openUpstreamWebSocket } from '../ws-tunnel';
 import { minBalanceNanos, type Env } from '../env';
 import { allowGasFronting } from '../rate-limit';
 import { ALLOW_OVERDRAFT,
@@ -168,12 +169,14 @@ audioRoutes.get('/audio/voices', async (c: AudioContext) => {
     }
     let reply: Response;
     try {
+      const voicesPath = typeof catalog.path === 'function' ? catalog.path() : catalog.path;
+      const voicesHeaders = (catalog.headers ?? profile.headers)(key);
       reply = await sendUpstream({
         env: c.env,
         address: provider.address,
         provider,
-        url: `${provider.base_url.replace(/\/+$/, '')}${catalog.path}`,
-        init: { method: 'GET', headers: { Accept: 'application/json', ...profile.headers(key) } },
+        url: `${provider.base_url.replace(/\/+$/, '')}${voicesPath}`,
+        init: { method: 'GET', headers: { Accept: 'application/json', ...voicesHeaders } },
       });
     } catch (error) {
       fail(502, 'upstream_unreachable', `上游列音色不可达：${(error as Error).message}`);
@@ -322,9 +325,6 @@ async function proxyAudio(
     return c.json({ error: 'provider_credential_unavailable', message: (error as Error).message }, 502);
   }
 
-  // 地址由方言给：直通与原生方言是 `{base}/audio/*` 与 `{base}/api/v1/*`，ChatGPT 的转写
-  // 端点在文本基址旁边（`{base 去掉 /codex}/transcribe`）。谁家的路长什么样，只有它自己知道。
-  const call = codec.encode(ask, wire, provider.base_url);
   const accounting: Accounting = {
     env: c.env,
     address,
@@ -357,68 +357,128 @@ async function proxyAudio(
     },
   };
 
-  let reply: Response;
-  try {
-    // 音频与文本走同一条出口：配了代理就进隧道（见 `src/tunnel.ts`）。
-    reply = await sendUpstream({
-      env: c.env,
-      address: provider.address,
-      provider,
-      url: call.url,
-      init: {
-        method: 'POST',
-        // 头默认属于协议；「同一个上游、另一套身份」的端点（ChatGPT 的桌面转写）由方言自己带一份。
-        headers: { 'Content-Type': call.wire.contentType, ...(codec.headers ?? profile.headers)(providerKey) },
-        body: call.wire.body,
-      },
-    });
-  } catch (error) {
-    logError('upstream_network_error', error, {
-      request_id: requestId,
-      provider_id: provider.id,
-      protocol: provider.protocol,
-      host: accounting.host,
-    });
-    const decision = tripNetworkDecision((error as Error).message);
-    const tripped = await tripProviderCooldown(c.env, provider.id, decision.cooldownUntil, decision.reason);
-    if (tripped > 0) gas.chargeD1Writes(tripped);
-    const settled = await recordFailure(accounting, 'network_error', 502);
-    return c.json(
-      { error: 'provider_unreachable', message: `Provider 不可达：${(error as Error).message}` },
-      502,
-      failureHeaders(requestId, settled),
-    );
-  }
+  let answer: Awaited<ReturnType<typeof codec.read>>;
+  let statusCode: number;
 
-  if (!reply.ok) {
-    const text = await reply.text();
-    const circuit = classifyUpstreamFailure({
-      status: reply.status,
-      body: text,
-      headers: reply.headers,
-      protocol: provider.protocol,
-    });
-    if (circuit.trip) {
-      const tripped = await tripProviderCooldown(c.env, provider.id, circuit.cooldownUntil, circuit.reason);
+  if (codec.execute !== undefined) {
+    let executed;
+    try {
+      executed = await codec.execute({
+        ask,
+        wire,
+        baseUrl: provider.base_url,
+        providerKey,
+        openWebSocket: (url, headers) =>
+          openUpstreamWebSocket({ env: c.env, address: provider.address, provider, url, headers }),
+      });
+    } catch (error) {
+      logError('upstream_network_error', error, {
+        request_id: requestId,
+        provider_id: provider.id,
+        protocol: provider.protocol,
+        host: accounting.host,
+      });
+      const decision = tripNetworkDecision((error as Error).message);
+      const tripped = await tripProviderCooldown(c.env, provider.id, decision.cooldownUntil, decision.reason);
       if (tripped > 0) gas.chargeD1Writes(tripped);
+      const settled = await recordFailure(accounting, 'network_error', 502);
+      return c.json(
+        { error: 'provider_unreachable', message: `Provider 不可达：${(error as Error).message}` },
+        502,
+        failureHeaders(requestId, settled),
+      );
     }
-    // Gas 照收，token 不收：这次调用已经真的打出去了；上游的原话原样交回，它比一句概括有用。
-    const settled = await recordFailure(accounting, 'provider_error', reply.status);
-    return new Response(text, {
-      status: reply.status,
-      headers: {
-        'Content-Type': reply.headers.get('Content-Type') ?? 'application/json',
-        ...failureHeaders(requestId, settled),
-      },
-    });
+    if (!executed.ok) {
+      const circuit = classifyUpstreamFailure({
+        status: executed.status,
+        body: executed.body,
+        headers: executed.headers ?? new Headers(),
+        protocol: provider.protocol,
+      });
+      if (circuit.trip) {
+        const tripped = await tripProviderCooldown(c.env, provider.id, circuit.cooldownUntil, circuit.reason);
+        if (tripped > 0) gas.chargeD1Writes(tripped);
+      }
+      const settled = await recordFailure(accounting, 'provider_error', executed.status);
+      return new Response(executed.body, {
+        status: executed.status,
+        headers: {
+          'Content-Type': executed.contentType ?? 'application/json',
+          ...failureHeaders(requestId, settled),
+        },
+      });
+    }
+    answer = executed.answer;
+    statusCode = executed.status;
+  } else {
+    // 地址由方言给：直通与原生方言是 `{base}/audio/*` 与 `{base}/api/v1/*`，ChatGPT 的转写
+    // 端点在文本基址旁边（`{base 去掉 /codex}/transcribe`）。谁家的路长什么样，只有它自己知道。
+    const call = codec.encode(ask, wire, provider.base_url);
+    let reply: Response;
+    try {
+      // 音频与文本走同一条出口：配了代理就进隧道（见 `src/tunnel.ts`）。
+      reply = await sendUpstream({
+        env: c.env,
+        address: provider.address,
+        provider,
+        url: call.url,
+        init: {
+          method: 'POST',
+          // 头默认属于协议；「同一个上游、另一套身份」的端点（ChatGPT 的桌面转写）由方言自己带一份。
+          headers: { 'Content-Type': call.wire.contentType, ...(codec.headers ?? profile.headers)(providerKey) },
+          body: call.wire.body,
+        },
+      });
+    } catch (error) {
+      logError('upstream_network_error', error, {
+        request_id: requestId,
+        provider_id: provider.id,
+        protocol: provider.protocol,
+        host: accounting.host,
+      });
+      const decision = tripNetworkDecision((error as Error).message);
+      const tripped = await tripProviderCooldown(c.env, provider.id, decision.cooldownUntil, decision.reason);
+      if (tripped > 0) gas.chargeD1Writes(tripped);
+      const settled = await recordFailure(accounting, 'network_error', 502);
+      return c.json(
+        { error: 'provider_unreachable', message: `Provider 不可达：${(error as Error).message}` },
+        502,
+        failureHeaders(requestId, settled),
+      );
+    }
+
+    if (!reply.ok) {
+      const text = await reply.text();
+      const circuit = classifyUpstreamFailure({
+        status: reply.status,
+        body: text,
+        headers: reply.headers,
+        protocol: provider.protocol,
+      });
+      if (circuit.trip) {
+        const tripped = await tripProviderCooldown(c.env, provider.id, circuit.cooldownUntil, circuit.reason);
+        if (tripped > 0) gas.chargeD1Writes(tripped);
+      }
+      // Gas 照收，token 不收：这次调用已经真的打出去了；上游的原话原样交回，它比一句概括有用。
+      const settled = await recordFailure(accounting, 'provider_error', reply.status);
+      return new Response(text, {
+        status: reply.status,
+        headers: {
+          'Content-Type': reply.headers.get('Content-Type') ?? 'application/json',
+          ...failureHeaders(requestId, settled),
+        },
+      });
+    }
+
+    answer = await codec.read(ask, reply);
+    statusCode = reply.status;
   }
 
-  const answer = await codec.read(ask, reply);
   // 自有上游也照真价记账（自转自，余额只减 Gas）：0 会让账本说不出实际花了多少钱。
   const quote = quoteAudio(ask.model, answer.usage, accounting.listingRateBps ?? MAX_PRICE_RATE_BPS);
   const meta = await settleBill(accounting, {
     status: 'ok',
-    statusCode: reply.status,
+    statusCode,
     tokenNanos: quote?.nanos ?? 0,
     usage: { input: answer.usage.input, cached: 0, output: answer.usage.output },
     audio: answer.usage,

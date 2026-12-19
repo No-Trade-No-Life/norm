@@ -255,6 +255,8 @@ export const AUDIO_RATES: AudioRate[] = [
   { match: 'tts-1-hd', unit: 'character', nanos: 30_000 },
   { match: 'tts-1', unit: 'character', nanos: 15_000 },
   { match: 'gpt-4o-mini-tts', unit: 'character', nanos: 15_000 },
+  // Microsoft Edge TTS（公开免费神经语音服务，模型费恒为 0，仅收 Norm 正常转发 Gas）。
+  { match: 'edge-tts', unit: 'character', nanos: 0 },
 ];
 
 /** 一个型号的音频价；没收录就是 null（不是兜底价）。 */
