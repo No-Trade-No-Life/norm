@@ -219,13 +219,81 @@ export function unionModels(items: ModelInfo[]): ModelInfo[] {
   for (const item of items) {
     const existing = byId.get(item.id);
     if (existing === undefined) {
-      byId.set(item.id, { ...item });
+      byId.set(item.id, {
+        ...item,
+        ...(item.modalities === undefined
+          ? {}
+          : { modalities: { input: [...item.modalities.input], output: [...item.modalities.output] } }),
+      });
       continue;
     }
     if (existing.created === undefined && item.created !== undefined) existing.created = item.created;
     if (existing.owned_by === undefined && item.owned_by !== undefined) existing.owned_by = item.owned_by;
+    if (item.modalities !== undefined) {
+      const input = new Set([...(existing.modalities?.input ?? []), ...item.modalities.input]);
+      const output = new Set([...(existing.modalities?.output ?? []), ...item.modalities.output]);
+      existing.modalities = { input: orderModalities(input), output: orderModalities(output) };
+    }
   }
   return [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/** `GET /v1/models?kind=...` 支持的模型能力筛选维度。 */
+export const MODEL_LIST_KINDS = [
+  'chat',
+  'embedding',
+  'image',
+  'audio',
+  'video',
+  'search',
+  'tts',
+  'sst',
+  'stt',
+] as const;
+export type ModelListKind = (typeof MODEL_LIST_KINDS)[number];
+
+export function parseModelListKind(raw: string): ModelListKind | null {
+  const normalized = raw.trim().toLowerCase();
+  return (MODEL_LIST_KINDS as readonly string[]).includes(normalized) ? (normalized as ModelListKind) : null;
+}
+
+/**
+ * 按能力维度过滤转发面模型清单：综合上游/协议声明模态与受监督目录 `catalog/models.json`，
+ * 绝不按模型名瞎猜，同时把带音频模态的多模态聊天/视频模型排除在专用 `tts`/`sst` 之外。
+ */
+export function matchesModelKind(item: ModelInfo, kind: ModelListKind): boolean {
+  const entry = catalogFor(item.id);
+  const resolvedKind = resolveModelKind(
+    item.id,
+    entry,
+    item.modalities ? new Set(item.modalities.output) : undefined,
+  );
+  const input = item.modalities?.input ?? entry?.input ?? [];
+  const output = item.modalities?.output ?? entry?.output ?? [];
+
+  if (kind === 'tts') {
+    return (
+      (resolvedKind === 'audio' || resolvedKind === null) &&
+      output.includes('audio') &&
+      !output.includes('text') &&
+      !output.includes('video')
+    );
+  }
+  if (kind === 'sst' || kind === 'stt') {
+    return (
+      (resolvedKind === 'audio' || resolvedKind === null) &&
+      input.includes('audio') &&
+      output.includes('text') &&
+      !input.includes('text')
+    );
+  }
+  if (kind === 'image') {
+    return resolvedKind === 'image' || output.includes('image');
+  }
+  if (kind === 'audio') {
+    return resolvedKind === 'audio' || (resolvedKind === null && (input.includes('audio') || output.includes('audio')));
+  }
+  return resolvedKind === kind;
 }
 
 /** 上游失败时压成一句话：状态码 + 上游原话的前一小段（换行压平，宁短勿长）。 */
