@@ -88,33 +88,68 @@ function parseHttpHead(raw: string): { status: number; headers: Headers } {
   return { status, headers };
 }
 
-function wrapCloudflareWebSocket(ws: WebSocket): EdgeWsSession {
-  // Cloudflare Workers 的出站 `response.webSocket` 必须先 `accept()` 才能收发事件。
-  if (typeof (ws as WebSocket & { accept?: () => void }).accept === 'function') {
-    (ws as WebSocket & { accept: () => void }).accept();
-  }
+function isBlobLike(value: unknown): value is { arrayBuffer: () => Promise<ArrayBuffer> } {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'arrayBuffer' in value &&
+    typeof (value as { arrayBuffer?: unknown }).arrayBuffer === 'function'
+  );
+}
+
+/**
+ * 包装 Cloudflare Workers 出站 `response.webSocket` 为 `EdgeWsSession`。
+ *
+ * Workers 运行时通过 `Blob` 投递二进制帧（需异步 `arrayBuffer()`），而文本结束帧（如 `Path:turn.end`）
+ * 与 `close` 事件同步到达；若不串行排队，结束帧会抢跑在未解码完的音频 `Blob` 之前导致空音频流或帧乱序。
+ * 因此所有入站消息与关闭事件均经同一条 Promise 链按接收顺序严格串行投递。
+ */
+export function wrapCloudflareWebSocket(ws: WebSocket): EdgeWsSession {
   let messageHandler: ((data: string | Uint8Array) => void) | null = null;
   let closeHandler: (() => void) | null = null;
   let errorHandler: ((error: Error) => void) | null = null;
+  let chain: Promise<void> = Promise.resolve();
+
+  const enqueue = (task: () => void | Promise<void>) => {
+    chain = chain.then(task).catch((error) => {
+      errorHandler?.(error instanceof Error ? error : new Error(String(error)));
+    });
+  };
 
   ws.addEventListener('message', (event) => {
-    if (messageHandler === null) return;
     const raw = (event as MessageEvent).data;
     if (typeof raw === 'string') {
-      messageHandler(raw);
+      enqueue(() => {
+        messageHandler?.(raw);
+      });
       return;
     }
     if (raw instanceof ArrayBuffer) {
-      messageHandler(new Uint8Array(raw));
+      const bytes = new Uint8Array(raw);
+      enqueue(() => {
+        messageHandler?.(bytes);
+      });
       return;
     }
     if (ArrayBuffer.isView(raw)) {
-      messageHandler(new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength));
+      const bytes = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+      enqueue(() => {
+        messageHandler?.(bytes);
+      });
+      return;
+    }
+    if (isBlobLike(raw)) {
+      enqueue(async () => {
+        const buf = await raw.arrayBuffer();
+        messageHandler?.(new Uint8Array(buf));
+      });
     }
   });
 
   ws.addEventListener('close', () => {
-    closeHandler?.();
+    enqueue(() => {
+      closeHandler?.();
+    });
   });
 
   ws.addEventListener('error', (event) => {
@@ -124,6 +159,11 @@ function wrapCloudflareWebSocket(ws: WebSocket): EdgeWsSession {
         : 'WebSocket 传输异常';
     errorHandler?.(new Error(msg));
   });
+
+  // 先挂好全部事件监听器，再 accept() 启动 Cloudflare Workers WebSocket 派发。
+  if (typeof (ws as WebSocket & { accept?: () => void }).accept === 'function') {
+    (ws as WebSocket & { accept: () => void }).accept();
+  }
 
   return {
     sendText: (text) => ws.send(text),
@@ -402,7 +442,8 @@ export async function openUpstreamWebSocket({
   headers: Record<string, string>;
 }): Promise<EdgeWsOpenResult> {
   if (provider.sealed_proxy === '') {
-    const response = await fetch(url, {
+    const upgradeUrl = url.replace(/^wss:\/\//i, 'https://').replace(/^ws:\/\//i, 'http://');
+    const response = await fetch(upgradeUrl, {
       method: 'GET',
       headers: {
         Upgrade: 'websocket',

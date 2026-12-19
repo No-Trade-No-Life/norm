@@ -24,7 +24,7 @@ import {
 import { declaredModelsFor, matchesModelKind, probeProviderModels } from '../src/models';
 import { audioRateFor, quoteAudio } from '../src/pricing';
 import { vendorOf } from '../src/vendors';
-import { encodeWsClientFrame } from '../src/ws-tunnel';
+import { encodeWsClientFrame, wrapCloudflareWebSocket } from '../src/ws-tunnel';
 import type { Env } from '../src/env';
 
 afterEach(() => {
@@ -416,5 +416,56 @@ describe('Edge TTS 路由端到端（/v1/models?kind=tts、/v1/audio/voices、/v
     expect(speechRes.headers.get('X-Norm-Token-Self-Nanos')).toBe('0');
     expect(new Uint8Array(await speechRes.arrayBuffer())).toEqual(mp3Bytes);
     expect(fakeWs.accept).toHaveBeenCalledTimes(1);
+  });
+
+  it('wrapCloudflareWebSocket 串行解码 Cloudflare Workers 的 Blob 二进制帧且不被同步 turn.end/close 抢跑', async () => {
+    const listeners: Record<string, Array<(ev: unknown) => void>> = {};
+    const acceptOrder: string[] = [];
+    const fakeWs = {
+      addEventListener: (type: string, fn: (ev: unknown) => void) => {
+        acceptOrder.push(`listen:${type}`);
+        (listeners[type] ??= []).push(fn);
+      },
+      accept: () => {
+        acceptOrder.push('accept');
+      },
+      send: vi.fn(),
+      close: vi.fn(),
+    } as unknown as WebSocket;
+
+    const session = wrapCloudflareWebSocket(fakeWs);
+    // 必须先挂监听器再 accept()
+    expect(acceptOrder.indexOf('accept')).toBeGreaterThan(acceptOrder.indexOf('listen:message'));
+
+    const events: string[] = [];
+    const done = new Promise<void>((resolve) => {
+      session.onMessage((data) => {
+        if (typeof data === 'string') events.push(`text:${data}`);
+        else events.push(`bin:${Array.from(data).join(',')}`);
+      });
+      session.onClose(() => {
+        events.push('close');
+        resolve();
+      });
+    });
+
+    // 模拟 Cloudflare Workers：第 1 帧 Blob 解码慢于第 2 帧 Blob，且同步紧跟 turn.end 与 close
+    const slowBlob = {
+      arrayBuffer: () => new Promise<ArrayBuffer>((r) => setTimeout(() => r(new Uint8Array([1, 2]).buffer), 20)),
+    };
+    const fastBlob = new Blob([new Uint8Array([3, 4])]);
+
+    for (const fn of listeners.message ?? []) fn({ data: slowBlob });
+    for (const fn of listeners.message ?? []) fn({ data: fastBlob });
+    for (const fn of listeners.message ?? []) fn({ data: 'Path:turn.end\r\n\r\n{}' });
+    for (const fn of listeners.close ?? []) fn({});
+
+    await done;
+    expect(events).toEqual([
+      'bin:1,2',
+      'bin:3,4',
+      'text:Path:turn.end\r\n\r\n{}',
+      'close',
+    ]);
   });
 });
