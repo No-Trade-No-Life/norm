@@ -4,7 +4,7 @@ import type { Principal } from '../auth';
 import { hostOf } from '../base-urls';
 import { fail } from '../http';
 import { randomToken } from '../ids';
-import { declaredModelsFor, parseModalitiesText, unionModels } from '../models';
+import { declaredModelsFor, matchesModelKind, MODEL_LIST_KINDS, parseModalitiesText, parseModelListKind, unionModels } from '../models';
 import { catalogProviders, listModelsOfProviders, type ProviderModelRow, type ProviderRow } from '../store';
 import { listConsumerModels } from '../consumers';
 import { type ModelInfo } from '../protocols';
@@ -37,6 +37,11 @@ type ModelsContext = Context<{ Bindings: Env; Variables: { principal: Principal 
 export const modelRoutes = new Hono<{ Bindings: Env; Variables: { principal: Principal } }>();
 
 modelRoutes.get('/', async (c: ModelsContext) => {
+  const rawKind = c.req.query('kind')?.trim() ?? '';
+  const kind = rawKind === '' ? null : parseModelListKind(rawKind);
+  if (rawKind !== '' && kind === null) {
+    fail(400, 'invalid_model_kind', `不支持的模型筛选类型 kind=${rawKind}，可选值：${MODEL_LIST_KINDS.join(', ')}`);
+  }
   const principal = c.get('principal');
   const address = principal.address;
   const startedAt = Date.now();
@@ -67,7 +72,8 @@ modelRoutes.get('/', async (c: ModelsContext) => {
   }
 
   const merged = unionModels(items);
-  const visible = allowed === null ? merged : merged.filter((item) => allowed.has(item.id));
+  const allowedItems = allowed === null ? merged : merged.filter((item) => allowed.has(item.id));
+  const visible = kind === null ? allowedItems : allowedItems.filter((item) => matchesModelKind(item, kind));
 
   return c.json({
     object: 'list',

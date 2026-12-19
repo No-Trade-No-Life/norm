@@ -646,4 +646,74 @@ describe('GET /v1/models：上游范围与型号白名单', () => {
     expect(body.data).toEqual([]);
     expect(counters.writes).toBe(0);
   });
+
+  it('按 ?kind=tts / sst / stt / image / chat 过滤模型清单并拒绝未知 kind', async () => {
+    const db = migrate();
+    seedPrincipal(db, ME);
+    seedProvider(db, {
+      id: 'prv_qwen',
+      address: ME,
+      baseUrl: 'https://dashscope.aliyuncs.com',
+    });
+    db.prepare("UPDATE providers SET protocol = 'qwen' WHERE id = 'prv_qwen'").run();
+    seedListing(db, { providerId: 'prv_qwen', model: 'gpt-5.4', bps: 10_000, isPublic: 0 });
+    seedListing(db, { providerId: 'prv_qwen', model: 'gemini-2.5-pro', bps: 10_000, isPublic: 0 });
+    seedListing(db, { providerId: 'prv_qwen', model: 'qwen3.8-omni-flash', bps: 10_000, isPublic: 0 });
+    seedListing(db, { providerId: 'prv_qwen', model: 'pixverse-v7', bps: 10_000, isPublic: 0 });
+    seedListing(db, { providerId: 'prv_qwen', model: 'gpt-image', bps: 10_000, isPublic: 0 });
+    seedListing(db, { providerId: 'prv_qwen', model: 'deepseek-tts', bps: 10_000, isPublic: 0 });
+    seedListing(db, { providerId: 'prv_qwen', model: 'eleven_v3', bps: 10_000, isPublic: 0 });
+    seedListing(db, { providerId: 'prv_qwen', model: 'scribe_v2', bps: 10_000, isPublic: 0 });
+
+    const counters: Counters = { reads: 0, writes: 0, sql: [] };
+    const app = modelsApp(principalOf({ allowMarket: false }));
+    const env = makeEnv(db, counters);
+
+    // 1) ?kind=tts 只返回专用语音合成模型，不含聊天/多模态全能/视频/ASR/图像模型
+    const ttsRes = await app.request('/v1/models?kind=tts', {}, env as never);
+    const ttsBody = (await ttsRes.json()) as { data: Array<{ id: string }> };
+    expect(ttsRes.status).toBe(200);
+    expect(ttsBody.data.map((item) => item.id)).toEqual([
+      'cosyvoice-v3.5-flash',
+      'cosyvoice-v3.5-plus',
+      'deepseek-tts',
+      'eleven_v3',
+      'qwen-audio-3.1-tts-flash',
+      'qwen3-tts-flash',
+    ]);
+
+    // 2) ?kind=sst 与 ?kind=stt 只返回专用语音转写模型，不含带音频输入的聊天/视频模型
+    for (const q of ['sst', 'stt']) {
+      const asrRes = await app.request(`/v1/models?kind=${q}`, {}, env as never);
+      const asrBody = (await asrRes.json()) as { data: Array<{ id: string }> };
+      expect(asrRes.status).toBe(200);
+      expect(asrBody.data.map((item) => item.id)).toEqual([
+        'qwen-audio-3.0-asr-flash',
+        'scribe_v2',
+      ]);
+    }
+
+    // 3) ?kind=image 只返回图像生成模型
+    const imgRes = await app.request('/v1/models?kind=image', {}, env as never);
+    const imgBody = (await imgRes.json()) as { data: Array<{ id: string }> };
+    expect(imgRes.status).toBe(200);
+    expect(imgBody.data.map((item) => item.id)).toEqual(['gpt-image']);
+
+    // 4) ?kind=chat 只返回聊天模型
+    const chatRes = await app.request('/v1/models?kind=chat', {}, env as never);
+    const chatBody = (await chatRes.json()) as { data: Array<{ id: string }> };
+    expect(chatRes.status).toBe(200);
+    expect(chatBody.data.map((item) => item.id)).toEqual([
+      'gemini-2.5-pro',
+      'gpt-5.4',
+      'qwen3.8-omni-flash',
+    ]);
+
+    // 5) 非法 kind 返回 400，且全程 0 写库
+    await expect(app.request('/v1/models?kind=bogus', {}, env as never)).rejects.toMatchObject({
+      status: 400,
+      code: 'invalid_model_kind',
+    });
+    expect(counters.writes).toBe(0);
+  });
 });
