@@ -134,6 +134,11 @@ describe('agent-guides', () => {
     } as unknown as ModelCatalog;
 
     expect(pickChatModels(catalog)).toEqual(['claude-sonnet-4-20250514', 'gpt-4o']);
+    const many = Array.from({ length: 25 }, (_, index) => `model-${index + 1}`);
+    expect(pickModelList(many, 'model-10', 'gpt-4o-mini')).toEqual([
+      'model-10',
+      ...many.filter((id) => id !== 'model-10'),
+    ]);
     expect(pickModelList(['claude-sonnet-4-20250514', 'gpt-4o'], 'custom-model', 'gpt-4o-mini', 2)).toEqual([
       'custom-model',
       'claude-sonnet-4-20250514',

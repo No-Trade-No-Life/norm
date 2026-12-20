@@ -213,27 +213,31 @@ export function pickChatModels(catalog: ModelCatalog | undefined): string[] {
   return chat.length > 0 ? chat : all.map((item) => item.id);
 }
 
-/** 构造配置文件里的模型列表：当前选中模型置顶，其余补齐最多 `limit` 个，避免生成几百行冗余 JSON/YAML。 */
+/**
+ * 构造配置文件里的模型列表：当前选中模型置顶，默认导入全部可用对话模型（不截断）；
+ * 仅在调用方显式传入 `limit` 时按上限裁剪，目录为空时退回示例清单。
+ */
 export function pickModelList(
   catalogModels: readonly string[],
   selectedModel: string,
   fallbackModel: string,
-  limit = 6,
+  limit?: number,
 ): string[] {
   const ordered: string[] = [];
+  const cap = limit ?? Number.POSITIVE_INFINITY;
   const add = (id: string) => {
     const trimmed = id.trim();
-    if (trimmed && !ordered.includes(trimmed)) ordered.push(trimmed);
+    if (trimmed && !ordered.includes(trimmed) && ordered.length < cap) ordered.push(trimmed);
   };
   add(selectedModel);
   for (const id of catalogModels) {
-    if (ordered.length >= limit) break;
+    if (ordered.length >= cap) break;
     add(id);
   }
   if (ordered.length === 0) {
     add(fallbackModel);
     for (const id of FALLBACK_MODELS) {
-      if (ordered.length >= Math.min(limit, 3)) break;
+      if (ordered.length >= Math.min(cap, 3)) break;
       add(id);
     }
   }

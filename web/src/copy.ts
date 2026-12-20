@@ -2687,8 +2687,8 @@ export const COPY = {
   },
   'cn.field_model': { zh: '默认模型', en: 'Default model' },
   'cn.models_ready': {
-    zh: '已读取 {count} 个可用对话模型（自有 + 已信任市场）；支持切换手填任意模型 ID。',
-    en: 'Loaded {count} available chat models (own + trusted market). Switch to manual entry for any model ID.',
+    zh: '已读取 {count} 个可用对话模型（自有 + 已信任市场）；支持手填任意 ID，多模型配置默认导入全部。',
+    en: 'Loaded {count} available chat models (own + trusted market). Multi-model configs import all by default.',
   },
   'cn.models_empty': {
     zh: '暂未检测到可用模型，当前使用示例模型 ID；请先配置上游提供商或信任市场主机。',
@@ -2701,6 +2701,7 @@ export const COPY = {
   'cn.meta_endpoint': { zh: '接口端点', en: 'Endpoint' },
   'cn.meta_config_file': { zh: '配置文件路径', en: 'Config file' },
   'cn.meta_auth_header': { zh: '鉴权请求头', en: 'Auth header' },
+  'cn.auto_write_models_count': { zh: '导入全部 {count} 个模型', en: 'Imports all {count} models' },
   'cn.auto_write_title': { zh: '选择本地目录，一键自动写入配置', en: 'Select local directory to auto-write config' },
   'cn.auto_write_desc': {
     zh: '调用浏览器目录选择器（showDirectoryPicker）打开 {dir}，先校验原文件语法再无损合并 Norm 节点，完整保留原有注释与其他提供方。',
