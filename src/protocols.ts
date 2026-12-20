@@ -39,7 +39,7 @@ import { PIXVERSE_BALANCE_PATH, PIXVERSE_BASE_URL, pixverseHeaders } from './pix
 import { DEEPSEEK_HOLIDAYS, DEEPSEEK_PEAK_WEEKDAYS, DEEPSEEK_PEAK_WINDOWS_UTC, DEEPSEEK_TARIFFS } from './deepseek';
 import { OAUTH_CLIENT_VERSION, openaiHeaders } from './oauth';
 import { copilotHeaders } from './copilot';
-import { longestMatch, type PriceAnchor, type Tariff } from './pricing';
+import { exactMatch, type PriceAnchor, type Tariff } from './pricing';
 import { SESSION_HEADER, type SessionIdFormat } from './sessions';
 
 export {
@@ -111,7 +111,7 @@ export type PricingMode = {
 /** 协议自带的价目与它的选档规则。 */
 export type ProtocolPricing = {
   mode: PricingMode;
-  /** 整张价目：模型名前缀 → 两档价，匹配规则与通用表同一套。 */
+  /** 整张价目：精确模型名 → 两档价，匹配规则与通用表同一套。 */
   tariffs: Tariff[];
 };
 
@@ -655,7 +655,7 @@ export const PROTOCOL_SCHEMAS: ProtocolSchema[] = PROTOCOLS.map(schemaOf);
 /** 这条协议对这个型号的官方价目；null = 这条协议没有自定义定价。 */
 export function tariffFor(protocol: Protocol, model: string): Tariff | null {
   const tariffs = protocolFor(protocol).pricing?.tariffs;
-  return tariffs ? longestMatch(tariffs, model) : null;
+  return tariffs ? exactMatch(tariffs, model) : null;
 }
 
 /**

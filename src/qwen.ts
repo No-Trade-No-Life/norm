@@ -13,7 +13,7 @@
  * 这正是 Qwen LB 存在的理由。
  */
 import type { AudioKind } from './audio';
-import { longestMatch } from './pricing';
+import { exactMatch } from './pricing';
 
 /** 百炼的根。兼容层与原生接口共用这一个主机，只是路径不同。 */
 export const QWEN_BASE_URL = 'https://dashscope.aliyuncs.com';
@@ -34,8 +34,8 @@ export const QWEN_SPEECH_SYNTHESIZER_PATH = '/api/v1/services/audio/tts/SpeechSy
 export type QwenSpeechSurface = 'generation' | 'synthesizer';
 
 /**
- * 一条 Qwen 音频型号的事实。`match` 是模型名前缀，最长匹配优先——带日期的快照名
- * （`qwen3-tts-flash-2026-05-01`）因此不用另起一行，但换个系列就会掉出去。
+ * 一条 Qwen 音频型号的事实。`match` 是精确模型名；带日期的快照名不会自动套用，
+ * 认不得就拒绝。
  */
 export type QwenAudioModel = {
   match: string;
@@ -60,7 +60,7 @@ export const QWEN_AUDIO_MODELS: QwenAudioModel[] = [
 
 /** 这个型号在 Qwen 音频表里是哪一行；不是音频型号就是 null。 */
 export function qwenAudioModelOf(model: string): QwenAudioModel | null {
-  return longestMatch(QWEN_AUDIO_MODELS, model);
+  return exactMatch(QWEN_AUDIO_MODELS, model);
 }
 
 /**

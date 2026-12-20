@@ -912,8 +912,8 @@ export const COPY = {
   'md.catalog_json': { zh: 'JSON', en: 'JSON' },
   'md.catalog_badge': { zh: '资料', en: 'Facts' },
   'md.catalog_hint': {
-    zh: '上游清单没带模态，这条由 Norm 模型资料补齐（命中前缀 {match}）。价格与模态都可对着来源复核。',
-    en: 'The upstream list carried no modalities; Norm model facts filled them in (prefix {match}). Both prices and modalities can be checked against the source.',
+    zh: '上游清单没带模态，这条由 Norm 模型资料补齐（命中型号 {match}）。价格与模态都可对着来源复核。',
+    en: 'The upstream list carried no modalities; Norm model facts filled them in (matched model {match}). Both prices and modalities can be checked against the source.',
   },
   'md.official_missing': { zh: '未收录', en: 'Not in list' },
   'md.official_hint': {

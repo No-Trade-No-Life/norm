@@ -1,6 +1,6 @@
 {
-  "version": 10,
-  "updated_at": "2026-12-19",
+  "version": 11,
+  "updated_at": "2026-12-20",
   "models": [
     {
       "match": "chat-latest",
@@ -89,6 +89,46 @@
       "checked_at": "2026-11-30"
     },
     {
+      "match": "claude-fable-5-1",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "10.00",
+        "cached": "0.25",
+        "output": "50.00"
+      },
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "checked_at": "2026-11-30",
+      "note": "连字符写法，与 claude-fable-5.1 同价。"
+    },
+    {
+      "match": "claude-fable-5-2",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "8.00",
+        "cached": "0.20",
+        "output": "40.00"
+      },
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "checked_at": "2026-12-20",
+      "note": "连字符写法，与 claude-fable-5.2 同价。"
+    },
+    {
       "match": "claude-fable-5.1",
       "kind": "chat",
       "billing": "token",
@@ -108,6 +148,26 @@
       "checked_at": "2026-11-30"
     },
     {
+      "match": "claude-fable-5.2",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "8.00",
+        "cached": "0.20",
+        "output": "40.00"
+      },
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "checked_at": "2026-12-20",
+      "note": "Fable 5.2 标准价 $8 / $40，缓存读 0.025x = $0.20；5 分钟缓存写 $10。"
+    },
+    {
       "match": "claude-haiku-4",
       "kind": "chat",
       "billing": "token",
@@ -125,6 +185,26 @@
       },
       "source": "https://platform.claude.com/docs/en/about-claude/pricing",
       "checked_at": "2026-11-30"
+    },
+    {
+      "match": "claude-haiku-4-5",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "1.00",
+        "cached": "0.10",
+        "output": "5.00"
+      },
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "checked_at": "2026-11-30",
+      "note": "Haiku 4.5 标准价：$1 / $5 / 缓存读 $0.10；5 分钟缓存写 $1.25。"
     },
     {
       "match": "claude-haiku-5-5",
@@ -342,6 +422,26 @@
       },
       "source": "https://platform.claude.com/docs/en/about-claude/pricing",
       "checked_at": "2026-11-30"
+    },
+    {
+      "match": "claude-sonnet-4-6",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "3.00",
+        "cached": "0.30",
+        "output": "15.00"
+      },
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "checked_at": "2026-11-30",
+      "note": "Sonnet 4.6 标准价：$3 / $15 / 缓存读 $0.30；5 分钟缓存写 $3.75。"
     },
     {
       "match": "claude-sonnet-5",
@@ -1625,6 +1725,66 @@
       "checked_at": "2026-11-30"
     },
     {
+      "match": "gpt-5.6-luna",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.20",
+        "cached": "0.02",
+        "output": "1.20"
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-20",
+      "note": "标准档 $0.20 / $1.20 / 缓存 $0.02；长上下文档 $0.40 / $1.80 / 缓存 $0.04。"
+    },
+    {
+      "match": "gpt-5.6-sol",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "5.00",
+        "cached": "0.50",
+        "output": "30.00"
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-20",
+      "note": "标准档 $5.00 / $30.00 / 缓存 $0.50；2026-11-30 前促销价已结束。"
+    },
+    {
+      "match": "gpt-5.6-terra",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "2.00",
+        "cached": "0.20",
+        "output": "12.00"
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-20",
+      "note": "标准档 $2.00 / $12.00 / 缓存 $0.20；长上下文档 $4 / $18 / 缓存 $0.40。"
+    },
+    {
       "match": "gpt-6",
       "kind": "chat",
       "billing": "token",
@@ -2051,6 +2211,46 @@
       "source": "https://www.tencentcloud.com/document/product/1300/78937",
       "checked_at": "2026-12-14",
       "note": "腾讯云国际站标准刊例价（国内 ¥0.50 / ¥0.02 / ¥2.00）；hy4-flash-free 为限免通道，沿用官方标准价。"
+    },
+    {
+      "match": "hy4-flash-free",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.07",
+        "cached": "0.003",
+        "output": "0.281"
+      },
+      "source": "https://www.tencentcloud.com/document/product/1300/78937",
+      "checked_at": "2026-12-14",
+      "note": "hy4-flash 的限免通道别名，沿用官方标准价。"
+    },
+    {
+      "match": "hy4-preview",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.834",
+        "cached": "0.042",
+        "output": "2.501"
+      },
+      "source": "https://www.tencentcloud.com/document/product/1300/78937",
+      "checked_at": "2026-12-14",
+      "note": "hy4 的预览别名，按同一官方标准价。"
     },
     {
       "match": "kimi-k2",
@@ -2505,6 +2705,29 @@
       "source": "https://dev.meta.ai/docs/pricing-rate-limits",
       "checked_at": "2026-12-14",
       "note": "官方标准刊例价 $0.07 / $0.35，缓存读 $0.002（全上下文统一价；2026-12-15 前限免）。"
+    },
+    {
+      "match": "muse-ember-1.1-free",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "audio",
+        "video",
+        "file"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.07",
+        "cached": "0.002",
+        "output": "0.35"
+      },
+      "source": "https://dev.meta.ai/docs/pricing-rate-limits",
+      "checked_at": "2026-12-14",
+      "note": "muse-ember-1.1 的限免通道别名，按同一官方标准价。"
     },
     {
       "match": "muse-image",
@@ -3109,6 +3332,27 @@
       "source": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
       "checked_at": "2026-12-14",
       "note": "阶跃星辰国际美元价 $1.00 / $2.70，缓存读 $0.10（国内 ¥7 / ¥0.70 / ¥20）；同时覆盖 step-5-preview。"
+    },
+    {
+      "match": "step-5-preview",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "video"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "1.00",
+        "cached": "0.10",
+        "output": "2.70"
+      },
+      "source": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+      "checked_at": "2026-12-14",
+      "note": "step-5 的预览别名，按同一官方标准价。"
     },
     {
       "match": "text-embedding-3-large",

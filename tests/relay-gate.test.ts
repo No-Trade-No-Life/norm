@@ -19,7 +19,7 @@ import { relayRoutes } from '../src/routes/relay';
 const MIGRATIONS = fileURLToPath(new URL('../migrations', import.meta.url));
 const ME = 'gate-b-caller';
 const SELLER = 'gate-b-seller';
-const MODEL = 'market-model';
+const MODEL = 'gpt-6-luna';
 const CONSUMER = 'con_gate_b';
 
 function migrate(db: DatabaseSync): void {

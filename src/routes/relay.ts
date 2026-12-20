@@ -337,6 +337,12 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
     providerUser = provider.address;
     tried.push(provider.id);
 
+    // 公开挂牌必须是精确命中的官方价；缺锚点就拒绝，绝不回退到别的型号或通用价。
+    if (choice.listingRateBps !== null && listingAnchor(model, choice.listingRateBps) === null) {
+      if (attempt > 0 && refused) return returnRefused(refused);
+      fail(409, 'model_not_priced', `型号 ${model} 没有精确匹配的官方价，不能按公开挂牌倍率结算`);
+    }
+
     // 闸门 A′（选址之后复核）：归属已钉住，按真实归属再判一次入口阈值——自有上游（自转自）
     // 可动用 Gas 垫付额度，他人/公共池一律按真实余额。换候选换到了别人的上游，这一道会把
     // 已经靠垫付进来的请求按住。
@@ -737,12 +743,15 @@ async function upstreamFailure(c: RelayContext, accounting: Accounting, failure:
  * 交给 `billing.ts`——音频那条路用的是同一份，两条路不该各算一次钱。
  */
 async function bill(accounting: Accounting, answer: AnswerCore, statusCode: number): Promise<NormMeta> {
-  // 公开上架的型号按「倍率 × 官方价 / 10000」算，其余按原来的分时价 / 通用价目表。
-  // 锚点取不到（资料缺价）时回落到原价目：不能因为一次资料缺失把一笔调用记成免费。
+  // 公开上架的型号按「倍率 × 精确匹配的官方价 / 10000」算，其余按原来的分时价 / 通用价目表。
+  // 挂牌模型缺精确锚点时绝不回退到其他型号的价格。
   const anchor =
     accounting.listingRateBps === null
       ? accounting.rate
-      : (listingAnchor(accounting.model, accounting.listingRateBps) ?? accounting.rate);
+      : listingAnchor(accounting.model, accounting.listingRateBps);
+  if (accounting.listingRateBps !== null && anchor === null) {
+    throw new Error(`公开挂牌型号 ${accounting.model} 缺少精确匹配的官方价`);
+  }
   // 自有上游也照真价记账：那是「自己转给了自己」，不是免费。
   const tokenNanos = quote(accounting.model, answer.usage, anchor).total_nanos;
   return settleBill(accounting, {

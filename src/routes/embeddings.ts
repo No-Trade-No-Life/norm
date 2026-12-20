@@ -159,6 +159,10 @@ embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
       providerId = provider.id;
       providerUser = provider.address;
 
+      if (choice.listingRateBps !== null && listingAnchor(ask.model, choice.listingRateBps) === null) {
+        fail(409, 'model_not_priced', `型号 ${ask.model} 没有精确匹配的官方价，不能按公开挂牌倍率结算`);
+      }
+
       // 闸门 A′：归属确定后复核入口阈值，确保余额不足绝不溢出到他人/公共池上游。
       if (!gas.canStart()) {
         if (attempt > 1 && refused) return returnRefused(refused);
@@ -358,6 +362,9 @@ embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
       }
 
       const anchor = choice.listingRateBps === null ? null : listingAnchor(ask.model, choice.listingRateBps);
+      if (choice.listingRateBps !== null && anchor === null) {
+        throw new Error(`公开挂牌型号 ${ask.model} 缺少精确匹配的官方价`);
+      }
       const tokenQuote = quote(ask.model, answer.usage, anchor);
       const meta = await settleBill(accounting, {
         status: 'ok',

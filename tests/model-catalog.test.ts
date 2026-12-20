@@ -85,7 +85,7 @@ describe('mergeCatalog', () => {
     expect(rows[0].providers).toEqual(['p']);
   });
 
-  it('官方价按最长前缀锚定：gpt-4o-mini 不能按 gpt-4o 计价', () => {
+  it('官方价按精确型号锚定：gpt-4o-mini 与 gpt-4o 各按各的价', () => {
     const rows = mergeCatalog([
       { provider_id: 'p', protocol: 'openai-chat', items: [{ id: 'gpt-4o-mini' }, { id: 'gpt-4o' }] },
     ]);
@@ -95,7 +95,7 @@ describe('mergeCatalog', () => {
     expect(byId.get('gpt-4o')?.official).toMatchObject({ match: 'gpt-4o', input: 2_500_000_000 });
   });
 
-  it('带提供者前缀的名字也能锚上（openrouter 那类 id）', () => {
+  it('带提供者命名空间的名字也能锚上（openrouter 那类 id）', () => {
     const rows = mergeCatalog([{ provider_id: 'p', protocol: 'openai-chat', items: [{ id: 'openai/gpt-4.1-mini' }] }]);
     expect(rows[0].official?.match).toBe('gpt-4.1-mini');
   });
@@ -181,7 +181,7 @@ describe('mergeCatalog', () => {
  * 「它没有这个型号」，等于让一个坏请求把一条好上游从路由里删掉。
  */
 describe('mergeCatalog 的计费方式与资料出处', () => {
-  it('有价目的型号是 token 计价，并带回命中的价目前缀', () => {
+  it('有价目的型号是 token 计价，并带回命中的模型名', () => {
     const rows = mergeCatalog([
       { provider_id: 'p', protocol: 'openai-chat', items: [{ id: 'gpt-5.4-mini' }] },
     ]);

@@ -35,7 +35,7 @@ import { chargeSettlement, rememberAffinity, resolveProvider, setBuyLimit, type 
 const MIGRATIONS = fileURLToPath(new URL('../migrations', import.meta.url));
 const ME = 'policy-caller';
 const SELLER = 'policy-seller';
-const MODEL = 'policy-model';
+const MODEL = 'gpt-6-luna';
 
 function migrate(): DatabaseSync {
   const db = new DatabaseSync(':memory:');

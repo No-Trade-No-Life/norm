@@ -374,7 +374,7 @@ export type CatalogModelRow = Omit<ModelInfo, 'modalities'> & {
    */
   billing: { kind: Billing; match: string } | null;
   /**
-   * 命中的那条模型资料（前缀、来源、核对日期、备注）；null = 资料没收录这个模型名。
+   * 命中的那条模型资料（模型名、来源、核对日期、备注）；null = 资料没收录这个模型名。
    *
    * `modalities` / `billing` 只带得回「是什么」，带不回「凭什么」——详情页要能点回来源，
    * 所以把出处一起回。上游自己声明了模态时它也照样在：那一行说的仍是「这份资料怎么描述
@@ -399,7 +399,7 @@ export type CatalogModalities = {
   declared: number;
   /** `upstream` = 这次上游答话里说的；`catalog` = Norm 模型资料里受监督的那条。 */
   source: 'upstream' | 'catalog';
-  /** source = catalog 时命中的前缀，回答「凭什么是它」。 */
+  /** source = catalog 时命中的模型名，回答「凭什么是它」。 */
   match?: string;
 };
 
@@ -425,7 +425,7 @@ function orderModalities(tokens: ReadonlySet<string>): string[] {
  * 折扣算两遍，而高峰价是上界，也是最容易被用户对着官网核出来的那个数。
  */
 function anchorOf(protocol: Protocol, model: string): CatalogModelRow['official'] {
-  // 搜索型号有自己独立的按次/宿主计价，不该靠前缀误命中聊天分时价（如 deepseek-search 命中 deepseek）。
+  // 搜索型号有自己独立的按次/宿主计价，不套用聊天模型的价目。
   if (isSearchModel(model)) return null;
   const tariff = tariffFor(protocol, model);
   if (tariff) {
@@ -559,7 +559,7 @@ export function mergeCatalog(entries: CatalogEntry[]): CatalogModelRow[] {
               ? null
               : { kind: entry.billing, match: entry.match };
       // 上游自己说过就以上游为准（它是这次的真实答话）；谁都没说时才由模型资料补，
-      // 并标明来源与命中的前缀。资料也没收录就留 null，不按模型名猜。
+      // 并标明来源与命中的模型名。资料也没收录就留 null，不按模型名猜。
       // 上游输出里的 `embedding` 已经独立成 `kind: 'embedding'`，不再混在输出感官模态数组里。
       const cleanedOutput = new Set([...output].filter((token) => token !== 'embedding'));
       if (declaring.size > 0) {

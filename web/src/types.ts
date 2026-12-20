@@ -848,7 +848,7 @@ export type CatalogModel = {
   /**
    * 计费方式：`token` 按 token、`duration` 按时长、`other` 按张 / 按字符 / 按次。
    * `official` 为 null 时它仍可能有值——「不按 token 计价」不是「没收录」。
-   * `match` 是说出这句话的资料前缀。
+   * `match` 是说出这句话的资料型号。
    */
   billing: { kind: 'token' | 'duration' | 'other'; match: string } | null;
   /** 命中的那条模型资料；null = 资料没收录这个模型名。 */
@@ -863,7 +863,7 @@ export type CatalogModel = {
     declared: number;
     /** upstream = 上游清单自己声明的；catalog = Norm 模型资料补的。 */
     source?: 'upstream' | 'catalog';
-    /** source = catalog 时命中的前缀。 */
+    /** source = catalog 时命中的型号。 */
     match?: string;
   } | null;
 };

@@ -30,14 +30,13 @@ describe('ratesFor（通用价目表）', () => {
     expect(got).not.toHaveProperty('off_peak');
   });
 
-  it('带提供者前缀的名字也锚得上', () => {
+  it('带提供者命名空间的名字也锚得上', () => {
     expect(ratesFor('deepseek/deepseek-v4-pro').match).toBe('deepseek-v4-pro');
   });
 
-  it('退役的旧型号落到 generic deepseek，不再按旧价表算', () => {
+  it('没有精确收录的旧型号不再落回 generic deepseek', () => {
     const got = ratesFor('deepseek-chat');
-    expect(got.match).toBe('deepseek');
-    expect(got.rates.input).toBe(300_000_000);
+    expect(got).toEqual({ rates: DEFAULT_RATES, match: null });
   });
 
   it('没收录的型号回兜底价，match 是 null', () => {
@@ -74,9 +73,10 @@ describe('quote', () => {
  */
 describe('listingAnchor（公开上架倍率）', () => {
   it('80% × 官方价：三项各自按基点折算，四舍五入到整数纳美元', () => {
-    const anchor = listingAnchor('claude-3-5-haiku-2026', 8_000);
+    const anchor = listingAnchor('claude-3-5-haiku', 8_000);
     expect(anchor).not.toBeNull();
     expect(anchor!.match).toBe('claude-3-5-haiku@8000bps');
+    expect(listingAnchor('claude-3-5-haiku-2026', 8_000)).toBeNull();
     expect(anchor!.rates).toEqual({
       input: 640_000_000,
       cached: 64_000_000,
@@ -126,14 +126,7 @@ describe('gpt-6 家族的官方价（每个型号各挂各的）', () => {
       output: 40_000_000_000,
     });
     expect(listingAnchor('openai/gpt-6.3-astra', MAX_PRICE_RATE_BPS)!.match).toBe('gpt-6.3-astra@10000bps');
-    expect(listingAnchor('gpt-6.3-astra-2026-12-11', 8_000)).toEqual({
-      match: 'gpt-6.3-astra@8000bps',
-      rates: {
-        input: 6_400_000_000,
-        cached: 320_000_000,
-        output: 32_000_000_000,
-      },
-    });
+    expect(listingAnchor('gpt-6.3-astra-2026-12-11', 8_000)).toBeNull();
     expect(listingAnchor('gpt-6.3-unknown', MAX_PRICE_RATE_BPS)).toBeNull();
     expect(listingAnchor('gpt-6.2-astra', MAX_PRICE_RATE_BPS)!.rates).toEqual({
       input: 8_000_000_000,
@@ -212,7 +205,7 @@ describe('补录模型的公开上架锚点（listingAnchor）', () => {
       rates: { input: 1_000_000_000, cached: 100_000_000, output: 2_700_000_000 },
     });
     expect(listingAnchor('muse-ember-1.1-free', 8_000)).toEqual({
-      match: 'muse-ember-1.1@8000bps',
+      match: 'muse-ember-1.1-free@8000bps',
       rates: { input: 56_000_000, cached: 1_600_000, output: 280_000_000 },
     });
     expect(listingAnchor('claude-haiku-5-5', MAX_PRICE_RATE_BPS)?.match).toBe('claude-haiku-5-5@10000bps');

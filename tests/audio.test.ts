@@ -383,8 +383,9 @@ describe('音频计价：秒 / 字符 / token 三种单位', () => {
     expect(quoteAudio('totally-unknown-audio-model', { ...ZERO_AUDIO_USAGE, milliseconds: 1000 })).toBeNull();
   });
 
-  it('前缀匹配最长优先：mini 转写不会按大号的价算', () => {
-    expect(audioRateFor('gpt-4o-mini-transcribe-2026-01-01')?.match).toBe('gpt-4o-mini-transcribe');
+  it('精确型号匹配：mini 转写不会按大号的价算，带日期后缀也不回退', () => {
+    expect(audioRateFor('gpt-4o-mini-transcribe')?.match).toBe('gpt-4o-mini-transcribe');
+    expect(audioRateFor('gpt-4o-mini-transcribe-2026-01-01')).toBeNull();
     expect(audioRateFor('tts-1-hd')?.unit).toBe('character');
   });
 });

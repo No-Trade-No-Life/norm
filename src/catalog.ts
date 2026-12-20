@@ -9,8 +9,8 @@
  *   1. 读进来时**逐条校验**（`parseCatalog`）：字段、模型类型、模态词、价格写法、来源、
  *      日期、排序、唯一性。一条不合规就让构建/测试失败——资源的价值在于「错了会被拦住」，
  *      而不是「能放进去」。
- *   2. 提供最长前缀匹配（`catalogFor`）：`gpt-5.4-mini` 赢过 `gpt-5.4`，也接受
- *      `openai/gpt-5.4-mini` 这种带厂商前缀的写法。
+ *   2. 提供精确型号查找（`catalogFor`）：模型名必须与目录条目完全一致，也接受
+ *      `openai/gpt-5.4-mini` 这种带厂商命名空间前缀的写法（只剥命名空间，不做前缀近似）。
  *   3. 把美元 / 1M 换成账本用的纳美元 / 1M（`CATALOG_NANOS`）：账本与模型目录读
  *      同一份价目，不维护第二张表。
  *
@@ -76,7 +76,7 @@ export function isUnitPrice(price: CatalogPrice): price is CatalogUnitPrice {
 }
 
 export type CatalogEntry = {
-  /** 模型名前缀（小写）。最长匹配优先；条目按它排序。 */
+  /** 模型名（小写，精确匹配）；条目按它排序。 */
   match: string;
   /** 一等模型类型：决定它属于哪一类能力与哪一条独立转发端点。 */
   kind: ModelKind;
@@ -217,8 +217,8 @@ export function parseCatalog(value: unknown): Catalog {
       ['match', 'kind', 'billing', 'input', 'output', 'source', 'checked_at', 'price', 'note'],
       ['match', 'kind', 'billing', 'input', 'output', 'source', 'checked_at'],
     );
-    const match = typeof record.match === 'string' ? record.match : fail(where, 'match 必须是小写模型名前缀');
-    if (!MATCH.test(match)) fail(where, 'match 必须是小写模型名前缀');
+    const match = typeof record.match === 'string' ? record.match : fail(where, 'match 必须是小写模型名');
+    if (!MATCH.test(match)) fail(where, 'match 必须是小写模型名');
     if (match <= previous) fail(where, '条目必须按 match 严格升序且不重复');
     previous = match;
     const kindRaw = record.kind;
@@ -284,7 +284,7 @@ export const CATALOG_SHA256 = Array.from(sha256(new TextEncoder().encode(JSON.st
   .map((byte) => byte.toString(16).padStart(2, '0'))
   .join('');
 
-/** 账本用的 token 价目：只有写了按 token 官方价的条目。顺序无关，`longestMatch` 按前缀长度取胜。 */
+/** 账本用的 token 价目：只有写了按 token 官方价的条目，按模型名精确匹配。 */
 export const CATALOG_NANOS = CATALOG.models
   .filter((entry): entry is CatalogEntry & { price: CatalogTokenPrice } =>
     entry.price !== undefined && isTokenPrice(entry.price),
@@ -293,7 +293,7 @@ export const CATALOG_NANOS = CATALOG.models
 
 /**
  * 资料里按单位卖的官方价（秒 / 字符）。账本与模型目录读同一份：页面上写的价与账本收的
- * 价不可能各说各话。顺序无关，`longestMatch` 按前缀长度取胜。
+ * 价不可能各说各话。按模型名精确匹配。
  */
 export const CATALOG_UNIT_NANOS = CATALOG.models
   .filter((entry): entry is CatalogEntry & { price: CatalogUnitPrice } =>
@@ -301,17 +301,15 @@ export const CATALOG_UNIT_NANOS = CATALOG.models
   )
   .map((entry) => ({ match: entry.match, unit: entry.price.unit, nanos: unitPriceNanos(entry.price) }));
 
+/** 目录索引：模型名精确相等；允许去掉 `vendor/` 命名空间后再比一次。 */
+const CATALOG_BY_MATCH = new Map(CATALOG.models.map((entry) => [entry.match, entry]));
+
 /**
- * 按模型名取一条资料。与价目表同一套匹配：整名或去掉 `vendor/` 的名字，最长前缀赢。
- * 找不到就是 null——不按名字猜。
+ * 按模型名取一条资料。只做精确匹配（整名或去掉 `vendor/` 名字后相等），
+ * 不接受前缀近似，找不到就是 null——价格不能按「差不多」的型号来。
  */
 export function catalogFor(model: string): CatalogEntry | null {
   const name = model.trim().toLowerCase();
   const bare = name.slice(name.lastIndexOf('/') + 1);
-  let best: CatalogEntry | null = null;
-  for (const entry of CATALOG.models) {
-    if (!name.startsWith(entry.match) && !bare.startsWith(entry.match)) continue;
-    if (best === null || entry.match.length > best.match.length) best = entry;
-  }
-  return best;
+  return CATALOG_BY_MATCH.get(name) ?? CATALOG_BY_MATCH.get(bare) ?? null;
 }
