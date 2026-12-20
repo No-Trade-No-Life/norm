@@ -1,5 +1,6 @@
-import { CheckIcon, CopyIcon, PlusIcon, ShieldCheckIcon } from 'lucide-react';
+import { CheckIcon, CopyIcon, PlusIcon, ShieldCheckIcon, TerminalIcon } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 
 import { consumerJson } from '../api';
 import { Empty, ErrorNote, PageHeader, Section, SkeletonRows } from '../components/page';
@@ -95,6 +96,10 @@ export function ConsumersPage() {
         description={t('co.desc')}
         actions={
           <>
+            <Button variant="outline" render={<Link to="/connect" />}>
+              <TerminalIcon />
+              {t('nav.connect')}
+            </Button>
             <Button variant="outline" onClick={() => setSelfCheckOpen(true)}>
               <ShieldCheckIcon />
               {t('co.self_check')}

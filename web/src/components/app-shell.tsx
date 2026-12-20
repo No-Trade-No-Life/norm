@@ -19,6 +19,7 @@ import {
   ShieldCheckIcon,
   StoreIcon,
   SunIcon,
+  TerminalIcon,
   WalletIcon,
   WaypointsIcon,
 } from 'lucide-react';
@@ -109,6 +110,7 @@ function SidebarBody({ collapsed, onNavigate }: { collapsed: boolean; onNavigate
       items: [
         { to: '/providers', labelKey: 'nav.providers', icon: <KeyRoundIcon /> },
         { to: '/consumers', labelKey: 'nav.consumers', icon: <PlugZapIcon /> },
+        { to: '/connect', labelKey: 'nav.connect', icon: <TerminalIcon /> },
         { to: '/funds', labelKey: 'nav.funds', icon: <WalletIcon /> },
         { to: '/usage', labelKey: 'nav.usage', icon: <ReceiptTextIcon /> },
       ],

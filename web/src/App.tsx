@@ -11,6 +11,7 @@ import type { CopyKey } from './copy';
 import { useI18n } from './i18n';
 import { AboutPage } from './pages/about';
 import { AttestationPage } from './pages/attestation';
+import { ConnectPage } from './pages/connect';
 import { ConsumersPage } from './pages/consumers';
 import { FundsPage } from './pages/funds';
 import { MarketPage } from './pages/market';
@@ -57,6 +58,7 @@ const ROUTE_TITLES: Record<string, CopyKey> = {
   '/providers': 'nav.providers',
   '/models': 'nav.models',
   '/consumers': 'nav.consumers',
+  '/connect': 'nav.connect',
   '/funds': 'nav.funds',
   '/usage': 'nav.usage',
   '/provenance': 'nav.provenance',
@@ -175,6 +177,7 @@ const ROUTES: Array<{ path: string; element: ReactNode }> = [
   { path: '/providers/:id/models', element: <ProviderModelsPage /> },
   { path: '/models', element: <ModelsPage /> },
   { path: '/consumers', element: <ConsumersPage /> },
+  { path: '/connect', element: <ConnectPage /> },
   { path: '/funds', element: <FundsPage /> },
   // 账本拆成五页：每页只请求自己那一段数据。聚合最贵（要扫时间窗），单独一页。
   { path: '/usage', element: <UsagePage /> },
