@@ -139,7 +139,7 @@ export function ConnectPage() {
   const keyState = keyTrimmed === '' ? 'placeholder' : isNormApiKey(keyTrimmed) ? 'live' : 'warn';
   const activeModel = selectedModel.trim() || meta.defaultModel;
   const modelList = useMemo(
-    () => pickModelList(chatModels, activeModel, meta.defaultModel, 6),
+    () => pickModelList(chatModels, activeModel, meta.defaultModel),
     [chatModels, activeModel, meta.defaultModel],
   );
   const canPickDirectory = supportsDirectoryPicker();
@@ -396,6 +396,7 @@ export function ConnectPage() {
                 agentLabel={meta.label}
                 dirPath={activeDir}
                 files={meta.configFiles}
+                importedModelCount={agent === 'opencode' || agent === 'openclaw' || agent === 'dsh' ? modelList.length : null}
                 platform={platform}
                 keyState={keyState}
                 supported={canPickDirectory}
@@ -427,6 +428,7 @@ function AutoWriteCard({
   agentLabel,
   dirPath,
   files,
+  importedModelCount,
   platform,
   keyState,
   supported,
@@ -438,6 +440,7 @@ function AutoWriteCard({
   agentLabel: string;
   dirPath: string;
   files: readonly string[];
+  importedModelCount: number | null;
   platform: AgentPlatform;
   keyState: 'live' | 'placeholder' | 'warn';
   supported: boolean;
@@ -475,6 +478,11 @@ function AutoWriteCard({
                 {file}
               </Badge>
             ))}
+            {importedModelCount !== null ? (
+              <Badge variant="secondary" className="text-[10px] tabular-nums">
+                {t('cn.auto_write_models_count', { count: importedModelCount })}
+              </Badge>
+            ) : null}
           </div>
           <p className="text-xs leading-relaxed text-muted-foreground">
             {t('cn.auto_write_desc', { dir: dirPath })}
@@ -819,7 +827,7 @@ function CodeCard({
           {copied ? t('action.copied') : t('action.copy')}
         </Button>
       </div>
-      <pre className="overflow-x-auto p-3 font-mono text-xs leading-relaxed text-foreground">
+      <pre className="max-h-96 overflow-auto p-3 font-mono text-xs leading-relaxed text-foreground">
         <code>{code}</code>
       </pre>
     </div>
