@@ -1,8 +1,10 @@
 import {
+  CheckCircle2Icon,
   CheckIcon,
   CopyIcon,
   EyeIcon,
   EyeOffIcon,
+  FolderOpenIcon,
   KeyRoundIcon,
   PlusIcon,
   ShieldCheckIcon,
@@ -21,19 +23,26 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs'
 import type { CopyKey } from '../copy';
 import { useI18n } from '../i18n';
 import {
+  isAbortError,
+  isWritableAgent,
+  supportsDirectoryPicker,
+  writeAgentConfigToDirectory,
+  type DirectoryPickerHost,
+  type DirectoryWriteResult,
+  type WritableAgentId,
+} from '../lib/agent-config-writer';
+import {
   AGENT_IDS,
   AGENT_META,
   AGENT_PLATFORMS,
   buildClaudeCodeSettings,
   buildClaudeCodeShell,
   buildClaudeCodeVerify,
-  buildCodexEnv,
   buildCodexToml,
   buildDirectApiSnippets,
   buildDshCredentialsYaml,
   buildDshSettingsYaml,
   buildOpenClawConfig,
-  buildOpenClawEnv,
   buildOpenCodeConfig,
   detectPlatform,
   effectiveApiKey,
@@ -55,6 +64,12 @@ type GuideContext = {
   models: string[];
   platform: AgentPlatform;
   configPath: string | null;
+};
+
+type AutoWriteFeedback = {
+  agent: WritableAgentId;
+  result: DirectoryWriteResult;
+  minted: { name: string; hint: string } | null;
 };
 
 const PLATFORM_LABELS: Record<AgentPlatform, string> = {
@@ -88,9 +103,9 @@ const AGENT_VERIFY_KEY: Record<AgentId, CopyKey> = {
 /**
  * Agent 接入教程：单页多 Tab 汇聚主流编程与通用 Agent 的 Norm API Key 接入步骤。
  *
- * 顶部工作台统一管理本次接入所需的密钥（可一键为当前 Agent 现铸一把专用 `sk-norm-…`、
- * 或贴入已有密钥，仅存 React 内存，刷新即清）、默认模型（读取账户真实可选模型目录）与目标操作系统；
- * 下方所有 Tab 里的配置文件、Shell 命令与 GUI 字段随工作台实时联动更新。
+ * 顶部工作台统一管理本次接入所需的密钥（可一键现铸专用 `sk-norm-…`、或贴入已有密钥，仅存 React 内存）、
+ * 默认模型与目标操作系统；所有支持本地配置文件的 Agent 均提供 `showDirectoryPicker` 一键选目录无损写入，
+ * 下方手动配置片段与 CLI 验证命令随工作台实时联动更新。
  */
 export function ConnectPage() {
   const { t } = useI18n();
@@ -109,6 +124,10 @@ export function ConnectPage() {
   const [mintError, setMintError] = useState<string | null>(null);
   const [platform, setPlatform] = useState<AgentPlatform>(() => detectPlatform(navigator.userAgent));
 
+  const [writePending, setWritePending] = useState(false);
+  const [writeError, setWriteError] = useState<string | null>(null);
+  const [writeFeedback, setWriteFeedback] = useState<AutoWriteFeedback | null>(null);
+
   useEffect(() => {
     if (!selectedModel.trim() && chatModels.length > 0) setSelectedModel(chatModels[0]);
   }, [selectedModel, chatModels]);
@@ -123,23 +142,81 @@ export function ConnectPage() {
     () => pickModelList(chatModels, activeModel, meta.defaultModel, 6),
     [chatModels, activeModel, meta.defaultModel],
   );
+  const canPickDirectory = supportsDirectoryPicker();
 
   const selectAgent = (next: string) => {
     const resolved = resolveAgentId(next);
+    setWriteError(null);
     setSearchParams({ agent: resolved }, { replace: true });
+  };
+
+  const mintDedicatedKey = async (targetAgent: AgentId) => {
+    const targetMeta = AGENT_META[targetAgent];
+    const existingNames = (consumers.data?.items ?? []).map((item) => item.name);
+    const name = nextConsumerName(targetMeta.consumerName, existingNames);
+    const created = await createConsumer.mutateAsync({ name });
+    setApiKeyInput(created.key);
+    setShowKey(true);
+    const notice = { name: created.name, hint: created.key_hint };
+    setMintedNotice(notice);
+    return { key: created.key, notice };
   };
 
   const mintKey = async () => {
     setMintError(null);
-    const existingNames = (consumers.data?.items ?? []).map((item) => item.name);
-    const name = nextConsumerName(meta.consumerName, existingNames);
     try {
-      const created = await createConsumer.mutateAsync({ name });
-      setApiKeyInput(created.key);
-      setShowKey(true);
-      setMintedNotice({ name: created.name, hint: created.key_hint });
+      await mintDedicatedKey(agent);
     } catch (caught) {
       setMintError((caught as Error).message);
+    }
+  };
+
+  const autoWriteToDirectory = async (targetAgent: WritableAgentId) => {
+    setWriteError(null);
+    setWriteFeedback(null);
+
+    if (keyState === 'warn') {
+      setWriteError(t('cn.auto_write_fix_key'));
+      return;
+    }
+
+    const picker = (window as DirectoryPickerHost).showDirectoryPicker;
+    if (typeof picker !== 'function') {
+      setWriteError(t('cn.auto_write_unsupported'));
+      return;
+    }
+
+    // 必须在点击手势内同步调用 showDirectoryPicker，绝不能先 await 网络请求否则触发 SecurityError。
+    let directory;
+    try {
+      directory = await picker({ id: 'norm-agent-config', mode: 'readwrite' });
+    } catch (caught) {
+      if (isAbortError(caught)) return;
+      setWriteError((caught as Error).message);
+      return;
+    }
+
+    setWritePending(true);
+    let freshlyMinted: { name: string; hint: string } | null = null;
+    try {
+      const result = await writeAgentConfigToDirectory({
+        agent: targetAgent,
+        directory,
+        origin,
+        model: activeModel,
+        models: modelList,
+        resolveApiKey: async () => {
+          if (keyState === 'live') return keyTrimmed;
+          const created = await mintDedicatedKey(targetAgent);
+          freshlyMinted = created.notice;
+          return created.key;
+        },
+      });
+      setWriteFeedback({ agent: targetAgent, result, minted: freshlyMinted });
+    } catch (caught) {
+      if (!isAbortError(caught)) setWriteError((caught as Error).message);
+    } finally {
+      setWritePending(false);
     }
   };
 
@@ -151,6 +228,9 @@ export function ConnectPage() {
     platform,
     configPath: meta.configPath(platform),
   };
+
+  const activeDir = meta.configDir(platform);
+  const currentFeedback = writeFeedback?.agent === agent ? writeFeedback : null;
 
   return (
     <div className="flex flex-col gap-4">
@@ -189,7 +269,7 @@ export function ConnectPage() {
                 variant="outline"
                 size="xs"
                 className="-my-1"
-                disabled={createConsumer.isPending}
+                disabled={createConsumer.isPending || writePending}
                 onClick={() => void mintKey()}
               >
                 <PlusIcon className="size-3" />
@@ -311,6 +391,21 @@ export function ConnectPage() {
               thirdValue={guideContext.configPath ?? meta.authHeader}
             />
 
+            {isWritableAgent(agent) && activeDir ? (
+              <AutoWriteCard
+                agentLabel={meta.label}
+                dirPath={activeDir}
+                files={meta.configFiles}
+                platform={platform}
+                keyState={keyState}
+                supported={canPickDirectory}
+                pending={writePending}
+                error={writeError}
+                feedback={currentFeedback}
+                onWrite={() => void autoWriteToDirectory(agent)}
+              />
+            ) : null}
+
             <AgentGuideBody agent={agent} ctx={guideContext} />
 
             <div className="flex items-start gap-2.5 rounded-lg border border-dashed border-border bg-muted/30 p-3">
@@ -324,6 +419,114 @@ export function ConnectPage() {
           </Section>
         </TabsContent>
       </Tabs>
+    </div>
+  );
+}
+
+function AutoWriteCard({
+  agentLabel,
+  dirPath,
+  files,
+  platform,
+  keyState,
+  supported,
+  pending,
+  error,
+  feedback,
+  onWrite,
+}: {
+  agentLabel: string;
+  dirPath: string;
+  files: readonly string[];
+  platform: AgentPlatform;
+  keyState: 'live' | 'placeholder' | 'warn';
+  supported: boolean;
+  pending: boolean;
+  error: string | null;
+  feedback: AutoWriteFeedback | null;
+  onWrite: () => void;
+}) {
+  const { t } = useI18n();
+  const hiddenTip =
+    platform === 'windows'
+      ? t('cn.auto_write_hidden_windows', { dir: dirPath })
+      : platform === 'linux'
+        ? t('cn.auto_write_hidden_linux')
+        : t('cn.auto_write_hidden_macos');
+
+  const filesSummary = feedback
+    ? feedback.result.files
+        .map((item) =>
+          item.created
+            ? t('cn.auto_write_file_created', { file: item.fileName })
+            : t('cn.auto_write_file_updated', { file: item.fileName }),
+        )
+        .join(', ')
+    : '';
+
+  return (
+    <div className="flex flex-col gap-3 rounded-lg border border-border bg-muted/25 p-3.5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex min-w-0 flex-col gap-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <h3 className="text-xs font-semibold text-foreground">{t('cn.auto_write_title')}</h3>
+            {files.map((file) => (
+              <Badge key={file} variant="outline" className="font-mono text-[10px]">
+                {file}
+              </Badge>
+            ))}
+          </div>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            {t('cn.auto_write_desc', { dir: dirPath })}
+          </p>
+        </div>
+
+        <Button
+          size="sm"
+          className="shrink-0"
+          disabled={!supported || pending || keyState === 'warn'}
+          onClick={onWrite}
+        >
+          <FolderOpenIcon className="size-3.5" />
+          {pending ? t('cn.auto_write_writing') : t('cn.auto_write_button', { dir: dirPath })}
+        </Button>
+      </div>
+
+      {error ? <ErrorNote title={t('common.error')} message={error} /> : null}
+
+      {feedback ? (
+        <div className="flex items-start gap-2 rounded-md border border-border bg-background px-3 py-2 text-xs leading-relaxed">
+          <CheckCircle2Icon className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+          <p className="text-foreground">
+            {feedback.minted
+              ? t('cn.auto_write_success_minted', {
+                  name: feedback.minted.name,
+                  hint: feedback.minted.hint,
+                  dir: feedback.result.directoryName || dirPath,
+                  files: filesSummary,
+                })
+              : t('cn.auto_write_success', {
+                  dir: feedback.result.directoryName || dirPath,
+                  files: filesSummary,
+                })}
+          </p>
+        </div>
+      ) : null}
+
+      <div className="flex flex-col gap-0.5 text-[11px] leading-relaxed text-muted-foreground">
+        {!supported ? (
+          <p>{t('cn.auto_write_unsupported')}</p>
+        ) : (
+          <>
+            <p>
+              {keyState === 'live'
+                ? t('cn.auto_write_use_key_hint')
+                : t('cn.auto_write_mint_hint', { agent: agentLabel })}
+            </p>
+            <p>{hiddenTip}</p>
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -356,13 +559,13 @@ function AgentGuideBody({ agent, ctx }: { agent: AgentId; ctx: GuideContext }) {
     return (
       <div className="flex flex-col gap-5">
         <GuideStep number={1} title={t('cn.codex_step1_title')} description={t('cn.codex_step1_desc', { path: ctx.configPath ?? '' })}>
-          <CodeCard label={ctx.configPath ?? '~/.codex/config.toml'} code={buildCodexToml(ctx.origin, ctx.model)} />
-        </GuideStep>
-        <GuideStep number={2} title={t('cn.codex_step2_title')} description={t('cn.codex_step2_desc')}>
-          <CodeCard label={shellLabel} code={buildCodexEnv(ctx.apiKey, ctx.platform)} />
+          <CodeCard
+            label={ctx.configPath ?? '~/.codex/config.toml'}
+            code={buildCodexToml(ctx.origin, ctx.apiKey, ctx.model)}
+          />
           <p className="text-[11px] text-muted-foreground">{t('cn.codex_inline_note')}</p>
         </GuideStep>
-        <GuideStep number={3} title={t('cn.codex_step3_title')} description={t('cn.codex_step3_desc')}>
+        <GuideStep number={2} title={t('cn.codex_step2_title')} description={t('cn.codex_step2_desc')}>
           <CodeCard label="Codex CLI" code='codex exec "Reply with OK"' />
         </GuideStep>
       </div>
@@ -390,13 +593,11 @@ function AgentGuideBody({ agent, ctx }: { agent: AgentId; ctx: GuideContext }) {
         <GuideStep number={1} title={t('cn.claw_step1_title')} description={t('cn.claw_step1_desc', { path: ctx.configPath ?? '' })}>
           <CodeCard
             label={ctx.configPath ?? '~/.openclaw/openclaw.json'}
-            code={buildOpenClawConfig(ctx.origin, ctx.model, ctx.models)}
+            code={buildOpenClawConfig(ctx.origin, ctx.apiKey, ctx.model, ctx.models)}
           />
+          <p className="text-[11px] text-muted-foreground">{t('cn.claw_env_note')}</p>
         </GuideStep>
         <GuideStep number={2} title={t('cn.claw_step2_title')} description={t('cn.claw_step2_desc')}>
-          <CodeCard label={shellLabel} code={buildOpenClawEnv(ctx.apiKey, ctx.platform)} />
-        </GuideStep>
-        <GuideStep number={3} title={t('cn.claw_step3_title')} description={t('cn.claw_step3_desc')}>
           <CodeCard label="OpenClaw CLI" code={'openclaw doctor\nopenclaw models list'} />
         </GuideStep>
       </div>
@@ -427,14 +628,23 @@ function AgentGuideBody({ agent, ctx }: { agent: AgentId; ctx: GuideContext }) {
         <GuideStep number={1} title={t('cn.cline_step1_title')} description={t('cn.cline_step1_desc')}>
           <FieldChecklist
             items={[
-              { label: 'API Provider', value: 'OpenAI Compatible' },
+              { label: 'API Provider', value: 'Anthropic' },
+              { label: 'Use custom base URL', value: ctx.origin },
+              { label: 'Anthropic API Key', value: ctx.apiKey },
+              { label: 'Model', value: ctx.model },
+            ]}
+          />
+        </GuideStep>
+        <GuideStep number={2} title={t('cn.cline_step2_title')} description={t('cn.cline_step2_desc')}>
+          <FieldChecklist
+            items={[
+              { label: 'API Provider (Legacy)', value: 'OpenAI Compatible' },
               { label: 'Base URL', value: `${ctx.origin}/v1` },
               { label: 'API Key', value: ctx.apiKey },
               { label: 'Model ID', value: ctx.model },
             ]}
           />
         </GuideStep>
-        <GuideStep number={2} title={t('cn.cline_step2_title')} description={t('cn.cline_step2_desc')} />
       </div>
     );
   }
@@ -444,7 +654,11 @@ function AgentGuideBody({ agent, ctx }: { agent: AgentId; ctx: GuideContext }) {
       ctx.platform === 'windows' ? '%USERPROFILE%\\.dsh\\.credentials.yaml' : '~/.dsh/.credentials.yaml';
     return (
       <div className="flex flex-col gap-5">
-        <GuideStep number={1} title={t('cn.dsh_step1_title')} description={t('cn.dsh_step1_desc')}>
+        <GuideStep number={1} title={t('cn.dsh_step1_title')} description={t('cn.dsh_step1_desc', { path: ctx.configPath ?? '' })}>
+          <CodeCard label={ctx.configPath ?? '~/.dsh/settings.yaml'} code={buildDshSettingsYaml(ctx.origin, ctx.models)} />
+          <CodeCard label={credsPath} code={buildDshCredentialsYaml(ctx.apiKey)} />
+        </GuideStep>
+        <GuideStep number={2} title={t('cn.dsh_step2_title')} description={t('cn.dsh_step2_desc')}>
           <FieldChecklist
             items={[
               { label: 'Provider ID', value: 'norm' },
@@ -453,10 +667,6 @@ function AgentGuideBody({ agent, ctx }: { agent: AgentId; ctx: GuideContext }) {
               { label: 'API Key', value: ctx.apiKey },
             ]}
           />
-        </GuideStep>
-        <GuideStep number={2} title={t('cn.dsh_step2_title')} description={t('cn.dsh_step2_desc', { path: ctx.configPath ?? '' })}>
-          <CodeCard label={ctx.configPath ?? '~/.dsh/settings.yaml'} code={buildDshSettingsYaml(ctx.origin, ctx.models)} />
-          <CodeCard label={credsPath} code={buildDshCredentialsYaml(ctx.apiKey)} />
         </GuideStep>
       </div>
     );
@@ -473,10 +683,20 @@ function AgentGuideBody({ agent, ctx }: { agent: AgentId; ctx: GuideContext }) {
       </GuideStep>
       <GuideStep number={2} title={t('cn.api_step2_title')} description={t('cn.api_step2_desc')}>
         <div className="grid gap-3 lg:grid-cols-2">
-          <CodeCard label="OpenAI Chat · POST /v1/chat/completions" code={direct.openaiChat} />
-          <CodeCard label="OpenAI Responses · POST /v1/responses" code={direct.openaiResponses} />
+          <CodeCard
+            label="OpenAI Responses · POST /v1/responses"
+            badge={t('cn.direct_recommended')}
+            badgeVariant="default"
+            code={direct.openaiResponses}
+          />
           <CodeCard label="Anthropic Messages · POST /v1/messages" code={direct.anthropicMessages} />
           <CodeCard label="Google Gemini · POST /v1/models/{model}:generateContent" code={direct.googleGemini} />
+          <CodeCard
+            label="OpenAI Chat · POST /v1/chat/completions"
+            badge={t('cn.direct_legacy')}
+            badgeVariant="outline"
+            code={direct.openaiChat}
+          />
         </div>
       </GuideStep>
     </div>
@@ -559,7 +779,17 @@ function FieldChecklist({ items }: { items: Array<{ label: string; value: string
   );
 }
 
-function CodeCard({ label, code }: { label: string; code: string }) {
+function CodeCard({
+  label,
+  code,
+  badge,
+  badgeVariant = 'secondary',
+}: {
+  label: string;
+  code: string;
+  badge?: string;
+  badgeVariant?: 'default' | 'secondary' | 'outline';
+}) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
 
@@ -576,7 +806,14 @@ function CodeCard({ label, code }: { label: string; code: string }) {
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-muted/35">
       <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/50 px-3 py-1.5">
-        <span className="truncate font-mono text-[11px] text-muted-foreground">{label}</span>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate font-mono text-[11px] text-muted-foreground">{label}</span>
+          {badge ? (
+            <Badge variant={badgeVariant} className="h-4 shrink-0 px-1.5 text-[10px]">
+              {badge}
+            </Badge>
+          ) : null}
+        </div>
         <Button variant="ghost" size="xs" onClick={() => void copy()}>
           {copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
           {copied ? t('action.copied') : t('action.copy')}

@@ -4,6 +4,10 @@ import type { ModelCatalog } from '../types';
 /**
  * 著名 Agent 的 Norm API Key 接入配置生成与纯逻辑。
  *
+ * 协议原则：OpenAI Chat Completions（/v1/chat/completions）已属 Legacy 协议，所有支持
+ * OpenAI Responses（/v1/responses）的 Agent 一律优先接入 Responses；不支持 Responses 的客户端
+ * 优先走原生 Anthropic Messages（/v1/messages），仅在客户端无其他原生入口时将 Chat 列为 Legacy 回退。
+ *
  * 所有配置文本（JSON / TOML / YAML / Shell / curl）均由此处的纯函数生成，页面只负责渲染与交互，
  * 以便单测直接校验每种 Agent 在 macOS / Linux / Windows 下的产出语法、URL 拼接与密钥占位行为。
  */
@@ -45,6 +49,8 @@ export type AgentMeta = {
   endpointPath: string;
   authHeader: string;
   baseUrl: (origin: string) => string;
+  configDir: (platform: AgentPlatform) => string | null;
+  configFiles: readonly string[];
   configPath: (platform: AgentPlatform) => string | null;
   defaultModel: string;
 };
@@ -59,6 +65,8 @@ export const AGENT_META: Record<AgentId, AgentMeta> = {
     authHeader: 'Authorization: Bearer / x-api-key',
     // Anthropic SDK 会自动追加 /v1/messages，这里故意不带 /v1 后缀。
     baseUrl: (origin) => normalizeOrigin(origin),
+    configDir: (platform) => (platform === 'windows' ? '%USERPROFILE%\\.claude' : '~/.claude'),
+    configFiles: ['settings.json'],
     configPath: (platform) =>
       platform === 'windows' ? '%USERPROFILE%\\.claude\\settings.json' : '~/.claude/settings.json',
     defaultModel: 'claude-sonnet-4-20250514',
@@ -71,6 +79,8 @@ export const AGENT_META: Record<AgentId, AgentMeta> = {
     endpointPath: 'POST /v1/responses',
     authHeader: 'Authorization: Bearer',
     baseUrl: (origin) => `${normalizeOrigin(origin)}/v1`,
+    configDir: (platform) => (platform === 'windows' ? '%USERPROFILE%\\.codex' : '~/.codex'),
+    configFiles: ['config.toml'],
     configPath: (platform) =>
       platform === 'windows' ? '%USERPROFILE%\\.codex\\config.toml' : '~/.codex/config.toml',
     defaultModel: 'gpt-4o-mini',
@@ -79,10 +89,13 @@ export const AGENT_META: Record<AgentId, AgentMeta> = {
     id: 'opencode',
     label: 'OpenCode',
     consumerName: 'OpenCode',
-    dialectLabel: 'OpenAI Chat',
-    endpointPath: 'POST /v1/chat/completions',
+    dialectLabel: 'OpenAI Responses',
+    endpointPath: 'POST /v1/responses',
     authHeader: 'Authorization: Bearer',
     baseUrl: (origin) => `${normalizeOrigin(origin)}/v1`,
+    configDir: (platform) =>
+      platform === 'windows' ? '%USERPROFILE%\\.config\\opencode' : '~/.config/opencode',
+    configFiles: ['opencode.json'],
     configPath: (platform) =>
       platform === 'windows'
         ? '%USERPROFILE%\\.config\\opencode\\opencode.json'
@@ -97,6 +110,8 @@ export const AGENT_META: Record<AgentId, AgentMeta> = {
     endpointPath: 'POST /v1/responses',
     authHeader: 'Authorization: Bearer',
     baseUrl: (origin) => `${normalizeOrigin(origin)}/v1`,
+    configDir: (platform) => (platform === 'windows' ? '%USERPROFILE%\\.openclaw' : '~/.openclaw'),
+    configFiles: ['openclaw.json'],
     configPath: (platform) =>
       platform === 'windows' ? '%USERPROFILE%\\.openclaw\\openclaw.json' : '~/.openclaw/openclaw.json',
     defaultModel: 'gpt-4o-mini',
@@ -105,10 +120,12 @@ export const AGENT_META: Record<AgentId, AgentMeta> = {
     id: 'cursor',
     label: 'Cursor',
     consumerName: 'Cursor',
-    dialectLabel: 'OpenAI Chat',
-    endpointPath: 'POST /v1/chat/completions',
+    dialectLabel: 'OpenAI Responses / Chat',
+    endpointPath: 'POST /v1/responses',
     authHeader: 'Authorization: Bearer',
     baseUrl: (origin) => `${normalizeOrigin(origin)}/v1`,
+    configDir: () => null,
+    configFiles: [],
     configPath: () => null,
     defaultModel: 'gpt-4o-mini',
   },
@@ -116,12 +133,14 @@ export const AGENT_META: Record<AgentId, AgentMeta> = {
     id: 'cline',
     label: 'Cline / Roo',
     consumerName: 'Cline',
-    dialectLabel: 'OpenAI Chat',
-    endpointPath: 'POST /v1/chat/completions',
-    authHeader: 'Authorization: Bearer',
-    baseUrl: (origin) => `${normalizeOrigin(origin)}/v1`,
+    dialectLabel: 'Anthropic Messages',
+    endpointPath: 'POST /v1/messages',
+    authHeader: 'x-api-key / Authorization: Bearer',
+    baseUrl: (origin) => normalizeOrigin(origin),
+    configDir: () => null,
+    configFiles: [],
     configPath: () => null,
-    defaultModel: 'gpt-4o-mini',
+    defaultModel: 'claude-sonnet-4-20250514',
   },
   dsh: {
     id: 'dsh',
@@ -131,6 +150,8 @@ export const AGENT_META: Record<AgentId, AgentMeta> = {
     endpointPath: 'POST /v1/responses',
     authHeader: 'Authorization: Bearer',
     baseUrl: (origin) => `${normalizeOrigin(origin)}/v1`,
+    configDir: (platform) => (platform === 'windows' ? '%USERPROFILE%\\.dsh' : '~/.dsh'),
+    configFiles: ['settings.yaml', '.credentials.yaml'],
     configPath: (platform) =>
       platform === 'windows' ? '%USERPROFILE%\\.dsh\\settings.yaml' : '~/.dsh/settings.yaml',
     defaultModel: 'deepseek-chat',
@@ -139,10 +160,12 @@ export const AGENT_META: Record<AgentId, AgentMeta> = {
     id: 'direct-api',
     label: 'Direct API',
     consumerName: 'Direct API',
-    dialectLabel: '4 Native Dialects',
-    endpointPath: '/v1/{chat/completions|responses|messages|models}',
+    dialectLabel: 'OpenAI Responses First',
+    endpointPath: 'POST /v1/responses (+3)',
     authHeader: 'Bearer / x-api-key / x-goog-api-key',
     baseUrl: (origin) => `${normalizeOrigin(origin)}/v1`,
+    configDir: () => null,
+    configFiles: [],
     configPath: () => null,
     defaultModel: 'gpt-4o-mini',
   },
@@ -284,7 +307,7 @@ export function buildClaudeCodeVerify(origin: string, apiKey: string, model: str
   ].join('\n');
 }
 
-export function buildCodexToml(origin: string, model: string): string {
+export function buildCodexToml(origin: string, apiKey: string, model: string): string {
   const base = normalizeOrigin(origin);
   return [
     `model_provider = "norm"`,
@@ -294,12 +317,8 @@ export function buildCodexToml(origin: string, model: string): string {
     `name = "Norm"`,
     `base_url = ${JSON.stringify(`${base}/v1`)}`,
     `wire_api = "responses"`,
-    `env_key = "NORM_API_KEY"`,
+    `experimental_bearer_token = ${JSON.stringify(apiKey)}`,
   ].join('\n');
-}
-
-export function buildCodexEnv(apiKey: string, platform: AgentPlatform): string {
-  return shellEnvBlock(platform, [['NORM_API_KEY', apiKey]]);
 }
 
 export function buildOpenCodeConfig(
@@ -316,7 +335,8 @@ export function buildOpenCodeConfig(
       model: `norm/${model}`,
       provider: {
         norm: {
-          npm: '@ai-sdk/openai-compatible',
+          // @ai-sdk/openai 走 OpenAI Responses API（POST /v1/responses），避免 legacy /v1/chat/completions。
+          npm: '@ai-sdk/openai',
           name: 'Norm',
           options: {
             baseURL: `${base}/v1`,
@@ -331,7 +351,12 @@ export function buildOpenCodeConfig(
   );
 }
 
-export function buildOpenClawConfig(origin: string, model: string, models: readonly string[]): string {
+export function buildOpenClawConfig(
+  origin: string,
+  apiKey: string,
+  model: string,
+  models: readonly string[],
+): string {
   const base = normalizeOrigin(origin);
   return JSON.stringify(
     {
@@ -347,7 +372,7 @@ export function buildOpenClawConfig(origin: string, model: string, models: reado
         providers: {
           norm: {
             baseUrl: `${base}/v1`,
-            apiKey: '${NORM_API_KEY}',
+            apiKey,
             api: 'openai-responses',
             models: models.map((id) => ({ id, name: id })),
           },
@@ -357,10 +382,6 @@ export function buildOpenClawConfig(origin: string, model: string, models: reado
     null,
     2,
   );
-}
-
-export function buildOpenClawEnv(apiKey: string, platform: AgentPlatform): string {
-  return shellEnvBlock(platform, [['NORM_API_KEY', apiKey]]);
 }
 
 export function buildDshSettingsYaml(origin: string, models: readonly string[]): string {
@@ -389,18 +410,14 @@ export function buildDshCredentialsYaml(apiKey: string): string {
 export type DirectApiSnippets = {
   models: string;
   selfCheck: string;
-  openaiChat: string;
   openaiResponses: string;
   anthropicMessages: string;
   googleGemini: string;
+  openaiChat: string;
 };
 
 export function buildDirectApiSnippets(origin: string, apiKey: string, model: string): DirectApiSnippets {
   const base = normalizeOrigin(origin);
-  const chatPayload = JSON.stringify({
-    model,
-    messages: [{ role: 'user', content: 'Hello from Norm' }],
-  });
   const responsesPayload = JSON.stringify({
     model,
     input: 'Hello from Norm',
@@ -413,16 +430,14 @@ export function buildDirectApiSnippets(origin: string, apiKey: string, model: st
   const geminiPayload = JSON.stringify({
     contents: [{ role: 'user', parts: [{ text: 'Hello from Norm' }] }],
   });
+  const chatPayload = JSON.stringify({
+    model,
+    messages: [{ role: 'user', content: 'Hello from Norm' }],
+  });
 
   return {
     models: [`curl ${base}/v1/models \\`, `  -H "Authorization: Bearer ${apiKey}"`].join('\n'),
     selfCheck: [`curl ${base}/v1/consumer \\`, `  -H "Authorization: Bearer ${apiKey}"`].join('\n'),
-    openaiChat: [
-      `curl ${base}/v1/chat/completions \\`,
-      `  -H "Authorization: Bearer ${apiKey}" \\`,
-      `  -H "Content-Type: application/json" \\`,
-      `  -d '${chatPayload}'`,
-    ].join('\n'),
     openaiResponses: [
       `curl ${base}/v1/responses \\`,
       `  -H "Authorization: Bearer ${apiKey}" \\`,
@@ -440,6 +455,12 @@ export function buildDirectApiSnippets(origin: string, apiKey: string, model: st
       `  -H "x-goog-api-key: ${apiKey}" \\`,
       `  -H "Content-Type: application/json" \\`,
       `  -d '${geminiPayload}'`,
+    ].join('\n'),
+    openaiChat: [
+      `curl ${base}/v1/chat/completions \\`,
+      `  -H "Authorization: Bearer ${apiKey}" \\`,
+      `  -H "Content-Type: application/json" \\`,
+      `  -d '${chatPayload}'`,
     ].join('\n'),
   };
 }
