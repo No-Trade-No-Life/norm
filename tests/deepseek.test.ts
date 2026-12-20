@@ -98,7 +98,7 @@ describe('deepseek 协议', () => {
     expect(rateAt('deepseek', 'deepseek-v4-pro', at('2026-11-25T12:00:00Z'))?.rates.input).toBe(660_000_000);
   });
 
-  it('带提供者前缀的名字也锚得上，没收录的型号交回通用表', () => {
+  it('带提供者命名空间的名字也锚得上，没收录的型号交回通用表', () => {
     expect(rateAt('deepseek', 'deepseek/deepseek-flash', at('2026-11-25T02:00:00Z'))?.match).toBe('deepseek-flash');
     expect(rateAt('deepseek', 'gpt-4o', at('2026-11-25T02:00:00Z'))).toBeNull();
   });

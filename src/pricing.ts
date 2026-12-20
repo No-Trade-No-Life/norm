@@ -30,9 +30,9 @@ export type Rates = {
   output: number;
 };
 
-/** 通用价目表的一行：一个模型名前缀，一个价。 */
+/** 通用价目表的一行：一个精确模型名，一个价。 */
 export type PriceEntry = Rates & {
-  /** 模型名前缀（大小写不敏感）。最长匹配优先。 */
+  /** 模型名（大小写不敏感，精确匹配）。 */
   match: string;
 };
 
@@ -43,7 +43,7 @@ export type PriceEntry = Rates & {
  * 所以只有真有分时计价的上游才需要它（见 `protocols.ts` 的 `ProtocolProfile.pricing`）。
  */
 export type Tariff = {
-  /** 模型名前缀，与通用表同一套匹配规则。 */
+  /** 模型名，与通用表同一套精确规则。 */
   match: string;
   /** 高峰价：报价与账本的上界。 */
   peak: Rates;
@@ -101,9 +101,9 @@ export function rateBps(rates: Rates, bps: number): Rates {
 /**
  * 一条公开上架模型的**正式 Token 价**。
  *
- * 锚点只能是模型资料 JSON 里按 token 计费的那条官方价（`catalogFor`）：没有官方价就没有
+ * 锚点只能是模型资料 JSON 里按 token 计费、且型号名精确匹配的那条官方价：没有官方价就没有
  * 可核对的数，也就不允许上架（服务端在写入时已经拦过一次，这里再回 null 是让两条路各自
- * 成立）。`match` 带上倍率，账单里那句「按哪条规则算的」才说得清。
+ * 成立）。不做前缀或近似回退——找不到就是 null。`match` 带上倍率，账单里那句「按哪条规则算的」才说得清。
  */
 export function listingAnchor(model: string, bps: number): PriceAnchor | null {
   const entry = catalogFor(model);
@@ -132,27 +132,22 @@ export type Quote = {
 };
 
 /**
- * 最长前缀匹配：`gpt-4o-mini` 必须赢过 `gpt-4o`，否则便宜模型按贵模型计价。
+ * 价格表按模型名精确匹配：型号名相等（去掉 `vendor/` 命名空间后再相等），绝不按前缀回退。
+ * 找不到就是 null，让调用方拒绝或明确使用兜底规则，不会把未知型号记到别的模型价上。
  *
- * 名字常带一层提供者前缀（`deepseek/deepseek-chat`、`openai/gpt-4o-mini`）：去掉前缀再
- * 匹配一次，否则这种写法会掉到兜底价上（贵 3 倍且没人看得出来）。通用价目表与协议自带的
- * 分时价目表共用这一条规则，所以「哪一行命中」在两处是同一个答案。
+ * 名字常带一层提供者前缀（`deepseek/deepseek-flash`、`openai/gpt-5.4-mini`）：去掉命名空间
+ * 再比一次，这是同一型号的规范化写法，不是前缀近似。通用价目表与协议自带的分时价目表共用
+ * 这一条规则，所以「哪一行命中」在两处是同一个答案。
  */
-export function longestMatch<T extends { match: string }>(entries: readonly T[], model: string): T | null {
+export function exactMatch<T extends { match: string }>(entries: readonly T[], model: string): T | null {
   const name = model.trim().toLowerCase();
   const bare = name.slice(name.lastIndexOf('/') + 1);
-
-  let best: T | null = null;
-  for (const entry of entries) {
-    if (!name.startsWith(entry.match) && !bare.startsWith(entry.match)) continue;
-    if (best === null || entry.match.length > best.match.length) best = entry;
-  }
-  return best;
+  return entries.find((entry) => entry.match === name || entry.match === bare) ?? null;
 }
 
-/** 通用价目表对一个型号的报价；没命中就是兜底价（`match: null`）。 */
+/** 通用价目表对一个型号的报价；精确匹配不到就是兜底价（`match: null`）。 */
 export function ratesFor(model: string): { rates: Rates; match: string | null } {
-  const best = longestMatch(MODEL_RATES, model);
+  const best = exactMatch(MODEL_RATES, model);
   if (best === null) return { rates: DEFAULT_RATES, match: null };
   return { rates: { input: best.input, cached: best.cached, output: best.output }, match: best.match };
 }
@@ -222,7 +217,7 @@ export type AudioUsage = {
 /** 没有任何用量的一笔（失败的调用、文本调用都用它）。 */
 export const ZERO_AUDIO_USAGE: AudioUsage = { milliseconds: 0, characters: 0, input: 0, output: 0 };
 
-/** 音频价目的一行：一个型号前缀，一种单位，一个价。 */
+/** 音频价目的一行：一个精确模型名，一种单位，一个价。 */
 export type AudioRate =
   | { match: string; unit: 'second'; nanos: number }
   | { match: string; unit: 'character'; nanos: number }
@@ -261,7 +256,7 @@ export const AUDIO_RATES: AudioRate[] = [
 
 /** 一个型号的音频价；没收录就是 null（不是兜底价）。 */
 export function audioRateFor(model: string): AudioRate | null {
-  return longestMatch(AUDIO_RATES, model);
+  return exactMatch(AUDIO_RATES, model);
 }
 
 /** 一笔音频账：按哪条规则、哪种单位、收多少纳美元。 */
@@ -313,7 +308,7 @@ export function quoteAudio(
  * 转发之前就拒（`image_model_unpriced`）。
  */
 
-/** 图像价目的一行：一个型号前缀，一张 1024×1024 的图的价（纳美元），按质量分档。 */
+/** 图像价目的一行：一个精确模型名，一张 1024×1024 的图的价（纳美元），按质量分档。 */
 export type ImageRate = {
   match: string;
   nanos: { low: number; medium: number; high: number };
@@ -341,7 +336,7 @@ export const IMAGE_RATES: ImageRate[] = [
 
 /** 一个型号的图像价；没收录就是 null（不是兜底价）。 */
 export function imageRateFor(model: string): ImageRate | null {
-  return longestMatch(IMAGE_RATES, model);
+  return exactMatch(IMAGE_RATES, model);
 }
 
 /** 一次图像调用的用量事实：画了几张、每张多少像素、按哪一档质量。 */
@@ -428,7 +423,7 @@ export function imageRatesAtBps(
 
 export type VideoResolutionKey = '480p' | '720p' | '1080p' | '2k';
 
-/** 视频价目的一行：一个型号前缀，各分辨率每秒单价（纳美元 / 秒）。 */
+/** 视频价目的一行：一个精确模型名，各分辨率每秒单价（纳美元 / 秒）。 */
 export type VideoRate = {
   match: string;
   nanos: Partial<Record<VideoResolutionKey, number>>;
@@ -463,7 +458,7 @@ export const VIDEO_RATES: VideoRate[] = [
 
 /** 一个型号的视频价目；没收录就是 null（没有兜底价）。 */
 export function videoRateFor(model: string): VideoRate | null {
-  return longestMatch(VIDEO_RATES, model);
+  return exactMatch(VIDEO_RATES, model);
 }
 
 /** 一次视频调用的计费事实：分辨率、输出秒数、参考视频计费秒数与是否生成同步音频。 */

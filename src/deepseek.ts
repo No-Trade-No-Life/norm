@@ -100,15 +100,16 @@ const tierAt = (utcSeconds: number): 'peak' | 'off_peak' =>
 const tariff = (match: string, peak: Rates): Tariff => ({ match, peak, off_peak: half(peak), tier: tierAt });
 
 /**
- * 四个型号的价目（与 LB 的 `TOKEN_PRICING` 同一组数）：`deepseek-v4-flash` 与
- * `deepseek-v4-flash-vision-exp` 是退役名，但 DeepSeek 仍接受并按 flash 计费；
- * `deepseek-v4-pro` 自己一档。没点名型号的 `deepseek-*` 落到 flash 那档——
- * 宁可高估，不按更便宜的一档漏收。
+ * 已知型号的价目（与 LB 的 `TOKEN_PRICING` 同一组数）。只按精确型号匹配：
+ * `deepseek-v4-flash` 与 `deepseek-v4-flash-vision-exp` 是退役名，但 DeepSeek 仍接受
+ * 并按 flash 计费；`deepseek-v4-pro` 自己一档；`deepseek` 本身也留一行给字面型号。
+ * 未收录的型号不再套用其他型号的价。
  */
 export const DEEPSEEK_TARIFFS: Tariff[] = [
   tariff('deepseek-flash', FLASH_PEAK),
   tariff('deepseek-v4-flash', FLASH_PEAK),
   tariff('deepseek-v4-flash-vision-exp', FLASH_PEAK),
+  tariff('deepseek-v4.1-flash', FLASH_PEAK),
   tariff('deepseek-v4-pro', PRO_PEAK),
   tariff('deepseek', FLASH_PEAK),
 ];

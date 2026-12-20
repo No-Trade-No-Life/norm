@@ -62,7 +62,7 @@ describe('catalog/models.json', () => {
     expect(CATALOG_NANOS.length + CATALOG_UNIT_NANOS.length).toBe(priced.length);
   });
 
-  it('条目必须按前缀严格升序，重复与乱序都拒绝', () => {
+  it('条目必须按 match 严格升序，重复与乱序都拒绝', () => {
     expect(
       broken((value) => {
         value.models.push({ ...value.models[0], match: 'aaa-model' });
@@ -155,8 +155,8 @@ describe('catalog/models.json', () => {
     expect(asr?.input).toEqual(['audio']);
     expect(asr?.output).toEqual(['text']);
     expect(asr === null || asr.price === undefined || !isUnitPrice(asr.price) ? null : unitPriceNanos(asr.price)).toBe(30_000);
-    // 前缀条目 `qwen-audio` 还在，更具体的这一条赢过它。
-    expect(catalogFor('qwen-audio-3.1-tts-flash')?.match).toBe('qwen-audio');
+    // 未精确收录的型号不回退到更短的 `qwen-audio`。
+    expect(catalogFor('qwen-audio-3.1-tts-flash')).toBeNull();
   });
 
   it('价格写法与「缓存比输入贵」都拒绝', () => {
@@ -174,9 +174,9 @@ describe('catalog/models.json', () => {
 });
 
 describe('catalogFor / 账本同源', () => {
-  it('最长前缀赢，带厂商前缀的写法也认', () => {
+  it('精确型号匹配，带厂商命名空间的写法也认，不做前缀回退', () => {
     expect(catalogFor('openai/gpt-5.4-mini')?.match).toBe('gpt-5.4-mini');
-    expect(catalogFor('gpt-5.4-mini-2026-03-17')?.match).toBe('gpt-5.4-mini');
+    expect(catalogFor('gpt-5.4-mini-2026-03-17')).toBeNull();
     expect(catalogFor('gpt-5.4')?.match).toBe('gpt-5.4');
     expect(catalogFor('某种没收录的名字')).toBeNull();
   });
@@ -201,9 +201,7 @@ describe('catalogFor / 账本同源', () => {
       match: 'gpt-6.3-astra',
       rates: { input: 8_000_000_000, cached: 400_000_000, output: 40_000_000_000 },
     });
-    const wildcard = catalogFor('gpt-6.3-unlisted');
-    expect(wildcard?.match).toBe('gpt-6.3');
-    expect(wildcard?.price).toBeUndefined();
+    expect(catalogFor('gpt-6.3-unlisted')).toBeNull();
   });
 
   it('DeepSeek Flash 与退役旧名都带官方价，可以公开上架', () => {
@@ -258,7 +256,7 @@ describe('catalogFor / 账本同源', () => {
 
   it('补录 Step 5 / Meta Muse / MiniMax M4 / Kimi K3.1 / GLM-5.4 / Qwen4 / HY4 / MiMo / LongCat 官方价', () => {
     const step5 = catalogFor('step-5-preview');
-    expect(step5?.match).toBe('step-5');
+    expect(step5?.match).toBe('step-5-preview');
     expect(step5?.input).toEqual(['text', 'image', 'video']);
     expect(ratesFor('step-5').rates).toEqual({
       input: 1_000_000_000,
@@ -267,14 +265,14 @@ describe('catalogFor / 账本同源', () => {
     });
 
     const museFree = catalogFor('muse-ember-1.1-free');
-    expect(museFree?.match).toBe('muse-ember-1.1');
+    expect(museFree?.match).toBe('muse-ember-1.1-free');
     expect(museFree?.input).toEqual(['text', 'image', 'audio', 'video', 'file']);
     expect(ratesFor('muse-ember-1.1-free').rates).toEqual({
       input: 70_000_000,
       cached: 2_000_000,
       output: 350_000_000,
     });
-    // Contributor 档比标准档前缀更长，必须命中各自的 Contributor 价。
+    // Contributor 档与标准档是两个精确型号，必须各按各的价。
     expect(ratesFor('muse-spark-1.2-contributor')).toEqual({
       match: 'muse-spark-1.2-contributor',
       rates: { input: 100_000_000, cached: 2_000_000, output: 200_000_000 },
@@ -316,7 +314,7 @@ describe('catalogFor / 账本同源', () => {
       output: 4_500_000_000,
     });
     expect(ratesFor('hy4-flash-free')).toEqual({
-      match: 'hy4-flash',
+      match: 'hy4-flash-free',
       rates: { input: 70_000_000, cached: 3_000_000, output: 281_000_000 },
     });
     expect(ratesFor('mimo-v2.6-pro').rates).toEqual({
