@@ -21,6 +21,7 @@ export const COPY = {
   'nav.providers': { zh: '上游提供商', en: 'Providers' },
   'nav.models': { zh: '模型目录', en: 'Model catalog' },
   'nav.consumers': { zh: 'API 密钥', en: 'API Keys' },
+  'nav.connect': { zh: 'Agent 接入', en: 'Agent Setup' },
   'nav.funds': { zh: '资金', en: 'Funds' },
   'nav.usage': { zh: '用量与账本', en: 'Usage & Ledger' },
   'nav.group_trust': { zh: '可信', en: 'Trust' },
@@ -2654,6 +2655,232 @@ export const COPY = {
   'vd.need_references': { zh: '多参考模式至少需要添加 1 条参考素材 URL', en: 'Add at least one reference asset URL' },
   'vd.bad_duration': { zh: '时长必须是 1–60 之间的整数（秒）', en: 'Duration must be an integer between 1 and 60 seconds' },
   'vd.bad_seed': { zh: '随机种子必须是非负整数', en: 'Seed must be a non-negative integer' },
+  'cn.title': { zh: 'Agent 接入教程', en: 'Agent Setup' },
+  'cn.desc': {
+    zh: '一把 sk-norm-… 消费者密钥即可接入主流编程与通用 Agent，四条原生方言自动直通或跨方言桥接。',
+    en: 'Use one sk-norm-… API key across popular coding and AI agents. Norm speaks all four native dialects and bridges across them automatically.',
+  },
+  'cn.manage_keys': { zh: '管理 API 密钥', en: 'Manage API Keys' },
+  'cn.workbench_title': { zh: '实时配置工作台', en: 'Live Config Workbench' },
+  'cn.workbench_desc': {
+    zh: '贴入或一键生成专用密钥，选择模型与操作系统后，下方所有 Tab 的配置代码实时同步更新。',
+    en: 'Paste or mint a dedicated key and pick your model and OS. Every config block across all tabs updates live.',
+  },
+  'cn.key_badge_live': { zh: '已填充真实密钥', en: 'Live key active' },
+  'cn.key_badge_placeholder': { zh: '占位符预览', en: 'Placeholder mode' },
+  'cn.key_badge_warn': { zh: '非 sk-norm- 前缀', en: 'Expected sk-norm-…' },
+  'cn.field_key': { zh: 'API 密钥（sk-norm-…）', en: 'API Key (sk-norm-…)' },
+  'cn.mint_for_agent': { zh: '为 {agent} 生成专用密钥', en: 'Mint key for {agent}' },
+  'cn.show_key': { zh: '显示密钥', en: 'Show key' },
+  'cn.clear_key': { zh: '清除密钥', en: 'Clear key' },
+  'cn.key_memory_hint': {
+    zh: '密钥仅暂存在当前页面内存，刷新或离开页面即清除，不会写入浏览器本地存储。',
+    en: 'Keys stay in page memory only and are cleared on refresh or navigation, never saved to browser storage.',
+  },
+  'cn.key_prefix_warn': {
+    zh: 'Norm 推理转发面仅接受以 sk-norm- 开头的下游消费者密钥；请勿填入上游厂商原密钥。',
+    en: 'Norm relay endpoints only accept downstream consumer keys prefixed with sk-norm-; do not paste an upstream vendor key.',
+  },
+  'cn.minted_notice': {
+    zh: '已创建专用密钥「{name}」（{hint}）并自动填入下方配置。明文仅留存在当前页面内存，离开前请保存。',
+    en: 'Minted dedicated key "{name}" ({hint}) and filled all snippets below. The plaintext stays in page memory only—save it before leaving.',
+  },
+  'cn.field_model': { zh: '默认模型', en: 'Default model' },
+  'cn.models_ready': {
+    zh: '已读取 {count} 个可用对话模型（自有 + 已信任市场）；支持切换手填任意模型 ID。',
+    en: 'Loaded {count} available chat models (own + trusted market). Switch to manual entry for any model ID.',
+  },
+  'cn.models_empty': {
+    zh: '暂未检测到可用模型，当前使用示例模型 ID；请先配置上游提供商或信任市场主机。',
+    en: 'No available models detected yet—showing a sample model ID. Add a provider or trust a market host first.',
+  },
+  'cn.field_platform': { zh: '操作系统', en: 'OS' },
+  'cn.platform_hint': { zh: '自动切换路径与 Shell 语法', en: 'Updates paths & shell syntax' },
+  'cn.tabs_aria': { zh: '选择要接入的 Agent', en: 'Choose an agent to configure' },
+  'cn.meta_base_url': { zh: 'Base URL', en: 'Base URL' },
+  'cn.meta_endpoint': { zh: '接口端点', en: 'Endpoint' },
+  'cn.meta_config_file': { zh: '配置文件路径', en: 'Config file' },
+  'cn.meta_auth_header': { zh: '鉴权请求头', en: 'Auth header' },
+  'cn.verify_title': { zh: '验证与安全边界', en: 'Verification & Key Safety' },
+  'cn.security_note': {
+    zh: '请勿把真实 sk-norm-… 密钥提交到 Git 或公开配置库。你可随时在「API 密钥」页为每把专用钥匙设置美元预算上限、模型白名单或一键撤销。',
+    en: 'Never commit a real sk-norm-… key to Git or public dotfiles. Set per-key USD budgets, model allowlists, or revoke keys anytime on the API Keys page.',
+  },
+  'cn.desc_claude_code': {
+    zh: '通过 Norm 原生 Anthropic Messages 入口（/v1/messages）直连 Claude Code，支持 Claude 及跨方言桥接的任意模型。',
+    en: 'Connect Claude Code through Norm’s native Anthropic Messages endpoint (/v1/messages), supporting Claude and any cross-dialect bridged model.',
+  },
+  'cn.desc_codex': {
+    zh: '通过 Norm 原生 OpenAI Responses 入口（/v1/responses）接入 OpenAI Codex CLI，在 ~/.codex/config.toml 中声明 norm 提供方。',
+    en: 'Connect OpenAI Codex CLI through Norm’s native OpenAI Responses endpoint (/v1/responses) via a custom norm provider in ~/.codex/config.toml.',
+  },
+  'cn.desc_opencode': {
+    zh: '将 Norm 添加为 OpenCode 的 OpenAI 兼容自定义提供方，并自动填入当前账户可用的模型清单。',
+    en: 'Register Norm as a custom OpenAI-compatible provider in OpenCode, pre-populated with your account’s available models.',
+  },
+  'cn.desc_openclaw': {
+    zh: '在 OpenClaw 中配置 norm 自定义模型提供方，直接走 OpenAI Responses 协议并复用环境变量密钥。',
+    en: 'Configure Norm as a custom provider in OpenClaw using the OpenAI Responses adapter and environment-variable key injection.',
+  },
+  'cn.desc_cursor': {
+    zh: '在 Cursor 设置里覆盖 OpenAI Base URL 并填入 Norm API 密钥，即可在本地 Chat 与 Agent 会话中调用自定义模型。',
+    en: 'Override the OpenAI Base URL in Cursor Settings with your Norm API key to route local Chat and Agent sessions through Norm.',
+  },
+  'cn.desc_cline': {
+    zh: '在 VS Code 的 Cline 或 Roo Code 扩展中选择 OpenAI Compatible 提供方，填入 Base URL、密钥与模型 ID 即可使用。',
+    en: 'Select the OpenAI Compatible provider in Cline or Roo Code for VS Code and paste your Norm Base URL, API key, and model ID.',
+  },
+  'cn.desc_dsh': {
+    zh: '在 DeepSeek Harness（DSH）中通过设置界面添加自定义提供方，或直接编辑 ~/.dsh 目录下的 YAML 配置与凭据文件。',
+    en: 'Add Norm as a custom provider in DeepSeek Harness (DSH) via Settings, or edit the YAML config and credentials files in ~/.dsh.',
+  },
+  'cn.desc_direct_api': {
+    zh: '无需任何专有 SDK 或自定义请求头：同一把 sk-norm-… 密钥直接打通 OpenAI Chat、Responses、Anthropic Messages 与 Google Gemini 四条原生入口。',
+    en: 'No proprietary SDK or custom headers required: one sk-norm-… key works directly across OpenAI Chat, Responses, Anthropic Messages, and Google Gemini.',
+  },
+  'cn.cc_step1_title': { zh: '写入用户级 settings.json（推荐，跨会话持久生效）', en: 'Write user-level settings.json (recommended, persists across sessions)' },
+  'cn.cc_step1_desc': {
+    zh: '将以下 env 块合并到 {path}。ANTHROPIC_AUTH_TOKEN 会自动优先于已保存的 claude.ai 登录态生效。',
+    en: 'Merge this env block into {path}. ANTHROPIC_AUTH_TOKEN takes precedence over any saved claude.ai login automatically.',
+  },
+  'cn.cc_base_url_note': {
+    zh: '注意：ANTHROPIC_BASE_URL 填写站点根域名，不要追加 /v1（Anthropic SDK 会自行拼接 /v1/messages）。也可改用 ANTHROPIC_API_KEY 走 x-api-key 头，Norm 两者均原生支持。',
+    en: 'Note: Set ANTHROPIC_BASE_URL to the root origin without /v1 (Anthropic SDK appends /v1/messages). ANTHROPIC_API_KEY (x-api-key header) is also natively accepted.',
+  },
+  'cn.cc_step2_title': { zh: '或通过终端环境变量单次启动', en: 'Or launch from a single terminal session via env vars' },
+  'cn.cc_step2_desc': {
+    zh: '不想改动全局配置时，直接在项目目录导出变量后启动 claude。',
+    en: 'To test without modifying global settings, export these variables in your shell and start claude.',
+  },
+  'cn.cc_step3_title': { zh: '用单次 curl 快速验证网关连通性', en: 'Verify gateway connectivity with a one-shot curl' },
+  'cn.cc_step3_desc': {
+    zh: '启动 Claude Code 前可先发送一条极短消息，返回包含 content 的 JSON 即表示密钥与路由就绪。',
+    en: 'Send a tiny test message before opening Claude Code. A JSON response containing content confirms your key and routing are ready.',
+  },
+  'cn.verify_claude_code': {
+    zh: '在 Claude Code 中运行 /status，确认 Anthropic base URL 显示为当前 Norm 地址且 Auth token 已激活。',
+    en: 'Run /status inside Claude Code and confirm Anthropic base URL points to Norm with your gateway Auth token active.',
+  },
+  'cn.codex_step1_title': { zh: '配置 ~/.codex/config.toml', en: 'Configure ~/.codex/config.toml' },
+  'cn.codex_step1_desc': {
+    zh: '将以下内容合并到 {path}；如果已有其他设置，仅更新 model_provider、model 与 [model_providers.norm]。',
+    en: 'Merge this block into {path}. If you already have settings, update only model_provider, model, and [model_providers.norm].',
+  },
+  'cn.codex_step2_title': { zh: '设置 NORM_API_KEY 环境变量', en: 'Export the NORM_API_KEY environment variable' },
+  'cn.codex_step2_desc': {
+    zh: '将环境变量写入 Shell 配置文件（如 ~/.zshrc、~/.bashrc 或 PowerShell $PROFILE）并重新打开终端。',
+    en: 'Add this export to your shell profile (~/.zshrc, ~/.bashrc, or PowerShell $PROFILE) and open a new terminal.',
+  },
+  'cn.codex_inline_note': {
+    zh: '提示：如果希望单文件配置而不设环境变量，也可将 env_key 替换为 experimental_bearer_token = "sk-norm-…"，但请确保该文件不进入版本控制。',
+    en: 'Tip: For single-file setup without env vars, you can replace env_key with experimental_bearer_token = "sk-norm-…", as long as the file is never committed.',
+  },
+  'cn.codex_step3_title': { zh: '运行 Codex 验证', en: 'Verify with Codex CLI' },
+  'cn.codex_step3_desc': {
+    zh: '在任意项目目录执行单次测试命令，确认 Responses API 流式返回正常。',
+    en: 'Run a quick non-interactive command in any workspace to confirm Responses API streaming works.',
+  },
+  'cn.verify_codex': {
+    zh: '若请求失败，先检查 NORM_API_KEY 环境变量是否非空，再用 GET /v1/models 验证密钥有效且对应模型在你的可用目录中。',
+    en: 'If a request fails, check that NORM_API_KEY is set and verify with GET /v1/models that your key is active and can route the chosen model.',
+  },
+  'cn.oc_step1_title': { zh: '写入用户级 opencode.json', en: 'Write user-level opencode.json' },
+  'cn.oc_step1_desc': {
+    zh: '将以下 provider.norm 片段合并到 {path}（同样兼容 opencode.jsonc）。models 已按当前账户可用目录自动生成。',
+    en: 'Merge this provider.norm block into {path} (opencode.jsonc is also supported). Available models from your account are pre-filled.',
+  },
+  'cn.oc_env_note': {
+    zh: '提示：若将 opencode.json 放在项目仓库根目录并提交 Git，请把 apiKey 改为 "{env:NORM_API_KEY}" 并在本机终端导出 NORM_API_KEY，或在 TUI 内执行 /connect → Other → norm 保存凭据。',
+    en: 'Tip: If committing a project-level opencode.json to Git, replace apiKey with "{env:NORM_API_KEY}" and export NORM_API_KEY locally, or run /connect → Other → norm inside the TUI.',
+  },
+  'cn.oc_step2_title': { zh: '重启 OpenCode 并切换模型', en: 'Restart OpenCode and select a model' },
+  'cn.oc_step2_desc': {
+    zh: '保存后重启 OpenCode，在 TUI 输入 /models 并选择 norm/{model} 开始对话。',
+    en: 'Save and restart OpenCode, then run /models in the TUI and select norm/{model}.',
+  },
+  'cn.verify_opencode': {
+    zh: '运行 opencode auth list 与 /models 确认 norm 提供方已加载；如需新增模型，直接往 provider.norm.models 补充对应模型 ID 即可。',
+    en: 'Check /models (or opencode auth list if using /connect) to verify the norm provider is loaded. Add more model IDs under provider.norm.models anytime.',
+  },
+  'cn.claw_step1_title': { zh: '在 openclaw.json 中声明 norm 提供方', en: 'Declare the norm provider in openclaw.json' },
+  'cn.claw_step1_desc': {
+    zh: '将以下配置合并到 {path}。models.mode 设为 merge 可保留 OpenClaw 内置目录，同时挂载 Norm 模型。',
+    en: 'Merge this configuration into {path}. Setting models.mode to merge preserves built-in catalogs while adding Norm models.',
+  },
+  'cn.claw_step2_title': { zh: '导出 NORM_API_KEY 供 OpenClaw 引用', en: 'Export NORM_API_KEY for OpenClaw' },
+  'cn.claw_step2_desc': {
+    zh: 'OpenClaw 会在运行时解析配置中对 NORM_API_KEY 环境变量的引用；导出后重启 OpenClaw 网关即可生效。',
+    en: 'OpenClaw resolves the NORM_API_KEY environment variable reference at runtime. Export it in your shell and restart the OpenClaw gateway.',
+  },
+  'cn.claw_step3_title': { zh: '诊断并列出已挂载模型', en: 'Run diagnostics and list models' },
+  'cn.claw_step3_desc': {
+    zh: '使用内置诊断命令检查配置语法并确认 norm/ 前缀模型出现在清单中。',
+    en: 'Use OpenClaw’s built-in CLI commands to validate your config and confirm norm/ models appear in the list.',
+  },
+  'cn.verify_openclaw': {
+    zh: '若需改走 Chat Completions 或 Anthropic 协议，可将 api 字段改为 openai-completions 或 anthropic-messages（Anthropic 需去掉 baseUrl 末尾的 /v1）。',
+    en: 'To switch adapters, set api to openai-completions or anthropic-messages (omit /v1 from baseUrl when using anthropic-messages).',
+  },
+  'cn.cursor_step1_title': { zh: '在 Cursor 设置中配置自定义 OpenAI 网关', en: 'Configure a custom OpenAI gateway in Cursor Settings' },
+  'cn.cursor_step1_desc': {
+    zh: '打开 Cursor Settings → Models → API Keys，开启 OpenAI API Key 与 Override OpenAI Base URL，依次填入下方参数并点击 + Add Custom Model 添加模型。',
+    en: 'Open Cursor Settings → Models → API Keys, toggle on OpenAI API Key and Override OpenAI Base URL, fill in the values below, and add the model under + Add Custom Model.',
+  },
+  'cn.cursor_step2_title': { zh: '在本地 Chat / Agent 会话中启用并测试', en: 'Test inside local Chat or Agent' },
+  'cn.cursor_step2_desc': {
+    zh: '保存后按 ⌘L（Windows/Linux 为 Ctrl+L）打开对话面板，在模型下拉中选中刚刚添加的模型 ID 发送一条消息即可验证。',
+    en: 'Press ⌘L (Ctrl+L on Windows/Linux) to open the AI pane, choose your custom model from the picker, and send a test message.',
+  },
+  'cn.cursor_scope_note': {
+    zh: '说明：Cursor 的自定义 API Key / Base URL 仅适用于本地 Chat 与 Agent 请求；Cursor Tab 补全、Auto 路由与云端后台 Agent 仍使用 Cursor 自有通道。',
+    en: 'Note: Cursor’s custom API key and Base URL apply to local Chat and Agent requests only; Cursor Tab, Auto routing, and Cloud/Background Agents use Cursor’s managed rail.',
+  },
+  'cn.verify_cursor': {
+    zh: '如果 Cursor 提示模型不存在，请核对 Custom Model ID 与 Norm「模型目录」中的完整 ID 逐字一致，并确认该密钥未被模型白名单拦截。',
+    en: 'If Cursor reports model not found, verify the Custom Model ID matches the exact ID in Norm’s Model Catalog and is allowed by your key policy.',
+  },
+  'cn.cline_step1_title': { zh: '在 Cline / Roo Code 中选择 OpenAI Compatible', en: 'Choose OpenAI Compatible in Cline or Roo Code' },
+  'cn.cline_step1_desc': {
+    zh: '打开 VS Code 侧边栏中的 Cline（或 Roo Code），点击右上角齿轮图标进入 Settings，按下方字段逐项填写后保存。',
+    en: 'Open Cline (or Roo Code) in VS Code, click the gear icon to open Settings, fill in the fields below, and save.',
+  },
+  'cn.cline_step2_title': { zh: '发送一条短任务验证工具调用', en: 'Send a quick task to verify responses and tool calling' },
+  'cn.cline_step2_desc': {
+    zh: '回到聊天面板发送一条简短提问（例如「请只回复 OK」），收到正常流式回复即表示接入成功。',
+    en: 'Send a short message (e.g. "Reply with OK") in the chat panel. A normal streamed response confirms the integration works.',
+  },
+  'cn.verify_cline': {
+    zh: 'Base URL 需保留 /v1 且不要多写 /chat/completions；Norm 在 OpenAI Chat 入口下完整支持流式输出与 Function / Tool Calling 双向桥接。',
+    en: 'Keep /v1 at the end of Base URL without appending /chat/completions. Norm supports full streaming and bidirectional tool calling on /v1/chat/completions.',
+  },
+  'cn.dsh_step1_title': { zh: '在 DSH 设置界面添加自定义提供方（推荐）', en: 'Add a custom provider in DSH Settings (recommended)' },
+  'cn.dsh_step1_desc': {
+    zh: '打开 DSH 的「设置 → 模型 → 添加自定义提供方」，填写下方四个字段，保存后点击「获取可用模型」即可自动拉取目录。',
+    en: 'In DSH, open Settings → Models → Add custom provider, enter the values below, save, and click Get available models.',
+  },
+  'cn.dsh_step2_title': { zh: '或直接编辑 ~/.dsh YAML 配置文件', en: 'Or edit the YAML files in ~/.dsh directly' },
+  'cn.dsh_step2_desc': {
+    zh: '也可以把以下片段分别合并到 {path} 与同目录的 .credentials.yaml，保存后重启 DSH 生效。',
+    en: 'Alternatively, merge these snippets into {path} and .credentials.yaml in the same directory, then restart DSH.',
+  },
+  'cn.verify_dsh': {
+    zh: '保存并重启 DSH 后即可选择 norm 下的任意模型；密钥仅保存在 .credentials.yaml，不会混入主配置文件。',
+    en: 'Restart DSH after saving to select any model under norm. Keeping the token in .credentials.yaml separates secrets from settings.yaml.',
+  },
+  'cn.api_step1_title': { zh: '列出可用模型并自查密钥额度', en: 'List available models and self-check key quota' },
+  'cn.api_step1_desc': {
+    zh: '两个只读端点均 0 Gas 消耗：/v1/models 返回该密钥可见的模型清单，/v1/consumer 返回余额上限、策略与状态。',
+    en: 'Both read-only endpoints cost 0 Gas: /v1/models lists callable models and /v1/consumer returns this key’s budget, policy, and status.',
+  },
+  'cn.api_step2_title': { zh: '四条原生线缆方言直接调用', en: 'Call any of the four native wire dialects directly' },
+  'cn.api_step2_desc': {
+    zh: '同方言上游原字节直通，跨方言上游自动桥接；只需切换对应原生 SDK 的 baseURL 与 API Key，无需修改业务代码。',
+    en: 'Same-dialect upstreams pass through byte-for-byte; cross-dialect upstreams bridge automatically. Point any official SDK’s base URL and key at Norm.',
+  },
+  'cn.verify_direct_api': {
+    zh: '每次成功或失败的推理响应都会在 HTTP 头中返回 X-Norm-Request-Id，并可在「用量与账本」页查看逐笔 Gas 与 Token 费用明细。',
+    en: 'Every inference response includes an X-Norm-Request-Id header, and per-request Gas and Token billing appears immediately on Usage & Ledger.',
+  },
 } as const;
 
 export type CopyParams = Record<string, string | number>;
