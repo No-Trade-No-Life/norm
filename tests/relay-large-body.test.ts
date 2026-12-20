@@ -293,10 +293,12 @@ describe('大请求体零拷贝剥离/回填与 Copilot 工具图转发', () => 
     });
 
     let forwardedBody = '';
+    let forwardedHeaders = new Headers();
     vi.stubGlobal(
       'fetch',
       vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
         forwardedBody = await readInitBody(init?.body);
+        forwardedHeaders = new Headers(init?.headers);
         const sse =
           'event: response.completed\n' +
           'data: ' +
@@ -336,7 +338,7 @@ describe('大请求体零拷贝剥离/回填与 Copilot 工具图转发', () => 
         headers: {
           Authorization: `Bearer ${consumerKey}`,
           'Content-Type': 'application/json',
-          'x-thread-id': 'thread-large-oauth',
+          'thread-id': 'thread-large-oauth',
         },
         body: inboundBody,
       }),
@@ -351,9 +353,13 @@ describe('大请求体零拷贝剥离/回填与 Copilot 工具图转发', () => 
     const forwarded = origParse(forwardedBody) as {
       store?: boolean;
       instructions?: string;
+      prompt_cache_key?: string;
       input: Array<Record<string, unknown>>;
     };
     expect(forwarded.store).toBe(false);
+    expect(forwarded.prompt_cache_key).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(forwardedHeaders.get('session-id')).toBe(forwarded.prompt_cache_key);
+    expect(forwarded.prompt_cache_key).not.toContain('thread-large-oauth');
     expect(forwarded.instructions).toBeUndefined();
     expect(forwarded.input[0]).toEqual({
       role: 'developer',

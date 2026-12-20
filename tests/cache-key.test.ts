@@ -10,14 +10,40 @@ import { sessionIdFor, withPromptCacheKey } from '../src/sessions';
  * 公共静态前缀的 6,185）。所以这里钉两件事：谁声明了它、补出去的形状对不对。
  */
 describe('prompt_cache_key 亲和键', () => {
-  it('只有 github-copilot 声明它，其余协议一个字节都不多发', () => {
-    expect(PROTOCOLS.filter((protocol) => protocolFor(protocol).prompt_cache_key === true)).toEqual(['github-copilot']);
+  it('只有 openai-oauth 与 github-copilot 声明它，其余协议一个字节都不多发', () => {
+    expect(PROTOCOLS.filter((protocol) => protocolFor(protocol).prompt_cache_key === true)).toEqual([
+      'openai-oauth',
+      'github-copilot',
+    ]);
   });
 
-  it('只有 github-copilot 用请求头亲和键，头名是 CAPI 认的 X-Interaction-Id', () => {
+  it('openai-oauth 用 session-id（UUID 格式），github-copilot 用 X-Interaction-Id', () => {
     const declared = PROTOCOLS.filter((protocol) => protocolFor(protocol).prompt_cache_header !== undefined);
-    expect(declared).toEqual(['github-copilot']);
+    expect(declared).toEqual(['openai-oauth', 'github-copilot']);
+    expect(protocolFor('openai-oauth').prompt_cache_header).toBe('session-id');
+    expect(protocolFor('openai-oauth').session_id_format).toBe('uuid');
     expect(protocolFor('github-copilot').prompt_cache_header).toBe('X-Interaction-Id');
+    expect(protocolFor('github-copilot').session_id_format).toBeUndefined();
+  });
+
+  it('uuid 格式派生确定性 36 字符 RFC 4122 UUID v5，无下划线且按账户与会话隔离', () => {
+    const base = {
+      address: '7Xq2cJmVbYyfzJ4yTn5wXoPVcUJ1kKZ9dGm4bQ3rS6hL',
+      headers: { get: () => null },
+      affinity: { source: 'thread-id' as const, value: 'thread-secret-1' },
+      body: { input: [{ role: 'user', content: 'hi' }] },
+      model: 'gpt-6.3-astra',
+    };
+    const id = sessionIdFor(base, 'uuid');
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(id).toBe(sessionIdFor({ ...base }, 'uuid'));
+    expect(id).not.toBe(
+      sessionIdFor({ ...base, affinity: { source: 'thread-id', value: 'thread-secret-2' } }, 'uuid'),
+    );
+    expect(id).not.toBe(
+      sessionIdFor({ ...base, address: 'So11111111111111111111111111111111111111112' }, 'uuid'),
+    );
+    expect(id).not.toContain('thread-secret');
   });
 
   it('补在请求体上，原有字段一个不动', () => {
