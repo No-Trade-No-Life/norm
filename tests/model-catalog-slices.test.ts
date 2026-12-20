@@ -94,14 +94,22 @@ function seedProvider(
     baseUrl,
     scope,
     enabled = 1,
-  }: { id: string; address: string; baseUrl: string; scope: 'private' | 'pool'; enabled?: number },
+    protocol = 'openai-chat',
+  }: {
+    id: string;
+    address: string;
+    baseUrl: string;
+    scope: 'private' | 'pool';
+    enabled?: number;
+    protocol?: string;
+  },
 ): void {
   seedPrincipal(db, address);
   db.prepare(
     `INSERT INTO providers
        (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
-     VALUES (?, ?, ?, ?, 'sk-…1234', 'sealed', 'aes-256-gcm+worker-secret', 'openai-chat', ?, ?, 1700000000)`,
-  ).run(id, address, id, baseUrl, scope, enabled);
+     VALUES (?, ?, ?, ?, 'sk-…1234', 'sealed', 'aes-256-gcm+worker-secret', ?, ?, ?, 1700000000)`,
+  ).run(id, address, id, baseUrl, protocol, scope, enabled);
 }
 
 function seedModel(
@@ -307,6 +315,122 @@ describe('信任只管调用，不管看见', () => {
     expect(refused).toBeInstanceOf(HttpError);
     expect((refused as HttpError).status).toBe(404);
     expect((refused as HttpError).code).toBe('model_not_served');
+  });
+
+  it('自己有非音频上游（如 deepseek）、未信任 dashscope.aliyuncs.com 时，调用 qwen-audio-3.0-asr-flash 报 403 model_untrusted 而非 404 audio_not_served；加白后立即可用', async () => {
+    const db = new DatabaseSync(':memory:');
+    migrate(db);
+    const env = makeEnv(db);
+    seedProvider(db, {
+      id: 'prv_alice_deepseek',
+      address: ALICE,
+      baseUrl: 'https://api.deepseek.com',
+      scope: 'private',
+      protocol: 'deepseek',
+    });
+    seedModel(db, { providerId: 'prv_alice_deepseek', model: 'deepseek-tts' });
+    seedProvider(db, {
+      id: 'prv_pool_qwen',
+      address: POOL_OWNER,
+      baseUrl: 'https://dashscope.aliyuncs.com',
+      scope: 'pool',
+      protocol: 'qwen',
+    });
+    seedModel(db, { providerId: 'prv_pool_qwen', model: 'qwen-audio-3.0-asr-flash', isPublic: 1 });
+
+    const audio = {
+      kind: 'transcriptions' as const,
+      model: 'qwen-audio-3.0-asr-flash',
+      language: null,
+      file: { bytes: new Uint8Array([1, 2, 3]), filename: 'sample.wav', mime: 'audio/wav' },
+    };
+
+    const refused = await resolveProvider(env, ALICE, null, {
+      model: 'qwen-audio-3.0-asr-flash',
+      audio,
+      origin: ORIGIN,
+    }).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(HttpError);
+    expect((refused as HttpError).status).toBe(403);
+    expect((refused as HttpError).code).toBe('model_untrusted');
+    expect((refused as HttpError).message).toContain('dashscope.aliyuncs.com');
+    expect((refused as HttpError).message).toContain(`${ORIGIN}/#/provenance`);
+
+    await addTrustedHost(env, ALICE, 'dashscope.aliyuncs.com', 1700000200);
+    const choice = await resolveProvider(env, ALICE, null, {
+      model: 'qwen-audio-3.0-asr-flash',
+      audio,
+      origin: ORIGIN,
+    });
+    expect(choice.provider.id).toBe('prv_pool_qwen');
+    expect(choice.via).toBe('pool');
+    expect(choice.listingRateBps).toBe(10_000);
+  });
+
+  it('白名单外只有不具备音频方言的上游挂了同名模型时，仍回 404 audio_not_served，不误导用户加白名单', async () => {
+    const db = new DatabaseSync(':memory:');
+    migrate(db);
+    const env = makeEnv(db);
+    seedProvider(db, {
+      id: 'prv_alice_chat',
+      address: ALICE,
+      baseUrl: 'https://alice.example.com/v1',
+      scope: 'private',
+      protocol: 'openai-chat',
+    });
+    seedProvider(db, {
+      id: 'prv_bob_chat_fake_asr',
+      address: BOB,
+      baseUrl: 'https://fake-asr.example.com/v1',
+      scope: 'private',
+      protocol: 'openai-chat',
+    });
+    seedModel(db, { providerId: 'prv_bob_chat_fake_asr', model: 'qwen-audio-3.0-asr-flash', isPublic: 1 });
+
+    const refused = await resolveProvider(env, ALICE, null, {
+      model: 'qwen-audio-3.0-asr-flash',
+      audio: {
+        kind: 'transcriptions',
+        model: 'qwen-audio-3.0-asr-flash',
+        language: null,
+        file: { bytes: new Uint8Array([1]), filename: 'a.wav', mime: 'audio/wav' },
+      },
+      origin: ORIGIN,
+    }).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(HttpError);
+    expect((refused as HttpError).status).toBe(404);
+    expect((refused as HttpError).code).toBe('audio_not_served');
+  });
+
+  it('搜索与视频等专用能力在受信任候选均不支持、但白名单外有对应能力上游时，同样报 403 model_untrusted', async () => {
+    const db = new DatabaseSync(':memory:');
+    migrate(db);
+    const env = makeEnv(db);
+    seedProvider(db, {
+      id: 'prv_alice_chat',
+      address: ALICE,
+      baseUrl: 'https://alice.example.com/v1',
+      scope: 'private',
+      protocol: 'openai-chat',
+    });
+    seedProvider(db, {
+      id: 'prv_pool_deepseek',
+      address: POOL_OWNER,
+      baseUrl: 'https://api.deepseek.com',
+      scope: 'pool',
+      protocol: 'deepseek',
+    });
+    seedModel(db, { providerId: 'prv_pool_deepseek', model: 'deepseek-search', isPublic: 1 });
+
+    const searchRefused = await resolveProvider(env, ALICE, null, {
+      model: 'deepseek-search',
+      search: 'deepseek-search',
+      origin: ORIGIN,
+    }).catch((error: unknown) => error);
+    expect(searchRefused).toBeInstanceOf(HttpError);
+    expect((searchRefused as HttpError).status).toBe(403);
+    expect((searchRefused as HttpError).code).toBe('model_untrusted');
+    expect((searchRefused as HttpError).message).toContain('api.deepseek.com');
   });
 });
 

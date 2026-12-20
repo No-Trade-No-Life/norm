@@ -1094,6 +1094,27 @@ export type ResolveRequest = {
 };
 
 /**
+ * 判断一条上游协议是否具备本次调用所需的专用能力方言（音频 / 搜索 / 图像 / 向量嵌入 / 视频）。
+ * 同时用于亲和快路径、完整选址以及白名单外候选排查，避免把不支持该能力的未信任主机写进
+ * `model_untrusted` 提示里误导用户。
+ */
+function providerMatchesCapability(row: ProviderRow, request: ResolveRequest): boolean {
+  const profile = protocolFor(row.protocol);
+  if (request.audio !== undefined) {
+    if (profile.audio === undefined || !audioCodecFor(profile.audio).serves(request.audio)) return false;
+  }
+  if (request.search !== undefined && profile.search !== request.search) return false;
+  if (request.image !== undefined) {
+    if (profile.image === undefined || !imageCodecFor(profile.image).serves(request.image)) return false;
+  }
+  if (request.embedding && profile.embedding === undefined) return false;
+  if (request.video !== undefined) {
+    if (profile.video === undefined || !videoCodecFor(profile.video).serves(request.video)) return false;
+  }
+  return true;
+}
+
+/**
  * 亲和命中时的快路径：按主键取「钉住的那一条」，不扫 providers 全表；只按主键联一次清单行。
  *
  * 命中必须满足「这条现在还能接这一单」：还在、还启用、还归自己或还在池子里、
@@ -1153,27 +1174,7 @@ async function pinnedProvider(
   if (!allowOwnProviders && !external) return null;
   if (!allowMarket && external) return null;
   if (external && provider.scope !== 'pool' && (model === '' || listed !== 1)) return null;
-  const audio = request.audio;
-  if (audio !== undefined) {
-    const dialect = protocolFor(provider.protocol).audio;
-    if (dialect === undefined || !audioCodecFor(dialect).serves(audio)) return null;
-  }
-  if (request.search !== undefined && protocolFor(provider.protocol).search !== request.search) {
-    return null;
-  }
-  const image = request.image;
-  if (image !== undefined) {
-    const dialect = protocolFor(provider.protocol).image;
-    if (dialect === undefined || !imageCodecFor(dialect).serves(image)) return null;
-  }
-  if (request.embedding && protocolFor(provider.protocol).embedding === undefined) {
-    return null;
-  }
-  const video = request.video;
-  if (video !== undefined) {
-    const dialect = protocolFor(provider.protocol).video;
-    if (dialect === undefined || !videoCodecFor(dialect).serves(video)) return null;
-  }
+  if (!providerMatchesCapability(provider, request)) return null;
   // 公共池硬白名单 + 自有优先：钉住的是他人上游时，主机名必须仍在当前用户的信任白名单内，
   // 且自己名下没有启用中的自有上游，才直接沿用亲和快路径。
   if (provider.address !== address) {
@@ -1291,14 +1292,17 @@ export async function resolveProvider(
     ? [...narrowToTrusted(permitted, address, await trustedHostSet(env, address, request.gas))]
     : permitted;
   // 白名单外的那几条先留在手里：受信任的候选都跑不了这个型号时，它们决定这句话该说
-  // 「去加白名单」还是「真的没有这个型号」。
+  // 「去加白名单」还是「真的没有这个型号」。同时按能力方言收窄，只提示真正做得了本次
+  // 调用的主机（例如一台不具备音频方言的未信任上游，绝不该出现在音频调用的加白提示里）。
   const trustedIds = new Set(trustedResults.map((row) => row.id));
-  const untrustedResults = permitted.filter((row) => !trustedIds.has(row.id));
+  const untrustedCapable = permitted.filter(
+    (row) => !trustedIds.has(row.id) && providerMatchesCapability(row, request),
+  );
   if (trustedResults.length === 0) {
     return failNoCandidate(
       env,
       address,
-      await hostsServingOutsideTrust(env, untrustedResults, model, request.gas),
+      await hostsServingOutsideTrust(env, untrustedCapable, model, request.gas),
       model,
       request.origin,
     );
@@ -1309,15 +1313,25 @@ export async function resolveProvider(
   let pool = trustedResults.filter((row) => !excluded.has(row.id));
   if (pool.length === 0) fail(404, 'provider_exhausted', '试过的上游都跑了、也没有别的上游可以换');
 
+  const failUntrustedIfServedOutside = async (): Promise<void> => {
+    const hosts = await hostsServingOutsideTrust(env, untrustedCapable, model, request.gas);
+    if (hosts.length > 0) failModelUntrusted(model, hosts, request.origin);
+  };
+
   // 音频调用还有一条硬约束，比「自有优先」更硬：这条上游的音频方言得做得了这一次
   // （转写还是合成、跑不跑得了这个型号）。跑不了的上游连一次 400 的机会都不该有。
+  // 受信任候选滤空后，仍要核查信任白名单外是否有具备音频能力的上游在提供该型号：
+  // 有就明确回 403 model_untrusted 指明去加白名单，绝不报成误导性的 404 audio_not_served。
   const audio = request.audio;
   if (audio !== undefined) {
     pool = pool.filter((row) => {
       const dialect = protocolFor(row.protocol).audio;
       return dialect !== undefined && audioCodecFor(dialect).serves(audio);
     });
-    if (pool.length === 0) fail(404, 'audio_not_served', `没有上游能接这次音频调用：${audio.model}`);
+    if (pool.length === 0) {
+      await failUntrustedIfServedOutside();
+      fail(404, 'audio_not_served', `没有上游能接这次音频调用：${audio.model}`);
+    }
   }
 
   // 搜索同理，而且更简单：这次调用没有模型可问，能问的只有「这条上游会不会搜索」。
@@ -1326,6 +1340,7 @@ export async function resolveProvider(
     const dialect = request.search;
     pool = pool.filter((row) => protocolFor(row.protocol).search === dialect);
     if (pool.length === 0) {
+      await failUntrustedIfServedOutside();
       fail(
         404,
         'search_not_served',
@@ -1341,13 +1356,17 @@ export async function resolveProvider(
       const dialect = protocolFor(row.protocol).image;
       return dialect !== undefined && imageCodecFor(dialect).serves(image);
     });
-    if (pool.length === 0) fail(404, 'image_not_served', `没有上游能接这次图像调用：${image.model}`);
+    if (pool.length === 0) {
+      await failUntrustedIfServedOutside();
+      fail(404, 'image_not_served', `没有上游能接这次图像调用：${image.model}`);
+    }
   }
 
   // 向量嵌入调用同理：只选协议声明了 `embedding` 能力的上游，避免把请求打到不支持 `/embeddings` 的上游。
   if (request.embedding) {
     pool = pool.filter((row) => protocolFor(row.protocol).embedding !== undefined);
     if (pool.length === 0) {
+      await failUntrustedIfServedOutside();
       fail(404, 'embedding_not_served', `没有上游能接这次向量嵌入调用${model ? `：${model}` : ''}`);
     }
   }
@@ -1360,6 +1379,7 @@ export async function resolveProvider(
       return dialect !== undefined && videoCodecFor(dialect).serves(video);
     });
     if (pool.length === 0) {
+      await failUntrustedIfServedOutside();
       fail(404, 'video_not_served', `没有上游能接这次视频生成调用：${video.model}`);
     }
   }
@@ -1378,7 +1398,7 @@ export async function resolveProvider(
     );
     pool = [...narrowToServingModel(visible, coverage)];
     if (pool.length === 0) {
-      failModelNotServed(model, await hostsServingOutsideTrust(env, untrustedResults, model, request.gas), request.origin);
+      failModelNotServed(model, await hostsServingOutsideTrust(env, untrustedCapable, model, request.gas), request.origin);
     }
   }
 
