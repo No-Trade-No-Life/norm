@@ -443,7 +443,7 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
       profile.prompt_cache_key !== true &&
       profile.prompt_cache_header === undefined
         ? null
-        : sessionIdFor({ address, headers: c.req.raw.headers, affinity, body: raw, model });
+        : sessionIdFor({ address, headers: c.req.raw.headers, affinity, body: raw, model }, profile.session_id_format);
     const sessionHeaders =
       upstreamSessionId === null
         ? {}

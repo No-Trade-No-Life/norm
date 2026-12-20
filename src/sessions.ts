@@ -22,8 +22,10 @@ import type { AffinityKey } from './routing';
 /** OpenCode Go 要求的头名。 */
 export const SESSION_HEADER = 'x-opencode-session';
 
-/** 上游认的形状：`ses_` 加 64 位十六进制。 */
+/** 上游认的形状：`ses_` 加 64 位十六进制（OpenCode Go / GitHub Copilot）；`uuid` 为 36 字符确定性 UUID v5（ChatGPT Codex 后端）。 */
 export const SESSION_PREFIX = 'ses_';
+
+export type SessionIdFormat = 'ses' | 'uuid';
 
 type Headers = { get(name: string): string | null };
 
@@ -80,8 +82,15 @@ function seedOf(input: SessionInput): string {
   return `turn\u0001${input.model}\u0001${firstTurnText(input.body)}`;
 }
 
-export function sessionIdFor(input: SessionInput): string {
-  return `${SESSION_PREFIX}${sha256Hex(utf8(`${input.address}\u0001${seedOf(input)}`))}`;
+/** 从 64 位 SHA-256 十六进制摘要派生确定性 RFC 4122 UUID v5（36 字符，无下划线，满足 Codex `session-id` 与 `prompt_cache_key` 约束）。 */
+function uuidFromHex(hex: string): string {
+  const variant = ((parseInt(hex.slice(16, 18), 16) & 0x3f) | 0x80).toString(16).padStart(2, '0');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(18, 20)}-${hex.slice(20, 32)}`;
+}
+
+export function sessionIdFor(input: SessionInput, format: SessionIdFormat = 'ses'): string {
+  const digest = sha256Hex(utf8(`${input.address}\u0001${seedOf(input)}`));
+  return format === 'uuid' ? uuidFromHex(digest) : `${SESSION_PREFIX}${digest}`;
 }
 
 /**

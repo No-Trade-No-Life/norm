@@ -40,7 +40,7 @@ import { DEEPSEEK_HOLIDAYS, DEEPSEEK_PEAK_WEEKDAYS, DEEPSEEK_PEAK_WINDOWS_UTC, D
 import { OAUTH_CLIENT_VERSION, openaiHeaders } from './oauth';
 import { copilotHeaders } from './copilot';
 import { longestMatch, type PriceAnchor, type Tariff } from './pricing';
-import { SESSION_HEADER } from './sessions';
+import { SESSION_HEADER, type SessionIdFormat } from './sessions';
 
 export {
   DIALECTS,
@@ -271,6 +271,11 @@ export type ProtocolProfile = {
    */
   prompt_cache_header?: string;
   /**
+   * 派生会话 / 缓存亲和键的线缆格式：省略默认 `ses_<64 hex>`（OpenCode Go / Copilot）；
+   * 写 `'uuid'` 则输出 36 字符确定性 UUID v5（ChatGPT Codex 后端对 `session-id` 与 `prompt_cache_key` 认 UUID 形状且无下划线）。
+   */
+  session_id_format?: SessionIdFormat;
+  /**
    * 这条上游吃 `service_tier` 却不回显档位（`naive` 的 `ultrafast` 贵 10 倍）：声明在这里，
    * 转发层发出去之前把那个字段删掉。收下它等于让调用方一句话就把这条上游的成本乘十，
    * 而账本还按标准价收——不认识的档位不该被当成默认档位发出去。
@@ -305,6 +310,7 @@ export type ResolvedProtocol = {
   drop_service_tier?: true;
   prompt_cache_key?: true;
   prompt_cache_header?: string;
+  session_id_format?: SessionIdFormat;
   safety_identifier?: true;
   audio?: AudioDialect;
   image?: ImageDialect;
@@ -403,6 +409,11 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
     oauth_flow: 'pkce',
     stream_only: true,
     store_false: true,
+    // ChatGPT Codex 后端靠 `session-id` 头与请求体 `prompt_cache_key` 做提示词缓存副本亲和；
+    // 缺了它同一会话会被随机打散到不同副本，缓存命中率跌至 0%–10%（与 Copilot 同理）。
+    prompt_cache_key: true,
+    prompt_cache_header: 'session-id',
+    session_id_format: 'uuid',
     image: 'openai-image-tool',
     // 同一条方言两种上游：`openai-search` 协议把信封做好卖给我们，这条自己包工具（见第 5 条）。
     search: 'openai-search',
@@ -578,6 +589,7 @@ function resolveProtocol(protocol: Protocol): ResolvedProtocol {
     ...(profile.store_false === undefined ? {} : { store_false: profile.store_false }),
     ...(profile.prompt_cache_key === undefined ? {} : { prompt_cache_key: profile.prompt_cache_key }),
     ...(profile.prompt_cache_header === undefined ? {} : { prompt_cache_header: profile.prompt_cache_header }),
+    ...(profile.session_id_format === undefined ? {} : { session_id_format: profile.session_id_format }),
     ...(profile.drop_service_tier === undefined ? {} : { drop_service_tier: profile.drop_service_tier }),
     ...(profile.safety_identifier === undefined ? {} : { safety_identifier: profile.safety_identifier }),
     ...(profile.audio === undefined ? {} : { audio: profile.audio }),
