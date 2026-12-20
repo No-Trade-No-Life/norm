@@ -504,20 +504,56 @@
     },
     {
       "match": "clef",
-      "kind": "chat",
+      "kind": "decision",
       "billing": "token",
       "input": [
-        "text"
+        "text",
+        "image"
       ],
-      "output": [
-        "text"
+      "output": [],
+      "source": "https://developers.cloudflare.com/workers-ai/models/clef/",
+      "checked_at": "2026-12-20",
+      "note": "Cloudflare Workers AI 开源权重决策模型（Apache-2.0），按输入 token 计费，输出校准概率。"
+    },
+    {
+      "match": "clef-2",
+      "kind": "decision",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
       ],
+      "output": [],
+      "price": {
+        "input": "0.24",
+        "cached": "0.24",
+        "output": "0"
+      },
       "source": "https://developers.cloudflare.com/workers-ai/models/",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-12-20",
+      "note": "Cloudflare Clef 2 决策模型，仅按输入 token 计费（$0.24/1M），输出免费。"
+    },
+    {
+      "match": "clef-flash",
+      "kind": "decision",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [],
+      "price": {
+        "input": "0.038",
+        "cached": "0.038",
+        "output": "0"
+      },
+      "source": "https://developers.cloudflare.com/workers-ai/models/clef-flash/",
+      "checked_at": "2026-12-20",
+      "note": "Cloudflare Clef Flash 高速低价决策模型，仅按输入 token 计费（$0.038/1M），输出免费。"
     },
     {
       "match": "clef-omni",
-      "kind": "chat",
+      "kind": "decision",
       "billing": "token",
       "input": [
         "text",
@@ -525,11 +561,15 @@
         "audio",
         "video"
       ],
-      "output": [
-        "text"
-      ],
-      "source": "https://developers.cloudflare.com/workers-ai/models/",
-      "checked_at": "2026-11-30"
+      "output": [],
+      "price": {
+        "input": "0.15",
+        "cached": "0.15",
+        "output": "0"
+      },
+      "source": "https://developers.cloudflare.com/workers-ai/models/clef-omni/",
+      "checked_at": "2026-12-20",
+      "note": "Cloudflare Clef-Omni 全模态决策模型（文本/图/音/视），仅按输入 token 计费（$0.15/1M），输出免费。"
     },
     {
       "match": "codex",
@@ -1162,6 +1202,48 @@
       },
       "source": "https://ai.google.dev/gemini-api/docs/pricing",
       "checked_at": "2026-11-30"
+    },
+    {
+      "match": "gemini-decision-1",
+      "kind": "decision",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "audio",
+        "video",
+        "file"
+      ],
+      "output": [],
+      "price": {
+        "input": "0.10",
+        "cached": "0.10",
+        "output": "0"
+      },
+      "source": "https://aistudio.google.com/docs/models/gemini-decision-1.md",
+      "checked_at": "2026-12-20",
+      "note": "Google Gemini Decision 1 全模态决策模型，单次最多 1,000 题，仅按输入 token 计费（$0.10/1M），输出免费。"
+    },
+    {
+      "match": "gemini-decision-2",
+      "kind": "decision",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "audio",
+        "video",
+        "file"
+      ],
+      "output": [],
+      "price": {
+        "input": "0.10",
+        "cached": "0.10",
+        "output": "0"
+      },
+      "source": "https://aistudio.google.com/docs/decisions-api.md",
+      "checked_at": "2026-12-20",
+      "note": "Google Gemini Decision 2 全模态决策模型，单次最多 1,000 题，仅按输入 token 计费（$0.10/1M），输出免费。"
     },
     {
       "match": "gemini-embedding",
@@ -1839,6 +1921,42 @@
       "note": "标准档 $0.10 / $0.50 / 缓存 $0.01；长上下文档 $0.20 / $0.75 / 缓存 $0.02，Flex 半价。"
     },
     {
+      "match": "gpt-6-luna-decision",
+      "kind": "decision",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [],
+      "price": {
+        "input": "0.10",
+        "cached": "0.01",
+        "output": "0"
+      },
+      "source": "https://developers.openai.com/api/docs/guides/decisions",
+      "checked_at": "2026-12-20",
+      "note": "OpenAI Decisions API（GPT-6 Luna）：≤272K 标准档 $0.10/1M 输入、缓存读 $0.01、输出免费；>272K 为 2×。"
+    },
+    {
+      "match": "gpt-6-luna-decisions",
+      "kind": "decision",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [],
+      "price": {
+        "input": "0.10",
+        "cached": "0.01",
+        "output": "0"
+      },
+      "source": "https://developers.openai.com/api/docs/guides/decisions",
+      "checked_at": "2026-12-20",
+      "note": "OpenAI Decisions API（GPT-6 Luna，Copilot / OpenRouter 复数型号名）：≤272K $0.10/1M 输入、缓存读 $0.01、输出免费。"
+    },
+    {
       "match": "gpt-6-sol",
       "kind": "chat",
       "billing": "token",
@@ -2253,6 +2371,60 @@
       "note": "hy4 的预览别名，按同一官方标准价。"
     },
     {
+      "match": "jev-1.13",
+      "kind": "decision",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [],
+      "price": {
+        "input": "0.042",
+        "cached": "0.042",
+        "output": "0"
+      },
+      "source": "https://openrouter.ai/docs/guides/community/jev",
+      "checked_at": "2026-12-20",
+      "note": "TypeSafe AI Jev 1.13 System One 决策模型，仅按输入 token 计费（$0.042/1M），输出免费。"
+    },
+    {
+      "match": "jev-1.14",
+      "kind": "decision",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [],
+      "price": {
+        "input": "0.042",
+        "cached": "0.042",
+        "output": "0"
+      },
+      "source": "https://opencode.ai/docs/console/go",
+      "checked_at": "2026-12-20",
+      "note": "TypeSafe AI Jev 1.14 System One 决策模型，仅按输入 token 计费（$0.042/1M），输出免费。"
+    },
+    {
+      "match": "jev-1.16",
+      "kind": "decision",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [],
+      "price": {
+        "input": "0.042",
+        "cached": "0.042",
+        "output": "0"
+      },
+      "source": "https://opencode.ai/docs/console/go",
+      "checked_at": "2026-12-20",
+      "note": "TypeSafe AI Jev 1.16 System One 决策模型，官方标准价 $0.042/1M 输入（2026-12-31 前五折 $0.021），输出免费。"
+    },
+    {
       "match": "kimi-k2",
       "kind": "chat",
       "billing": "token",
@@ -2435,6 +2607,60 @@
       "source": "https://longcat.chat",
       "checked_at": "2026-12-14",
       "note": "LongCat 2.5 官方标准价 $0.30 / $1.20，缓存命中 $0.006。"
+    },
+    {
+      "match": "microsoft-decision-1",
+      "kind": "decision",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [],
+      "price": {
+        "input": "0.042",
+        "cached": "0.042",
+        "output": "0"
+      },
+      "source": "https://blog.github.com/changelog/2026-12-12-decision-models-in-github-copilot-cli-and-sdk/",
+      "checked_at": "2026-12-20",
+      "note": "Microsoft Decision 决策模型（Gemma 4 26B A4 MoE），全球标准价 $0.042/1M 输入，输出免费。"
+    },
+    {
+      "match": "microsoft-decision-1-1",
+      "kind": "decision",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [],
+      "price": {
+        "input": "0.042",
+        "cached": "0.042",
+        "output": "0"
+      },
+      "source": "https://blog.github.com/changelog/2026-12-12-decision-models-in-github-copilot-cli-and-sdk/",
+      "checked_at": "2026-12-20",
+      "note": "Microsoft Decision 决策模型（Gemma 4 26B A4 MoE），全球标准价 $0.042/1M 输入，输出免费。"
+    },
+    {
+      "match": "microsoft-decision-1.1",
+      "kind": "decision",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [],
+      "price": {
+        "input": "0.042",
+        "cached": "0.042",
+        "output": "0"
+      },
+      "source": "https://blog.github.com/changelog/2026-12-12-decision-models-in-github-copilot-cli-and-sdk/",
+      "checked_at": "2026-12-20",
+      "note": "Microsoft Decision 决策模型（Gemma 4 26B A4 MoE），全球标准价 $0.042/1M 输入，输出免费。"
     },
     {
       "match": "mimo",

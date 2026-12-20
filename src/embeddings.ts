@@ -74,6 +74,7 @@ export function isEmbeddingModel(model: string): boolean {
 
 const KIND_ENDPOINT_HINT: Record<Exclude<ModelKind, 'embedding'>, string> = {
   chat: 'POST /v1/chat/completions（或 /v1/responses、/v1/messages）',
+  decision: 'POST /v1/decisions',
   image: 'POST /v1/images/generations',
   audio: 'POST /v1/audio/transcriptions 或 /v1/audio/speech',
   video: '该视频生成模型暂未开放独立转发端点',

@@ -27,6 +27,7 @@ describe('协议契约（protocol schema）', () => {
       image: false,
       video: false,
       embedding: false,
+      decision: false,
       search: true,
       balance: true,
     });
@@ -54,6 +55,7 @@ describe('协议契约（protocol schema）', () => {
       image: false,
       video: false,
       embedding: true,
+      decision: true,
       search: false,
       balance: true,
     });
@@ -72,6 +74,7 @@ describe('协议契约（protocol schema）', () => {
       image: true,
       video: false,
       embedding: false,
+      decision: false,
       search: true,
       balance: true,
     });
@@ -107,6 +110,7 @@ describe('协议契约（protocol schema）', () => {
       image: false,
       video: true,
       embedding: false,
+      decision: false,
       search: false,
       balance: true,
     });
@@ -129,6 +133,25 @@ describe('协议契约（protocol schema）', () => {
       'pixverse',
       'github-copilot',
     ]);
+  });
+
+  it('决策能力落在五条协议上：openai-chat / openai-responses / google-gemini / opencode-go / github-copilot', () => {
+    expect(PROTOCOL_SCHEMAS.filter((schema) => schema.decision).map((schema) => schema.protocol)).toEqual([
+      'openai-chat',
+      'openai-responses',
+      'google-gemini',
+      'opencode-go',
+      'github-copilot',
+    ]);
+    expect(protocolFor('opencode-go').decision).toBe('systemone');
+    expect(protocolFor('opencode-go').decisionsPath()).toBe('/systemone/v1/systemone');
+    expect(protocolFor('google-gemini').decision).toBe('google-gemini');
+    expect(protocolFor('google-gemini').decisionsPath()).toBe('/v1beta/decisions');
+    expect(protocolFor('openai-chat').decision).toBe('openai-decisions');
+    expect(protocolFor('openai-responses').decision).toBe('openai-decisions');
+    expect(protocolFor('github-copilot').decision).toBe('openai-decisions');
+    expect(protocolFor('github-copilot').decisionsPath()).toBe('/v1/decisions');
+    expect(protocolFor('anthropic-messages').decision).toBeUndefined();
   });
 
   it('向量嵌入能力落在六条协议上：openai-chat / openai-responses / google-gemini / opencode-go / qwen / naive', () => {
@@ -184,6 +207,7 @@ describe('协议契约（protocol schema）', () => {
       image: false,
       video: false,
       embedding: false,
+      decision: false,
       search: false,
       balance: false,
     });
@@ -204,6 +228,7 @@ describe('协议契约（protocol schema）', () => {
       image: false,
       video: false,
       embedding: false,
+      decision: false,
       search: false,
       balance: false,
     });
@@ -224,6 +249,7 @@ describe('协议契约（protocol schema）', () => {
       image: false,
       video: false,
       embedding: true,
+      decision: false,
       search: false,
       balance: false,
     });
@@ -246,6 +272,7 @@ describe('协议契约（protocol schema）', () => {
       image: false,
       video: false,
       embedding: false,
+      decision: false,
       search: false,
       balance: false,
     });
@@ -264,6 +291,7 @@ describe('协议契约（protocol schema）', () => {
       image: false,
       video: false,
       embedding: true,
+      decision: false,
       search: false,
       balance: false,
     });
@@ -447,6 +475,7 @@ describe('github-copilot 协议', () => {
       image: false,
       video: false,
       embedding: false,
+      decision: true,
       search: false,
       balance: true,
     });

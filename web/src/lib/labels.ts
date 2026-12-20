@@ -44,6 +44,7 @@ export function modalityLabel(modality: string, lang: Lang): string {
 /** 一等模型类型的短标签。未分类或空串落到 `kind.unknown`。 */
 const MODEL_KIND_KEYS: Record<string, CopyKey> = {
   chat: 'kind.chat',
+  decision: 'kind.decision',
   embedding: 'kind.embedding',
   image: 'kind.image',
   audio: 'kind.audio',
@@ -59,6 +60,7 @@ export function modelKindLabel(kind: string | null | undefined, lang: Lang): str
 /** 每种模型类型对应的转发 API 端点与控制台工具页路径。 */
 export const MODEL_KIND_ROUTES: Record<string, { endpoint: string; toolPath: string | null }> = {
   chat: { endpoint: 'POST /v1/chat/completions · /v1/responses · /v1/messages', toolPath: '/chat' },
+  decision: { endpoint: 'POST /v1/decisions', toolPath: '/decisions' },
   embedding: { endpoint: 'POST /v1/embeddings', toolPath: '/embeddings' },
   image: { endpoint: 'POST /v1/images/generations', toolPath: '/images' },
   audio: { endpoint: 'POST /v1/audio/transcriptions · /v1/audio/speech', toolPath: '/transcriptions' },
@@ -115,6 +117,8 @@ export const VENDOR_KEYS: Record<string, CopyKey> = {
   elevenlabs: 'vendor.elevenlabs',
   pixverse: 'vendor.pixverse',
   microsoft: 'vendor.microsoft',
+  typesafe: 'vendor.typesafe',
+  cloudflare: 'vendor.cloudflare',
   unknown: 'vendor.unknown',
 };
 

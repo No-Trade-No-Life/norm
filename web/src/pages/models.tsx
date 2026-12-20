@@ -407,7 +407,9 @@ function ModelRow({
   const { t } = useI18n();
   const modalities = model.modalities;
   const isEmbedding = model.kind === 'embedding';
-  const alert = !isEmbedding && modalities !== null && !textOnly(modalities.output);
+  const isDecision = model.kind === 'decision';
+  const nonSensoryOutput = isEmbedding || isDecision;
+  const alert = !nonSensoryOutput && modalities !== null && !textOnly(modalities.output);
 
   return (
     <TableRow
@@ -427,7 +429,7 @@ function ModelRow({
         </span>
       </TableCell>
       <TableCell>
-        <Badge variant={model.kind === 'embedding' ? 'default' : model.kind === 'chat' || !model.kind ? 'outline' : 'secondary'} className="font-normal">
+        <Badge variant={model.kind === 'embedding' || model.kind === 'decision' ? 'default' : model.kind === 'chat' || !model.kind ? 'outline' : 'secondary'} className="font-normal">
           {modelKindLabel(model.kind, lang)}
         </Badge>
       </TableCell>
@@ -462,9 +464,9 @@ function ModelRow({
               </Badge>
             ) : null}
             <span className="text-[11px] text-muted-foreground">→</span>
-            {isEmbedding ? (
+            {nonSensoryOutput ? (
               <Badge variant="secondary" className="px-1.5 font-normal">
-                {t('md.vector_output')}
+                {t(isDecision ? 'md.decision_output' : 'md.vector_output')}
               </Badge>
             ) : (
               <ModalityChips tokens={modalities.output} lang={lang} alert={alert} />
@@ -648,7 +650,7 @@ function ModelDetailDialog({
         {model === null ? null : (
           <div className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center gap-1.5">
-              <Badge variant={model.kind === 'embedding' ? 'default' : 'secondary'}>
+              <Badge variant={model.kind === 'embedding' || model.kind === 'decision' ? 'default' : 'secondary'}>
                 {modelKindLabel(model.kind, lang)}
               </Badge>
               <Badge variant="secondary">
@@ -660,10 +662,10 @@ function ModelDetailDialog({
               ) : (
                 <Badge variant="outline">
                   {modalitySetLabel(inputKey(model), lang)} →{' '}
-                  {model.kind === 'embedding' ? t('md.vector_output') : modalitySetLabel(outputKey(model), lang)}
+                  {model.kind === 'embedding' ? t('md.vector_output') : model.kind === 'decision' ? t('md.decision_output') : modalitySetLabel(outputKey(model), lang)}
                 </Badge>
               )}
-              {model.kind !== 'embedding' && modalities !== null && !textOnly(modalities.output) ? (
+              {model.kind !== 'embedding' && model.kind !== 'decision' && modalities !== null && !textOnly(modalities.output) ? (
                 <Badge variant="destructive">{t('md.modalities_output_warning')}</Badge>
               ) : null}
             </div>
@@ -671,7 +673,7 @@ function ModelDetailDialog({
             <dl className="grid grid-cols-1 gap-x-6 gap-y-3 border-t border-border pt-3 sm:grid-cols-2">
               <DetailTerm label={t('md.detail_kind')}>
                 <span className="flex flex-wrap items-center gap-2">
-                  <Badge variant={model.kind === 'embedding' ? 'default' : 'outline'} className="font-normal">
+                  <Badge variant={model.kind === 'embedding' || model.kind === 'decision' ? 'default' : 'outline'} className="font-normal">
                     {modelKindLabel(model.kind, lang)}
                   </Badge>
                   {model.kind && MODEL_KIND_ROUTES[model.kind]?.toolPath ? (
@@ -700,9 +702,9 @@ function ModelDetailDialog({
                   <span className="flex flex-wrap items-center gap-1">
                     <ModalityChips tokens={modalities.input} lang={lang} />
                     <span className="text-[11px] text-muted-foreground">→</span>
-                    {model.kind === 'embedding' ? (
+                    {model.kind === 'embedding' || model.kind === 'decision' ? (
                       <Badge variant="secondary" className="px-1.5 font-normal">
-                        {t('md.vector_output')}
+                        {t(model.kind === 'decision' ? 'md.decision_output' : 'md.vector_output')}
                       </Badge>
                     ) : (
                       <ModalityChips tokens={modalities.output} lang={lang} alert={!textOnly(modalities.output)} />

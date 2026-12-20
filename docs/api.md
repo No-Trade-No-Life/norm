@@ -813,6 +813,35 @@ curl https://norm.ntnl.io/v1/requests/query \
 
 上游回的错原话照回（状态码与响应体都不改），那一笔只收 Gas、不收 Token 费——与推理路径同一口径。
 
+## 决策模型（只认 Bearer 消费者密钥）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/v1/decisions` | 决策模型统一转发入口（System One / OpenRouter Decisions v1 字典键控方言）：入参 `{ model, state, questions: { [key]: { type: "noul" \| "predicate" \| "choice" \| "score", instructions, criteria? } }, user? }`；回 `{ object: "decision", model, answers: { [key]: Answer }, usage: { input_tokens, cached_tokens, output_tokens: 0, total_tokens }, cost_usd_nanos, norm }`。`opencode-go` 直通 `/systemone/v1/systemone`，`google-gemini` 自动桥接到 `/v1beta/decisions`，`openai-chat` / `openai-responses` / `github-copilot` 自动桥接到 OpenAI Decisions 数组格式；仅按输入 token（含缓存读折扣，`output = 0`）计费。聊天入口误调 `kind = "decision"` 模型返回 `400 model_is_decision`，`/v1/decisions` 调非决策模型（除双模 `gpt-6-luna`）返回 `400 model_not_decision`，`stream: true` 返回 `400 unsupported_stream`；发现可用决策模型走 `GET /v1/models?kind=decision` |
+
+```bash
+curl -sS https://norm.ntnl.io/v1/decisions \
+  -H "Authorization: Bearer sk-norm-..." \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "jev-1.14",
+    "state": "Checkout returns 500 for all users.",
+    "questions": {
+      "is_urgent": { "type": "noul", "instructions": "Does this require urgent attention?" },
+      "route": {
+        "type": "choice",
+        "instructions": "Which team should handle this?",
+        "criteria": { "billing": "Payments", "technical": "Outages and bugs", "other": "Else" }
+      },
+      "severity": {
+        "type": "score",
+        "instructions": "How severe is the impact?",
+        "criteria": ["Low", "Medium", "High"]
+      }
+    }
+  }'
+```
+
 ## 向量嵌入（只认 Bearer 消费者密钥）
 
 | 方法 | 路径 | 说明 |

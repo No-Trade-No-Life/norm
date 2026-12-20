@@ -117,7 +117,7 @@ export const MODALITY_NONE = '';
 export const KIND_NONE = '';
 
 /** 模型类型的固定展示次序：常用能力靠前，未分类排最末。 */
-export const MODEL_KIND_ORDER = ['chat', 'embedding', 'image', 'audio', 'video', 'search'] as const;
+export const MODEL_KIND_ORDER = ['chat', 'decision', 'embedding', 'image', 'audio', 'video', 'search'] as const;
 
 /** 模态的展示次序：钉死，免得同一组集合因为上游答话先后而排成两种字形。 */
 export const MODALITY_ORDER = ['text', 'image', 'audio', 'video', 'file'];

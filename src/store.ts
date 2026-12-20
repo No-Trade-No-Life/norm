@@ -1070,6 +1070,8 @@ export type ResolveRequest = {
    * 与音频同一个理由——跑不了这次调用的上游连一次 400 的机会都不该有。
    */
   image?: ImageAsk;
+  /** 决策模型调用：只选声明了 `decision` 方言的上游。 */
+  decision?: true;
   /** 向量嵌入调用：只选声明了 `embedding` 方言的上游。 */
   embedding?: true;
   /** 这一次是一次异步视频生成调用：只有「视频方言做得了它」的上游才进候选。 */
@@ -1107,6 +1109,7 @@ function providerMatchesCapability(row: ProviderRow, request: ResolveRequest): b
   if (request.image !== undefined) {
     if (profile.image === undefined || !imageCodecFor(profile.image).serves(request.image)) return false;
   }
+  if (request.decision && profile.decision === undefined) return false;
   if (request.embedding && profile.embedding === undefined) return false;
   if (request.video !== undefined) {
     if (profile.video === undefined || !videoCodecFor(profile.video).serves(request.video)) return false;
@@ -1359,6 +1362,14 @@ export async function resolveProvider(
     if (pool.length === 0) {
       await failUntrustedIfServedOutside();
       fail(404, 'image_not_served', `没有上游能接这次图像调用：${image.model}`);
+    }
+  }
+
+  // 决策模型调用同理：只选协议声明了 `decision` 能力的上游，避免把请求打到不支持 `/decisions` 的上游。
+  if (request.decision) {
+    pool = pool.filter((row) => protocolFor(row.protocol).decision !== undefined);
+    if (pool.length === 0) {
+      fail(404, 'decision_not_served', `没有上游能接这次决策模型调用${model ? `：${model}` : ''}`);
     }
   }
 

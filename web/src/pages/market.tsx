@@ -502,7 +502,7 @@ function TickerRow({
             <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
               {row.model.kind ? (
                 <Badge
-                  variant={row.model.kind === 'embedding' ? 'default' : 'outline'}
+                  variant={row.model.kind === 'embedding' || row.model.kind === 'decision' ? 'default' : 'outline'}
                   className="h-4 px-1 text-[10px] font-normal"
                 >
                   {modelKindLabel(row.model.kind, lang)}
@@ -514,7 +514,9 @@ function TickerRow({
                   · {row.model.modalities.input.map((m) => modalityLabel(m, lang)).join('+')} →{' '}
                   {row.model.kind === 'embedding'
                     ? t('md.vector_output')
-                    : row.model.modalities.output.map((m) => modalityLabel(m, lang)).join('+')}
+                    : row.model.kind === 'decision'
+                      ? t('md.decision_output')
+                      : row.model.modalities.output.map((m) => modalityLabel(m, lang)).join('+')}
                 </span>
               ) : null}
             </div>

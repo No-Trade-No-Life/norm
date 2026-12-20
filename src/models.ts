@@ -255,6 +255,7 @@ export function unionModels(items: ModelInfo[]): ModelInfo[] {
 /** `GET /v1/models?kind=...` 支持的模型能力筛选维度。 */
 export const MODEL_LIST_KINDS = [
   'chat',
+  'decision',
   'embedding',
   'image',
   'audio',
@@ -355,7 +356,7 @@ export type CatalogModelRow = Omit<ModelInfo, 'modalities'> & {
    * 它是**一列用来分组的读法**，不是上游声明的事实——对方清单里根本没有这一项。
    */
   vendor: string;
-  /** 一等模型类型（chat / embedding / image / audio / video / search）；资料未收录且无明确信号时为 null。 */
+  /** 一等模型类型（chat / decision / embedding / image / audio / video / search）；资料未收录且无明确信号时为 null。 */
   kind: ModelKind | null;
   providers: string[];
   /** 逐条上游的报价盘口，按 price_rate_bps 升序（最低卖价在前）。 */
@@ -461,6 +462,7 @@ export function resolveModelKind(
   if (isSearchModel(model)) return 'search';
   if (entry !== null) return entry.kind;
   if (upstreamOutput?.has('embedding')) return 'embedding';
+  if (upstreamOutput?.has('decision')) return 'decision';
   return null;
 }
 
@@ -560,8 +562,8 @@ export function mergeCatalog(entries: CatalogEntry[]): CatalogModelRow[] {
               : { kind: entry.billing, match: entry.match };
       // 上游自己说过就以上游为准（它是这次的真实答话）；谁都没说时才由模型资料补，
       // 并标明来源与命中的模型名。资料也没收录就留 null，不按模型名猜。
-      // 上游输出里的 `embedding` 已经独立成 `kind: 'embedding'`，不再混在输出感官模态数组里。
-      const cleanedOutput = new Set([...output].filter((token) => token !== 'embedding'));
+      // 上游输出里的 `embedding` / `decision` 已独立成 `kind`，不再混在输出感官模态数组里。
+      const cleanedOutput = new Set([...output].filter((token) => token !== 'embedding' && token !== 'decision'));
       if (declaring.size > 0) {
         return {
           ...row,
