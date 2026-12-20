@@ -21,6 +21,7 @@ import {
   SunIcon,
   TerminalIcon,
   WalletIcon,
+  ScaleIcon,
   WaypointsIcon,
 } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
@@ -99,6 +100,7 @@ function SidebarBody({ collapsed, onNavigate }: { collapsed: boolean; onNavigate
         { to: '/chat', labelKey: 'nav.chat', icon: <MessagesSquareIcon /> },
         { to: '/images', labelKey: 'nav.images', icon: <ImageIcon /> },
         { to: '/videos', labelKey: 'nav.videos', icon: <FilmIcon /> },
+        { to: '/decisions', labelKey: 'nav.decisions', icon: <ScaleIcon /> },
         { to: '/embeddings', labelKey: 'nav.embeddings', icon: <WaypointsIcon /> },
         { to: '/web-search', labelKey: 'nav.web_search', icon: <SearchIcon /> },
         { to: '/transcriptions', labelKey: 'nav.transcriptions', icon: <FileAudioIcon /> },

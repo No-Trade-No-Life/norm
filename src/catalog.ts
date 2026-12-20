@@ -1,7 +1,7 @@
 /**
  * 模型资料：一本**受监督的 JSON 资源**，不是一份抓来的数据文件。
  *
- * 事实有三类：模型类型（`kind`：对话、向量嵌入、图像、音频、视频、搜索）、模态（这个型号能读
+ * 事实有三类：模型类型（`kind`：对话、决策、向量嵌入、图像、音频、视频、搜索）、模态（这个型号能读
  * 什么、能写什么）与官方价（厂商公开价目，美元 / 1M token 或按单位卖）。它们都写在
  * `catalog/models.json` 里，随代码一起评审、一起发布：改一行就是一次可审查的合并，
  * 构建哈希覆盖它，`GET /api/v1/model-catalog` 回它的规范化摘要与 sha256。这里只做三件事：
@@ -30,7 +30,7 @@ import rawCatalog from '../catalog/models.json';
  * 未来多模态向量嵌入（如 `gemini-embedding-2`）输入是 `text + image + audio + video + file`，
  * 类型仍是 `embedding`，两者各司其职、互不挤压。
  */
-export const MODEL_KINDS = ['chat', 'embedding', 'image', 'audio', 'video', 'search'] as const;
+export const MODEL_KINDS = ['chat', 'decision', 'embedding', 'image', 'audio', 'video', 'search'] as const;
 export type ModelKind = (typeof MODEL_KINDS)[number];
 
 /** 允许的感官模态词。前端 `MODALITY_KEYS` 必须认全，否则会出现没有文案的徽章。 */
@@ -86,7 +86,7 @@ export type CatalogEntry = {
    */
   billing: Billing;
   input: Modality[];
-  /** 输出感官模态。向量嵌入（`kind = 'embedding'`）产出稠密浮点向量，恒为空数组 `[]`。 */
+  /** 输出感官模态。向量嵌入（`embedding`）产出稠密浮点向量、决策模型（`decision`）产出校准概率结构，均无感官输出模态，恒为空数组 `[]`。 */
   output: Modality[];
   price?: CatalogPrice;
   /** 官方价目 / 型号页。必须是 https：这份资料要能被复核。 */
@@ -176,8 +176,8 @@ function readTokenPrice(where: string, value: unknown, kind: ModelKind): Catalog
   }
   if (toNanos(price.input) <= 0) fail(where, '输入价必须大于 0');
   if (toNanos(price.cached) > toNanos(price.input)) fail(where, '缓存价不能高于输入价');
-  // 只有向量嵌入模型（`kind = 'embedding'`）的输出价允许为 0：它没有按 token 计费的文本输出。
-  if (toNanos(price.output) <= 0 && kind !== 'embedding') fail(where, '输出价必须大于 0');
+  // 向量嵌入（`embedding`）与决策模型（`decision`）的输出价允许为 0：它们不生成按 token 计费的自由文本。
+  if (toNanos(price.output) <= 0 && kind !== 'embedding' && kind !== 'decision') fail(where, '输出价必须大于 0');
   return price;
 }
 
@@ -232,9 +232,13 @@ export function parseCatalog(value: unknown): Catalog {
     }
     const billing = billingRaw as Billing;
     const input = readTokens(`${where}.input`, record.input);
-    const output = readTokens(`${where}.output`, record.output, kind === 'embedding');
+    const emptyOutputKind = kind === 'embedding' || kind === 'decision';
+    const output = readTokens(`${where}.output`, record.output, emptyOutputKind);
     if (kind === 'embedding' && output.length > 0) {
       fail(`${where}.output`, '向量嵌入模型的输出模态必须为空数组（由 kind = embedding 表示输出向量）');
+    }
+    if (kind === 'decision' && output.length > 0) {
+      fail(`${where}.output`, '决策模型的输出模态必须为空数组（由 kind = decision 表示输出概率决策）');
     }
     const source = typeof record.source === 'string' ? record.source : fail(`${where}.source`, '来源必须是 https 链接');
     if (typeof source !== 'string' || !source.startsWith('https://')) fail(`${where}.source`, '来源必须是 https 链接');

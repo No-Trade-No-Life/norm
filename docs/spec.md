@@ -372,6 +372,15 @@ Exa、Bing，或者一家自己的搜索服务——都可以包成同一条方�
 - **严格 ZDR**：`video_jobs` 仅存归属地址、上游绑定与计费秒数（含参考视频实际时长之和向上取整），绝不存 prompt、参考素材 URL 或输出视频 URL；已完成任务再次轮询仍直向上游取回最新链接而不重复扣费。
 - **按类型守门**：聊天入口误调 `kind = "video"` 模型返回 `400 model_is_video`。
 
+### 6.11 决策模型与统一 System One 方言（`POST /v1/decisions`）
+
+决策模型（Decision Models / System One，如 TypeSafe Jev、Google Gemini Decision 1/2、OpenAI GPT-6 Luna Decision、Cloudflare Clef、Microsoft Decision）不做自回归文本生成，而是在单次前向传播中针对共享 `state` 并行评估封闭式类型化问题，直接返回校准概率分布与置信度，输出 token 恒为 `0`：
+
+- **一等模型类型**：`kind = "decision"`、`output: []`、仅按输入 token 计价（`price.output = "0"`，支持缓存命中折扣），在 `GET /v1/models?kind=decision` 中独立可筛，与 `embedding` 一致从感官输出模态中剥离；
+- **下游统一方言（System One / OpenRouter Decisions v1 最大公约数）**：`POST /v1/decisions` 接收 `{ model, state, questions: { [key]: Question }, user? }`，支持 `noul`（兼容别名 `predicate`）、`choice`（2–255 选项）与 `score`（2–255 有序等级）三种跨厂商通用原语；返回 `{ object: "decision", model, answers: { [key]: Answer }, usage, cost_usd_nanos, norm }`，所有 `noul` / `choice` / `score` 答案均保证带 `confidence`（`score` 保证带 `legend`），供 Cybion 等 Agent 引擎以键名 O(1) 直接分支；
+- **三条上游方言桥接（`DecisionDialect`）**：`opencode-go` 直通原生 `systemone`（`/systemone/v1/systemone`），`google-gemini` 桥接到 `/v1beta/decisions`（`state` → 扁平多模态 `input`、`true/false` → `true_description/false_description`），`openai-chat` / `openai-responses` / `github-copilot` 桥接到 OpenAI Decisions（键控字典 ↔ 有序 `questions[]` / `answers[]`、`noul` ↔ `predicate`）；
+- **按类型守门**：聊天入口误调 `kind = "decision"` 模型返回 `400 model_is_decision`，`/v1/decisions` 误调非决策模型（除双模 `gpt-6-luna`）返回 `400 model_not_decision`，传入 `stream: true` 返回 `400 unsupported_stream`。
+
 ## 7. ZDR 与可信发布
 
 - 不留请求体、不留响应体、不留上游提供商密钥。唯一的持久化是记账所需的最小字段（模型名、token 数、状态、延迟、费用）。

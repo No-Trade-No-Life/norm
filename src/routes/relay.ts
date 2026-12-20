@@ -36,6 +36,7 @@ import { HttpError, fail } from '../http';
 import { nowSeconds, uuidv7 } from '../ids';
 import { logError } from '../log';
 import { isModelNotServed } from '../models';
+import { isDecisionModel } from '../decisions';
 import { isEmbeddingModel } from '../embeddings';
 import { isSearchModel } from '../search';
 import { isVideoModel } from '../videos';
@@ -225,6 +226,9 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
   // 按聊天调它只会把 `deepseek-search` 当一个聊天型号发给上游，换来一句不相关的 400。
   if (isSearchModel(model)) {
     fail(400, 'model_is_search', `${model} 是搜索型号：走 POST /v1/web-search，别按聊天调它`);
+  }
+  if (isDecisionModel(model)) {
+    fail(400, 'model_is_decision', `${model} 是决策模型：走 POST /v1/decisions，别按聊天调它`);
   }
   if (isEmbeddingModel(model)) {
     fail(400, 'model_is_embedding', `${model} 是向量嵌入模型：走 POST /v1/embeddings，别按聊天调它`);

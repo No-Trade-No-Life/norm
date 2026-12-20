@@ -156,7 +156,7 @@ export type Provider = {
 };
 
 /** 一等模型类型：回答「这个模型干什么用、走哪条转发端点」。 */
-export const MODEL_KINDS = ['chat', 'embedding', 'image', 'audio', 'video', 'search'] as const;
+export const MODEL_KINDS = ['chat', 'decision', 'embedding', 'image', 'audio', 'video', 'search'] as const;
 export type ModelKind = (typeof MODEL_KINDS)[number];
 
 /** 模型资料里的官方指导价：按 token 的三档，或一个按单位的单价。 */
@@ -807,6 +807,8 @@ export type ProtocolSchema = {
   stream_only: boolean;
   /** 这条协议还能接的音频调用；空数组 = 它没有音频能力。 */
   audio: Array<'transcriptions' | 'speech'>;
+  /** 这条协议支不支持决策模型转发（`POST /v1/decisions`）。 */
+  decision?: boolean;
   /** 这条协议支不支持向量嵌入（`POST /v1/embeddings`）。 */
   embedding?: boolean;
   /** 这条协议支不支持异步视频生成（`POST /v1/videos`）。 */
@@ -1210,6 +1212,7 @@ export type UsageSeriesPoint = {
   image_count: number;
   image_pixels: number;
   search_requests: number;
+  decision_requests?: number;
   embedding_requests?: number;
   video_requests?: number;
   p50_latency_ms: number | null;

@@ -185,11 +185,22 @@ const stringOf = (value: unknown): string => (typeof value === 'string' ? value 
 /** 一份清单里认得的模态词形：认不出的词不往表里放，宁可少说一句。 */
 const MODALITY_TOKEN = /^[a-z0-9][a-z0-9_.-]{0,15}$/;
 
+/** 把 MIME 媒体类型（如 OpenCode Go 的 `image/png`、`application/pdf`）折回短模态词元。 */
+function normalizeModalityToken(raw: string): string {
+  const token = raw.trim().toLowerCase();
+  if (token.startsWith('image/')) return 'image';
+  if (token.startsWith('audio/')) return 'audio';
+  if (token.startsWith('video/')) return 'video';
+  if (token === 'application/pdf' || token === 'pdf') return 'file';
+  if (token.startsWith('text/')) return 'text';
+  return token;
+}
+
 /** 一段模态声明归一成小写词表：去重、保序、丢掉认不出的词。 */
 function modalityList(value: unknown): string[] {
   const out: string[] = [];
   for (const raw of listOf(value)) {
-    const token = stringOf(raw).trim().toLowerCase();
+    const token = normalizeModalityToken(stringOf(raw));
     if (token.length === 0 || !MODALITY_TOKEN.test(token) || out.includes(token)) continue;
     out.push(token);
   }
@@ -197,9 +208,10 @@ function modalityList(value: unknown): string[] {
 }
 
 /**
- * 上游自述的模态，认三种写法（都是 OpenRouter 那一系的形状与它的抄法）：
+ * 上游自述的模态，认四种写法（OpenRouter / OpenCode Go 等清单形状）：
  *
  *   architecture: { input_modalities: ['text','image'], output_modalities: ['text'] }
+ *   modalities: { input: ['text','image/png'], output: ['decision'] }
  *   architecture: { modality: 'text+image->text' }           ← 老字段，一个字符串
  *   { input_modalities: [...], output_modalities: [...] }     ← 摊平在顶层的抄法
  *
@@ -208,8 +220,9 @@ function modalityList(value: unknown): string[] {
  */
 function readModalities(item: Record<string, unknown>): Modalities | undefined {
   const architecture = recordOf(item.architecture);
-  let input = modalityList(architecture.input_modalities ?? item.input_modalities);
-  let output = modalityList(architecture.output_modalities ?? item.output_modalities);
+  const declared = recordOf(item.modalities);
+  let input = modalityList(architecture.input_modalities ?? item.input_modalities ?? declared.input);
+  let output = modalityList(architecture.output_modalities ?? item.output_modalities ?? declared.output);
 
   if (input.length === 0 && output.length === 0) {
     const [left, right] = stringOf(architecture.modality ?? item.modality).split('->');

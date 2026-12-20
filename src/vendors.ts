@@ -56,8 +56,12 @@ const VENDOR_PREFIXES: ReadonlyArray<readonly [string, readonly string[]]> = [
   ['elevenlabs', ['eleven_', 'scribe_']],
   // 爱诗科技 PixVerse 视频生成型号（pixverse / pixverse-v7 / pixverse-v6）。
   ['pixverse', ['pixverse']],
-  // Microsoft Edge 在线神经语音（edge-tts）。
-  ['microsoft', ['edge-tts']],
+  // Microsoft Edge 在线神经语音（edge-tts）与 Microsoft Decision 决策模型。
+  ['microsoft', ['edge-tts', 'microsoft-decision']],
+  // TypeSafe AI System One 决策模型（jev-1.13 / jev-1.14 / jev-1.16）。
+  ['typesafe', ['jev-']],
+  // Cloudflare Workers AI 决策模型（clef / clef-flash / clef-omni / clef-2）。
+  ['cloudflare', ['clef']],
 ];
 
 /**
