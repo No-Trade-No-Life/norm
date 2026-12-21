@@ -18,7 +18,13 @@ import { openaiHeaders } from './oauth';
 import { PIXVERSE_BALANCE_PATH, pixverseHeaders, unwrapPixVerseEnvelope } from './pixverse';
 import { protocolFor, type Protocol } from './protocols';
 import { unsealProviderKey } from './seal';
-import { sendUpstream } from './tunnel';
+import {
+  PROXY_DIAG_TIMEOUT_MS,
+  isProxyTunnelError,
+  probeProviderProxy,
+  sendUpstream,
+  type ProxyFailureStage,
+} from './tunnel';
 
 /** 支持查询上游余额 / 额度的协议方言。 */
 export type BalanceDialect = 'deepseek' | 'opencode-go' | 'openai-oauth' | 'github-copilot' | 'pixverse';
@@ -61,8 +67,10 @@ export type BalanceProbe =
   | { ok: true; supported: true; snapshot: BalanceSnapshot; latency_ms: number }
   /** 该协议本身没有凭据可查的上游余额 / 额度接口。 */
   | { ok: false; supported: false; kind: 'unsupported'; message: string }
-  /** 打不出去：DNS、超时、TLS、代理隧道失败。 */
-  | { ok: false; supported: true; kind: 'unreachable'; message: string }
+  /** 配置了代理且代理自身不通（连接失败、外层 TLS、认证失败、CONNECT 被拒或超时）。 */
+  | { ok: false; supported: true; kind: 'proxy'; stage: ProxyFailureStage; status_code: number | null; message: string }
+  /** 打不出去：DNS、超时、TLS。 */
+  | { ok: false; supported: true; kind: 'unreachable'; message: string; proxy_ok?: boolean; proxy_latency_ms?: number }
   /** 密钥解不开或凭据格式损坏（本站或凭据配置问题）。 */
   | { ok: false; supported: true; kind: 'local'; message: string }
   /** 上游返回非 2xx：状态码与响应体原样带回。 */
@@ -208,11 +216,43 @@ export async function probeProviderBalance({
       init: { method: 'GET', headers: req.headers },
     });
   } catch (error) {
+    if (isProxyTunnelError(error)) {
+      return {
+        ok: false,
+        supported: true,
+        kind: 'proxy',
+        stage: error.stage,
+        status_code: error.statusCode,
+        message: error.message,
+      };
+    }
+    const baseMessage = `上游不可达：${(error as Error).message}`;
+    if (provider.sealed_proxy !== '') {
+      const check = await probeProviderProxy({ env, address, provider, timeoutMs: PROXY_DIAG_TIMEOUT_MS });
+      if (!check.ok) {
+        return {
+          ok: false,
+          supported: true,
+          kind: 'proxy',
+          stage: check.stage,
+          status_code: check.status_code,
+          message: check.error ?? '代理不可达',
+        };
+      }
+      return {
+        ok: false,
+        supported: true,
+        kind: 'unreachable',
+        proxy_ok: true,
+        proxy_latency_ms: check.latency_ms,
+        message: `代理连通正常（${check.latency_ms} ms），但${baseMessage}`,
+      };
+    }
     return {
       ok: false,
       supported: true,
       kind: 'unreachable',
-      message: `上游不可达：${(error as Error).message}`,
+      message: baseMessage,
     };
   }
 

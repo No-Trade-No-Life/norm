@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { Empty, ErrorNote, PageHeader, Section, SkeletonRows } from '../components/page';
+import { ProviderProxyDialog, ProxyTestControl } from '../components/provider-proxy-dialog';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import {
@@ -71,6 +72,7 @@ export function ProvidersPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<Provider | null>(null);
   const [balanceTarget, setBalanceTarget] = useState<Provider | null>(null);
+  const [proxyTarget, setProxyTarget] = useState<Provider | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
 
   const items = providers.data?.items ?? [];
@@ -105,7 +107,7 @@ export function ProvidersPage() {
             <TableHeader>
               <TableRow>
                 <TableHead>{t('pr.col_label')}</TableHead>
-                <TableHead className="hidden lg:table-cell">{t('pr.col_base_url')}</TableHead>
+                <TableHead className="hidden xl:table-cell">{t('pr.col_base_url')}</TableHead>
                 <TableHead className="hidden md:table-cell">{t('pr.col_protocol')}</TableHead>
                 <TableHead className="hidden lg:table-cell">{t('pr.col_hint')}</TableHead>
                 <TableHead>{t('pr.col_enabled')}</TableHead>
@@ -123,6 +125,7 @@ export function ProvidersPage() {
                   onConfirm={(value) => setConfirmId(value ? item.id : null)}
                   canCheckBalance={balanceSupported.has(item.protocol)}
                   onCheckBalance={() => setBalanceTarget(item)}
+                  onCheckProxy={() => setProxyTarget(item)}
                   onEdit={() => setEditing(item)}
                   onToggleEnabled={(value) => setEnabled.mutate({ id: item.id, enabled: value })}
                   onTogglePool={(value) => setScope.mutate({ id: item.id, scope: value ? 'pool' : 'private' })}
@@ -164,6 +167,14 @@ export function ProvidersPage() {
       {/* 以 key 重挂载：换一条就重新读一次已保存的配置，不残留上一条的草稿。 */}
       {editing ? <EditProviderDialog key={editing.id} provider={editing} onClose={() => setEditing(null)} /> : null}
       {balanceTarget ? <ProviderBalanceDialog key={balanceTarget.id} provider={balanceTarget} onClose={() => setBalanceTarget(null)} /> : null}
+      {proxyTarget ? (
+        <ProviderProxyDialog
+          key={proxyTarget.id}
+          provider={proxyTarget}
+          onClose={() => setProxyTarget(null)}
+          onEdit={() => setEditing(proxyTarget)}
+        />
+      ) : null}
 
     </div>
   );
@@ -178,6 +189,7 @@ function ProviderRow({
   trustBusy,
   onConfirm,
   onCheckBalance,
+  onCheckProxy,
   onEdit,
   onToggleEnabled,
   onTogglePool,
@@ -195,6 +207,7 @@ function ProviderRow({
   cooldownBusy: boolean;
   onConfirm: (value: boolean) => void;
   onCheckBalance: () => void;
+  onCheckProxy: () => void;
   onEdit: () => void;
   onToggleEnabled: (value: boolean) => void;
   onTogglePool: (value: boolean) => void;
@@ -208,36 +221,82 @@ function ProviderRow({
   const cooldownTitle = cooling
     ? [t('pr.cooldown_until', { time: when(coolingUntil) }), item.cooldown_reason].filter(Boolean).join(' — ')
     : undefined;
+  const hasProxy = item.mine && Boolean(item.proxy_hint);
+  const hasProxyError =
+    hasProxy &&
+    (item.proxy_status === 'error' ||
+      (cooling && (item.cooldown_reason ?? '').includes('proxy_error:')));
+  const proxyReason =
+    item.proxy_error ??
+    (cooling && (item.cooldown_reason ?? '').includes('proxy_error:') ? item.cooldown_reason : null);
+  const proxyBadgeTitle = hasProxy
+    ? [
+        item.proxy_hint,
+        item.proxy_checked_at ? when(item.proxy_checked_at) : null,
+        proxyReason,
+      ]
+        .filter(Boolean)
+        .join(' — ')
+    : undefined;
 
   return (
     <TableRow className={item.mine || item.trusted ? undefined : 'bg-muted/30'}>
       <TableCell className="font-medium">
-        <span className="flex flex-wrap items-center gap-1.5">
-          {providerName(item.label, safeHost(item.base_url))}
-          {cooling ? (
-            <Badge variant="destructive" className="font-normal" title={cooldownTitle}>
-              {t('pr.cooldown_badge')}
-            </Badge>
-          ) : null}
-          {item.models_count > 0 ? (
-            <Badge variant="outline" className="font-normal">
-              {t('pr.models_count', { count: item.models_count })}
-            </Badge>
-          ) : null}
-          {/* 池子里那条不是这个账户的资源：标出公共池身份与当前用户的白名单状态。 */}
-          {item.mine ? null : (
-            <>
+        <div className="flex flex-col gap-0.5">
+          <span className="flex flex-wrap items-center gap-1.5">
+            {providerName(item.label, safeHost(item.base_url))}
+            {hasProxyError ? (
+              <Badge
+                variant="destructive"
+                className="cursor-pointer font-normal"
+                title={proxyBadgeTitle}
+                onClick={onCheckProxy}
+              >
+                {t('pr.proxy_error_badge')}
+              </Badge>
+            ) : hasProxy ? (
+              <Badge
+                variant={item.proxy_status === 'ok' ? 'secondary' : 'outline'}
+                className="cursor-pointer font-normal"
+                title={proxyBadgeTitle}
+                onClick={onCheckProxy}
+              >
+                {item.proxy_status === 'ok' ? t('pr.proxy_ok_badge') : t('pr.proxy_badge')}
+              </Badge>
+            ) : null}
+            {cooling ? (
+              <Badge variant="destructive" className="font-normal" title={cooldownTitle}>
+                {t('pr.cooldown_badge')}
+              </Badge>
+            ) : null}
+            {item.models_count > 0 ? (
               <Badge variant="outline" className="font-normal">
-                {t('pr.scope_readonly')}
+                {t('pr.models_count', { count: item.models_count })}
               </Badge>
-              <Badge variant={item.trusted ? 'secondary' : 'outline'} className="font-normal">
-                {trustLabel(item.trusted, lang)}
-              </Badge>
-            </>
-          )}
-        </span>
+            ) : null}
+            {/* 池子里那条不是这个账户的资源：标出公共池身份与当前用户的白名单状态。 */}
+            {item.mine ? null : (
+              <>
+                <Badge variant="outline" className="font-normal">
+                  {t('pr.scope_readonly')}
+                </Badge>
+                <Badge variant={item.trusted ? 'secondary' : 'outline'} className="font-normal">
+                  {trustLabel(item.trusted, lang)}
+                </Badge>
+              </>
+            )}
+          </span>
+          {hasProxyError && proxyReason ? (
+            <span
+              className="max-w-60 cursor-pointer truncate text-[11px] font-normal text-destructive hover:underline" onClick={onCheckProxy}
+              title={proxyReason}
+            >
+              {proxyReason}
+            </span>
+          ) : null}
+        </div>
       </TableCell>
-      <TableCell className="hidden max-w-64 lg:table-cell">
+      <TableCell className="hidden max-w-44 xl:table-cell">
         <span className="block truncate font-mono text-xs text-muted-foreground" title={item.base_url}>
           {item.base_url}
         </span>
@@ -258,7 +317,7 @@ function ProviderRow({
             disabled={!item.mine}
             aria-label={t('pr.col_enabled')}
           />
-          <span className="hidden text-[11px] whitespace-nowrap text-muted-foreground xl:inline">
+          <span className="hidden text-[11px] whitespace-nowrap text-muted-foreground 2xl:inline">
             {item.enabled === 1 ? t('pr.enabled_on') : t('pr.enabled_off')}
           </span>
         </div>
@@ -297,6 +356,17 @@ function ProviderRow({
                 title={cooldownTitle}
               >
                 {t('pr.cooldown_reset')}
+              </Button>
+            ) : null}
+            {hasProxy ? (
+              <Button
+                variant={hasProxyError ? 'destructive' : 'ghost'}
+                size="sm"
+                className="whitespace-nowrap"
+                onClick={onCheckProxy}
+                title={proxyBadgeTitle}
+              >
+                {t('pr.proxy_action')}
               </Button>
             ) : null}
             {canCheckBalance ? (
@@ -716,6 +786,11 @@ function NewProviderDialog({
               spellCheck={false}
             />
             <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_proxy_hint')}</p>
+            <ProxyTestControl
+              proxyUrl={proxyUrl}
+              baseUrl={asksBaseUrl ? baseUrl : (schema?.base_url ?? undefined)}
+              protocol={protocol}
+            />
           </div>
 
           <div className="flex flex-col gap-1.5">
@@ -925,6 +1000,12 @@ function EditProviderDialog({ provider, onClose }: { provider: Provider; onClose
                 {t('pr.field_proxy_current', { hint: provider.proxy_hint })}
               </p>
             ) : null}
+            {provider.proxy_hint && !clearProxy && provider.proxy_status === 'error' && provider.proxy_error ? (
+              <ErrorNote
+                title={t('pr.proxy_error_title')}
+                message={t('pr.proxy_current_error', { reason: provider.proxy_error })}
+              />
+            ) : null}
             <Input
               value={proxyUrl}
               onChange={(event) => setProxyUrl(event.target.value)}
@@ -934,6 +1015,14 @@ function EditProviderDialog({ provider, onClose }: { provider: Provider; onClose
               disabled={clearProxy}
             />
             <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_proxy_hint')}</p>
+            <ProxyTestControl
+              proxyUrl={proxyUrl}
+              providerId={provider.id}
+              hasSavedProxy={provider.proxy_hint !== ''}
+              baseUrl={asksBaseUrl ? baseUrl : (schema?.base_url ?? undefined)}
+              protocol={protocol}
+              disabled={clearProxy}
+            />
             {provider.proxy_hint ? (
               <div className="flex items-center justify-between gap-3">
                 <Label>{t('pr.field_proxy_clear')}</Label>
@@ -1025,7 +1114,10 @@ function ProviderBalanceDialog({ provider, onClose }: { provider: Provider; onCl
           ) : data === undefined ? null : !data.supported ? (
             <Empty>{t('pr.balance_unsupported')}</Empty>
           ) : !data.ok ? (
-            <ErrorNote title={t('common.error')} message={data.error ?? t('common.error')} />
+            <ErrorNote
+              title={data.error_source === 'proxy' ? t('pr.balance_proxy_failed') : t('common.error')}
+              message={data.error ?? t('common.error')}
+            />
           ) : (
             <>
               <div className="flex flex-wrap items-center gap-1.5">

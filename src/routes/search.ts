@@ -18,15 +18,15 @@ import { ALLOW_OVERDRAFT,
 import { loadActiveGasRates } from '../gas-controller';
 import { MAX_HOST_ATTEMPTS } from '../hosts';
 import { HttpError, fail } from '../http';
-import { uuidv7 } from '../ids';
+import { nowSeconds, uuidv7 } from '../ids';
 import { logError } from '../log';
 import { isModelNotServed } from '../models';
 import { applyBps, ZERO_AUDIO_USAGE } from '../pricing';
 import { protocolFor } from '../protocols';
 import { affinityKeyOf } from '../routing';
 import { readSearchAsk, searchCodecForProtocol, searchDialectForModel, validateSearchAsk, type SearchAnswer } from '../search';
-import { classifyUpstreamFailure, tripNetworkDecision } from '../circuit';
-import { resolveProvider, tripProviderCooldown } from '../store';
+import { classifyUpstreamFailure, tripTransportDecision } from '../circuit';
+import { recordProviderProxyStatus, resolveProvider, tripProviderCooldown } from '../store';
 import { failureHeaders, receiptHeaders, recordClientError, recordFailure, settleBill, type Accounting } from './billing';
 
 /**
@@ -255,15 +255,29 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
         protocol: provider.protocol,
         host: accounting.host,
       });
-      const decision = tripNetworkDecision((error as Error).message);
-      const tripped = await tripProviderCooldown(c.env, provider.id, decision.cooldownUntil, decision.reason);
+      const transport = tripTransportDecision(error);
+      const tripped = await tripProviderCooldown(
+        c.env,
+        provider.id,
+        transport.decision.cooldownUntil,
+        transport.decision.reason,
+        transport.proxyFailure,
+      );
       if (tripped > 0) gas.chargeD1Writes(tripped);
       const settled = await recordFailure(accounting, 'network_error', 502);
       return c.json(
-        { error: 'provider_unreachable', message: `Provider 不可达：${(error as Error).message}` },
+        {
+          error: transport.errorCode,
+          ...(transport.proxyStage ? { proxy_stage: transport.proxyStage } : {}),
+          message: transport.responseMessage,
+        },
         502,
         failureHeaders(requestId, settled),
       );
+    }
+
+    if (provider.sealed_proxy !== '' && provider.proxy_status === 'error') {
+      await recordProviderProxyStatus(c.env, provider.id, 'ok', null, nowSeconds());
     }
 
     if (reply.ok) {

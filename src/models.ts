@@ -22,16 +22,24 @@ import { isSearchModel } from './search';
 import { ratesFor, type Rates } from './pricing';
 import { protocolFor, tariffFor, type Protocol } from './protocols';
 import { providerCredential } from './credentials';
-import { sendUpstream } from './tunnel';
+import {
+  PROXY_DIAG_TIMEOUT_MS,
+  isProxyTunnelError,
+  probeProviderProxy,
+  sendUpstream,
+  type ProxyFailureStage,
+} from './tunnel';
 import { vendorOf } from './vendors';
 
 export type ModelProbe =
   | { ok: true; items: ModelInfo[]; latency_ms: number }
+  /** 配置了代理且代理自身不通（连接失败、外层 TLS、认证失败、CONNECT 被拒或超时）。 */
+  | { ok: false; kind: 'proxy'; stage: ProxyFailureStage; status_code: number | null; message: string }
   /**
    * 打不出去：DNS、超时、TLS。这里没有上游原话可以交回，只有我们自己的一句说明。
    * 超时单独成句——「6 秒没动静」与「域名解析不了」是两种完全不同的坏法。
    */
-  | { ok: false; kind: 'unreachable'; message: string }
+  | { ok: false; kind: 'unreachable'; message: string; proxy_ok?: boolean; proxy_latency_ms?: number }
   /** 密钥解不开（master key 轮换过、密文坏了）。这是本站的问题，不是上游的。 */
   | { ok: false; kind: 'local'; message: string }
   /** 上游自己拒了：状态码与响应体原样带回，怎么呈现由调用方决定。 */
@@ -89,13 +97,43 @@ export async function probeProviderModels({
       init: { method: 'GET', headers: { Accept: 'application/json', ...profile.headers(upstreamKey) } },
     });
   } catch (error) {
+    if (isProxyTunnelError(error)) {
+      return {
+        ok: false,
+        kind: 'proxy',
+        stage: error.stage,
+        status_code: error.statusCode,
+        message: error.message,
+      };
+    }
     const timedOut = (error as Error).name === 'TimeoutError';
+    const baseMessage = timedOut
+      ? `上游在那 ${Math.round(timeoutMs / 1000)} 秒里没有回清单`
+      : `上游不可达：${(error as Error).message}`;
+    // 配了代理却在内层遇到模糊网络错误时，额外复核一次代理连通性，避免把代理坏当成上游坏。
+    if (provider.sealed_proxy !== '') {
+      const check = await probeProviderProxy({ env, address, provider, timeoutMs: PROXY_DIAG_TIMEOUT_MS });
+      if (!check.ok) {
+        return {
+          ok: false,
+          kind: 'proxy',
+          stage: check.stage,
+          status_code: check.status_code,
+          message: check.error ?? '代理不可达',
+        };
+      }
+      return {
+        ok: false,
+        kind: 'unreachable',
+        proxy_ok: true,
+        proxy_latency_ms: check.latency_ms,
+        message: `代理连通正常（${check.latency_ms} ms），但${baseMessage}`,
+      };
+    }
     return {
       ok: false,
       kind: 'unreachable',
-      message: timedOut
-        ? `上游在那 ${Math.round(timeoutMs / 1000)} 秒里没有回清单`
-        : `上游不可达：${(error as Error).message}`,
+      message: baseMessage,
     };
   }
 

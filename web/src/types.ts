@@ -120,6 +120,8 @@ export type PublicMarket = {
 
 /** 一条上游属于谁：私有只给主人用，公共池是全站兜底。 */
 export type ProviderScope = 'private' | 'pool';
+export type ProviderProxyStatus = 'ok' | 'error';
+export type ProxyFailureStage = 'config' | 'connect' | 'auth' | 'handshake' | 'refused' | 'timeout';
 
 export type Provider = {
   id: string;
@@ -133,6 +135,12 @@ export type Provider = {
   sealed_proxy: string;
   /** 展示用提示：`http://***@host:port`。空串 = 没配代理。 */
   proxy_hint: string;
+  /** 最近一次代理健康状态：'ok' / 'error'；null = 未配代理或尚未检查。 */
+  proxy_status: ProviderProxyStatus | null;
+  /** 最近一次代理不通的原因摘要；正常或未配代理时为 null。 */
+  proxy_error: string | null;
+  /** 最近一次代理检测时刻（unix 秒）；null = 尚未观测。 */
+  proxy_checked_at: number | null;
   kdf: string;
   protocol: Protocol;
   /** private = 只有我这条能用；pool = 公共池，全站在自己的上游不可用时兜底用它。「公开」就是这一列。 */
@@ -239,6 +247,10 @@ export type ProviderModelProbe = {
   models: Array<{ model: string; modalities: { input: string[]; output: string[] } | null }>;
   /** 抓不到时上游的原话（或我们自己那句说明）；抓到了就是 null。 */
   error: string | null;
+  /** 失败归因来源：'proxy' = 代理自身不通；'upstream' = 上游问题；'local' = 本站凭据问题。 */
+  error_source?: 'proxy' | 'upstream' | 'local' | null;
+  /** 当 error_source === 'proxy' 时的具体失败阶段。 */
+  proxy_stage?: ProxyFailureStage;
 };
 
 /**
@@ -289,6 +301,22 @@ export type ProviderBalance = {
   balances: ProviderBalanceAmount[];
   windows: ProviderQuotaWindow[];
   raw: Record<string, unknown> | null;
+  error: string | null;
+  error_source?: 'proxy' | 'upstream' | 'local' | null;
+  proxy_stage?: ProxyFailureStage;
+};
+
+/** 问一次上游代理连通状态的答复（`POST /api/v1/providers/:id/proxy/probe` 或 `/proxy/probe`）。 */
+export type ProviderProxyProbe = {
+  id?: string;
+  configured: boolean;
+  ok: boolean;
+  stage: 'ok' | ProxyFailureStage;
+  proxy_hint: string;
+  target: string;
+  status_code: number | null;
+  latency_ms: number;
+  checked_at: number;
   error: string | null;
 };
 

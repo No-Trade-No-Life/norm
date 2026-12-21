@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router-dom';
 
 import { Empty, ErrorNote, PageHeader, Section, SkeletonRows } from '../components/page';
 import { ProviderModelPicker } from '../components/provider-model-picker';
+import { ProviderProxyDialog } from '../components/provider-proxy-dialog';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Checkbox } from '../components/ui/checkbox';
@@ -51,6 +52,7 @@ export function ProviderModelsPage() {
   const [listingError, setListingError] = useState<string | null>(null);
 
   const [pulling, setPulling] = useState(false);
+  const [proxyOpen, setProxyOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   // 两条错误各归各的位置：清单上的动作（删一行 / 删一批）说在清单紧上方，加一行说在
@@ -219,9 +221,45 @@ export function ProviderModelsPage() {
           {protocolLabel(provider.protocol, lang)}
         </Badge>
         <span className="font-mono">{provider.base_url}</span>
+        {provider.mine && provider.proxy_hint ? (
+          <Badge
+            variant={
+              provider.proxy_status === 'error'
+                ? 'destructive'
+                : provider.proxy_status === 'ok'
+                  ? 'secondary'
+                  : 'outline'
+            }
+            className="cursor-pointer font-normal"
+            title={provider.proxy_hint}
+            onClick={() => setProxyOpen(true)}
+          >
+            {provider.proxy_status === 'error'
+              ? t('pr.proxy_error_badge')
+              : provider.proxy_status === 'ok'
+                ? t('pr.proxy_ok_badge')
+                : t('pr.proxy_badge')}
+          </Badge>
+        ) : null}
         {provider.scope === 'pool' ? <Badge variant="secondary">{t('md.pool')}</Badge> : null}
         {provider.enabled === 0 ? <Badge variant="outline">{t('md.up_disabled')}</Badge> : null}
       </div>
+
+      {provider.mine && provider.proxy_hint && provider.proxy_status === 'error' ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <ErrorNote
+              title={t('pr.proxy_error_title')}
+              message={provider.proxy_error ?? t('pr.proxy_stage_connect')}
+            />
+          </div>
+          <Button variant="outline" size="sm" onClick={() => setProxyOpen(true)}>
+            {t('pr.proxy_recheck')}
+          </Button>
+        </div>
+      ) : null}
+
+      {proxyOpen ? <ProviderProxyDialog provider={provider} onClose={() => setProxyOpen(false)} /> : null}
 
       {provider.mine ? null : (
         <Empty className="rounded-xl border">{t('mp.not_mine')}</Empty>

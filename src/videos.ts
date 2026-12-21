@@ -26,7 +26,7 @@ import {
   pixverseResultPath,
   unwrapPixVerseEnvelope,
 } from './pixverse';
-import { sendUpstream } from './tunnel';
+import { isProxyTunnelError, sendUpstream, type ProxyFailureStage } from './tunnel';
 
 /** 支持的视频上游方言名。 */
 export type VideoDialect = 'pixverse-native';
@@ -104,6 +104,8 @@ export type VideoSubmitOutcome =
       code: string;
       message: string;
       retryable: boolean;
+      proxy?: boolean;
+      proxyStage?: ProxyFailureStage;
     };
 
 export type VideoPollContext = {
@@ -398,7 +400,7 @@ async function pixverseJsonRequest({
   body?: unknown;
 }): Promise<
   | { ok: true; resp: Record<string, unknown> }
-  | { ok: false; kind: 'upstream' | 'network'; status: number; code: string; message: string; retryable: boolean }
+  | { ok: false; kind: 'upstream' | 'network'; status: number; code: string; message: string; retryable: boolean; proxy?: boolean; proxyStage?: ProxyFailureStage }
 > {
   const url = `${provider.base_url.replace(/\/+$/, '')}${path}`;
   const headers: Record<string, string> = {
@@ -421,6 +423,18 @@ async function pixverseJsonRequest({
       },
     });
   } catch (error) {
+    if (isProxyTunnelError(error)) {
+      return {
+        ok: false,
+        kind: 'network',
+        status: 502,
+        code: 'provider_proxy_unreachable',
+        message: `上游代理不可达：${error.message}`,
+        retryable: true,
+        proxy: true,
+        proxyStage: error.stage,
+      };
+    }
     return {
       ok: false,
       kind: 'network',
@@ -479,7 +493,7 @@ async function pixverseUploadAsset({
   apiKey: string;
 }): Promise<
   | { ok: true; resp: Record<string, unknown> }
-  | { ok: false; kind: 'upstream' | 'network'; status: number; code: string; message: string; retryable: boolean }
+  | { ok: false; kind: 'upstream' | 'network'; status: number; code: string; message: string; retryable: boolean; proxy?: boolean; proxyStage?: ProxyFailureStage }
 > {
   const form = new FormData();
   form.append(fieldName, assetUrl);
@@ -502,6 +516,18 @@ async function pixverseUploadAsset({
       },
     });
   } catch (error) {
+    if (isProxyTunnelError(error)) {
+      return {
+        ok: false,
+        kind: 'network',
+        status: 502,
+        code: 'provider_proxy_unreachable',
+        message: `上游代理不可达：${error.message}`,
+        retryable: true,
+        proxy: true,
+        proxyStage: error.stage,
+      };
+    }
     return {
       ok: false,
       kind: 'network',

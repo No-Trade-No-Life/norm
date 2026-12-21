@@ -24,6 +24,7 @@ import type {
   ProviderModelList,
   ProviderBalance,
   ProviderModelProbe,
+  ProviderProxyProbe,
   ProviderUsage,
   ModelCatalog,
   AudioVoice,
@@ -766,23 +767,91 @@ export function useRemoveProviderModels() {
  * 不把上游实时余额缓存成陈旧快照。
  */
 export function useProviderBalance(id: string) {
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: ['provider-balance', id],
     retry: false,
     gcTime: 0,
     staleTime: 0,
-    queryFn: () => requestJson<ProviderBalance>({ path: `/api/v1/providers/${id}/balance` }),
+    queryFn: async () => {
+      const data = await requestJson<ProviderBalance>({ path: `/api/v1/providers/${id}/balance` });
+      void queryClient.invalidateQueries({ queryKey: ['providers'] });
+      return data;
+    },
   });
 }
 
 export function useProbeProviderModels(id: string) {
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: ['provider-model-probe', id],
     retry: false,
     gcTime: 0,
     staleTime: 0,
-    queryFn: () =>
-      requestJson<ProviderModelProbe>({ path: `/api/v1/providers/${id}/models/probe`, method: 'POST' }),
+    queryFn: async () => {
+      const data = await requestJson<ProviderModelProbe>({
+        path: `/api/v1/providers/${id}/models/probe`,
+        method: 'POST',
+      });
+      void queryClient.invalidateQueries({ queryKey: ['providers'] });
+      return data;
+    },
+  });
+}
+
+/**
+ * 实时检查一条已保存上游的代理状态（`POST /api/v1/providers/:id/proxy/probe`）。
+ * 探测完毕自动刷新 `providers` 缓存，使列表上的代理徽章与熔断状态即时同步。
+ */
+export function useProbeProviderProxy(id: string) {
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey: ['provider-proxy-probe', id],
+    retry: false,
+    gcTime: 0,
+    staleTime: 0,
+    queryFn: async () => {
+      const data = await requestJson<ProviderProxyProbe>({
+        path: `/api/v1/providers/${id}/proxy/probe`,
+        method: 'POST',
+      });
+      void queryClient.invalidateQueries({ queryKey: ['providers'] });
+      return data;
+    },
+  });
+}
+
+/** 保存前即时测试一条代理地址，或手动触发已保存上游的代理复检。 */
+export function useTestProxy() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: {
+      providerId?: string;
+      proxyUrl?: string;
+      baseUrl?: string;
+      protocol?: string;
+    }) => {
+      if (input.proxyUrl && input.proxyUrl.trim() !== '') {
+        return requestJson<ProviderProxyProbe>({
+          path: '/api/v1/providers/proxy/probe',
+          method: 'POST',
+          body: JSON.stringify({
+            proxy_url: input.proxyUrl.trim(),
+            ...(input.baseUrl?.trim() ? { base_url: input.baseUrl.trim() } : {}),
+            ...(input.protocol ? { protocol: input.protocol } : {}),
+          }),
+        });
+      }
+      if (input.providerId) {
+        const data = await requestJson<ProviderProxyProbe>({
+          path: `/api/v1/providers/${input.providerId}/proxy/probe`,
+          method: 'POST',
+        });
+        void queryClient.invalidateQueries({ queryKey: ['providers'] });
+        return data;
+      }
+      throw new Error('缺少代理地址');
+    },
   });
 }
 
