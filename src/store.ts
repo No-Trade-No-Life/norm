@@ -89,6 +89,9 @@ export type ProviderView = ProviderRow & {
 /** 一条上游属于谁：private 只给主人用，pool 是全站兜底。 */
 export type ProviderScope = 'private' | 'pool';
 
+/** 配置了代理的上游最近一次观测到的代理连通状态。 */
+export type ProviderProxyStatus = 'ok' | 'error';
+
 export type ProviderRow = {
   id: string;
   address: string;
@@ -101,6 +104,12 @@ export type ProviderRow = {
   sealed_proxy: string;
   /** 展示用提示：密码位置是 ***。空串 = 没配代理。 */
   proxy_hint: string;
+  /** 最近一次代理健康状态：'ok' / 'error'，null = 未配代理或尚未检查。 */
+  proxy_status: ProviderProxyStatus | null;
+  /** 最近一次代理不通的原因摘要（截断脱敏，严守 ZDR）；正常或未配代理为 null。 */
+  proxy_error: string | null;
+  /** 最近一次代理检查或观测的 unix 秒；null = 尚未观测。 */
+  proxy_checked_at: number | null;
   /** 上一次抓到上游清单的时刻；0 = 从没抓到过（清单未知，不是「它什么都没有」）。 */
   models_fetched_at: number;
   kdf: string;
@@ -318,7 +327,18 @@ export async function listProviders(
       ...row,
       trusted: mine || (trustedHosts?.has(hostOf(row.base_url)) ?? false),
       mine,
-      ...(mine ? {} : { label: null, key_hint: '', sealed_key: '', sealed_proxy: '', proxy_hint: '' }),
+      ...(mine
+        ? {}
+        : {
+            label: null,
+            key_hint: '',
+            sealed_key: '',
+            sealed_proxy: '',
+            proxy_hint: '',
+            proxy_status: null,
+            proxy_error: null,
+            proxy_checked_at: null,
+          }),
     };
   });
 }
@@ -899,13 +919,76 @@ export async function tripProviderCooldown(
   providerId: string,
   cooldownUntil: number,
   reason: string,
+  proxyFailure?: { error: string; checkedAt: number },
 ): Promise<number> {
+  if (proxyFailure) {
+    const result = await env.DB.prepare(
+      `UPDATE providers
+          SET cooldown_until = CASE WHEN cooldown_until IS NULL OR cooldown_until < ? THEN ? ELSE cooldown_until END,
+              cooldown_reason = CASE WHEN cooldown_until IS NULL OR cooldown_until < ? THEN ? ELSE cooldown_reason END,
+              proxy_status = 'error',
+              proxy_error = ?,
+              proxy_checked_at = ?
+        WHERE id = ? AND revoked_at IS NULL`,
+    )
+      .bind(
+        cooldownUntil,
+        cooldownUntil,
+        cooldownUntil,
+        reason,
+        proxyFailure.error,
+        proxyFailure.checkedAt,
+        providerId,
+      )
+      .run();
+    return result.meta?.rows_written ?? 0;
+  }
   const result = await env.DB.prepare(
     `UPDATE providers
         SET cooldown_until = ?, cooldown_reason = ?
       WHERE id = ? AND revoked_at IS NULL AND (cooldown_until IS NULL OR cooldown_until < ?)`,
   )
     .bind(cooldownUntil, reason, providerId, cooldownUntil)
+    .run();
+  return result.meta?.rows_written ?? 0;
+}
+
+/**
+ * 记录一条配置了代理的上游最近一次代理连通状态（按主键单行写，无二级索引）。
+ *
+ * 当 `status === 'ok'` 且 `options?.clearProxyCooldown === true` 时，若当前熔断原因正是代理故障
+ * （`502 proxy_error:`），顺带解除熔断，让修好后的代理立刻恢复参与路由。
+ */
+export async function recordProviderProxyStatus(
+  env: Env,
+  providerId: string,
+  status: ProviderProxyStatus,
+  error: string | null,
+  checkedAt: number,
+  options?: { clearProxyCooldown?: boolean },
+): Promise<number> {
+  if (status === 'ok' && options?.clearProxyCooldown === true) {
+    const result = await env.DB.prepare(
+      `UPDATE providers
+          SET proxy_status = 'ok',
+              proxy_error = NULL,
+              proxy_checked_at = ?,
+              cooldown_until = CASE WHEN cooldown_reason LIKE '502 proxy_error:%' THEN NULL ELSE cooldown_until END,
+              cooldown_reason = CASE WHEN cooldown_reason LIKE '502 proxy_error:%' THEN NULL ELSE cooldown_reason END
+        WHERE id = ? AND revoked_at IS NULL AND sealed_proxy != ''`,
+    )
+      .bind(checkedAt, providerId)
+      .run();
+    return result.meta?.rows_written ?? 0;
+  }
+  const result = await env.DB.prepare(
+    `UPDATE providers
+        SET proxy_status = ?,
+            proxy_error = ?,
+            proxy_checked_at = ?
+      WHERE id = ? AND revoked_at IS NULL AND sealed_proxy != ''`,
+  )
+    .bind(status, status === 'ok' ? null : error, checkedAt, providerId)
     .run();
   return result.meta?.rows_written ?? 0;
 }

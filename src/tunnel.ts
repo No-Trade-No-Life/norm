@@ -1,18 +1,24 @@
 /**
- * 代理这条路的「传输」那半：连代理、开 CONNECT 隧道、在隧道里握手，然后把一次请求发出去。
+ * 代理这条路的「传输」与「探活」：分阶段建连代理、执行 CONNECT 握手、在隧道里升级内层 TLS，
+ * 然后把一次 HTTP/1.1 请求发出去。
  *
- * 传输骨架委托给 `workers-fetch-proxy`：
+ * 为什么要把「连代理 / 外层 TLS / CONNECT 握手」与「隧道内目标站 TLS / 上游 HTTP」严格分阶段：
+ *   - 此前委托给外部代理 fetcher 时，只有非 2xx CONNECT 状态码才抛 `ProxyError`，而代理 TCP 拒连、
+ *     DNS 失败、外层 HTTPS 代理 TLS 失败、非 HTTP 端口响应、中途 EOF 甚至明文 HTTP 代理返回 407
+ *     都会变成普通 `Error`，上层只能报「Provider 不可达：unexpected EOF」，让人摸不着头脑；
+ *   - 分阶段后，代理自身这一跳的任何失败都会被显式包装为 `ProxyTunnelError`（带 `stage` 与
+ *     `statusCode`），同时 `probeProxyTarget` / `probeProviderProxy` 与转发面共用同一段建连与
+ *     CONNECT 握手代码，保证探针与真实转发 100% 同构。
+ *
+ * 传输细节：
  *   - `Worker → 代理`：明文 `http://` 代理走裸 socket，`https://` 代理走 Cloudflare Workers 原生
- *     C++ TLS（`secureTransport: 'on'`），不再把外层代理也放进纯 JS TLS；
- *   - `代理隧道 → 目标站`：Workers 运行时的 `startTls()` 既不支持嵌套在 HTTPS 代理的 TLS 里，
- *     在部分边缘节点也会忽略 `expectedServerHostname`，因此通过 `workers-fetch-proxy` 的官方
- *     `tls` 钩子 + `userspaceTlsSocket` 接入带 16 KiB 写背压的 `subtls`，并把 `CA_ROOTS` 的
- *     根证书库解析结果在 Isolate 级缓存一次（避免每笔请求重 parse 200 KB PEM）。
+ *     C++ TLS（`secureTransport: 'on'`）；
+ *   - `代理隧道 → 目标站`：通过 `userspaceTlsSocket` 接入带 16 KiB 写背压的 `subtls`，并把
+ *     `CA_ROOTS` 根证书库解析结果在 Isolate 级缓存一次（避免每笔请求重 parse 200 KB PEM）。
  */
+import { connect } from 'cloudflare:sockets';
 import {
   ProxyError,
-  createHTTPProxy,
-  createHTTPSProxy,
   userspaceTlsSocket,
   type Credentials,
   type TlsSession,
@@ -22,31 +28,82 @@ import { LazyReadFunctionReadQueue, TrustedCert, startTls, type RootCertsDatabas
 import { CA_ROOTS } from './ca-roots';
 import type { Env } from './env';
 import { unsealProviderKey } from './seal';
-import { connectTargetOf, parseProxyUrl, readResponse, type ProxyTarget } from './proxy';
+import { connectTargetOf, indexOfHeadEnd, parseProxyUrl, readResponse, type ProxyTarget } from './proxy';
 import { isChunkedBody, toFetchInit, type ChunkedBody } from './json-blob-splice';
 
 const encoder = new TextEncoder();
+const latin1 = new TextDecoder('latin1');
 
-/**
- * 分块把一段字节交给一个异步写函数：一条 TLS record 的量级（16 KiB）为一块。
- *
- * 为什么必须切：一次把整个请求体交给 `subtls`，它会同步摊成若干条 record，而每条 record
- * 写进 socket 的 promise 在回调里只能吞掉错误。几百 KB 一起塞进去时 socket 的写队列会爆，
- * 失败被吞掉，上游收到的是一份半截请求——于是它不回响应直接断开，Norm 这一侧只能报
- * 「Provider 不可达：连接在响应读完之前就断了」，调用方连 4xx 都看不到。
- *
- * 块间 `await` 一次，让上一块真正进了 socket 再写下一块。
- */
+/** 一条 TLS record 的量级（16 KiB）：块间等待底层 socket 写落盘，防止大请求体挤爆写队列。 */
 const WRITE_CHUNK_BYTES = 16 * 1024;
+/** 代理 CONNECT 响应头上限（16 KiB）：防止误填非 HTTP 端口时被垃圾字节撑爆内存。 */
+const MAX_CONNECT_HEAD_BYTES = 16 * 1024;
+/** 独立代理健康检查超时（毫秒）。 */
+export const PROXY_PROBE_TIMEOUT_MS = 8_000;
+/** 探针（拉模型 / 查额度）遇到模糊网络错误时顺手复核代理状态的短超时（毫秒）。 */
+export const PROXY_DIAG_TIMEOUT_MS = 4_000;
 
-/** 逐跳头：HTTP/1.1 响应体经由我们或 `workers-fetch-proxy` 重新分帧后，这些头必须剥离。 */
+/** 逐跳头：HTTP/1.1 响应体经由我们重新分帧后，这些头必须剥离。 */
 const HOP_BY_HOP_HEADERS = ['transfer-encoding', 'connection', 'content-length', 'keep-alive'] as const;
 
+/** 请求序列化时由我们自己管理的头，避免与外部传入值重复或冲突。 */
+const MANAGED_REQUEST_HEADERS = new Set([
+  'host',
+  'connection',
+  'content-length',
+  'transfer-encoding',
+  'keep-alive',
+  'proxy-connection',
+  'te',
+  'upgrade',
+  'trailer',
+]);
+
+/** 代理故障阶段，供 API、熔断原因与前端直接定位问题来源。 */
+export type ProxyFailureStage = 'config' | 'connect' | 'auth' | 'handshake' | 'refused' | 'timeout';
+
 /**
- * Isolate 级根证书库缓存：`TrustedCert.databaseFromPEM(CA_ROOTS)` 每次解析 140 张根证书
- * （~200 KB PEM）会在边缘节点消耗数十毫秒纯 CPU；根证书快照随代码打包是只读常量，
- * 每个 Isolate 只需解析一次。
+ * 显式代理故障错误：凡是发生在「配置解析 / 连代理 / 外层 TLS / 代理认证 / CONNECT 握手」阶段的失败
+ * 一律抛出此类型，绝不与目标上游的网络错误或业务状态码混淆。
  */
+export class ProxyTunnelError extends Error {
+  readonly stage: ProxyFailureStage;
+  readonly statusCode: number | null;
+
+  constructor(stage: ProxyFailureStage, message: string, statusCode: number | null = null) {
+    super(message);
+    this.name = 'ProxyTunnelError';
+    this.stage = stage;
+    this.statusCode = statusCode;
+  }
+}
+
+export function isProxyTunnelError(error: unknown): error is ProxyTunnelError {
+  return error instanceof ProxyTunnelError;
+}
+
+/** 拨号函数签名（默认使用 `cloudflare:sockets` 的 `connect`；测试可注入桩验证全部分支）。 */
+export type ProxyDialer = (address: SocketAddress, options?: SocketOptions) => Socket;
+
+/** 一次代理健康检查的结构化结果。 */
+export type ProxyProbeResult =
+  | {
+      ok: true;
+      stage: 'ok';
+      status_code: number | null;
+      latency_ms: number;
+      target: string;
+      error: null;
+    }
+  | {
+      ok: false;
+      stage: ProxyFailureStage;
+      status_code: number | null;
+      latency_ms: number;
+      target: string;
+      error: string;
+    };
+
 let cachedRootCerts: Promise<RootCertsDatabase> | null = null;
 
 function defaultRootCerts(): Promise<RootCertsDatabase> {
@@ -63,13 +120,7 @@ export async function writeInChunks(
 }
 
 /**
- * 隧道写请求体时的背压适配器。
- *
- * 两件事必须同时成立：字节先过 TLS（`tls.write` 把明文交给协议层，密文由同步回调交给 socket），
- * 以及块间等 socket 真的收下。`workers-fetch-proxy/subtls` 默认实现是 fire-and-forget 的
- * `writer.write(data).catch(() => {})`，在请求体 >= 64 KiB 时会把 Workers socket 写队列挤爆；
- * 这里用一条串行 promise 链把 socket 写串起来，对外按 16 KiB 交给 TLS、块间等那条链落盘，
- * 并把首个底层写错误及时抛回调用方。
+ * 隧道写请求体时的背压适配器：按 16 KiB 交给 TLS、块间等 socket 落盘并及时传播首个写错误。
  */
 export function createChainedSink(sink: { write: (data: Uint8Array) => Promise<unknown> }) {
   let pending: Promise<unknown> = Promise.resolve();
@@ -94,9 +145,7 @@ export function createChainedSink(sink: { write: (data: Uint8Array) => Promise<u
   };
 }
 
-/**
- * 带 16 KiB 写背压与 Isolate 级根证书缓存的 `workers-fetch-proxy` TLS 升级钩子。
- */
+/** 带 16 KiB 写背压与 Isolate 级根证书缓存的内层 TLS 升级钩子。 */
 export function createBackpressuredSubtls(
   roots: Promise<RootCertsDatabase> = defaultRootCerts(),
 ): TlsUpgrade {
@@ -123,10 +172,7 @@ async function negotiateBackpressuredTls(
   };
 }
 
-/**
- * 把 Norm 内部统一的 `ProxyTarget` 转成 `workers-fetch-proxy` 的 `Credentials`。
- * 保持 `parseProxyUrl` 返回形状不变，仅在这里按需从 Basic 头还原用户名与密码。
- */
+/** 从 `ProxyTarget` 还原 `workers-fetch-proxy` 风格的 `Credentials`（保留向后兼容导出）。 */
 export function proxyCredentialsFrom(proxy: ProxyTarget): Credentials {
   if (!proxy.authorization.startsWith('Basic ')) {
     return { host: proxy.host, port: proxy.port };
@@ -138,25 +184,274 @@ export function proxyCredentialsFrom(proxy: ProxyTarget): Credentials {
   return { host: proxy.host, port: proxy.port, username, password };
 }
 
-/**
- * 将 `workers-fetch-proxy` 的 `ProxyError` 翻译为面向排障的中文诊断语：
- * 401 与 407 分开说明，避免把「密码错/订阅过期」与「没带凭据」混为一谈。
- */
-export function translateProxyError(error: unknown): unknown {
+/** 将代理 CONNECT 非 2xx 状态码翻译为面向排障的 `ProxyTunnelError`。 */
+export function proxyStatusError(
+  status: number,
+  statusText: string,
+  hasAuthorization: boolean,
+): ProxyTunnelError {
+  const label = statusText ? `${status} ${statusText}` : String(status);
+  if (status === 401) {
+    return new ProxyTunnelError(
+      'auth',
+      `代理拒绝了凭据（HTTP/1.1 ${label}）：proxy_url 里的用户名或密码不对，或代理那边的订阅已过期`,
+      status,
+    );
+  }
+  if (status === 407) {
+    return new ProxyTunnelError(
+      'auth',
+      hasAuthorization
+        ? `代理认证失败（HTTP/1.1 ${label}）：proxy_url 里的用户名或密码不对，或代理那边的订阅已过期`
+        : `代理要求认证（HTTP/1.1 ${label}）：proxy_url 里没有带用户名与密码`,
+      status,
+    );
+  }
+  if (status === 403) {
+    return new ProxyTunnelError(
+      'refused',
+      `代理拒绝隧道：HTTP/1.1 ${label}（代理访问规则禁止连接该目标主机或端口）`,
+      status,
+    );
+  }
+  if (status === 502 || status === 503 || status === 504) {
+    return new ProxyTunnelError(
+      'refused',
+      `代理拒绝隧道：HTTP/1.1 ${label}（代理无法连通目标上游或代理自身过载）`,
+      status,
+    );
+  }
+  return new ProxyTunnelError('refused', `代理拒绝隧道：HTTP/1.1 ${label}`, status);
+}
+
+/** 兼容翻译 `workers-fetch-proxy` 的 `ProxyError` 为 `ProxyTunnelError`。 */
+export function translateProxyError(error: unknown, hasAuthorization = false): unknown {
+  if (isProxyTunnelError(error)) return error;
   if (!(error instanceof ProxyError)) return error;
   const match = /:\s*(\d{3})(?:\s+(.*))?$/.exec(error.message);
   if (match) {
-    const code = Number(match[1]);
-    const statusText = match[2] ? `${match[1]} ${match[2]}` : match[1];
-    if (code === 401) {
-      return new Error(`代理拒绝了凭据（HTTP/1.1 ${statusText}）：proxy_url 里的用户名或密码不对，或代理那边的订阅已过期`);
-    }
-    if (code === 407) {
-      return new Error(`代理要求认证（HTTP/1.1 ${statusText}）：proxy_url 里没有带用户名与密码`);
-    }
-    return new Error(`代理拒绝隧道：HTTP/1.1 ${statusText}`);
+    return proxyStatusError(Number(match[1]), match[2] ?? '', hasAuthorization);
   }
-  return new Error(`代理拒绝隧道：${error.message}`);
+  return new ProxyTunnelError('refused', `代理拒绝隧道：${error.message}`);
+}
+
+function formatAuthority(host: string, port: number): string {
+  const formattedHost = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+  return `${formattedHost}:${port}`;
+}
+
+function errorMessageOf(error: unknown): string {
+  if (error instanceof Error && error.message.trim() !== '') return error.message.trim();
+  const text = String(error ?? '').trim();
+  return text === '' ? '未知连接错误' : text;
+}
+
+async function withTimeout<T>(
+  promise: Promise<T>,
+  deadlineAt: number | null,
+  onTimeout: () => Error,
+): Promise<T> {
+  if (deadlineAt === null) return promise;
+  const remaining = deadlineAt - Date.now();
+  if (remaining <= 0) throw onTimeout();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(onTimeout()), remaining);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+function concatBytes(a: Uint8Array, b: Uint8Array): Uint8Array {
+  if (a.byteLength === 0) return b;
+  if (b.byteLength === 0) return a;
+  const out = new Uint8Array(a.byteLength + b.byteLength);
+  out.set(a, 0);
+  out.set(b, a.byteLength);
+  return out;
+}
+
+/**
+ * 阶段 1 + 阶段 2：拨通代理服务器并完成 HTTP CONNECT 握手。
+ *
+ * 凡是代理自身不可达、外层 TLS 失败、超时、认证失败（401/407）、非 HTTP 协议端口或拒绝建隧道，
+ * 都在这里立刻关闭底层 socket 并抛出显式的 `ProxyTunnelError`。
+ */
+export async function openProxyConnectTunnel({
+  proxy,
+  target,
+  timeoutMs,
+  dial = connect,
+}: {
+  proxy: ProxyTarget;
+  target: { host: string; port: number };
+  timeoutMs?: number;
+  dial?: ProxyDialer;
+}): Promise<{ socket: Socket; leftover: Uint8Array; statusCode: number; latencyMs: number }> {
+  const startedAt = Date.now();
+  const deadlineAt = timeoutMs !== undefined && timeoutMs > 0 ? startedAt + timeoutMs : null;
+  const timeoutLabel = timeoutMs !== undefined ? `${Math.max(1, Math.round(timeoutMs / 1000))} 秒` : '限定时间';
+
+  let socket: Socket;
+  try {
+    socket = dial(
+      { hostname: proxy.host, port: proxy.port },
+      { secureTransport: proxy.tls === true ? 'on' : 'off', allowHalfOpen: false },
+    );
+  } catch (error) {
+    throw new ProxyTunnelError(
+      'connect',
+      proxy.tls === true
+        ? `无法连接 HTTPS 代理（${proxy.host}:${proxy.port}）：${errorMessageOf(error)}`
+        : `无法连接代理（${proxy.host}:${proxy.port}）：${errorMessageOf(error)}`,
+    );
+  }
+
+  const closeQuietly = () => {
+    socket.close().catch(() => {});
+  };
+
+  // 阶段 1：等待到代理本身的 TCP（以及 https:// 代理的外层 TLS）建立完成。
+  try {
+    await withTimeout(
+      socket.opened,
+      deadlineAt,
+      () => new ProxyTunnelError('timeout', `连接代理超时（${timeoutLabel}内未响应）：请检查代理地址、端口与网络可达性`),
+    );
+  } catch (error) {
+    closeQuietly();
+    if (isProxyTunnelError(error)) throw error;
+    throw new ProxyTunnelError(
+      'connect',
+      proxy.tls === true
+        ? `无法连接 HTTPS 代理（TCP/TLS 握手失败）：${errorMessageOf(error)}`
+        : `无法连接到代理服务器：${errorMessageOf(error)}`,
+    );
+  }
+
+  // 阶段 2：向代理发送 CONNECT 并读取代理响应头。
+  const authority = formatAuthority(target.host, target.port);
+  const lines = [`CONNECT ${authority} HTTP/1.1`, `Host: ${authority}`];
+  if (proxy.authorization !== '') lines.push(`Proxy-Authorization: ${proxy.authorization}`);
+  const payload = encoder.encode(`${lines.join('\r\n')}\r\n\r\n`);
+
+  const writer = socket.writable.getWriter();
+  try {
+    await withTimeout(
+      writer.write(payload),
+      deadlineAt,
+      () => new ProxyTunnelError('timeout', `向代理发送 CONNECT 请求超时（${timeoutLabel}内未完成）`),
+    );
+  } catch (error) {
+    try {
+      writer.releaseLock();
+    } catch {
+      // ignore
+    }
+    closeQuietly();
+    if (isProxyTunnelError(error)) throw error;
+    throw new ProxyTunnelError('connect', `向代理发送握手请求失败：${errorMessageOf(error)}`);
+  }
+  writer.releaseLock();
+
+  const reader = socket.readable.getReader();
+  let buf: Uint8Array = new Uint8Array(0);
+  let headEnd = -1;
+  try {
+    while (headEnd === -1) {
+      const { value, done } = await withTimeout(
+        reader.read(),
+        deadlineAt,
+        () => new ProxyTunnelError('timeout', `代理 CONNECT 握手超时（${timeoutLabel}内未返回响应）`),
+      );
+      if (done || !value) {
+        throw new ProxyTunnelError(
+          'handshake',
+          '代理在 CONNECT 握手阶段断开了连接：请确认代理服务正常运行且支持 HTTP CONNECT',
+        );
+      }
+      buf = concatBytes(buf, value);
+      headEnd = indexOfHeadEnd(buf);
+      if (headEnd === -1 && buf.byteLength > MAX_CONNECT_HEAD_BYTES) {
+        throw new ProxyTunnelError(
+          'handshake',
+          '代理返回的握手响应过大，请确认填写的是 HTTP/HTTPS 代理端口',
+        );
+      }
+    }
+  } catch (error) {
+    try {
+      reader.releaseLock();
+    } catch {
+      // ignore
+    }
+    closeQuietly();
+    if (isProxyTunnelError(error)) throw error;
+    throw new ProxyTunnelError('handshake', `读取代理 CONNECT 响应失败：${errorMessageOf(error)}`);
+  }
+  reader.releaseLock();
+
+  const headText = latin1.decode(buf.subarray(0, headEnd));
+  const statusLine = headText.split('\r\n', 1)[0] ?? '';
+  const match = /^HTTP\/1\.[01]\s+(\d{3})(?:\s+(.*))?$/.exec(statusLine);
+  if (!match) {
+    closeQuietly();
+    throw new ProxyTunnelError(
+      'handshake',
+      '代理返回的不是合法 HTTP 响应：请确认填写的是 HTTP/HTTPS 代理端口（不支持 SOCKS5 或非代理端口）',
+    );
+  }
+  const statusCode = Number(match[1]);
+  const statusText = (match[2] ?? '').trim();
+  if (statusCode < 200 || statusCode >= 300) {
+    closeQuietly();
+    throw proxyStatusError(statusCode, statusText, proxy.authorization !== '');
+  }
+
+  return {
+    socket,
+    leftover: buf.subarray(headEnd + 4),
+    statusCode,
+    latencyMs: Math.max(0, Date.now() - startedAt),
+  };
+}
+
+/** 把 CONNECT 握手时多读到的字节无损前置到 `socket.readable`，零字节时直接透传原 socket。 */
+export function prependSocketReadable(socket: Socket, leftover: Uint8Array): Socket {
+  if (leftover.byteLength === 0) return socket;
+  let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+  let prefixSent = false;
+  const readable = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      if (!prefixSent) {
+        prefixSent = true;
+        controller.enqueue(leftover);
+        return;
+      }
+      reader ??= socket.readable.getReader();
+      const { value, done } = await reader.read();
+      if (done) controller.close();
+      else controller.enqueue(value);
+    },
+    cancel(reason) {
+      return (reader ?? socket.readable.getReader()).cancel(reason);
+    },
+  });
+  return {
+    readable,
+    writable: socket.writable,
+    opened: socket.opened,
+    closed: socket.closed,
+    upgraded: socket.upgraded,
+    secureTransport: socket.secureTransport,
+    close: () => socket.close(),
+    startTls: (options?: TlsOptions) => socket.startTls(options),
+  };
 }
 
 /** 补齐 `Accept-Encoding: identity`，避免代理返回 gzip 压缩流导致 SSE 无法解析。 */
@@ -205,70 +500,94 @@ function withCleanup(stream: ReadableStream<Uint8Array>, cleanup: () => void): R
   });
 }
 
-/**
- * 分段请求体（`ChunkedBody`，如 20+ MiB 多图会话）不能走 `proxyFetcher.fetch()`：
- * `workers-fetch-proxy` 的 `exchange()` 会先 `await request.arrayBuffer()` 把整包合并拷贝一次，
- * 在 128 MiB isolate 堆上容易触发内存倍增。改走 `proxyFetcher.connect()` 拿到带原生外层 TLS
- * 与背压内层 `subtls` 的 socket，逐块流式直写。
- */
-async function sendChunkedViaProxy({
-  fetcher,
+/** 在已建立的（明文或内层 TLS）socket 上发送一次 HTTP/1.1 请求并读回 `Response`。 */
+async function sendHttp1OnSocket({
+  socket,
   target,
-  connectTarget,
   method,
   headers,
   body,
+  absoluteForm = false,
+  proxyAuthorization = '',
 }: {
-  fetcher: Fetcher;
+  socket: Socket;
   target: URL;
-  connectTarget: { host: string; port: number };
   method: string;
   headers: Record<string, string>;
-  body: ChunkedBody;
+  body?: UpstreamBody;
+  absoluteForm?: boolean;
+  proxyAuthorization?: string;
 }): Promise<Response> {
-  const socket = fetcher.connect(
-    { hostname: connectTarget.host, port: connectTarget.port },
-    {
-      secureTransport: target.protocol === 'https:' ? 'on' : 'off',
-      allowHalfOpen: false,
-    },
-  );
   const close = () => {
     socket.close().catch(() => {});
   };
   try {
-    const lines = [
-      `${method} ${target.pathname}${target.search} HTTP/1.1`,
-      `Host: ${target.host}`,
-      'Connection: close',
-    ];
-    for (const [name, value] of Object.entries(headersWithIdentity(headers))) {
-      lines.push(`${name}: ${value}`);
+    const requestTarget = absoluteForm ? target.href : `${target.pathname}${target.search}`;
+    const normalizedHeaders = headersWithIdentity(headers);
+
+    let chunkedPayload: ChunkedBody | null = null;
+    let bodyBytes: Uint8Array | null = null;
+    let finalHeaders: Array<[string, string]> = [];
+
+    if (isChunkedBody(body)) {
+      chunkedPayload = body;
+      for (const [name, value] of Object.entries(normalizedHeaders)) {
+        if (!MANAGED_REQUEST_HEADERS.has(name.toLowerCase())) {
+          finalHeaders.push([name, value]);
+        }
+      }
+    } else {
+      // 借助標準 Request 规范化 FormData / Blob / string / Uint8Array 及 multipart boundary 头。
+      const req = new Request(target.href, {
+        method,
+        headers: normalizedHeaders,
+        ...(body !== undefined ? { body } : {}),
+      });
+      bodyBytes = req.body ? new Uint8Array(await req.arrayBuffer()) : null;
+      req.headers.forEach((value, name) => {
+        if (!MANAGED_REQUEST_HEADERS.has(name.toLowerCase())) {
+          finalHeaders.push([name, value]);
+        }
+      });
     }
-    lines.push(`Content-Length: ${body.byteLength}`);
+
+    const lines = [`${method} ${requestTarget} HTTP/1.1`, `Host: ${target.host}`, 'Connection: close'];
+    for (const [name, value] of finalHeaders) lines.push(`${name}: ${value}`);
+    if (absoluteForm && proxyAuthorization !== '') {
+      lines.push(`Proxy-Authorization: ${proxyAuthorization}`);
+    }
+    const contentLength = chunkedPayload ? chunkedPayload.byteLength : bodyBytes?.byteLength;
+    if (contentLength !== undefined) lines.push(`Content-Length: ${contentLength}`);
 
     const writer = socket.writable.getWriter();
     try {
       await writer.write(encoder.encode(`${lines.join('\r\n')}\r\n\r\n`));
-      for (const part of body.chunks) {
-        if (part.byteLength > 0) {
-          await writeInChunks((chunk) => writer.write(chunk), part);
+      if (chunkedPayload) {
+        for (const part of chunkedPayload.chunks) {
+          if (part.byteLength > 0) {
+            await writeInChunks((chunk) => writer.write(chunk), part);
+          }
         }
+      } else if (bodyBytes && bodyBytes.byteLength > 0) {
+        await writeInChunks((chunk) => writer.write(chunk), bodyBytes);
       }
     } finally {
       writer.releaseLock();
     }
 
     const reader = socket.readable.getReader();
-    const response = await readResponse({
-      read: async () => {
-        const { value, done } = await reader.read();
-        return done ? undefined : value;
+    const response = await readResponse(
+      {
+        read: async () => {
+          const { value, done } = await reader.read();
+          return done ? undefined : value;
+        },
+        write: async () => {
+          throw new Error('响应读取阶段不应继续写入隧道');
+        },
       },
-      write: async () => {
-        throw new Error('响应读取阶段不应继续写入隧道');
-      },
-    });
+      { method },
+    );
     if (response.body === null) {
       close();
       return response;
@@ -284,63 +603,198 @@ async function sendChunkedViaProxy({
   }
 }
 
-/**
- * 一次走上游代理的请求。
- *
- * 请求侧固定带 `Accept-Encoding: identity`：压缩过的响应体到不了 SSE 解析器手里，
- * 而省下的那点带宽在这里没有意义。
- *
- * ASSUMPTION: 这条路上不接 `AbortSignal`——隧道里的读没有可取消的原语，硬取消只会把半个响应
- * 留在 socket 里。挂在隧道上的请求由 Worker 自己的执行时限结束。
- */
 export type UpstreamBody = BodyInit | ChunkedBody;
 
+/**
+ * 一次走上游代理的请求：
+ *   - HTTPS 上游与 ChunkedBody：显式两阶段建代理隧道（`openProxyConnectTunnel`）→ 内层背压 `subtls` → HTTP/1.1；
+ *   - 明文 HTTP 上游（非 ChunkedBody）：直连代理发 absolute-form 请求，同样显式捕获代理建连失败与 407 认证失败。
+ */
 export async function fetchViaProxy({
   proxy,
   url,
   init,
+  dial = connect,
 }: {
   proxy: ProxyTarget;
   url: string;
   init: { method: string; headers: Record<string, string>; body?: UpstreamBody };
+  dial?: ProxyDialer;
 }): Promise<Response> {
   const target = new URL(url);
   const connectTarget = connectTargetOf(target);
-  // INVARIANT: `url` 是 `protocolUrlFor` 从 base_url 拼出来的；读不出目标说明库里的地址已经坏了。
   if (connectTarget === null) throw new Error(`隧道目标读不出来：${url}`);
 
-  const credentials = proxyCredentialsFrom(proxy);
-  const tls = createBackpressuredSubtls();
-  const fetcher =
-    proxy.tls === true ? createHTTPSProxy(credentials, { tls }) : createHTTPProxy(credentials, { tls });
-
-  try {
-    if (isChunkedBody(init.body)) {
-      return await sendChunkedViaProxy({
-        fetcher,
-        target,
-        connectTarget,
-        method: init.method,
-        headers: init.headers,
-        body: init.body,
-      });
+  if (target.protocol === 'http:' && !isChunkedBody(init.body)) {
+    let rawSocket: Socket;
+    try {
+      rawSocket = dial(
+        { hostname: proxy.host, port: proxy.port },
+        { secureTransport: proxy.tls === true ? 'on' : 'off', allowHalfOpen: false },
+      );
+      await rawSocket.opened;
+    } catch (error) {
+      throw new ProxyTunnelError(
+        'connect',
+        proxy.tls === true
+          ? `无法连接 HTTPS 代理（TCP/TLS 握手失败）：${errorMessageOf(error)}`
+          : `无法连接到代理服务器：${errorMessageOf(error)}`,
+      );
     }
-    const headers = headersWithIdentity(init.headers);
-    const response = await fetcher.fetch(url, {
+    const response = await sendHttp1OnSocket({
+      socket: rawSocket,
+      target,
       method: init.method,
-      headers,
-      ...(init.body !== undefined ? { body: init.body } : {}),
+      headers: init.headers,
+      body: init.body,
+      absoluteForm: true,
+      proxyAuthorization: proxy.authorization,
     });
+    if (response.status === 407) {
+      await response.body?.cancel().catch(() => {});
+      throw proxyStatusError(407, response.statusText || 'Proxy Authentication Required', proxy.authorization !== '');
+    }
     return stripHopByHopHeaders(response);
-  } catch (error) {
-    throw translateProxyError(error);
   }
+
+  const tunnel = await openProxyConnectTunnel({ proxy, target: connectTarget, dial });
+  const rawTunnelSocket = prependSocketReadable(tunnel.socket, tunnel.leftover);
+  const transportSocket =
+    target.protocol === 'https:'
+      ? createBackpressuredSubtls()(rawTunnelSocket, connectTarget.host)
+      : rawTunnelSocket;
+
+  const response = await sendHttp1OnSocket({
+    socket: transportSocket,
+    target,
+    method: init.method,
+    headers: init.headers,
+    body: init.body,
+  });
+  return stripHopByHopHeaders(response);
+}
+
+/**
+ * 独立代理状态检查：测试「连接代理（含外层 TLS）→ 认证 → CONNECT 到目标上游主机端口」。
+ * 成功后立即关闭隧道，不向上游发任何 API 请求、不消耗上游配额。
+ */
+export async function probeProxyTarget({
+  proxy,
+  target,
+  timeoutMs = PROXY_PROBE_TIMEOUT_MS,
+  dial = connect,
+}: {
+  proxy: ProxyTarget;
+  target: { host: string; port: number };
+  timeoutMs?: number;
+  dial?: ProxyDialer;
+}): Promise<ProxyProbeResult> {
+  const startedAt = Date.now();
+  const targetText = formatAuthority(target.host, target.port);
+  try {
+    const tunnel = await openProxyConnectTunnel({ proxy, target, timeoutMs, dial });
+    tunnel.socket.close().catch(() => {});
+    return {
+      ok: true,
+      stage: 'ok',
+      status_code: tunnel.statusCode,
+      latency_ms: tunnel.latencyMs,
+      target: targetText,
+      error: null,
+    };
+  } catch (error) {
+    const latencyMs = Math.max(0, Date.now() - startedAt);
+    if (isProxyTunnelError(error)) {
+      return {
+        ok: false,
+        stage: error.stage,
+        status_code: error.statusCode,
+        latency_ms: latencyMs,
+        target: targetText,
+        error: error.message,
+      };
+    }
+    return {
+      ok: false,
+      stage: 'connect',
+      status_code: null,
+      latency_ms: latencyMs,
+      target: targetText,
+      error: `代理探测异常：${errorMessageOf(error)}`,
+    };
+  }
+}
+
+/** 检查一条已保存上游提供商的代理连通性。 */
+export async function probeProviderProxy({
+  env,
+  address,
+  provider,
+  timeoutMs = PROXY_PROBE_TIMEOUT_MS,
+  dial = connect,
+}: {
+  env: Env;
+  address: string;
+  provider: { id: string; base_url: string; sealed_proxy: string };
+  timeoutMs?: number;
+  dial?: ProxyDialer;
+}): Promise<ProxyProbeResult & { configured: boolean }> {
+  const connectTarget = connectTargetOf(provider.base_url);
+  const targetText = connectTarget ? formatAuthority(connectTarget.host, connectTarget.port) : provider.base_url;
+  if (provider.sealed_proxy === '') {
+    return {
+      configured: false,
+      ok: false,
+      stage: 'config',
+      status_code: null,
+      latency_ms: 0,
+      target: targetText,
+      error: '这条上游未配置代理',
+    };
+  }
+  let raw: string;
+  try {
+    raw = await unsealProviderKey({ env, address, providerId: provider.id, sealed: provider.sealed_proxy });
+  } catch (error) {
+    return {
+      configured: true,
+      ok: false,
+      stage: 'config',
+      status_code: null,
+      latency_ms: 0,
+      target: targetText,
+      error: `这条上游的代理密文解不开：${errorMessageOf(error)}`,
+    };
+  }
+  const proxy = parseProxyUrl(raw);
+  if (proxy === null) {
+    return {
+      configured: true,
+      ok: false,
+      stage: 'config',
+      status_code: null,
+      latency_ms: 0,
+      target: targetText,
+      error: '这条上游的代理地址格式无效',
+    };
+  }
+  if (connectTarget === null) {
+    return {
+      configured: true,
+      ok: false,
+      stage: 'config',
+      status_code: null,
+      latency_ms: 0,
+      target: targetText,
+      error: `无法解析上游目标地址：${provider.base_url}`,
+    };
+  }
+  const probe = await probeProxyTarget({ proxy, target: connectTarget, timeoutMs, dial });
+  return { configured: true, ...probe };
 }
 
 /**
  * 把一次上游请求发出去：这条上游配了代理就进隧道，没配就是普通 `fetch`。
- *
- * 两条路都交回一个 `Response`，调用方不必知道走的是哪条——记账、桥接、直通都照旧。
  */
 export async function sendUpstream({
   env,
@@ -362,9 +816,13 @@ export async function sendUpstream({
     }
     return fetch(url, init as RequestInit);
   }
-  const raw = await unsealProviderKey({ env, address, providerId: provider.id, sealed: provider.sealed_proxy });
+  let raw: string;
+  try {
+    raw = await unsealProviderKey({ env, address, providerId: provider.id, sealed: provider.sealed_proxy });
+  } catch (error) {
+    throw new ProxyTunnelError('config', `这条上游的代理密文解不开：${errorMessageOf(error)}`);
+  }
   const proxy = parseProxyUrl(raw);
-  // INVARIANT: 写入前已用同一个解析器校验过；解析不出来说明库被绕过路由改过。
-  if (proxy === null) throw new Error('这条上游的代理地址读不出来');
+  if (proxy === null) throw new ProxyTunnelError('config', '这条上游的代理地址读不出来');
   return fetchViaProxy({ proxy, url, init: { method: init.method ?? 'GET', headers: init.headers, body: init.body } });
 }

@@ -104,9 +104,10 @@ export function ProviderModelPicker({
   }
 
   if (!probe.data.ok) {
+    const failedTitle = probe.data.error_source === 'proxy' ? t('pm.pull_proxy_failed') : t('pm.pull_failed');
     return (
       <div className="grid gap-3">
-        <ErrorNote title={t('pm.pull_failed')} message={probe.data.error ?? ''} />
+        <ErrorNote title={failedTitle} message={probe.data.error ?? ''} />
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={onCancel}>
             {t('action.cancel')}

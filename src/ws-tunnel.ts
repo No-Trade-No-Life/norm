@@ -8,12 +8,17 @@
  * 两条路径向上层暴露同一套最小会话接口 `EdgeWsSession`，令 Edge TTS 等 WebSocket 协议在边缘节点
  * 被限流或封 IP 时可无缝通过 `proxy_url` 切换出口。
  */
-import { createHTTPProxy, createHTTPSProxy } from 'workers-fetch-proxy';
 import type { EdgeWsOpenResult, EdgeWsSession } from './edge-tts';
 import type { Env } from './env';
 import { connectTargetOf, parseProxyUrl, type ProxyTarget } from './proxy';
 import { unsealProviderKey } from './seal';
-import { createBackpressuredSubtls, proxyCredentialsFrom, translateProxyError } from './tunnel';
+import {
+  ProxyTunnelError,
+  createBackpressuredSubtls,
+  openProxyConnectTunnel,
+  prependSocketReadable,
+  translateProxyError,
+} from './tunnel';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -200,20 +205,12 @@ async function openWebSocketViaProxy({
   const connectTarget = connectTargetOf(target);
   if (connectTarget === null) throw new Error(`隧道目标读不出来：${url}`);
 
-  const credentials = proxyCredentialsFrom(proxy);
-  const tls = createBackpressuredSubtls();
-  const fetcher =
-    proxy.tls === true ? createHTTPSProxy(credentials, { tls }) : createHTTPProxy(credentials, { tls });
-
-  let socket: Socket;
-  try {
-    socket = fetcher.connect(
-      { hostname: connectTarget.host, port: connectTarget.port },
-      { secureTransport: target.protocol === 'https:' || target.protocol === 'wss:' ? 'on' : 'off', allowHalfOpen: false },
-    );
-  } catch (error) {
-    throw translateProxyError(error);
-  }
+  const tunnel = await openProxyConnectTunnel({ proxy, target: connectTarget });
+  const rawTunnelSocket = prependSocketReadable(tunnel.socket, tunnel.leftover);
+  const socket: Socket =
+    target.protocol === 'https:' || target.protocol === 'wss:'
+      ? createBackpressuredSubtls()(rawTunnelSocket, connectTarget.host)
+      : rawTunnelSocket;
 
   const writer = socket.writable.getWriter();
   const reader = socket.readable.getReader();
@@ -463,8 +460,13 @@ export async function openUpstreamWebSocket({
     return { ok: true, session: wrapCloudflareWebSocket(ws) };
   }
 
-  const raw = await unsealProviderKey({ env, address, providerId: provider.id, sealed: provider.sealed_proxy });
+  let raw: string;
+  try {
+    raw = await unsealProviderKey({ env, address, providerId: provider.id, sealed: provider.sealed_proxy });
+  } catch (error) {
+    throw new ProxyTunnelError('config', `这条上游的代理密文解不开：${(error as Error).message}`);
+  }
   const proxy = parseProxyUrl(raw);
-  if (proxy === null) throw new Error('这条上游的代理地址读不出来');
+  if (proxy === null) throw new ProxyTunnelError('config', '这条上游的代理地址读不出来');
   return openWebSocketViaProxy({ proxy, url, headers });
 }

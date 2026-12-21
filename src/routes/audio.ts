@@ -4,7 +4,7 @@ import type { Principal } from '../auth';
 import { hostOf } from '../base-urls';
 import { assertConsumerModel, assertConsumerUsable, needsConsumerTouch, touchConsumer } from '../consumers';
 import { providerCredential } from '../credentials';
-import { sendUpstream } from '../tunnel';
+import { isProxyTunnelError, sendUpstream } from '../tunnel';
 import { openUpstreamWebSocket } from '../ws-tunnel';
 import { minBalanceNanos, type Env } from '../env';
 import { allowGasFronting } from '../rate-limit';
@@ -19,13 +19,13 @@ import { ALLOW_OVERDRAFT,
 } from '../gas';
 import { loadActiveGasRates } from '../gas-controller';
 import { HttpError, fail } from '../http';
-import { uuidv7 } from '../ids';
+import { nowSeconds, uuidv7 } from '../ids';
 import { logError } from '../log';
 import { MAX_PRICE_RATE_BPS, audioRateFor, quoteAudio } from '../pricing';
 import { protocolFor } from '../protocols';
 import { affinityKeyOf, narrowToServingModel } from '../routing';
-import { classifyUpstreamFailure, tripNetworkDecision } from '../circuit';
-import { catalogProviders, modelCoverage, resolveProvider, tripProviderCooldown } from '../store';
+import { classifyUpstreamFailure, summarizeProxyError, tripTransportDecision } from '../circuit';
+import { catalogProviders, modelCoverage, recordProviderProxyStatus, resolveProvider, tripProviderCooldown } from '../store';
 import { failureHeaders, receiptHeaders, recordClientError, recordFailure, settleBill, type Accounting } from './billing';
 
 /**
@@ -179,7 +179,14 @@ audioRoutes.get('/audio/voices', async (c: AudioContext) => {
         init: { method: 'GET', headers: { Accept: 'application/json', ...voicesHeaders } },
       });
     } catch (error) {
+      if (isProxyTunnelError(error)) {
+        await recordProviderProxyStatus(c.env, provider.id, 'error', summarizeProxyError(error.message), nowSeconds());
+        fail(502, 'provider_proxy_unreachable', `上游代理不可达：${error.message}`);
+      }
       fail(502, 'upstream_unreachable', `上游列音色不可达：${(error as Error).message}`);
+    }
+    if (provider.sealed_proxy !== '' && provider.proxy_status === 'error') {
+      await recordProviderProxyStatus(c.env, provider.id, 'ok', null, nowSeconds());
     }
     if (!reply.ok) {
       const text = (await reply.text()).slice(0, 200);
@@ -378,15 +385,28 @@ async function proxyAudio(
         protocol: provider.protocol,
         host: accounting.host,
       });
-      const decision = tripNetworkDecision((error as Error).message);
-      const tripped = await tripProviderCooldown(c.env, provider.id, decision.cooldownUntil, decision.reason);
+      const transport = tripTransportDecision(error);
+      const tripped = await tripProviderCooldown(
+        c.env,
+        provider.id,
+        transport.decision.cooldownUntil,
+        transport.decision.reason,
+        transport.proxyFailure,
+      );
       if (tripped > 0) gas.chargeD1Writes(tripped);
       const settled = await recordFailure(accounting, 'network_error', 502);
       return c.json(
-        { error: 'provider_unreachable', message: `Provider 不可达：${(error as Error).message}` },
+        {
+          error: transport.errorCode,
+          ...(transport.proxyStage ? { proxy_stage: transport.proxyStage } : {}),
+          message: transport.responseMessage,
+        },
         502,
         failureHeaders(requestId, settled),
       );
+    }
+    if (provider.sealed_proxy !== '' && provider.proxy_status === 'error') {
+      await recordProviderProxyStatus(c.env, provider.id, 'ok', null, nowSeconds());
     }
     if (!executed.ok) {
       const circuit = classifyUpstreamFailure({
@@ -436,15 +456,29 @@ async function proxyAudio(
         protocol: provider.protocol,
         host: accounting.host,
       });
-      const decision = tripNetworkDecision((error as Error).message);
-      const tripped = await tripProviderCooldown(c.env, provider.id, decision.cooldownUntil, decision.reason);
+      const transport = tripTransportDecision(error);
+      const tripped = await tripProviderCooldown(
+        c.env,
+        provider.id,
+        transport.decision.cooldownUntil,
+        transport.decision.reason,
+        transport.proxyFailure,
+      );
       if (tripped > 0) gas.chargeD1Writes(tripped);
       const settled = await recordFailure(accounting, 'network_error', 502);
       return c.json(
-        { error: 'provider_unreachable', message: `Provider 不可达：${(error as Error).message}` },
+        {
+          error: transport.errorCode,
+          ...(transport.proxyStage ? { proxy_stage: transport.proxyStage } : {}),
+          message: transport.responseMessage,
+        },
         502,
         failureHeaders(requestId, settled),
       );
+    }
+
+    if (provider.sealed_proxy !== '' && provider.proxy_status === 'error') {
+      await recordProviderProxyStatus(c.env, provider.id, 'ok', null, nowSeconds());
     }
 
     if (!reply.ok) {

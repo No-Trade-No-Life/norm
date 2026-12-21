@@ -16,7 +16,7 @@ import { ALLOW_OVERDRAFT,
 } from '../gas';
 import { loadActiveGasRates } from '../gas-controller';
 import { HttpError, fail } from '../http';
-import { uuidv7 } from '../ids';
+import { nowSeconds, uuidv7 } from '../ids';
 import { logError } from '../log';
 import { isModelNotServed } from '../models';
 import { listingAnchor, quote, ZERO_AUDIO_USAGE } from '../pricing';
@@ -24,8 +24,8 @@ import { protocolFor } from '../protocols';
 import { allowGasFronting } from '../rate-limit';
 import { affinityHash, affinityKeyOf } from '../routing';
 import { sessionIdFor } from '../sessions';
-import { classifyUpstreamFailure, tripCredentialDecision, tripNetworkDecision } from '../circuit';
-import { dropProviderModel, forgetAffinity, resolveProvider, tripProviderCooldown, type ProviderChoice } from '../store';
+import { classifyUpstreamFailure, tripCredentialDecision, tripTransportDecision } from '../circuit';
+import { dropProviderModel, forgetAffinity, recordProviderProxyStatus, resolveProvider, tripProviderCooldown, type ProviderChoice } from '../store';
 import { sendUpstream } from '../tunnel';
 import {
   failureHeaders,
@@ -111,7 +111,7 @@ embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
     const excluded: string[] = [];
     type Refused =
       | { kind: 'upstream'; status: number; contentType: string; text: string; accounting: Accounting }
-      | { kind: 'network'; message: string; accounting: Accounting }
+      | { kind: 'network'; errorCode: 'provider_proxy_unreachable' | 'provider_unreachable'; responseMessage: string; proxyStage?: string; accounting: Accounting }
       | { kind: 'credential'; message: string };
     let refused: Refused | null = null;
     const returnRefused = async (item: Refused): Promise<Response> => {
@@ -125,7 +125,11 @@ embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
       if (item.kind === 'network') {
         const settled = await recordFailure(item.accounting, 'network_error', 502);
         return c.json(
-          { error: 'provider_unreachable', message: `Provider 不可达：${item.message}` },
+          {
+            error: item.errorCode,
+            ...(item.proxyStage ? { proxy_stage: item.proxyStage } : {}),
+            message: item.responseMessage,
+          },
           502,
           failureHeaders(requestId, settled),
         );
@@ -292,11 +296,22 @@ embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
           protocol: provider.protocol,
           host: accounting.host,
         });
-        const message = (error as Error).message;
-        const decision = tripNetworkDecision(message);
-        const tripped = await tripProviderCooldown(c.env, provider.id, decision.cooldownUntil, decision.reason);
+        const transport = tripTransportDecision(error);
+        const tripped = await tripProviderCooldown(
+          c.env,
+          provider.id,
+          transport.decision.cooldownUntil,
+          transport.decision.reason,
+          transport.proxyFailure,
+        );
         if (tripped > 0) gas.chargeD1Writes(tripped);
-        refused = { kind: 'network', message, accounting };
+        refused = {
+          kind: 'network',
+          errorCode: transport.errorCode,
+          responseMessage: transport.responseMessage,
+          ...(transport.proxyStage ? { proxyStage: transport.proxyStage } : {}),
+          accounting,
+        };
         excluded.push(provider.id);
         if (attempt < MAX_ATTEMPTS) {
           if (affinity !== null) {
@@ -306,6 +321,10 @@ embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
           continue;
         }
         return returnRefused(refused);
+      }
+
+      if (provider.sealed_proxy !== '' && provider.proxy_status === 'error') {
+        await recordProviderProxyStatus(c.env, provider.id, 'ok', null, nowSeconds());
       }
 
       if (!reply.ok) {

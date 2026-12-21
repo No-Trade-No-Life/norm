@@ -515,6 +515,9 @@ describe('GET /api/v1/providers/:id/balance 路由', () => {
       models_fetched_at: 0,
       sealed_proxy: '',
       proxy_hint: '',
+      proxy_status: null,
+      proxy_error: null,
+      proxy_checked_at: null,
     });
     const res = await request('/providers/prv_naive/balance');
     expect(res.status).toBe(200);
@@ -562,6 +565,9 @@ describe('GET /api/v1/providers/:id/balance 路由', () => {
       models_fetched_at: 0,
       sealed_proxy: '',
       proxy_hint: '',
+      proxy_status: null,
+      proxy_error: null,
+      proxy_checked_at: null,
     });
     const res = await request('/providers/prv_ds_route/balance');
     expect(res.status).toBe(200);

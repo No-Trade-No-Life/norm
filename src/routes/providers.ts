@@ -14,7 +14,9 @@ import { normalizeModelName } from '../model-names';
 import { isSearchModel, searchModelFor } from '../search';
 import { DEEPSEEK_SEARCH_CALL_NANOS } from '../deepseek';
 import { keyHintOf, sealProviderKey } from '../seal';
-import { parseProxyUrl, proxyHintOf } from '../proxy';
+import { connectTargetOf, parseProxyUrl, proxyHintOf } from '../proxy';
+import { summarizeProxyError } from '../circuit';
+import { probeProviderProxy, probeProxyTarget } from '../tunnel';
 import {
   applyProviderModels,
   clearProviderCooldown,
@@ -28,6 +30,7 @@ import {
   insertProviderModel,
   listProviderModels,
   listProviders,
+  recordProviderProxyStatus,
   setProviderModelListing,
   type ProviderModelRow,
 } from '../store';
@@ -147,6 +150,73 @@ providerRoutes.post('/copilot/device/poll', async (c) => {
   } catch (error) {
     fail(502, 'copilot_device_unavailable', (error as Error).message);
   }
+});
+
+/**
+ * 保存前测试一条代理地址（只测连通、认证与 CONNECT 握手，不落库、不记录明文）。
+ * 若提供了 base_url 或固定基址的 protocol，则测试到该上游主机端口的 CONNECT 隧道；
+ * 否则以 `api.openai.com:443` 作为默认目标验证代理自身是否可建隧道。
+ */
+providerRoutes.post('/proxy/probe', async (c) => {
+  const body = await c.req.json<{ proxy_url?: string; base_url?: string; protocol?: string }>();
+  const proxyUrl = (body.proxy_url ?? '').trim();
+  const proxy = parseProxyUrl(proxyUrl);
+  if (proxy === null) {
+    fail(400, 'proxy_url_invalid', 'proxy_url 只能是 http:// 或 https:// 的 host:port，可带 user:pass');
+  }
+  const givenBaseUrl = (body.base_url ?? '').trim();
+  let targetUrl = givenBaseUrl;
+  if (!targetUrl && typeof body.protocol === 'string' && isProtocol(body.protocol)) {
+    targetUrl = protocolFor(body.protocol).base_url ?? '';
+  }
+  if (!targetUrl) targetUrl = 'https://api.openai.com';
+  const connectTarget = connectTargetOf(targetUrl);
+  if (connectTarget === null) {
+    fail(400, 'base_url_invalid', 'base_url 必须是绝对 URL');
+  }
+  const probe = await probeProxyTarget({ proxy, target: connectTarget });
+  return c.json(
+    {
+      configured: true,
+      proxy_hint: proxyHintOf(proxyUrl),
+      checked_at: nowSeconds(),
+      ...probe,
+    },
+    200,
+    { 'Cache-Control': 'no-store' },
+  );
+});
+
+/**
+ * 检查一条已保存上游的代理状态，并把结果落库到 `providers.proxy_status / proxy_error / proxy_checked_at`。
+ * 若代理测试通过且该上游正因代理故障处于熔断期，顺带解除代理熔断，使其立刻恢复参与选址。
+ */
+providerRoutes.post('/:id/proxy/probe', async (c) => {
+  const address = c.get('principal').address;
+  const provider = await findProvider(c.env, address, c.req.param('id'));
+  if (!provider) fail(404, 'provider_not_found', '上游提供商不存在或已撤销');
+  const checkedAt = nowSeconds();
+  const probe = await probeProviderProxy({ env: c.env, address, provider });
+  if (probe.configured) {
+    await recordProviderProxyStatus(
+      c.env,
+      provider.id,
+      probe.ok ? 'ok' : 'error',
+      probe.ok ? null : summarizeProxyError(probe.error ?? '代理不可达'),
+      checkedAt,
+      { clearProxyCooldown: probe.ok },
+    );
+  }
+  return c.json(
+    {
+      id: provider.id,
+      proxy_hint: provider.proxy_hint,
+      checked_at: checkedAt,
+      ...probe,
+    },
+    200,
+    { 'Cache-Control': 'no-store' },
+  );
 });
 
 providerRoutes.post('/', async (c) => {
@@ -392,6 +462,24 @@ providerRoutes.get('/:id/balance', async (c) => {
   if (!provider) fail(404, 'provider_not_found', '上游提供商不存在或已撤销');
   const probe = await probeProviderBalance({ env: c.env, address, provider });
   const fetchedAt = nowSeconds();
+  if (provider.sealed_proxy !== '') {
+    if (!probe.ok && probe.kind === 'proxy') {
+      await recordProviderProxyStatus(
+        c.env,
+        provider.id,
+        'error',
+        summarizeProxyError(probe.message),
+        fetchedAt,
+      );
+    } else if (
+      probe.ok ||
+      probe.kind === 'upstream' ||
+      probe.kind === 'invalid' ||
+      (probe.kind === 'unreachable' && probe.proxy_ok === true)
+    ) {
+      await recordProviderProxyStatus(c.env, provider.id, 'ok', null, fetchedAt, { clearProxyCooldown: true });
+    }
+  }
   if (probe.ok) {
     return c.json(
       {
@@ -408,6 +496,7 @@ providerRoutes.get('/:id/balance', async (c) => {
         windows: probe.snapshot.windows,
         raw: probe.snapshot.raw,
         error: null,
+        error_source: null,
       },
       200,
       { 'Cache-Control': 'no-store' },
@@ -428,6 +517,8 @@ providerRoutes.get('/:id/balance', async (c) => {
       windows: [],
       raw: null,
       error: balanceErrorText(probe),
+      error_source: probe.kind === 'proxy' ? 'proxy' : probe.kind === 'local' ? 'local' : 'upstream',
+      ...(probe.kind === 'proxy' ? { proxy_stage: probe.stage } : {}),
     },
     200,
     { 'Cache-Control': 'no-store' },
@@ -563,11 +654,31 @@ providerRoutes.post('/:id/models/probe', async (c) => {
   const provider = await findProvider(c.env, address, c.req.param('id'));
   if (!provider) fail(404, 'provider_not_found', '上游提供商不存在或已撤销');
   const probe = await probeProviderModels({ env: c.env, address, provider });
+  if (provider.sealed_proxy !== '') {
+    const checkedAt = nowSeconds();
+    if (!probe.ok && probe.kind === 'proxy') {
+      await recordProviderProxyStatus(
+        c.env,
+        provider.id,
+        'error',
+        summarizeProxyError(probe.message),
+        checkedAt,
+      );
+    } else if (
+      probe.ok ||
+      probe.kind === 'upstream' ||
+      (probe.kind === 'unreachable' && probe.proxy_ok === true)
+    ) {
+      await recordProviderProxyStatus(c.env, provider.id, 'ok', null, checkedAt, { clearProxyCooldown: true });
+    }
+  }
   return c.json({
     ok: probe.ok,
     // 失败时是空数组：这一次什么都没看到，不代表清单里没有东西。
     models: probe.ok ? probe.items.map((item) => ({ model: item.id, modalities: item.modalities ?? null })) : [],
     error: probeErrorText(probe),
+    error_source: probe.ok ? null : probe.kind === 'proxy' ? 'proxy' : probe.kind === 'local' ? 'local' : 'upstream',
+    ...(!probe.ok && probe.kind === 'proxy' ? { proxy_stage: probe.stage } : {}),
   });
 });
 
@@ -717,17 +828,31 @@ providerRoutes.patch('/:id', async (c) => {
         : await sealProviderKey({ env: c.env, address, providerId: existing.id, providerKey: givenProxy });
   const proxyHint = givenProxy === undefined ? existing.proxy_hint : proxyHintOf(givenProxy);
 
-  // 换了新密钥或从禁用切回启用时，顺带解除旧的熔断冷却。
-  const resetCooldown = nextKey !== '' || (existing.enabled === 0 && enabled);
+  // 换了新密钥、改动或移除代理、或从禁用切回启用时，顺带解除旧的熔断冷却；
+  // 改动或移除代理时同时清空旧的代理观测状态，避免沿用上一条代理的红标或绿标。
+  const proxyChanged = givenProxy !== undefined;
+  const resetCooldown = nextKey !== '' || proxyChanged || (existing.enabled === 0 && enabled);
+  const setClauses = [
+    'label = ?',
+    'base_url = ?',
+    'protocol = ?',
+    'enabled = ?',
+    'sealed_key = ?',
+    'key_hint = ?',
+    'kdf = ?',
+    'sealed_proxy = ?',
+    'proxy_hint = ?',
+  ];
+  if (proxyChanged) {
+    setClauses.push('proxy_status = NULL', 'proxy_error = NULL', 'proxy_checked_at = NULL');
+  }
+  if (resetCooldown) {
+    setClauses.push('cooldown_until = NULL', 'cooldown_reason = NULL');
+  }
   const updated = await c.env.DB.prepare(
-    resetCooldown
-      ? `UPDATE providers
-            SET label = ?, base_url = ?, protocol = ?, enabled = ?, sealed_key = ?, key_hint = ?, kdf = ?, sealed_proxy = ?, proxy_hint = ?,
-                cooldown_until = NULL, cooldown_reason = NULL
-          WHERE id = ? AND address = ? AND revoked_at IS NULL`
-      : `UPDATE providers
-            SET label = ?, base_url = ?, protocol = ?, enabled = ?, sealed_key = ?, key_hint = ?, kdf = ?, sealed_proxy = ?, proxy_hint = ?
-          WHERE id = ? AND address = ? AND revoked_at IS NULL`,
+    `UPDATE providers
+        SET ${setClauses.join(', ')}
+      WHERE id = ? AND address = ? AND revoked_at IS NULL`,
   )
     .bind(label, baseUrl, protocol, enabled ? 1 : 0, sealedKey, keyHint, KDF, sealedProxy, proxyHint, existing.id, address)
     .run();

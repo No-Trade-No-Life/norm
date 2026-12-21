@@ -42,8 +42,8 @@ import { isSearchModel } from '../search';
 import { isVideoModel } from '../videos';
 import { quote, ZERO_AUDIO_USAGE, listingAnchor } from '../pricing';
 import { providerCredential } from '../credentials';
-import { classifyStreamError, classifyUpstreamFailure, tripCredentialDecision, tripNetworkDecision } from '../circuit';
-import { forgetAffinity, resolveProvider, tripProviderCooldown, type ProviderChoice } from '../store';
+import { classifyStreamError, classifyUpstreamFailure, tripCredentialDecision, tripTransportDecision } from '../circuit';
+import { forgetAffinity, recordProviderProxyStatus, resolveProvider, tripProviderCooldown, type ProviderChoice } from '../store';
 import { sendCopilotResponses } from '../copilot-responses';
 import { sendUpstream } from '../tunnel';
 import {
@@ -291,7 +291,7 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
   /** 上一条候选的真实报错：换候选换到没得换时，交回去的应该是它，不是一句「没有候选」。 */
   type Refused =
     | { kind: 'upstream'; failure: UpstreamFailure; accounting: Accounting }
-    | { kind: 'network'; message: string; accounting: Accounting }
+    | { kind: 'network'; errorCode: 'provider_proxy_unreachable' | 'provider_unreachable'; responseMessage: string; proxyStage?: string; accounting: Accounting }
     | { kind: 'credential'; message: string };
   let refused: Refused | null = null;
   const returnRefused = async (item: Refused): Promise<Response> => {
@@ -299,7 +299,11 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
     if (item.kind === 'network') {
       const settled = await recordFailure(item.accounting, 'network_error', 502);
       return c.json(
-        { error: 'provider_unreachable', message: `Provider 不可达：${item.message}` },
+        {
+          error: item.errorCode,
+          ...(item.proxyStage ? { proxy_stage: item.proxyStage } : {}),
+          message: item.responseMessage,
+        },
         502,
         failureHeaders(requestId, settled),
       );
@@ -616,11 +620,22 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
         protocol: provider.protocol,
         host,
       });
-      const message = (error as Error).message;
-      const decision = tripNetworkDecision(message);
-      const tripped = await tripProviderCooldown(c.env, provider.id, decision.cooldownUntil, decision.reason);
+      const transport = tripTransportDecision(error);
+      const tripped = await tripProviderCooldown(
+        c.env,
+        provider.id,
+        transport.decision.cooldownUntil,
+        transport.decision.reason,
+        transport.proxyFailure,
+      );
       if (tripped > 0) gas.chargeD1Writes(tripped);
-      refused = { kind: 'network', message, accounting };
+      refused = {
+        kind: 'network',
+        errorCode: transport.errorCode,
+        responseMessage: transport.responseMessage,
+        ...(transport.proxyStage ? { proxyStage: transport.proxyStage } : {}),
+        accounting,
+      };
       if (attempt + 1 < MAX_ATTEMPTS) {
         const retryEstimate =
           (affinity ? D1_ROW_WRITES.affinity_delete : 0) * GAS_SCHEDULE.d1_row_write +
@@ -636,6 +651,10 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
         }
       }
       return returnRefused(refused);
+    }
+
+    if (provider.sealed_proxy !== '' && provider.proxy_status === 'error') {
+      await recordProviderProxyStatus(c.env, provider.id, 'ok', null, nowSeconds());
     }
 
     if (reply.ok) {

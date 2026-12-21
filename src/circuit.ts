@@ -7,6 +7,7 @@
  */
 import { nowSeconds } from './ids';
 import type { Protocol } from './protocols';
+import { isProxyTunnelError, type ProxyFailureStage } from './tunnel';
 
 /** 冷却下限（秒）：避免 0s / 1s 等于没熔断。 */
 export const MIN_COOLDOWN_SECONDS = 15;
@@ -21,12 +22,13 @@ export const DEFAULT_BILLING_COOLDOWN_SECONDS = 600;
 export const DEFAULT_AUTH_COOLDOWN_SECONDS = 300;
 export const DEFAULT_SERVER_COOLDOWN_SECONDS = 30;
 export const DEFAULT_NETWORK_COOLDOWN_SECONDS = 30;
+export const DEFAULT_PROXY_COOLDOWN_SECONDS = 60;
 export const DEFAULT_CREDENTIAL_COOLDOWN_SECONDS = 300;
 export const MAX_SERVER_COOLDOWN_SECONDS = 3_600;
 
 const MAX_REASON_LENGTH = 200;
 
-export type CircuitTripKind = 'quota' | 'rate_limit' | 'billing' | 'auth' | 'server' | 'network';
+export type CircuitTripKind = 'quota' | 'rate_limit' | 'billing' | 'auth' | 'server' | 'network' | 'proxy';
 
 export type CircuitDecision =
   | { trip: false }
@@ -550,6 +552,58 @@ export function tripNetworkDecision(message: string, nowSec: number = nowSeconds
     cooldownSeconds: DEFAULT_NETWORK_COOLDOWN_SECONDS,
     cooldownUntil: nowSec + DEFAULT_NETWORK_COOLDOWN_SECONDS,
     reason: summarizeReason(502, `network_error: ${message}`),
+  };
+}
+
+/** 脱敏并截断代理错误摘要（<= 200 字符，严守 ZDR，供 providers.proxy_error 持久化）。 */
+export function summarizeProxyError(message: string): string {
+  return summarizeReason(null, message);
+}
+
+/** 代理自身故障熔断决策：带明确 `proxy_error:` 前缀，与普通上游网络波动清晰区分。 */
+export function tripProxyDecision(message: string, nowSec: number = nowSeconds()): Extract<CircuitDecision, { trip: true }> {
+  return {
+    trip: true,
+    kind: 'proxy',
+    cooldownSeconds: DEFAULT_PROXY_COOLDOWN_SECONDS,
+    cooldownUntil: nowSec + DEFAULT_PROXY_COOLDOWN_SECONDS,
+    reason: summarizeReason(502, `proxy_error: ${message}`),
+  };
+}
+
+export type TransportFailureDecision = {
+  isProxy: boolean;
+  proxyStage?: ProxyFailureStage;
+  errorCode: 'provider_proxy_unreachable' | 'provider_unreachable';
+  message: string;
+  responseMessage: string;
+  decision: Extract<CircuitDecision, { trip: true }>;
+  proxyFailure?: { error: string; checkedAt: number };
+};
+
+/**
+ * 统一分类一次转发面传输层异常：代理阶段错误归因为 `provider_proxy_unreachable` 并标记代理异常，
+ * 其余网络错误保持 `provider_unreachable`。
+ */
+export function tripTransportDecision(error: unknown, nowSec: number = nowSeconds()): TransportFailureDecision {
+  const message = error instanceof Error ? error.message : String(error ?? 'unknown_error');
+  if (isProxyTunnelError(error)) {
+    return {
+      isProxy: true,
+      proxyStage: error.stage,
+      errorCode: 'provider_proxy_unreachable',
+      message,
+      responseMessage: `上游代理不可达：${message}`,
+      decision: tripProxyDecision(message, nowSec),
+      proxyFailure: { error: summarizeProxyError(message), checkedAt: nowSec },
+    };
+  }
+  return {
+    isProxy: false,
+    errorCode: 'provider_unreachable',
+    message,
+    responseMessage: `Provider 不可达：${message}`,
+    decision: tripNetworkDecision(message, nowSec),
   };
 }
 

@@ -79,8 +79,8 @@ export function connectTargetOf(url: string | URL): { host: string; port: number
   }
   if (target.hostname === '') return null;
   if (target.port !== '') return { host: target.hostname, port: Number(target.port) };
-  if (target.protocol === 'https:') return { host: target.hostname, port: 443 };
-  if (target.protocol === 'http:') return { host: target.hostname, port: 80 };
+  if (target.protocol === 'https:' || target.protocol === 'wss:') return { host: target.hostname, port: 443 };
+  if (target.protocol === 'http:' || target.protocol === 'ws:') return { host: target.hostname, port: 80 };
   return null;
 }
 
@@ -165,6 +165,26 @@ export function chunkedBody(source: ByteSource): ReadableStream<Uint8Array> {
   });
 }
 
+/** 已知 Content-Length 时按精确字节数读取，不依赖对端主动断开连接。 */
+export function fixedLengthBody(source: ByteSource, length: number): ReadableStream<Uint8Array> {
+  let remaining = length;
+  return new ReadableStream({
+    async pull(controller) {
+      if (remaining === 0) {
+        controller.close();
+        return;
+      }
+      const chunk = await source.take(Math.min(remaining, 64 * 1024));
+      if (chunk.byteLength === 0) {
+        throw new Error('连接在响应体读完之前就断了');
+      }
+      remaining -= chunk.byteLength;
+      controller.enqueue(chunk);
+      if (remaining === 0) controller.close();
+    },
+  });
+}
+
 /** 没有分块也没有长度时，一直读到对端收尾为止。 */
 export function untilEnd(source: ByteSource): ReadableStream<Uint8Array> {
   return new ReadableStream({
@@ -179,26 +199,51 @@ export function untilEnd(source: ByteSource): ReadableStream<Uint8Array> {
   });
 }
 
-/** 把隧道里出来的字节读成一条 `Response`：状态行、头、然后按它的框架把 body 交出去。 */
-export async function readResponse(tunnel: Tunnel): Promise<Response> {
-  const source = createByteSource(tunnel.read);
-  const statusLine = await source.line();
-  const status = Number(statusLine.split(' ')[1]);
-  if (!Number.isFinite(status)) throw new Error(`上游的响应行读不出来：${statusLine}`);
+const MAX_INFORMATIONAL_HEADS = 10;
 
-  const headers = new Headers();
-  for (;;) {
-    const line = await source.line();
-    if (line === '') break;
-    const colon = line.indexOf(':');
-    if (colon > 0) headers.append(line.slice(0, colon).trim(), line.slice(colon + 1).trim());
+/** 把隧道里出来的字节读成一条 `Response`：状态行、头、然后按它的框架把 body 交出去。 */
+export async function readResponse(tunnel: Tunnel, options?: { method?: string }): Promise<Response> {
+  const source = createByteSource(tunnel.read);
+  let status = 0;
+  let statusText = '';
+  let headers = new Headers();
+
+  for (let i = 0; i < MAX_INFORMATIONAL_HEADS; i += 1) {
+    const statusLine = await source.line();
+    const match = /^HTTP\/1\.[01]\s+(\d{3})(?:\s+(.*))?$/.exec(statusLine);
+    if (!match) throw new Error(`上游的响应行读不出来：${statusLine}`);
+    status = Number(match[1]);
+    statusText = match[2] ?? '';
+    headers = new Headers();
+    for (;;) {
+      const line = await source.line();
+      if (line === '') break;
+      const colon = line.indexOf(':');
+      if (colon > 0) headers.append(line.slice(0, colon).trim(), line.slice(colon + 1).trim());
+    }
+    if (status >= 200) break;
+    if (i === MAX_INFORMATIONAL_HEADS - 1) throw new Error('上游返回了过多的 1xx 中间响应');
   }
+
   const chunked = (headers.get('transfer-encoding') ?? '').toLowerCase().includes('chunked');
+  const rawLength = headers.get('content-length');
+  let contentLength: number | null = null;
+  if (!chunked && rawLength !== null) {
+    const parsed = Number(rawLength.trim());
+    if (Number.isSafeInteger(parsed) && parsed >= 0) contentLength = parsed;
+  }
   // 逐跳头在这里就该退场：body 已经由我们自己重新分帧，再交给 Response 只会打架。
   for (const name of ['transfer-encoding', 'connection', 'content-length', 'keep-alive']) headers.delete(name);
 
-  if (status === 204 || status === 304) return new Response(null, { status, headers });
-  return new Response(chunked ? chunkedBody(source) : untilEnd(source), { status, headers });
+  if (options?.method?.toUpperCase() === 'HEAD' || status === 204 || status === 304) {
+    return new Response(null, { status, statusText, headers });
+  }
+  const stream = chunked
+    ? chunkedBody(source)
+    : contentLength !== null
+      ? fixedLengthBody(source, contentLength)
+      : untilEnd(source);
+  return new Response(stream, { status, statusText, headers });
 }
 
 function indexOfCrlf(bytes: Uint8Array): number {

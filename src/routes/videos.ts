@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono';
 import type { Principal } from '../auth';
 import { hostOf } from '../base-urls';
-import { classifyUpstreamFailure, tripNetworkDecision } from '../circuit';
+import { classifyUpstreamFailure, summarizeProxyError, tripNetworkDecision, tripProxyDecision } from '../circuit';
 import { assertConsumerModel, assertConsumerUsable, needsConsumerTouch, touchConsumer } from '../consumers';
 import { providerCredential } from '../credentials';
 import { minBalanceNanos, type Env } from '../env';
@@ -29,6 +29,7 @@ import {
   createVideoJob,
   findProviderById,
   findVideoJob,
+  recordProviderProxyStatus,
   resolveProvider,
   tripProviderCooldown,
   updateVideoJobStatus,
@@ -236,10 +237,20 @@ videoRoutes.post('/videos', async (c: VideoContext) => {
 
     if (!outcome.ok) {
       if (outcome.kind === 'network') {
-        const decision = tripNetworkDecision(outcome.message);
-        const tripped = await tripProviderCooldown(c.env, provider.id, decision.cooldownUntil, decision.reason);
+        const nowSec = nowSeconds();
+        const decision = outcome.proxy ? tripProxyDecision(outcome.message, nowSec) : tripNetworkDecision(outcome.message, nowSec);
+        const tripped = await tripProviderCooldown(
+          c.env,
+          provider.id,
+          decision.cooldownUntil,
+          decision.reason,
+          outcome.proxy ? { error: summarizeProxyError(outcome.message), checkedAt: nowSec } : undefined,
+        );
         if (tripped > 0) gas.chargeD1Writes(tripped);
       } else {
+        if (provider.sealed_proxy !== '' && provider.proxy_status === 'error') {
+          await recordProviderProxyStatus(c.env, provider.id, 'ok', null, nowSeconds());
+        }
         const circuit = classifyUpstreamFailure({
           status: outcome.status,
           body: outcome.message,
@@ -257,13 +268,20 @@ videoRoutes.post('/videos', async (c: VideoContext) => {
         outcome.status,
       );
       return c.json(
-        { error: outcome.code, message: outcome.message },
+        {
+          error: outcome.code,
+          ...(outcome.proxyStage ? { proxy_stage: outcome.proxyStage } : {}),
+          message: outcome.message,
+        },
         outcome.status as 400,
         failureHeaders(requestId, settled),
       );
     }
 
     const now = nowSeconds();
+    if (provider.sealed_proxy !== '' && provider.proxy_status === 'error') {
+      await recordProviderProxyStatus(c.env, provider.id, 'ok', null, now);
+    }
     const jobId = `vid_${uuidv7()}`;
     const billableSeconds = ask.duration + outcome.inputVideoSeconds;
 
