@@ -16,7 +16,6 @@ const siteProvider = (over: Partial<ModelCatalog['site']['providers'][number]> &
   base_url: `https://${over.id}.example/v1`,
   host: `${over.id}.example`,
   protocol: 'openai-chat' as const,
-  scope: 'private' as const,
   count: 0,
   public_models: 0,
   models_fetched_at: 0,

@@ -241,7 +241,6 @@ export function ProviderModelsPage() {
                 : t('pr.proxy_badge')}
           </Badge>
         ) : null}
-        {provider.scope === 'pool' ? <Badge variant="secondary">{t('md.pool')}</Badge> : null}
         {provider.enabled === 0 ? <Badge variant="outline">{t('md.up_disabled')}</Badge> : null}
       </div>
 

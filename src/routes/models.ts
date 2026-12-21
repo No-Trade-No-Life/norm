@@ -130,19 +130,19 @@ modelRoutes.get('/:model{.+}', async (c: ModelsContext) => {
   fail(404, 'model_not_found', `没有上游提供 ${wanted}：GET /v1/models 看全部`);
 });
 
-/** 对外可见的清单行：自有与公共池读整张表，别家只读公开上架的那几行。 */
+/** 对外可见的清单行：自有读整张表，别家只读公开上架的那几行。 */
 function visibleRows(
   provider: ProviderRow,
   rows: readonly ProviderModelRow[],
   address: string,
 ): readonly ProviderModelRow[] {
-  if (provider.address === address || provider.scope === 'pool') return rows;
+  if (provider.address === address) return rows;
   return rows.filter((row) => row.is_public === 1);
 }
 
-/** 协议声明的型号属于自有与公共池提供方；别家只承诺公开上架的那几行，不补声明型号。 */
+/** 协议声明的型号仅属于自有提供方；别家只承诺公开上架的那几行，不补声明型号。 */
 function declaredModelsOf(provider: ProviderRow, address: string): ModelInfo[] {
-  if (provider.address !== address && provider.scope !== 'pool') return [];
+  if (provider.address !== address) return [];
   return declaredModelsFor(provider.protocol);
 }
 

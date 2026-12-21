@@ -325,8 +325,8 @@ describe('Edge TTS 路由端到端（/v1/models?kind=tts、/v1/audio/voices、/v
     ).run('con_edge', addr, 'edge-key', sha256Hex(utf8(rawToken)), '...e2e');
     db.prepare(
       `INSERT INTO providers
-         (id, address, label, base_url, sealed_key, kdf, key_hint, protocol, scope, enabled, created_at, models_fetched_at)
-       VALUES (?, ?, 'Edge TTS', ?, '', 'aes-256-gcm+worker-secret', '—', 'edge-tts', 'private', 1, 1700000000, 1700000000)`,
+         (id, address, label, base_url, sealed_key, kdf, key_hint, protocol, enabled, created_at, models_fetched_at)
+       VALUES (?, ?, 'Edge TTS', ?, '', 'aes-256-gcm+worker-secret', '—', 'edge-tts', 1, 1700000000, 1700000000)`,
     ).run('prv_edge', addr, EDGE_TTS_BASE_URL);
     db.prepare(
       'INSERT INTO provider_models (provider_id, model, fetched_at, modalities) VALUES (?, ?, 1700000000, ?)',

@@ -94,14 +94,20 @@ function seedPrincipal(db: DatabaseSync, address: string): void {
 
 function seedProvider(
   db: DatabaseSync,
-  { id, address, baseUrl, scope }: { id: string; address: string; baseUrl: string; scope: 'private' | 'pool' },
+  { id, address, baseUrl, publicModel }: { id: string; address: string; baseUrl: string; publicModel?: string },
 ): void {
   seedPrincipal(db, address);
   db.prepare(
     `INSERT INTO providers
-       (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
-     VALUES (?, ?, ?, ?, 'sk-…1234', 'sealed', 'aes-256-gcm+worker-secret', 'openai-chat', ?, 1, 1700000000)`,
-  ).run(id, address, id, baseUrl, scope);
+       (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at)
+     VALUES (?, ?, ?, ?, 'sk-…1234', 'sealed', 'aes-256-gcm+worker-secret', 'openai-chat', 1, 1700000000)`,
+  ).run(id, address, id, baseUrl);
+  if (publicModel) {
+    db.prepare(
+      `INSERT INTO provider_models (provider_id, model, fetched_at, modalities, is_public, price_rate_bps)
+       VALUES (?, ?, 1700000000, NULL, 1, 10000)`,
+    ).run(id, publicModel);
+  }
 }
 
 describe('normalizeTrustedHost', () => {
@@ -153,33 +159,34 @@ describe('user_trusted_hosts 与路由/目录集成（真实 SQLite）', () => {
       id: 'pool-openai',
       address: POOL_OWNER,
       baseUrl: 'https://api.openai.com/v1',
-      scope: 'pool',
+      publicModel: 'gpt-4o-mini',
     });
 
-    // 1. 初始白名单为空：listProviders 标 trusted=false，catalogProviders 为空，resolveProvider 拒绝。
-    const listedBefore = await listProviders(env, ALICE);
+    // 1. 初始白名单为空：管理面 listProviders 不返回他人上游；includePublic 时标 trusted=false，catalogProviders 为空，resolveProvider 拒绝。
+    expect(await listProviders(env, ALICE)).toEqual([]);
+    const listedBefore = await listProviders(env, ALICE, { includePublic: true });
     expect(listedBefore).toHaveLength(1);
     expect(listedBefore[0].trusted).toBe(false);
     expect(await catalogProviders(env, ALICE)).toEqual([]);
-    await expect(resolveProvider(env, ALICE, null)).rejects.toThrow(HttpError);
+    await expect(resolveProvider(env, ALICE, null, { model: 'gpt-4o-mini' })).rejects.toThrow(HttpError);
 
-    // 2. 加入白名单后：listProviders 标 trusted=true，catalogProviders 与 resolveProvider 均放行并写入亲和。
+    // 2. 加入白名单后：includePublic 标 trusted=true，catalogProviders 与 resolveProvider 均放行并写入亲和。
     await addTrustedHost(env, ALICE, 'api.openai.com', 1700000100);
-    const listedAfter = await listProviders(env, ALICE);
+    const listedAfter = await listProviders(env, ALICE, { includePublic: true });
     expect(listedAfter[0].trusted).toBe(true);
     expect((await catalogProviders(env, ALICE)).map((p) => p.id)).toEqual(['pool-openai']);
 
     const affinity = { source: 'session-id' as const, value: 'sess-trust-1' };
-    const first = await resolveProvider(env, ALICE, affinity);
+    const first = await resolveProvider(env, ALICE, affinity, { model: 'gpt-4o-mini' });
     expect(first.provider.id).toBe('pool-openai');
-    expect(first.via).toBe('pool');
-    const second = await resolveProvider(env, ALICE, affinity);
+    expect(first.via).toBe('public');
+    const second = await resolveProvider(env, ALICE, affinity, { model: 'gpt-4o-mini' });
     expect(second.provider.id).toBe('pool-openai');
     expect(second.sticky).toBe(true);
 
     // 3. 移出白名单后：即使亲和表里还钉着 pool-openai，也不能再绕过白名单。
     expect(await removeTrustedHost(env, ALICE, 'api.openai.com')).toBe(true);
-    await expect(resolveProvider(env, ALICE, affinity)).rejects.toThrow(HttpError);
+    await expect(resolveProvider(env, ALICE, affinity, { model: 'gpt-4o-mini' })).rejects.toThrow(HttpError);
     expect(await catalogProviders(env, ALICE)).toEqual([]);
   });
 

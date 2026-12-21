@@ -106,8 +106,8 @@ async function seedUser(db: DatabaseSync, env: Env, protocol: string, baseUrl: s
   const sealed = await sealProviderKey({ env, address: ALICE, providerId, providerKey: 'upstream-secret' });
   db.prepare(
     `INSERT INTO providers
-       (id, address, label, base_url, sealed_key, kdf, key_hint, protocol, scope, enabled, created_at, models_fetched_at)
-     VALUES (?, ?, 'own', ?, ?, 'aes-256-gcm+worker-secret', 'upst...cret', ?, 'private', 1, 1700000000, 1700000000)`,
+       (id, address, label, base_url, sealed_key, kdf, key_hint, protocol, enabled, created_at, models_fetched_at)
+     VALUES (?, ?, 'own', ?, ?, 'aes-256-gcm+worker-secret', 'upst...cret', ?, 1, 1700000000, 1700000000)`,
   ).run(providerId, ALICE, baseUrl, sealed, protocol);
   for (const model of models) {
     db.prepare(

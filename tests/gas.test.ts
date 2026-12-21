@@ -357,13 +357,16 @@ describe('D1 WITHOUT ROWID、零额外 Overhead 与集合 diff 验证', () => {
     db.prepare('INSERT INTO principals (address, created_at) VALUES (?, ?)').run(other, 1_700_000_000);
     db.prepare('INSERT INTO principals (address, created_at) VALUES (?, ?)').run('site-pool-owner', 1_700_000_000);
     db.prepare(
-      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
-    ).run('prv_own_route', me, 'own', 'https://api.openai.com/v1', 'sk-a…z', 'sealed', 'aes-256-gcm', 'openai-chat', 'private', 1_700_000_000);
+      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+    ).run('prv_own_route', me, 'own', 'https://api.openai.com/v1', 'sk-a…z', 'sealed', 'aes-256-gcm', 'openai-chat', 1_700_000_000);
     db.prepare(
-      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
-    ).run('prv_pool_route', 'site-pool-owner', 'pool', 'https://pool.example.com/v1', 'sk-b…y', 'sealed', 'aes-256-gcm', 'openai-chat', 'pool', 1_700_000_000);
+      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+    ).run('prv_pool_route', 'site-pool-owner', 'pool', 'https://pool.example.com/v1', 'sk-b…y', 'sealed', 'aes-256-gcm', 'openai-chat', 1_700_000_000);
+    db.prepare(
+      `INSERT INTO provider_models (provider_id, model, fetched_at, is_public, price_rate_bps) VALUES (?, ?, ?, 1, 10000)`,
+    ).run('prv_pool_route', 'gpt-4o-mini', 1_700_000_000);
     // 公共池里的他人上游要主机名命中白名单才参与选址。
     db.prepare('INSERT INTO user_trusted_hosts (address, host, created_at) VALUES (?, ?, ?)').run(
       other,
@@ -387,6 +390,7 @@ describe('D1 WITHOUT ROWID、零额外 Overhead 与集合 diff 验证', () => {
     let caught: unknown;
     try {
       await resolveProvider(env, other, { source: 'thread-id', value: 'thread-pool' }, {
+        model: 'gpt-4o-mini',
         gas: externalMeter,
         pendingRequiredNanos: GAS_CONSUMER_TOUCH_NANOS + GAS_SETTLE_NANOS,
         abortOnInsufficientBalance: true,
@@ -411,26 +415,32 @@ describe('D1 WITHOUT ROWID、零额外 Overhead 与集合 diff 验证', () => {
       db.prepare('INSERT INTO principals (address, created_at) VALUES (?, ?)').run(address, 1_700_000_000);
     }
     db.prepare(
-      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
-    ).run('prv_aff_pool', poolOwner, 'pool', 'https://pool.example.com/v1', 'sk-b…y', 'sealed', 'aes-256-gcm', 'openai-chat', 'pool', 1_700_000_000);
+      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+    ).run('prv_aff_pool', poolOwner, 'pool', 'https://pool.example.com/v1', 'sk-b…y', 'sealed', 'aes-256-gcm', 'openai-chat', 1_700_000_000);
+    db.prepare(
+      `INSERT INTO provider_models (provider_id, model, fetched_at, is_public, price_rate_bps) VALUES (?, ?, ?, 1, 10000)`,
+    ).run('prv_aff_pool', 'gpt-4o-mini', 1_700_000_000);
     db.prepare('INSERT INTO user_trusted_hosts (address, host, created_at) VALUES (?, ?, ?)').run(me, 'pool.example.com', 1_700_000_000);
 
     const affinity = { source: 'thread-id', value: 'sticky-thread' } as const;
     // 1. 余额正常、自己还没有上游：这一单落在别人的上游上，并把亲和写回。
-    const first = await resolveProvider(env, me, affinity, { gas: new GasMeter({ availableNanos: 50_000 }) });
+    const first = await resolveProvider(env, me, affinity, { model: 'gpt-4o-mini', gas: new GasMeter({ availableNanos: 50_000 }) });
     expect(first.provider.id).toBe('prv_aff_pool');
     expect(first.sticky).toBe(false);
 
     // 2. 现在给它加一条自己的上游，并把余额降到 0：这一刻它只许走自己的上游，
     //    已经写下的亲和不许再把它粘在池子那条上（那会替用户垫别人的 Token）。
     db.prepare(
-      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
-    ).run('prv_aff_own', me, 'own', 'https://api.openai.com/v1', 'sk-a…z', 'sealed', 'aes-256-gcm', 'openai-chat', 'private', 1_700_000_000);
+      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+    ).run('prv_aff_own', me, 'own', 'https://api.openai.com/v1', 'sk-a…z', 'sealed', 'aes-256-gcm', 'openai-chat', 1_700_000_000);
+    db.prepare(
+      `INSERT INTO provider_models (provider_id, model, fetched_at, is_public, price_rate_bps) VALUES (?, ?, ?, 0, 10000)`,
+    ).run('prv_aff_own', 'gpt-4o-mini', 1_700_000_000);
 
     const broke = new GasMeter({ availableNanos: 0 });
-    const second = await resolveProvider(env, me, affinity, { gas: broke });
+    const second = await resolveProvider(env, me, affinity, { model: 'gpt-4o-mini', gas: broke });
     expect(second.provider.id).toBe('prv_aff_own');
     expect(second.via).toBe('owned');
     // 归属钉住了：后面的闸门看得到「自转自」这一次，不会再拿余额把它挡回去。
@@ -449,13 +459,16 @@ describe('D1 WITHOUT ROWID、零额外 Overhead 与集合 diff 验证', () => {
       db.prepare('INSERT INTO principals (address, created_at) VALUES (?, ?)').run(address, 1_700_000_000);
     }
     db.prepare(
-      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
-    ).run('prv_stay_own', me, 'own', 'https://api.openai.com/v1', 'sk-a…z', 'sealed', 'aes-256-gcm', 'openai-chat', 'private', 1_700_000_000);
+      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+    ).run('prv_stay_own', me, 'own', 'https://api.openai.com/v1', 'sk-a…z', 'sealed', 'aes-256-gcm', 'openai-chat', 1_700_000_000);
     db.prepare(
-      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
-    ).run('prv_stay_pool', poolOwner, 'pool', 'https://pool.example.com/v1', 'sk-b…y', 'sealed', 'aes-256-gcm', 'openai-chat', 'pool', 1_700_000_000);
+      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+    ).run('prv_stay_pool', poolOwner, 'pool', 'https://pool.example.com/v1', 'sk-b…y', 'sealed', 'aes-256-gcm', 'openai-chat', 1_700_000_000);
+    db.prepare(
+      `INSERT INTO provider_models (provider_id, model, fetched_at, is_public, price_rate_bps) VALUES (?, ?, ?, 1, 10000)`,
+    ).run('prv_stay_pool', 'gpt-4o-mini', 1_700_000_000);
     db.prepare('INSERT INTO user_trusted_hosts (address, host, created_at) VALUES (?, ?, ?)').run(noOwn, 'pool.example.com', 1_700_000_000);
 
     // 有自己的上游：收窄到它，哪怕公共池里也有一条能跑的。
@@ -471,6 +484,7 @@ describe('D1 WITHOUT ROWID、零额外 Overhead 与集合 diff 验证', () => {
     let caught: unknown;
     try {
       await resolveProvider(env, noOwn, { source: 'thread-id', value: 'thread-pool' }, {
+        model: 'gpt-4o-mini',
         gas: new GasMeter({ availableNanos: 0 }),
         ownedOnly: true,
         abortOnInsufficientBalance: true,
@@ -498,9 +512,12 @@ describe('D1 WITHOUT ROWID、零额外 Overhead 与集合 diff 验证', () => {
     // 这条上游必须是「别人的」：自转自的 Gas 由站点垫付、不设额度，永远不会在这道闸门被拦下。
     db.prepare('INSERT INTO principals (address, created_at) VALUES (?, ?)').run('gas-pool-owner', 1_700_000_000);
     db.prepare(
-      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pool', 1, ?)`,
+      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
     ).run('prv_1', 'gas-pool-owner', 'p1', 'https://pool.example.com/v1', 'sk-a…z', 'sealed', 'aes-256-gcm', 'openai-chat', 1_700_000_000);
+    db.prepare(
+      `INSERT INTO provider_models (provider_id, model, fetched_at, is_public, price_rate_bps) VALUES (?, ?, ?, 1, 10000)`,
+    ).run('prv_1', 'gpt-4o-mini', 1_700_000_000);
     db.prepare('INSERT INTO user_trusted_hosts (address, host, created_at) VALUES (?, ?, ?)').run(
       address,
       'pool.example.com',
@@ -513,6 +530,7 @@ describe('D1 WITHOUT ROWID、零额外 Overhead 与集合 diff 验证', () => {
     let caught: unknown;
     try {
       await resolveProvider(env, address, { source: 'thread-id', value: 'thread-abc' }, {
+        model: 'gpt-4o-mini',
         gas,
         pendingRequiredNanos: GAS_CONSUMER_TOUCH_NANOS + GAS_SETTLE_NANOS,
         abortOnInsufficientBalance: true,
@@ -606,8 +624,8 @@ describe('D1 WITHOUT ROWID、零额外 Overhead 与集合 diff 验证', () => {
     const address = 'model-apply-fixture';
     db.prepare('INSERT INTO principals (address, created_at) VALUES (?, ?)').run(address, 1_700_000_000);
     db.prepare(
-      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'private', 1, ?)`,
+      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
     ).run('prv_m', address, 'p', 'https://api.openai.com/v1', 'sk-a…z', 'sealed', 'aes-256-gcm', 'openai-chat', 1_700_000_000);
 
     // 第一次勾三个：三条新行 + 一次 models_fetched_at
@@ -657,8 +675,8 @@ describe('D1 WITHOUT ROWID、零额外 Overhead 与集合 diff 验证', () => {
     const address = 'model-apply-keep-fixture';
     db.prepare('INSERT INTO principals (address, created_at) VALUES (?, ?)').run(address, 1_700_000_000);
     db.prepare(
-      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'private', 1, ?)`,
+      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
     ).run(
       'prv_keep',
       address,
@@ -712,8 +730,8 @@ describe('D1 WITHOUT ROWID、零额外 Overhead 与集合 diff 验证', () => {
       100_000,
     );
     db.prepare(
-      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'private', 1, ?)`,
+      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
     ).run('prv_ro', address, 'p1', 'https://api.openai.com/v1', 'sk-a…z', 'sealed', 'aes-256-gcm', 'openai-chat', 1_700_000_000);
 
     spy.resetCounts();
@@ -739,7 +757,7 @@ describe('D1 WITHOUT ROWID、零额外 Overhead 与集合 diff 验证', () => {
       .all() as { name: string }[];
     const indexNames = new Set(providerIndexes.map((row) => row.name));
     expect(indexNames.has('providers_serving_address')).toBe(true);
-    expect(indexNames.has('providers_serving_pool')).toBe(true);
+    expect(indexNames.has('providers_serving_pool')).toBe(false);
 
     const address = 'affinity-fastpath-fixture';
     db.prepare('INSERT INTO principals (address, created_at, recharge_nanos) VALUES (?, ?, ?)').run(
@@ -748,16 +766,16 @@ describe('D1 WITHOUT ROWID、零额外 Overhead 与集合 diff 验证', () => {
       1_000_000,
     );
     db.prepare(
-      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'private', 1, ?)`,
+      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
     ).run('prv_chat', address, 'chat', 'https://api.openai.com/v1', 'sk-a…z', 'sealed', 'aes-256-gcm', 'openai-chat', 1_700_000_000);
     db.prepare(
-      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'private', 1, ?)`,
+      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
     ).run('prv_ds', address, 'ds', 'https://api.deepseek.com', 'sk-b…z', 'sealed', 'aes-256-gcm', 'deepseek', 1_700_000_001);
     db.prepare(
-      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'private', 1, ?)`,
+      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
     ).run(
       'prv_oauth',
       address,

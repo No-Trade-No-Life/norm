@@ -880,12 +880,8 @@ function ModelDetailDialog({
                             )}
                           </TableCell>
                           <TableCell>
-                            <Badge variant={provider.scope === 'pool' ? 'secondary' : 'outline'} className="font-normal">
-                              {provider.scope === 'pool'
-                                ? t('md.pool')
-                                : provider.mine
-                                  ? t('md.scope_mine')
-                                  : t('md.scope_listed')}
+                            <Badge variant={provider.mine ? 'secondary' : 'outline'} className="font-normal">
+                              {provider.mine ? t('md.scope_mine') : t('md.scope_listed')}
                             </Badge>
                           </TableCell>
                           <TableCell>

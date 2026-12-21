@@ -21,18 +21,15 @@ import { Switch } from '../components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 import { useI18n } from '../i18n';
 import {
-  useAddTrustedHost,
   useCreateProvider,
   useExchangeOAuth,
   usePollCopilotDevice,
   useProtocols,
   useProviderBalance,
   useProviders,
-  useRemoveTrustedHost,
   useResetProviderCooldown,
   useRevokeProvider,
   useSetEnabled,
-  useSetScope,
   useStartCopilotDevice,
   useStartOAuth,
   useUpdateProvider,
@@ -40,7 +37,7 @@ import {
 import type { CopyKey } from '../copy';
 import type { Provider, ProviderQuotaWindow } from '../types';
 import { latency, providerName, safeHost, when } from '../lib/format';
-import { protocolLabel, trustLabel } from '../lib/labels';
+import { protocolLabel } from '../lib/labels';
 
 const PROTOCOL_HINTS: Record<string, CopyKey> = {
   deepseek: 'pr.protocol_hint_deepseek',
@@ -64,11 +61,8 @@ export function ProvidersPage() {
   const providers = useProviders(true);
   const protocols = useProtocols();
   const setEnabled = useSetEnabled();
-  const setScope = useSetScope();
   const resetCooldown = useResetProviderCooldown();
   const revoke = useRevokeProvider();
-  const addTrustedHost = useAddTrustedHost();
-  const removeTrustedHost = useRemoveTrustedHost();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<Provider | null>(null);
   const [balanceTarget, setBalanceTarget] = useState<Provider | null>(null);
@@ -77,8 +71,6 @@ export function ProvidersPage() {
 
   const items = providers.data?.items ?? [];
   const balanceSupported = new Set((protocols.data ?? []).filter((schema) => schema.balance === true).map((schema) => schema.protocol));
-  // 「公开」只有一个开关：进公共池。能不能拨它由站点地址清单决定，前端只负责置灰。
-  const canOwnPool = providers.data?.can_own_pool === true;
 
   return (
     <div className="flex flex-col gap-4">
@@ -111,7 +103,6 @@ export function ProvidersPage() {
                 <TableHead className="hidden md:table-cell">{t('pr.col_protocol')}</TableHead>
                 <TableHead className="hidden lg:table-cell">{t('pr.col_hint')}</TableHead>
                 <TableHead>{t('pr.col_enabled')}</TableHead>
-                <TableHead>{t('pr.col_pool')}</TableHead>
                 <TableHead className="text-right">{t('pr.col_actions')}</TableHead>
               </TableRow>
             </TableHeader>
@@ -121,25 +112,16 @@ export function ProvidersPage() {
                   key={item.id}
                   item={item}
                   confirming={confirmId === item.id}
-                  canOwnPool={canOwnPool}
                   onConfirm={(value) => setConfirmId(value ? item.id : null)}
                   canCheckBalance={balanceSupported.has(item.protocol)}
                   onCheckBalance={() => setBalanceTarget(item)}
                   onCheckProxy={() => setProxyTarget(item)}
                   onEdit={() => setEditing(item)}
                   onToggleEnabled={(value) => setEnabled.mutate({ id: item.id, enabled: value })}
-                  onTogglePool={(value) => setScope.mutate({ id: item.id, scope: value ? 'pool' : 'private' })}
                   cooldownBusy={resetCooldown.isPending}
                   onResetCooldown={() => resetCooldown.mutate(item.id)}
                   onRevoke={() => {
                     revoke.mutate(item.id, { onSettled: () => setConfirmId(null) });
-                  }}
-                  trustBusy={addTrustedHost.isPending || removeTrustedHost.isPending}
-                  onToggleTrust={() => {
-                    const host = safeHost(item.base_url);
-                    if (!host) return;
-                    if (item.trusted) removeTrustedHost.mutate(host);
-                    else addTrustedHost.mutate(host);
                   }}
                   lang={lang}
                 />
@@ -150,11 +132,8 @@ export function ProvidersPage() {
       </Section>
 
       {setEnabled.isError ? <ErrorNote title={t('common.error')} message={(setEnabled.error as Error).message} /> : null}
-      {setScope.isError ? <ErrorNote title={t('common.error')} message={(setScope.error as Error).message} /> : null}
       {resetCooldown.isError ? <ErrorNote title={t('common.error')} message={(resetCooldown.error as Error).message} /> : null}
       {revoke.isError ? <ErrorNote title={t('common.error')} message={(revoke.error as Error).message} /> : null}
-      {addTrustedHost.isError ? <ErrorNote title={t('common.error')} message={(addTrustedHost.error as Error).message} /> : null}
-      {removeTrustedHost.isError ? <ErrorNote title={t('common.error')} message={(removeTrustedHost.error as Error).message} /> : null}
 
       <NewProviderDialog
         open={dialogOpen}
@@ -184,36 +163,28 @@ function ProviderRow({
   item,
   lang,
   confirming,
-  canOwnPool,
   canCheckBalance,
-  trustBusy,
   onConfirm,
   onCheckBalance,
   onCheckProxy,
   onEdit,
   onToggleEnabled,
-  onTogglePool,
   cooldownBusy,
   onResetCooldown,
   onRevoke,
-  onToggleTrust,
 }: {
   item: Provider;
   lang: 'zh' | 'en';
   confirming: boolean;
-  canOwnPool: boolean;
   canCheckBalance: boolean;
-  trustBusy: boolean;
   cooldownBusy: boolean;
   onConfirm: (value: boolean) => void;
   onCheckBalance: () => void;
   onCheckProxy: () => void;
   onEdit: () => void;
   onToggleEnabled: (value: boolean) => void;
-  onTogglePool: (value: boolean) => void;
   onResetCooldown: () => void;
   onRevoke: () => void;
-  onToggleTrust: () => void;
 }) {
   const { t } = useI18n();
   const coolingUntil = item.cooldown_until;
@@ -240,7 +211,7 @@ function ProviderRow({
     : undefined;
 
   return (
-    <TableRow className={item.mine || item.trusted ? undefined : 'bg-muted/30'}>
+    <TableRow>
       <TableCell className="font-medium">
         <div className="flex flex-col gap-0.5">
           <span className="flex flex-wrap items-center gap-1.5">
@@ -274,17 +245,6 @@ function ProviderRow({
                 {t('pr.models_count', { count: item.models_count })}
               </Badge>
             ) : null}
-            {/* 池子里那条不是这个账户的资源：标出公共池身份与当前用户的白名单状态。 */}
-            {item.mine ? null : (
-              <>
-                <Badge variant="outline" className="font-normal">
-                  {t('pr.scope_readonly')}
-                </Badge>
-                <Badge variant={item.trusted ? 'secondary' : 'outline'} className="font-normal">
-                  {trustLabel(item.trusted, lang)}
-                </Badge>
-              </>
-            )}
           </span>
           {hasProxyError && proxyReason ? (
             <span
@@ -314,7 +274,6 @@ function ProviderRow({
           <Switch
             checked={item.enabled === 1}
             onCheckedChange={onToggleEnabled}
-            disabled={!item.mine}
             aria-label={t('pr.col_enabled')}
           />
           <span className="hidden text-[11px] whitespace-nowrap text-muted-foreground 2xl:inline">
@@ -322,90 +281,57 @@ function ProviderRow({
           </span>
         </div>
       </TableCell>
-      <TableCell>
-        {item.mine && canOwnPool ? (
-          <div className="flex items-center gap-2">
-            <Switch
-              checked={item.scope === 'pool'}
-              onCheckedChange={onTogglePool}
-              aria-label={t('pr.col_pool')}
-            />
-            <span className="hidden text-[11px] whitespace-nowrap text-muted-foreground xl:inline">
-              {item.scope === 'pool' ? t('pr.pool_on') : t('pr.pool_off')}
-            </span>
-          </div>
-        ) : (
-          <span
-            className="text-xs whitespace-nowrap text-muted-foreground"
-            title={item.mine ? t('pr.pool_market_hint') : undefined}
-          >
-            {item.scope === 'pool' ? t('pr.pool_on') : t('pr.pool_off')}
-          </span>
-        )}
-      </TableCell>
       <TableCell className="text-right">
-        {item.mine ? (
-          <div className="flex items-center justify-end gap-1">
-            {cooling ? (
-              <Button
-                variant="outline"
-                size="sm"
-                className="whitespace-nowrap"
-                disabled={cooldownBusy}
-                onClick={onResetCooldown}
-                title={cooldownTitle}
-              >
-                {t('pr.cooldown_reset')}
-              </Button>
-            ) : null}
-            {hasProxy ? (
-              <Button
-                variant={hasProxyError ? 'destructive' : 'ghost'}
-                size="sm"
-                className="whitespace-nowrap"
-                onClick={onCheckProxy}
-                title={proxyBadgeTitle}
-              >
-                {t('pr.proxy_action')}
-              </Button>
-            ) : null}
-            {canCheckBalance ? (
-              <Button variant="ghost" size="sm" className="whitespace-nowrap" onClick={onCheckBalance}>
-                {t('pr.balance_action')}
-              </Button>
-            ) : null}
-            {/* 清单是单独一页：几百个模型名与勾选屏不该挤在这张表的一个格子里。 */}
+        <div className="flex items-center justify-end gap-1">
+          {cooling ? (
             <Button
-              variant="ghost"
+              variant="outline"
               size="sm"
               className="whitespace-nowrap"
-              render={<Link to={`/providers/${item.id}/models`} />}
+              disabled={cooldownBusy}
+              onClick={onResetCooldown}
+              title={cooldownTitle}
             >
-              {t('pr.models_action')}
+              {t('pr.cooldown_reset')}
             </Button>
-            <Button variant="ghost" size="sm" className="whitespace-nowrap" onClick={onEdit}>
-              {t('action.edit')}
-            </Button>
+          ) : null}
+          {hasProxy ? (
             <Button
-              variant={confirming ? 'destructive' : 'ghost'}
+              variant={hasProxyError ? 'destructive' : 'ghost'}
               size="sm"
               className="whitespace-nowrap"
-              onClick={() => (confirming ? onRevoke() : onConfirm(true))}
+              onClick={onCheckProxy}
+              title={proxyBadgeTitle}
             >
-              {confirming ? t('action.revoke_confirm') : t('action.revoke')}
+              {t('pr.proxy_action')}
             </Button>
-          </div>
-        ) : (
+          ) : null}
+          {canCheckBalance ? (
+            <Button variant="ghost" size="sm" className="whitespace-nowrap" onClick={onCheckBalance}>
+              {t('pr.balance_action')}
+            </Button>
+          ) : null}
+          {/* 清单是单独一页：几百个模型名与勾选屏不该挤在这张表的一个格子里。 */}
           <Button
-            variant={item.trusted ? 'ghost' : 'outline'}
+            variant="ghost"
             size="sm"
             className="whitespace-nowrap"
-            disabled={trustBusy}
-            onClick={onToggleTrust}
+            render={<Link to={`/providers/${item.id}/models`} />}
           >
-            {item.trusted ? t('pr.untrust_host') : t('pr.trust_host')}
+            {t('pr.models_action')}
           </Button>
-        )}
+          <Button variant="ghost" size="sm" className="whitespace-nowrap" onClick={onEdit}>
+            {t('action.edit')}
+          </Button>
+          <Button
+            variant={confirming ? 'destructive' : 'ghost'}
+            size="sm"
+            className="whitespace-nowrap"
+            onClick={() => (confirming ? onRevoke() : onConfirm(true))}
+          >
+            {confirming ? t('action.revoke_confirm') : t('action.revoke')}
+          </Button>
+        </div>
       </TableCell>
     </TableRow>
   );

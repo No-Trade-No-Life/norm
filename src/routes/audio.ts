@@ -136,7 +136,7 @@ audioRoutes.get('/audio/voices', async (c: AudioContext) => {
   });
   const coverage = await modelCoverage(c.env, speechful.map((row) => row.id), model);
   const serving = narrowToServingModel(speechful, coverage).filter(
-    (row) => row.address === principal.address || row.scope === 'pool' || coverage.publicRateBps.has(row.id),
+    (row) => row.address === principal.address || coverage.publicRateBps.has(row.id),
   );
   if (serving.length === 0) {
     fail(404, 'model_not_served', `没有上游提供合成型号 ${model}：到「上游提供商」页看哪条上游有它`);

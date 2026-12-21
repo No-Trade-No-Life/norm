@@ -76,7 +76,7 @@ export function useProviders(enabled: boolean) {
     enabled,
     retry: false,
     queryFn: () =>
-      requestJson<{ items: Provider[]; can_own_pool: boolean }>({ path: '/api/v1/providers' }),
+      requestJson<{ items: Provider[] }>({ path: '/api/v1/providers' }),
   });
 }
 
@@ -489,26 +489,6 @@ export function useUpdateProvider() {
       void queryClient.invalidateQueries({ queryKey: ['providers'] });
       void queryClient.invalidateQueries({ queryKey: ['base-urls'] });
       void queryClient.invalidateQueries({ queryKey: ['me'] });
-    },
-  });
-}
-
-/**
- * 把一条自己的上游放进 / 拿回公共池。服务端只认站点地址，别的账户会拿到 403——
- * 池子里的密钥是站点付钱，谁都不该替它决定这件事。
- */
-export function useSetScope() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, scope }: { id: string; scope: 'private' | 'pool' }) =>
-      requestJson<{ id: string; scope: string }>({
-        path: `/api/v1/providers/${id}/scope`,
-        method: 'POST',
-        body: JSON.stringify({ scope }),
-      }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['providers'] });
-      void queryClient.invalidateQueries({ queryKey: ['model-catalog'] });
     },
   });
 }

@@ -98,15 +98,14 @@ function seedProvider(
     id,
     address,
     baseUrl,
-    scope = 'private',
-  }: { id: string; address: string; baseUrl: string; scope?: 'private' | 'pool' },
+  }: { id: string; address: string; baseUrl: string },
 ): void {
   seedPrincipal(db, address);
   db.prepare(
     `INSERT INTO providers
-       (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
-     VALUES (?, ?, ?, ?, 'sk-…1234', 'sealed', 'aes-256-gcm+worker-secret', 'openai-chat', ?, 1, 1700000000)`,
-  ).run(id, address, id, baseUrl, scope);
+       (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at)
+     VALUES (?, ?, ?, ?, 'sk-…1234', 'sealed', 'aes-256-gcm+worker-secret', 'openai-chat', 1, 1700000000)`,
+  ).run(id, address, id, baseUrl);
 }
 
 function seedListing(
@@ -203,8 +202,8 @@ describe('BUY LIMIT 路由、最低价撮合与公开盘口（真实 SQLite）',
     seedProvider(db, { id: 'prv_mid', address: SELLER_MID, baseUrl: 'https://mid.example.com/v1' });
     seedListing(db, { providerId: 'prv_mid', model: 'gpt-4o-mini', bps: 8500 });
 
-    seedProvider(db, { id: 'prv_exp', address: SELLER_EXPENSIVE, baseUrl: 'https://exp.example.com/v1', scope: 'pool' });
-    seedListing(db, { providerId: 'prv_exp', model: 'gpt-4o-mini', bps: 10000, isPublic: 0 });
+    seedProvider(db, { id: 'prv_exp', address: SELLER_EXPENSIVE, baseUrl: 'https://exp.example.com/v1' });
+    seedListing(db, { providerId: 'prv_exp', model: 'gpt-4o-mini', bps: 10000, isPublic: 1 });
 
     const env = makeEnv(db);
     await addTrustedHost(env, BUYER, 'cheap.example.com', 1700000010);

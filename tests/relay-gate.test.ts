@@ -83,7 +83,6 @@ function env(db: DatabaseSync): Env {
     MIN_BALANCE_NANOS: '1',
     SIGNATURE_WINDOW_SECONDS: '60',
     AFFINITY_TTL_SECONDS: '604800',
-    POOL_ADMIN_ADDRESSES: '',
     NORM_MASTER_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     ATTEST_COMMIT: 'test',
     ATTEST_BUILT_AT: 'test',
@@ -143,9 +142,9 @@ function seed(db: DatabaseSync, balanceNanos: number): void {
 /** 别家私有上游 · 这个型号公开上架：选址给出 `via = 'public'`。 */
 function seedPublicListing(db: DatabaseSync): void {
   db.prepare(
-    `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
-  ).run('prv_seller', SELLER, 'seller', 'https://seller.example.com/v1', 'sk-s…r', 'sealed', 'aes-256-gcm', 'openai-chat', 'private', 1_700_000_000);
+    `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+  ).run('prv_seller', SELLER, 'seller', 'https://seller.example.com/v1', 'sk-s…r', 'sealed', 'aes-256-gcm', 'openai-chat', 1_700_000_000);
   db.prepare(
     'INSERT INTO provider_models (provider_id, model, fetched_at, modalities, is_public, price_rate_bps) VALUES (?, ?, ?, ?, 1, ?)',
   ).run('prv_seller', MODEL, 1_700_000_000, null, 10_000);
@@ -159,9 +158,9 @@ function seedPublicListing(db: DatabaseSync): void {
 /** 自己名下的一条上游：选址给出 `via = 'owned'`（自转自，不转账）。 */
 function seedOwnProvider(db: DatabaseSync): void {
   db.prepare(
-    `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
-  ).run('prv_own', ME, 'own', 'https://api.openai.com/v1', 'sk-o…n', 'sealed', 'aes-256-gcm', 'openai-chat', 'private', 1_700_000_000);
+    `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+  ).run('prv_own', ME, 'own', 'https://api.openai.com/v1', 'sk-o…n', 'sealed', 'aes-256-gcm', 'openai-chat', 1_700_000_000);
   db.prepare(
     'INSERT INTO provider_models (provider_id, model, fetched_at, modalities, is_public, price_rate_bps) VALUES (?, ?, ?, ?, 0, ?)',
   ).run('prv_own', MODEL, 1_700_000_000, null, 10_000);

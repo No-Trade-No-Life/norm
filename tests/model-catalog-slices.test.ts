@@ -92,14 +92,12 @@ function seedProvider(
     id,
     address,
     baseUrl,
-    scope,
     enabled = 1,
     protocol = 'openai-chat',
   }: {
     id: string;
     address: string;
     baseUrl: string;
-    scope: 'private' | 'pool';
     enabled?: number;
     protocol?: string;
   },
@@ -107,9 +105,9 @@ function seedProvider(
   seedPrincipal(db, address);
   db.prepare(
     `INSERT INTO providers
-       (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
-     VALUES (?, ?, ?, ?, 'sk-…1234', 'sealed', 'aes-256-gcm+worker-secret', ?, ?, ?, 1700000000)`,
-  ).run(id, address, id, baseUrl, protocol, scope, enabled);
+       (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at)
+     VALUES (?, ?, ?, ?, 'sk-…1234', 'sealed', 'aes-256-gcm+worker-secret', ?, ?, 1700000000)`,
+  ).run(id, address, id, baseUrl, protocol, enabled);
 }
 
 function seedModel(
@@ -124,14 +122,14 @@ function seedModel(
 
 /** 一套有池子、有别人公开上架、也有自己私货的站：三片数据各说各的。 */
 function seedSite(db: DatabaseSync): void {
-  seedProvider(db, { id: 'prv_pool', address: POOL_OWNER, baseUrl: 'https://pool.example.com/v1', scope: 'pool' });
-  seedModel(db, { providerId: 'prv_pool', model: 'pool-only' });
+  seedProvider(db, { id: 'prv_pool', address: POOL_OWNER, baseUrl: 'https://pool.example.com/v1' });
+  seedModel(db, { providerId: 'prv_pool', model: 'pool-only', isPublic: 1 });
 
-  seedProvider(db, { id: 'prv_alice', address: ALICE, baseUrl: 'https://alice.example.com/v1', scope: 'private' });
+  seedProvider(db, { id: 'prv_alice', address: ALICE, baseUrl: 'https://alice.example.com/v1' });
   seedModel(db, { providerId: 'prv_alice', model: 'alice-private' });
   seedModel(db, { providerId: 'prv_alice', model: 'alice-listed', isPublic: 1 });
 
-  seedProvider(db, { id: 'prv_bob', address: BOB, baseUrl: 'https://bob.example.com/v1', scope: 'private' });
+  seedProvider(db, { id: 'prv_bob', address: BOB, baseUrl: 'https://bob.example.com/v1' });
   seedModel(db, { providerId: 'prv_bob', model: 'bob-listed', isPublic: 1 });
   seedModel(db, { providerId: 'prv_bob', model: 'bob-private' });
 }
@@ -247,7 +245,7 @@ describe('GET /api/v1/models 的两片切片', () => {
     const db = new DatabaseSync(':memory:');
     migrate(db);
     seedPrincipal(db, ALICE);
-    seedProvider(db, { id: 'prv_off', address: ALICE, baseUrl: 'https://off.example.com/v1', scope: 'private', enabled: 0 });
+    seedProvider(db, { id: 'prv_off', address: ALICE, baseUrl: 'https://off.example.com/v1', enabled: 0 });
     seedModel(db, { providerId: 'prv_off', model: 'off-model' });
 
     const mine = (await readCatalog(makeEnv(db), ALICE)).mine as {
@@ -285,7 +283,7 @@ describe('信任只管调用，不管看见', () => {
     await addTrustedHost(env, CAROL, 'pool.example.com', 1700000100);
     const choice = await resolveProvider(env, CAROL, null, { model: 'pool-only', origin: ORIGIN });
     expect(choice.provider.id).toBe('prv_pool');
-    expect(choice.via).toBe('pool');
+    expect(choice.via).toBe('public');
   });
 
   it('自己有上游、但它跑不了这个型号时，说的仍是「去加白名单」而不是「没有这个型号」', async () => {
@@ -325,7 +323,6 @@ describe('信任只管调用，不管看见', () => {
       id: 'prv_alice_deepseek',
       address: ALICE,
       baseUrl: 'https://api.deepseek.com',
-      scope: 'private',
       protocol: 'deepseek',
     });
     seedModel(db, { providerId: 'prv_alice_deepseek', model: 'deepseek-tts' });
@@ -333,7 +330,6 @@ describe('信任只管调用，不管看见', () => {
       id: 'prv_pool_qwen',
       address: POOL_OWNER,
       baseUrl: 'https://dashscope.aliyuncs.com',
-      scope: 'pool',
       protocol: 'qwen',
     });
     seedModel(db, { providerId: 'prv_pool_qwen', model: 'qwen-audio-3.0-asr-flash', isPublic: 1 });
@@ -363,7 +359,7 @@ describe('信任只管调用，不管看见', () => {
       origin: ORIGIN,
     });
     expect(choice.provider.id).toBe('prv_pool_qwen');
-    expect(choice.via).toBe('pool');
+    expect(choice.via).toBe('public');
     expect(choice.listingRateBps).toBe(10_000);
   });
 
@@ -375,14 +371,12 @@ describe('信任只管调用，不管看见', () => {
       id: 'prv_alice_chat',
       address: ALICE,
       baseUrl: 'https://alice.example.com/v1',
-      scope: 'private',
       protocol: 'openai-chat',
     });
     seedProvider(db, {
       id: 'prv_bob_chat_fake_asr',
       address: BOB,
       baseUrl: 'https://fake-asr.example.com/v1',
-      scope: 'private',
       protocol: 'openai-chat',
     });
     seedModel(db, { providerId: 'prv_bob_chat_fake_asr', model: 'qwen-audio-3.0-asr-flash', isPublic: 1 });
@@ -410,14 +404,12 @@ describe('信任只管调用，不管看见', () => {
       id: 'prv_alice_chat',
       address: ALICE,
       baseUrl: 'https://alice.example.com/v1',
-      scope: 'private',
       protocol: 'openai-chat',
     });
     seedProvider(db, {
       id: 'prv_pool_deepseek',
       address: POOL_OWNER,
       baseUrl: 'https://api.deepseek.com',
-      scope: 'pool',
       protocol: 'deepseek',
     });
     seedModel(db, { providerId: 'prv_pool_deepseek', model: 'deepseek-search', isPublic: 1 });

@@ -103,8 +103,8 @@ async function seedVideoUser(db: DatabaseSync, env: Env, address: string, rawTok
   const sealed = await sealProviderKey({ env, address, providerId, providerKey: 'pv-secret-key' });
   db.prepare(
     `INSERT INTO providers
-       (id, address, label, base_url, sealed_key, kdf, key_hint, protocol, scope, enabled, created_at, models_fetched_at)
-     VALUES (?, ?, 'pixverse-own', ?, ?, 'aes-256-gcm+worker-secret', 'pv-s...key', 'pixverse', 'private', 1, 1700000000, 1700000000)`,
+       (id, address, label, base_url, sealed_key, kdf, key_hint, protocol, enabled, created_at, models_fetched_at)
+     VALUES (?, ?, 'pixverse-own', ?, ?, 'aes-256-gcm+worker-secret', 'pv-s...key', 'pixverse', 1, 1700000000, 1700000000)`,
   ).run(providerId, address, PIXVERSE_BASE_URL, sealed);
   for (const model of ['pixverse-v7', 'pixverse-v6']) {
     db.prepare(

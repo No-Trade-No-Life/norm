@@ -553,8 +553,8 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
       providerId: provider.id,
       providerUser: provider.address,
       consumerUser: principal.consumerId ? address : null,
-      /** 这一单是不是落到了公共池上：账单里要说，否则「为什么打到别人的主机」无从解释。 */
-      pool: choice.via === 'pool',
+      /** 这一单是不是落到了公开市场（他人上游）上：账单里要说，否则「为什么打到别人的主机」无从解释。 */
+      pool: choice.via !== 'owned',
       // 谁花的：消费者密钥的 id；签名直连时为空（那是人，不是一把程序凭据）。
       consumerId: principal.consumerId,
       baseUrl: provider.base_url,

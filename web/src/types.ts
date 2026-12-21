@@ -79,8 +79,8 @@ export type BaseUrlGroup = {
   base_url: string;
   host: string;
   providers: number;
-  /** 其中有几条进了公共池。公开只有一个语义：进池子。 */
-  pool: number;
+  /** 其中有几条在公开市场上架了至少一个型号。 */
+  listed: number;
   protocols: string[];
   last_seen_at: number;
 };
@@ -102,7 +102,7 @@ export type BuyLimit = {
 export type CatalogAsk = {
   provider_id: string;
   price_rate_bps: number;
-  source: 'listed' | 'pool' | 'owned';
+  source: 'listed' | 'owned';
 };
 
 /** 公开市场行情（GET /api/v1/market）：全站一致、匿名可读。 */
@@ -118,8 +118,6 @@ export type PublicMarket = {
   models: CatalogModel[];
 };
 
-/** 一条上游属于谁：私有只给主人用，公共池是全站兜底。 */
-export type ProviderScope = 'private' | 'pool';
 export type ProviderProxyStatus = 'ok' | 'error';
 export type ProxyFailureStage = 'config' | 'connect' | 'auth' | 'handshake' | 'refused' | 'timeout';
 
@@ -143,9 +141,7 @@ export type Provider = {
   proxy_checked_at: number | null;
   kdf: string;
   protocol: Protocol;
-  /** private = 只有我这条能用；pool = 公共池，全站在自己的上游不可用时兜底用它。「公开」就是这一列。 */
-  scope: ProviderScope;
-  /** true = 本账户名下的；false = 池子里站点那条（只读，密钥提示与密文都不回）。 */
+  /** true = 本账户名下的上游。 */
   mine: boolean;
   /** 1 = 启用，0 = 禁用。禁用后不参与选址。 */
   enabled: number;
@@ -909,9 +905,7 @@ export type SiteProvider = {
   base_url: string;
   host: string;
   protocol: Protocol;
-  /** private / pool：池子那条是站点提供的兜底产能；private 的那条是别家上架的。 */
-  scope: ProviderScope;
-  /** 它在「全站」这一片里露出来的型号数（表里的行 + 池子协议自带的型号表）。 */
+  /** 它在「全站」这一片里露出来的公开上架型号数。 */
   count: number;
   /** 其中公开上架了几个型号。 */
   public_models: number;

@@ -12,12 +12,11 @@ import {
 } from '../web/src/lib/market';
 import type { ModelCatalog, PublicMarket } from '../web/src/types';
 
-const siteProvider = (id: string, host: string, scope: 'private' | 'pool' = 'private') => ({
+const siteProvider = (id: string, host: string) => ({
   id,
   base_url: `https://${host}/v1`,
   host,
   protocol: 'openai-chat' as const,
-  scope,
   count: 1,
   public_models: 1,
   models_fetched_at: 1700000000,
@@ -29,7 +28,7 @@ const sampleCatalog: ModelCatalog = {
     providers: [
       siteProvider('p_cheap', 'cheap.example'),
       siteProvider('p_mid', 'mid.example'),
-      siteProvider('p_pool', 'pool.example', 'pool'),
+      siteProvider('p_pool', 'pool.example'),
     ],
     models: [
       {
@@ -39,7 +38,7 @@ const sampleCatalog: ModelCatalog = {
         asks: [
           { provider_id: 'p_cheap', price_rate_bps: 7000, source: 'listed' },
           { provider_id: 'p_mid', price_rate_bps: 8500, source: 'listed' },
-          { provider_id: 'p_pool', price_rate_bps: 10000, source: 'pool' },
+          { provider_id: 'p_pool', price_rate_bps: 10000, source: 'listed' },
         ],
         best_ask_bps: 7000,
         official: { match: 'gpt-4o-mini', input: 150_000_000, cached: 75_000_000, output: 600_000_000 },

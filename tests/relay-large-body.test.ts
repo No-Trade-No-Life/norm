@@ -135,8 +135,8 @@ async function seedProvider(
   });
   db.prepare(
     `INSERT OR REPLACE INTO providers
-       (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
-     VALUES (?, ?, ?, ?, 'sk-…fake', ?, 'aes-256-gcm+worker-secret', ?, 'private', 1, 1700000000)`,
+       (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at)
+     VALUES (?, ?, ?, ?, 'sk-…fake', ?, 'aes-256-gcm+worker-secret', ?, 1, 1700000000)`,
   ).run(opts.id, ALICE, opts.id, opts.baseUrl, sealed, opts.protocol);
   db.prepare(
     `INSERT OR REPLACE INTO provider_models (provider_id, model, is_public, modalities, fetched_at)
