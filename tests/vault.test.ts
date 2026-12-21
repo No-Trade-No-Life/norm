@@ -113,7 +113,6 @@ function baseEnv(db: DatabaseSync, overrides: Partial<Env> = {}): Env {
     ASSETS: { fetch: async () => new Response('ok') } as unknown as Fetcher,
     SIGNATURE_WINDOW_SECONDS: '60',
     AFFINITY_TTL_SECONDS: '604800',
-    POOL_ADMIN_ADDRESSES: '',
     NORM_MASTER_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     BASEVAULT_URL: 'https://norm-vault.test',
     BASEVAULT_API_KEY: 'bv_test_secret',

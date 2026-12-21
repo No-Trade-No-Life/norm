@@ -86,8 +86,7 @@ export type ProviderView = ProviderRow & {
   mine: boolean;
 };
 
-/** 一条上游属于谁：private 只给主人用，pool 是全站兜底。 */
-export type ProviderScope = 'private' | 'pool';
+
 
 /** 配置了代理的上游最近一次观测到的代理连通状态。 */
 export type ProviderProxyStatus = 'ok' | 'error';
@@ -116,8 +115,6 @@ export type ProviderRow = {
   // INVARIANT: 这两列只由 providers 路由写入，写入前已校验枚举；
   // 因此读出来一定是合法取值，不需要在每个调用点再判一次。
   protocol: Protocol;
-  /** private / pool。池子里的那条，所有账户都能在兜底时用到它——「公开」就是这一列。 */
-  scope: ProviderScope;
   /** 1 = 参与选址；0 = 暂时不用。撤销（revoked_at）才是永久退场。 */
   enabled: number;
   /** 熔断冷却截止时刻（unix 秒）；NULL 或 <= 当前时刻 = 健康可用。 */
@@ -309,7 +306,7 @@ export async function listProviders(
               WHERE m.provider_id = p.id AND m.is_public = 1) AS public_models
        FROM providers p
       WHERE p.revoked_at IS NULL
-        AND (p.address = ? OR p.scope = 'pool'
+        AND (p.address = ?
              OR (? = 1 AND EXISTS (
                    SELECT 1 FROM provider_models m
                     WHERE m.provider_id = p.id AND m.is_public = 1)))
@@ -320,7 +317,7 @@ export async function listProviders(
   const trustedHosts = results.some((row) => row.address !== address)
     ? await trustedHostSet(env, address)
     : null;
-  // 自有上游默认受信任；公共池里的他人上游仅在主机名命中当前用户白名单时才视为受信任。
+  // 自有上游默认受信任；公开市场上的他人上游仅在主机名命中当前用户白名单时才视为受信任。
   return results.map((row) => {
     const mine = row.address === address;
     return {
@@ -366,7 +363,7 @@ export async function listOwnedProviders(env: Env, address: string): Promise<Pro
 }
 
 /**
- * 全站可服务的上游：池子里的那条，与别家公开上架了型号的那些。
+ * 全站可服务的上游：在公开市场上架了至少一个型号的上游。
  *
  * 查询里没有调用者地址——这正是模型目录「全站一致」那片切片的来源：谁读都是同一批行。
  * 别家的私有型号不在里面：它们只属于主人，落在主人自己那片切片里。
@@ -380,9 +377,8 @@ export async function siteProviders(
               WHERE m.provider_id = p.id AND m.is_public = 1) AS public_models
        FROM providers p
       WHERE p.revoked_at IS NULL AND p.enabled = 1
-        AND (p.scope = 'pool'
-             OR EXISTS (SELECT 1 FROM provider_models m
-                         WHERE m.provider_id = p.id AND m.is_public = 1))
+        AND EXISTS (SELECT 1 FROM provider_models m
+                     WHERE m.provider_id = p.id AND m.is_public = 1)
       ORDER BY p.created_at, p.id`,
   ).all<ProviderRow & { public_models: number }>();
   return results;
@@ -499,11 +495,11 @@ export type RequestRecord = {
  */
 export type ProviderChoice = {
   provider: ProviderRow;
-  /** owned = 自己名下的一条；pool = 公共池兜底；public = 别家公开上架的型号。 */
-  via: 'owned' | 'pool' | 'public';
+  /** owned = 自己名下的一条；public = 别家公开上架的型号。 */
+  via: 'owned' | 'public';
   /**
-   * 这一单的公开成交倍率（基点，10000 = 官方价）；null = 不是公开上架的型号
-   * （自有上游、或公共池里没标公开的那一行）。计费只在非 null 时走官方价 × 倍率。
+   * 这一单的公开成交倍率（基点，10000 = 官方价）；null = 自有上游（按真实价值记账，不按挂牌价）。
+   * 计费在非 null 时走官方价 × 倍率。
    */
   listingRateBps: number | null;
   /** 这次是按亲和表钉住的，还是重新挑的。 */
@@ -1222,7 +1218,7 @@ async function pinnedProvider(
        FROM providers p
        LEFT JOIN provider_models m ON m.provider_id = p.id AND m.model = ?
       WHERE p.id = ? AND p.revoked_at IS NULL AND p.enabled = 1
-        AND (p.address = ? OR p.scope = 'pool'
+        AND (p.address = ?
              OR (? <> '' AND EXISTS (
                    SELECT 1 FROM provider_models x
                     WHERE x.provider_id = p.id AND x.model = ? AND x.is_public = 1)))`,
@@ -1250,8 +1246,7 @@ async function pinnedProvider(
   if (model.length > 0 && servedModel === null && (provider.models_fetched_at > 0 || hasModels === 1)) {
     return null;
   }
-  // 别家的私有上游：只有点名的这一行标了公开才能接；没有型号可问的请求（列清单）也不接。
-  // 公共池是站点自己的产能，行为不变——它本来就能被所有人用。
+  // 别家的上游：只有点名的这一行标了公开才能接；没有型号可问的请求（列清单）也不接。
   const external = provider.address !== address;
   // 钥匙自身的上游范围：禁自有 / 禁市场在亲和快路径上同样生效。命中被否掉就回落到完整选址，
   // 由那里给出准确的 403——粘性是「尽量不搬家」，不是「绕过这把钥匙的策略」。
@@ -1259,7 +1254,7 @@ async function pinnedProvider(
   const allowMarket = request.allowMarket ?? true;
   if (!allowOwnProviders && !external) return null;
   if (!allowMarket && external) return null;
-  if (external && provider.scope !== 'pool' && (model === '' || listed !== 1)) return null;
+  if (external && (model === '' || listed !== 1)) return null;
   if (!providerMatchesCapability(provider, request)) return null;
   // 公共池硬白名单 + 自有优先：钉住的是他人上游时，主机名必须仍在当前用户的信任白名单内，
   // 且自己名下没有启用中的自有上游，才直接沿用亲和快路径。
@@ -1315,12 +1310,7 @@ export async function resolveProvider(
         request.gas?.pinSelfHosted(chosen.provider.address === address);
         return {
           provider: chosen.provider,
-          via:
-            chosen.provider.address === address
-              ? 'owned'
-              : chosen.provider.scope === 'pool'
-                ? 'pool'
-                : 'public',
+          via: chosen.provider.address === address ? 'owned' : 'public',
           listingRateBps: chosen.listingRateBps,
           sticky: true,
         };
@@ -1334,7 +1324,7 @@ export async function resolveProvider(
   const { results, meta } = await env.DB.prepare(
     `SELECT * FROM providers p
       WHERE p.revoked_at IS NULL AND p.enabled = 1
-        AND (p.address = ? OR p.scope = 'pool'
+        AND (p.address = ?
              OR (? <> '' AND EXISTS (
                    SELECT 1 FROM provider_models m
                     WHERE m.provider_id = p.id AND m.model = ? AND m.is_public = 1)))
@@ -1488,7 +1478,7 @@ export async function resolveProvider(
   if (coverage !== null) {
     request.gas?.chargeD1Reads(coverage.rowsRead);
     const visible = pool.filter(
-      (row) => row.address === address || row.scope === 'pool' || coverage.publicRateBps.has(row.id),
+      (row) => row.address === address || coverage.publicRateBps.has(row.id),
     );
     pool = [...narrowToServingModel(visible, coverage)];
     if (pool.length === 0) {
@@ -1554,8 +1544,8 @@ export async function resolveProvider(
   // 归属一确定就把「这一单能不能垫付 Gas」钉下来：窄化之后候选要么全是自己的、要么全不是，
   // 所以在闸门与写亲和之前就能给出权威判定——余额不足的他人上游请求仍然 0 写库。
   request.gas?.pinSelfHosted(candidates[0].address === address);
-  const via = (provider: ProviderRow): 'owned' | 'pool' | 'public' =>
-    provider.address === address ? 'owned' : provider.scope === 'pool' ? 'pool' : 'public';
+  const via = (provider: ProviderRow): 'owned' | 'public' =>
+    provider.address === address ? 'owned' : 'public';
   // 公开成交倍率只对「别人给的」有意义：自有上游按真实价值记账，不按自己的挂牌价。
   const listingOf = (provider: ProviderRow): number | null =>
     provider.address === address ? null : coverage?.publicRateBps.get(provider.id) ?? null;
@@ -1653,13 +1643,13 @@ export async function failNoCandidate(
     fail(
       409,
       'provider_disabled',
-      `自己的上游提供商都已禁用：到「上游提供商」页启用一条。公共池里的上游要参与兜底，还得把它的主机加进「可信上游」白名单（${whitelistPageUrl(origin)}）`,
+      `自己的上游提供商都已禁用：到「上游提供商」页启用一条。公开市场上的他人上游要参与选址，还得把它的主机加进「可信上游」白名单（${whitelistPageUrl(origin)}）`,
     );
   }
   fail(
     400,
     'provider_missing',
-    `还没有上游提供商：先去「上游提供商」页添加自己的上游；只想用公共池的话，到「可信上游」页（${whitelistPageUrl(origin)}）把它的主机加入白名单`,
+    `还没有上游提供商：先去「上游提供商」页添加自己的上游；只想用公开市场的话，到「可信上游」页（${whitelistPageUrl(origin)}）把它的主机加入白名单`,
   );
 }
 
@@ -1684,7 +1674,6 @@ export async function catalogProviders(
     `SELECT * FROM providers p
       WHERE p.revoked_at IS NULL AND p.enabled = 1
         AND (p.address = ?
-             OR p.scope = 'pool'
              OR EXISTS (SELECT 1 FROM provider_models m
                          WHERE m.provider_id = p.id AND m.is_public = 1))
       ORDER BY p.created_at, p.id`,
@@ -1983,7 +1972,7 @@ export type VideoJobRow = {
   provider_id: string;
   provider_user: string;
   protocol: Protocol;
-  via: 'owned' | 'public' | 'pool';
+  via: 'owned' | 'public';
   listing_rate_bps: number | null;
   model: string;
   upstream_job_id: string;

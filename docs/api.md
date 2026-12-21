@@ -12,7 +12,7 @@ Base: `https://norm.ntnl.io`。
 一句话：**身份只管资源，消费只用一个 api key。** 转发面没有签名入口——签名能管资源，不能花钱，
 所以 `POST /v1/chat/completions` 带着 `X-Norm-Address` 那三个头来，只会拿到 `401 consumer_key_required`。
 下游 Token 不绑定上游提供商，消费侧也没有任何 Norm 专有的头：走哪条上游由服务端按
-「自己的上游优先、公共池兜底、会话粘住」自己挑。
+「自己的上游优先、公开市场兜底、会话粘住」自己挑。
 
 公开接口（`health` / `stats` / `base-urls` / `attestation`）两种都不需要。
 
@@ -108,7 +108,7 @@ Gas 费（付给 Norm）与 Token 费（上游那边的 Token 价值）分开处
   `token_spend_nanos` 与 `earn_nanos` 同增，余额只减 Gas（所以 `token_nanos` 不是 0，账本才答得出
   「这次实际花了多少钱」）；响应里 `norm.token_self_nanos` 就是其中自己转给自己的那一部分，
   **余额变化 = `fee_nanos` − `token_self_nanos`**；
-- 调用**他人/公共池上游**（`provider_user !== address`）：先扣 Gas，余下余额扣 `token_billed_nanos` 并等额转入 `provider_user` 的 `earn_nanos`（记录在 `earn_before_nanos` / `earn_after_nanos`）。
+- 调用**他人公开上架上游**（`provider_user !== address`）：先扣 Gas，余下余额扣 `token_billed_nanos` 并等额转入 `provider_user` 的 `earn_nanos`（记录在 `earn_before_nanos` / `earn_after_nanos`）。
 
 ### 累计供给、累计消费与净值
 
@@ -116,7 +116,7 @@ Gas 费（付给 Norm）与 Token 费（上游那边的 Token 价值）分开处
 
 - **累计供给**（`earn_nanos`）：你的上游被调用产生过的 Token 价值——他人调用你的上游，或你自己用
   自有上游（自转自）；
-- **累计消费**（`token_spend_nanos`）：你的下游调用产生过的 Token 价值——打到他人/公共池上游，或打到
+- **累计消费**（`token_spend_nanos`）：你的下游调用产生过的 Token 价值——打到他人公开上架上游，或打到
   你自己的上游；
 - **净值**（`net_supply_nanos = earn_nanos − token_spend_nanos`）：你给其他用户提供的净值。自己用自己的
   上游时两边同增，净值不动；Gas 不进这条算式，它付给 Norm。
@@ -152,7 +152,6 @@ tps = Σoutput_tokens / Σlatency_ms   // 含首字，算上全部真正产出�
 | GET | `/api/v1/providers` | 本人的上游提供商（含密文与 hint，不含明文密钥） |
 | POST | `/api/v1/providers` | 新建，body 见下 |
 | PATCH | `/api/v1/providers/:id` | 编辑已保存的配置，body 同下（全部可选，密钥留空即不改） |
-| POST | `/api/v1/providers/:id/scope` | `{scope: 'private' \| 'pool'}`，进 / 出公共池（只有站点地址能写 `pool`） |
 | POST | `/api/v1/providers/:id/enabled` | `{enabled: bool}`，禁用/启用 |
 | GET | `/api/v1/providers/:id/balance` | 按协议实时查询上游余额 / 额度，**只答不写**（带 `Cache-Control: no-store`）：`{id, protocol, supported, ok, fetched_at, latency_ms, available, plan, unlimited, balances, windows, raw, error}`；当前支持 `deepseek`（`GET /user/balance`）、`opencode-go`（`GET /v1/usage`）、`openai-oauth`（`GET /backend-api/wham/usage`，自动刷新 OAuth 凭据并复用代理）、`github-copilot`（`GET https://api.github.com/copilot_internal/user`，直用长效 `github_token`）；其余协议回 `supported: false` |
 | GET | `/api/v1/providers/:id/models` | 这条上游的清单：`{id, models:[{model, modalities, fetched_at}], models_fetched_at}` |
@@ -194,7 +193,7 @@ tps = Σoutput_tokens / Σlatency_ms   // 含首字，算上全部真正产出�
                                             // 的基址由协议给定，不能也不用填
   "provider_key": "sk-…",                     // 明文，只在这一次请求里；服务端立刻 AES-256-GCM 封装
 
-  // 可选。protocol 默认最通用的 openai-chat；scope 默认 private，不写就绝不会进池子；
+  // 可选。protocol 默认最通用的 openai-chat；
   // enabled 默认 true——新加的一条上游提供商就是拿来用的，禁用是用户主动做的减法。
   "protocol": "openai-chat",         // openai-chat | openai-responses
                                      // | anthropic-messages | google-gemini
@@ -208,8 +207,6 @@ tps = Σoutput_tokens / Σlatency_ms   // 含首字，算上全部真正产出�
                                      //    provider_key 是「连接 GitHub」设备码授权发的 ghu_ 令牌，
                                      //    转发前换一枚约半小时有效的 Copilot 令牌；PAT 换不出来）
                                      // | qwen / openai-oauth / openai-search / openai-audio
-  "scope": "private",                // private | pool（pool = 公开：进公共池，全站兜底用它；
-                                     // 只有 POOL_ADMIN_ADDRESSES 里的地址能写 pool）
   "enabled": true,                  // 禁用后不参与选址
 
   // 可选。这条上游专用的 HTTP 代理（CONNECT 隧道）：http://host:port，可带 user:pass。
@@ -230,7 +227,7 @@ tps = Σoutput_tokens / Σlatency_ms   // 含首字，算上全部真正产出�
 基址仍由协议决定——固定基址的协议不接受另一个地址（`400 base_url_fixed`）；
 从固定基址换到通用方言时要带上新的 `base_url`，否则 `400 base_url_invalid`。
 
-响应里的每条上游提供商还带一个 `trusted` 布尔：自有上游恒为 `true`；公共池里的他人上游仅在
+响应里的每条上游提供商还带一个 `trusted` 布尔：自有上游恒为 `true`；公开市场里的他人上游仅在
 `base_url` 的主机名精确命中本账户的信任白名单（`/api/v1/trusted-hosts`）时才为 `true`。
 
 ### 模型清单：一张表，没有第二份名单
@@ -389,9 +386,6 @@ fee = price_rate_bps × official_price / 10000        # 按秒时再乘音频秒
 | POST | `/api/v1/trusted-hosts` | `{host}`（支持裸主机名或完整 URL），归一化后幂等加入白名单 |
 | DELETE | `/api/v1/trusted-hosts/:host` | 将主机名移出当前账户的信任白名单 |
 
-`GET /api/v1/providers` 的响应另外带一个 `can_own_pool` 布尔：本账户在不在
-`POOL_ADMIN_ADDRESSES` 里，也就是那个「公开」开关拨不拨得动。
-
 `enabled = 0` 只是暂时不用它：密钥、历史记账、看板计数都还在，拨回来立刻恢复。
 撤销（`DELETE`）才是永久退场。禁用同时影响三处：自动选址跳过它、`/v1/models` 拒绝它、
 `/api/v1/base-urls` 与 `/api/v1/stats` 不再计入它。
@@ -402,7 +396,7 @@ fee = price_rate_bps × official_price / 10000        # 按秒时再乘音频秒
 
 | 切片 | 内容 | 谁读都一样吗 |
 |---|---|---|
-| `site` | 站点现在能替任何人跑哪些型号：公共池的上游 + 别家公开上架的型号（只露公开行） | **一样**。查询里没有调用者地址，可以缓存、可以互相核对 |
+| `site` | 站点现在能替任何人跑哪些型号：全站启用中上游在公开市场上逐型号上架的模型（只露 `is_public = 1` 行） | **一样**。查询里没有调用者地址，可以缓存、可以互相核对 |
 | `mine` | 自己名下的每条上游（含已禁用的，`enabled: 0` 只列不贡献型号）、它们的清单，以及自己的 `trusted_hosts` 白名单 | 不一样，随账户变化 |
 
 ```jsonc
@@ -411,12 +405,12 @@ fee = price_rate_bps × official_price / 10000        # 按秒时再乘音频秒
   "catalog": { "version": 3, "updated_at": "2026-11-20", "sha256": "…", "count": 57 },
   "site": {
     "providers": [{ "id": "prv_…", "host": "api.example.com", "protocol": "openai-chat",
-                    "scope": "pool", "count": 12, "public_models": 0, "models_fetched_at": 1730000000 }],
+                    "count": 12, "public_models": 12, "models_fetched_at": 1730000000 }],
     "models":  [{ "id": "gpt-4o-mini", "providers": ["prv_…"], "vendor": "openai", "modalities": {…}, "official": {…} }]
   },
   "mine": {
     "providers": [{ "id": "prv_…", "host": "my.example.com", "protocol": "openai-chat",
-                    "scope": "private", "enabled": 1, "count": 3, "public_models": 1, "models_fetched_at": 1730000000 }],
+                    "enabled": 1, "count": 3, "public_models": 1, "models_fetched_at": 1730000000 }],
     "models":  [],
     "trusted_hosts": ["api.example.com"]
   }
@@ -425,7 +419,7 @@ fee = price_rate_bps × official_price / 10000        # 按秒时再乘音频秒
 
 为什么这么切：目录要让人先看见市场里有什么、再决定信任哪条主机——所以 `site` 是全站
 目录，不按账户裁剪。**可选模型列表**（页面上的模型选择器与转发面 `GET /v1/models`）
-则统一收敛成一条规则：**自有上游 + 已经信任的市场提供方**（公共池，或主机名命中
+则统一收敛成一条规则：**自有上游 + 已经信任的市场提供方**（主机名命中
 本账户 `trusted_hosts` 的公开上架方）。目录页把两片合起来：列表主体是 `site`，自己的
 私有型号补在其后，「我的状态」按 `mine` 判：自有 → 已信任 → 需加白名单。
 
@@ -579,10 +573,10 @@ Anthropic 在 `message_start` + `message_delta`、Gemini 每帧累计、Response
 
 上游提供商密钥始终由服务端解密，客户端不接触它。
 
-**走哪条上游由服务端决定**：自己的上游优先（启用中、未撤销），一条都不可用时落到**公共池**；
+**走哪条上游由服务端决定**：自己的上游优先（启用中、未撤销），一条都不可用时落到**公开市场**（他人逐型号公开上架且主机名已信任的上游，按最低价撮合）；
 同一个 `thread-id` / `session-id` 在候选不变时粘在同一条上（`thread-id` 优先），两个头都没有的
 请求按 rendezvous 摊开。两条都没有可用上游时：自己的上游都被禁用 → `409 provider_disabled`；
-压根没有上游 → `400 provider_missing`。账单里的 `norm.pool` 说明这一单有没有落到公共池上。
+压根没有上游 → `400 provider_missing`。账单里的 `norm.pool` 说明这一单是否落在他人公开市场上游（非自有）。
 这条规则与身份无关：绑定不是身份的一部分，是每次转发自己的决定。
 
 三个 api key 头里只有带 `sk-norm-` 前缀的值会被当成消费者密钥；一个都没有（或放的是别家的 key）时
@@ -958,14 +952,14 @@ Gas），不记 0——与文本、音频同一口径。
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/v1/models` | 模型列表 = **自有 + 已经信任的市场提供方**：自己名下启用中的上游、公共池里的上游，以及公开上架了型号且主机名命中本账户信任白名单的别家上游。自有与公共池读整张 `provider_models` 表；别家只露公开上架的那几行（逐型号公开），不补协议声明型号；问不出来、只能由协议声明的型号（图像工具、音频原生）只属于自有与公共池。同名的合成一行。**遵循这把钥匙的策略**（上游范围 + 型号白名单）。`{object:"list", data:[{id, object:"model", created?, owned_by?}], norm:{hosts:[…]}}`。**不联网**：清单只在人按下「拉取」时更新，下游网关据它同步模型行 |
+| GET | `/v1/models` | 模型列表 = **自有 + 已经信任的市场提供方**：自己名下启用中的上游，以及公开上架了型号且主机名命中本账户信任白名单的别家上游。自有读整张 `provider_models` 表并包含协议声明型号；别家只露公开上架的那几行（逐型号公开），不补协议声明型号。同名的合成一行。**遵循这把钥匙的策略**（上游范围 + 型号白名单）。`{object:"list", data:[{id, object:"model", created?, owned_by?}], norm:{hosts:[…]}}`。**不联网**：清单只在人按下「拉取」时更新，下游网关据它同步模型行 |
 | GET | `/v1/models/{model}` | 单个模型；哪条上游的清单里都没有它 → `404 model_not_found` |
 
 它读的是表，不选区、不打上游——列清单本来就是一次纯读。
 
 清单也服从**这把钥匙的策略**（转发面只认消费者钥匙，策略在鉴权时已一并读出，不额外读库）：
 
-- `allow_own_providers = false` 不报自有来源的型号，`allow_market = false` 不报公共池 / 市场来源
+- `allow_own_providers = false` 不报自有来源的型号，`allow_market = false` 不报公开市场来源
   的型号——「能调什么」与「允许走哪条上游」必须是同一个答案，否则清单会推荐一条注定 403 的路。
 - `models_mode = 'allowlist'` 时只报白名单里的型号（一次取完再按集合过滤；`all` 时 0 查询）。
 - `GET /v1/models/{model}` **先判白名单**：不在名单里是 `403 model_not_allowed`，而不是 `404`——

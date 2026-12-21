@@ -170,14 +170,13 @@ function seedProvider(
     id,
     address,
     baseUrl,
-    scope = 'private',
-  }: { id: string; address: string; baseUrl: string; scope?: 'private' | 'pool' },
+  }: { id: string; address: string; baseUrl: string },
 ): void {
   db.prepare(
     `INSERT INTO providers
-       (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
-     VALUES (?, ?, ?, ?, 'sk-…1234', 'sealed', 'aes-256-gcm+worker-secret', 'openai-chat', ?, 1, 1700000000)`,
-  ).run(id, address, id, baseUrl, scope);
+       (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at)
+     VALUES (?, ?, ?, ?, 'sk-…1234', 'sealed', 'aes-256-gcm+worker-secret', 'openai-chat', 1, 1700000000)`,
+  ).run(id, address, id, baseUrl);
 }
 
 function seedListing(
@@ -568,7 +567,6 @@ describe('GET /v1/models：上游范围与型号白名单', () => {
     const db = migrate();
     seedOwnerProvider(db, 'own-model');
     seedMarket(db, { model: 'pool-model' });
-    db.prepare("UPDATE providers SET scope = 'pool' WHERE id = 'prv_seller'").run();
     const counters: Counters = { reads: 0, writes: 0, sql: [] };
     const app = modelsApp(principalOf({ allowOwnProviders: false }));
     const response = await app.request('/v1/models', {}, makeEnv(db, counters) as never);
@@ -637,7 +635,6 @@ describe('GET /v1/models：上游范围与型号白名单', () => {
     const db = migrate();
     seedPrincipal(db, ME);
     seedMarket(db);
-    db.prepare("UPDATE providers SET scope = 'pool' WHERE id = 'prv_seller'").run();
     const counters: Counters = { reads: 0, writes: 0, sql: [] };
     const app = modelsApp(principalOf({ allowMarket: false }));
     const response = await app.request('/v1/models', {}, makeEnv(db, counters) as never);

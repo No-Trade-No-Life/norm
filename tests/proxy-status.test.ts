@@ -133,7 +133,6 @@ function openD1(): { db: DatabaseSync; env: Env } {
   const env = {
     DB: fakeDb,
     NORM_MASTER_KEY: MASTER_KEY,
-    POOL_ADMIN_ADDRESSES: OTHER,
   } as unknown as Env;
   return { db, env };
 }
@@ -327,8 +326,8 @@ describe('熔断联动、D1 代理状态持久化、隐私脱敏与管理面 API
     });
     db.prepare(
       `INSERT INTO providers
-        (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at, sealed_proxy, proxy_hint)
-       VALUES ('prv_1', ?, 'My Proxy Provider', 'https://api.openai.com/v1', 'sk-1…2345', 'sealed', 'aes-256-gcm+worker-secret', 'openai-chat', 'private', 1, ?, ?, 'http://***@proxy.example.com:8888')`,
+        (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at, sealed_proxy, proxy_hint)
+       VALUES ('prv_1', ?, 'My Proxy Provider', 'https://api.openai.com/v1', 'sk-1…2345', 'sealed', 'aes-256-gcm+worker-secret', 'openai-chat', 1, ?, ?, 'http://***@proxy.example.com:8888')`,
     ).run(ME, now, sealedProxy);
 
     const proxyErr = new ProxyTunnelError('connect', '无法连接到代理服务器：ECONNREFUSED');
@@ -408,16 +407,21 @@ describe('熔断联动、D1 代理状态持久化、隐私脱敏与管理面 API
     const now = 1_765_000_000;
     db.prepare(
       `INSERT INTO providers
-        (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at, sealed_proxy, proxy_hint, proxy_status, proxy_error, proxy_checked_at)
-       VALUES ('prv_pool', ?, 'Pool', 'https://api.openai.com/v1', 'sk-p…1234', 'sealed', 'aes-256-gcm+worker-secret', 'openai-chat', 'pool', 1, ?, 'sealed-proxy', 'http://***@secret-proxy:8888', 'error', 'proxy down', ?)`,
+        (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at, sealed_proxy, proxy_hint, proxy_status, proxy_error, proxy_checked_at)
+       VALUES ('prv_pool', ?, 'Pool', 'https://api.openai.com/v1', 'sk-p…1234', 'sealed', 'aes-256-gcm+worker-secret', 'openai-chat', 1, ?, 'sealed-proxy', 'http://***@secret-proxy:8888', 'error', 'proxy down', ?)`,
     ).run(OTHER, now, now);
+    db.prepare(
+      `INSERT INTO provider_models (provider_id, model, fetched_at, modalities, is_public, price_rate_bps)
+       VALUES ('prv_pool', 'gpt-4o-mini', ?, NULL, 1, 10000)`,
+    ).run(now);
 
     const mineView = await listProviders(env, OTHER);
     expect(mineView[0].proxy_hint).toBe('http://***@secret-proxy:8888');
     expect(mineView[0].proxy_status).toBe('error');
     expect(mineView[0].proxy_error).toBe('proxy down');
 
-    const outsiderView = await listProviders(env, ME);
+    expect(await listProviders(env, ME)).toEqual([]);
+    const outsiderView = await listProviders(env, ME, { includePublic: true });
     expect(outsiderView[0].mine).toBe(false);
     expect(outsiderView[0].proxy_hint).toBe('');
     expect(outsiderView[0].proxy_status).toBeNull();

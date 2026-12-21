@@ -24,7 +24,7 @@ import type { ProviderChoice, RequestRecord, SettlementCharge } from './store';
  *   - blob8    : kind               能力类别：chat / decision / audio / image / video / search / embedding
  *   - blob9    : dialect            入口方言（如 openai-chat / audio-transcriptions / images-generations / deepseek-search）
  *   - blob10   : protocol           上游协议（如 openai-chat / deepseek / naive / openai-oauth 等）
- *   - blob11   : via                owned / public / pool
+ *   - blob11   : via                owned / public (历史行可能含旧值 pool)
  *   - blob12   : stream             '1' = 流式，'0' = 非流式
  *   - blob13   : bridged            '1' = 跨方言桥接，'0' = 同方言直通
  *   - blob14   : sticky             '1' = 命中会话亲和，'0' = 重新选址

@@ -15,7 +15,7 @@ Norm 是一份**开源、零留存、公开可复现的 AI 转发规则**。
 | 2 | 用户 BYOK | 上游提供商密钥只经手一次（创建时），服务端用 Worker secret 封装入 D1，调用时现解现用。仓库里没有任何上游提供商密钥 |
 | 3 | Ed25519（base58）身份 | 公钥即地址，私钥永不离开浏览器。每个请求都要签名，服务端不签发会话、不存密码 |
 | 4 | ZDR，可信发布 | 不留请求体、不留响应体、不留上游提供商密钥；构建产物哈希公开，任何人可 `pnpm build` 复算 |
-| 5 | 上游提供商可核验 | 后端不对上游提供商做价值判断，只存事实：base_url（只有本人能改、转发时不可改写）、协议、是否进公共池。信任是一份 base_url 清单，命中与否由 `/api/v1/base-urls` 公开 |
+| 5 | 上游提供商可核验 | 后端不对上游提供商做价值判断，只存事实：base_url（只有本人能改、转发时不可改写）、协议、启停。信任是一份 base_url 清单，命中与否由 `/api/v1/base-urls` 公开 |
 
 ## 3. 身份
 
@@ -45,7 +45,7 @@ message = "norm-v1\n" + METHOD + "\n" + PATH + "\n" + timestamp + "\n" + sha256h
 - `label` 只是人看的名字，**可选、可空**（库里 `NULL` = 没有标签）：它不是选址依据，也不是信任依据，缺了它一条上游照样完整。
 - 添加一个上游提供商时明文只经过一次请求体。服务端立刻用 `NORM_MASTER_KEY`（Worker secret，32 字节）
   做 AES-256-GCM 封装，AAD 绑 `address|providerId`。库里存：label、base_url、
-  `sealed_key`、`kdf`、`key_hint`（前 4 后 4），以及三个用户配置项（上游提供商协议、是否进公共池、启停）。
+  `sealed_key`、`kdf`、`key_hint`（前 4 后 4），以及两个用户配置项（上游提供商协议、启停）。
   没有上游提供商一列：谁家的上游提供商由 base_url 说话，品牌名只是 label 里的一段字。
 - 调用模型时 Worker 现解现用，明文只在本次请求的作用域里存在——不写日志、不进 D1、不回响应。
 - 结论：单拿数据库拿不到任何上游提供商密钥；拿到 `NORM_MASTER_KEY` 又拿到库才能解开，所以它是 secret 而不是配置项。
@@ -66,7 +66,7 @@ message = "norm-v1\n" + METHOD + "\n" + PATH + "\n" + timestamp + "\n" + sha256h
 （Bearer、`x-api-key`、`x-goog-api-key` 三选一，取决于用哪家 SDK），
 不需要签名、也不需要任何 Norm 专有的头。
 
-走哪条上游是**每次转发自己的决定**，而调用方不参与：**自己的上游优先，公共池兜底**，
+走哪条上游是**每次转发自己的决定**，而调用方不参与：**自己的上游优先，公开市场兜底**，
 同一个 `thread-id` / `session-id` 粘在同一条上（判定全在 `src/routing.ts` 与
 `store.resolveProvider`）。在此之前这里要求请求头 `X-Norm-Provider` 指名、多条又没指名就
 `409 provider_ambiguous`；那个头删掉了——它要求每个客户端多填一个参数，而下游不肯采纳的
@@ -89,7 +89,7 @@ message = "norm-v1\n" + METHOD + "\n" + PATH + "\n" + timestamp + "\n" + sha256h
 | 项 | 归属 | 怎么算 | 为什么 |
 |---|---|---|---|
 | `gas_fee_nanos` / `gas_billed_nanos` | **付给 Norm**（基础设施费） | 动态 Gas：从 300 纳美元（Worker 调用）起步，按实际经过的付费点逐项累加，结算前冻结，见 `src/gas.ts` 与 `GET /api/v1/pricing` | 如实覆盖 Cloudflare Serverless 侧的边际资源成本（Worker 调用、D1 行写、日志、CPU）——当前 1.0× 纯成本价，与 token 无关、与成败无关 |
-| `token_nanos` / `token_billed_nanos` | **上游那边的 Token 价值**（自有上游 = 自转自；他人/公共池 = 价值转移） | 三项 token 各自乘单价，见 `src/pricing.ts` 与 `GET /api/v1/pricing` | **调用自有上游（`provider_user === address`）也按真价记**：`token_spend_nanos` 与 `earn_nanos` 同增（自己转给了自己），余额只减 Gas，`token_self_nanos` 标出这部分，记账结果绝不写成 0；**调用他人/公共池上游（`provider_user !== address`）时，实扣的 `token_billed_nanos` 直接转入上游提供方的 `earn_nanos`**，Norm 不截留任何 Token 费用 |
+| `token_nanos` / `token_billed_nanos` | **上游那边的 Token 价值**（自有上游 = 自转自；他人公开上架 = 价值转移） | 三项 token 各自乘单价，见 `src/pricing.ts` 与 `GET /api/v1/pricing` | **调用自有上游（`provider_user === address`）也按真价记**：`token_spend_nanos` 与 `earn_nanos` 同增（自己转给了自己），余额只减 Gas，`token_self_nanos` 标出这部分，记账结果绝不写成 0；**调用他人公开上架上游（`provider_user !== address`）时，实扣的 `token_billed_nanos` 直接转入上游提供方的 `earn_nanos`**，Norm 不截留任何 Token 费用 |
 
 三种 token 分开记，因为它们的价不同、含义也不同：
 
@@ -111,7 +111,7 @@ message = "norm-v1\n" + METHOD + "\n" + PATH + "\n" + timestamp + "\n" + sha256h
 - 余额单位是**纳美元**（integer，1e9 = $1），不用浮点：一次便宜的调用可能只值几十纳美元，
   微美元会把它们四舍五入成 0，而浮点存钱迟早在某一次求和里差一分钱。
   新地址余额从 0 开始，没有管理员也没有抵扣券；是否允许欠费由代码级部署常量 `ALLOW_OVERDRAFT` 统一控制，现为 `false`（正式计费：余额不足即 402）。
-  唯一例外是自转自的 Gas 垫付（不设额度）：调用自己名下上游时 Token 净额为 0，站点真实付出的只有 Gas，所以余额耗尽后照样放行、Gas 把余额扣成负数；他人 / 公共池上游一分不垫。该垫付受全站免费垫付速率保护（Cloudflare 原生限速 `GAS_FRONT_LIMITER`，300 次 / 60 秒）：超限后停止垫付，请求在入口直接 402，要求账户有正余额；有余额的用户完全不经过这个桶。
+  唯一例外是自转自的 Gas 垫付（不设额度）：调用自己名下上游时 Token 净额为 0，站点真实付出的只有 Gas，所以余额耗尽后照样放行、Gas 把余额扣成负数；他人公开上架上游一分不垫。该垫付受全站免费垫付速率保护（Cloudflare 原生限速 `GAS_FRONT_LIMITER`，300 次 / 60 秒）：超限后停止垫付，请求在入口直接 402，要求账户有正余额；有余额的用户完全不经过这个桶。
 - 失败收 Gas、不收 token：上游提供商报错或不可达时 `token_nanos = 0`，
   `fee_nanos = gas_billed_nanos`。Gas 买的是「这次被执行」本身——上游回 500 不代表 Worker 没被调用过。
   没打到上游的请求（体不是 JSON、余额不足）不记账也不扣，因为那没有「执行」可言。
@@ -131,8 +131,8 @@ message = "norm-v1\n" + METHOD + "\n" + PATH + "\n" + timestamp + "\n" + sha256h
   密钥**可换不可看**：替换时重新封装并更新 `key_hint`，明文任何路径都不回。
 - 后端**不做**「官方 / 第三方」这类官方背书判断，也不维护全局信任清单。
 - 「信任清单」是**每个用户自己配置的精确主机名白名单**（`user_trusted_hosts`，通过 `/api/v1/trusted-hosts` 管理）：
-  - 自己添加的上游默认受信任（`trusted = true`），不自动放行他人同主机名的公共池上游；
-  - 公共池里的他人上游仅在主机名精确命中当前用户白名单时才参与选址与模型目录（`api.openai.com.evil.tld` 与 `api.openai.com` 是两台机器），未命中绝不兜底。
+  - 自己添加的上游默认受信任（`trusted = true`），不自动放行他人同主机名的公开市场上游；
+  - 公开市场里的他人上游仅在主机名精确命中当前用户白名单时才参与选址与模型目录（`api.openai.com.evil.tld` 与 `api.openai.com` 是两台机器），未命中绝不兜底。
 
 ### 6.2 两层分离：四种线缆方言 + 可复用的上游协议
 
@@ -177,26 +177,20 @@ Norm 把**线缆方言（`Dialect`）**和**上游协议契约（`Protocol`）**
 
 四种方言都支持流式：同方言直通时上游 SSE 原样透传（仅 `openai-chat` 入口在流末补一条 `norm` 事件与 `data: [DONE]`）；跨方言时由 `src/codecs.ts` 拆成规范事件，再由 `src/dialects.ts` 渲染成入口方言自己的 SSE 帧。
 
-### 6.3 三件该由用户配置的事
+### 6.3 两件该由用户配置的事
 
 | 字段 | 取值 | 含义 |
 |---|---|---|
 | `protocol` | 上表那些（四种通用方言 + 厂商契约协议） | 上游提供商说哪种协议 |
 | `enabled` | `true` / `false` | 这条上游提供商现在用不用。禁用后不参与选址 |
-| `scope` | `private` / `pool` | `private` 只给主人用；`pool` 进公共池，全站在自己的上游不可用时兜底用它。只有站点地址（`POOL_ADMIN_ADDRESSES`）能写 `pool` |
 
-「公开」有两个粒度，说的不是一件事：
+「公开」只有一个粒度：
 
-- `providers.scope = 'pool'`：**整条渠道进公共池**，全站兜底用它。这是按渠道公开的旧机制，
-  只有站点地址能写，正在退场。
-- `provider_models.is_public`：**逐个型号上架**（`0037`），按倍率 × 官方价成交。这是现在的
-  公开方式，搜索型号（`deepseek-search` / `openai-search`）也走这一条。
+- `provider_models.is_public`：**逐个型号上架**（`0037`），按倍率 × 官方价成交。所有模型
+  （含聊天、音频、图像、视频、搜索型号 `deepseek-search` / `openai-search`）都走这一条。
 
-曾经另有两列在说同一件事：`visibility`（公开可用）从不参与选址，只是一列文案；
-`public_listed`（挂上看板）只影响看板上的一个计数。两者叠在一起，同一条上游可以同时显示
-「公开可用」和「未公开」。两列已删（`0019`）。
-
-三者都与信任无关。
+历史按渠道公开的旧机制已全部下线：`visibility` 与 `public_listed`（`0019`）以及按上游整条公开的
+`providers.scope = 'pool'` 公共池开关（`0048`）均已删除。公开与信任相互独立。
 
 `enabled` 与撤销（`revoked_at`）也不是一回事：禁用是**可逆**的减法——密钥、历史记账、
 看板计数都留着，拨回来立刻恢复；撤销是永久退场，那条 id 再也不会被用到。所以「这个月
@@ -205,7 +199,7 @@ Norm 把**线缆方言（`Dialect`）**和**上游协议契约（`Protocol`）**
 ### 6.4 公开视图
 
 `GET /api/v1/base-urls` 按 `base_url` 聚合，返回每个上游提供商的 `host`、上游提供商数、
-公共池条数（`pool`）、协议集合、最近添加时间。只统计**启用**的上游提供商：禁用的那条不在服务，
+有公开上架型号的条数（`listed`）、协议集合、最近添加时间。只统计**启用**的上游提供商：禁用的那条不在服务，
 把它算进「这个上游有几条」会让看板替用户声称一件不成立的事。
 这是后端关于全站上游的唯一公开视图——只陈述地址与计数，信任由每个用户自己在白名单中决定。
 
@@ -307,9 +301,8 @@ POST /v1/web-search   { model: "deepseek-search" | "openai-search", query, ...�
 单独计价、单独在 `GET /v1/models` 里被下游发现。旧写法 `source`（`deepseek` / `openai`）
 仍收，它就等于这两个型号各自的搜索协议；两个都写又对不上回 `400 source_conflict`。
 
-**为什么必须是一行。** 在这之前，搜索的「能不能被别人用」只有一条路：整条上游进公共池
-（`providers.scope = 'pool'`）。那是按渠道公开的旧机制，正在退场；搜索要活下来，就得先有
-一个自己的型号，挂在逐型号上架这套规矩上。
+**为什么必须是一行。** 历史按渠道公开的公共池（`providers.scope = 'pool'`）已彻底下线（`0048`），
+搜索要能被他人使用，同样作为一个独立型号挂在逐型号上架这套规矩上。
 
 **两条协议，同一封信封。**
 

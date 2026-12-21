@@ -212,7 +212,7 @@ pnpm install && pnpm build && pnpm attest
 ```bash
 pnpm install
 pnpm exec wrangler d1 create norm               # 1. 将 database_id 填入 wrangler.jsonc
-                                                # 2. 按需修改 wrangler.jsonc 中的 routes、POOL_ADMIN_ADDRESSES 等变量
+                                                # 2. 按需修改 cloudflare.config.ts 中的 domains、GAS_TREASURY_ADDRESSES 等变量
 openssl rand -base64 32 | tr '+/' '-_' | tr -d '=' \
   | pnpm exec wrangler secret put NORM_MASTER_KEY --config wrangler.jsonc
                                                 # 3. 必填：32 字节 base64url 主密钥

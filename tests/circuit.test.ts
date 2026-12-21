@@ -246,7 +246,6 @@ function makeEnv(db: DatabaseSync): Env {
     NORM_MASTER_KEY: MASTER_KEY,
     MIN_BALANCE_NANOS: '10000',
     AFFINITY_TTL_SECONDS: '604800',
-    POOL_ADMIN_ADDRESSES: POOL_ADMIN,
   } as unknown as Env;
 }
 
@@ -320,7 +319,6 @@ async function seedProvider(
     address: string;
     protocol: 'opencode-go' | 'openai-chat';
     baseUrl: string;
-    scope?: 'private' | 'pool';
     model?: string;
     isPublic?: boolean;
     priceRateBps?: number;
@@ -337,8 +335,8 @@ async function seedProvider(
   const now = Math.floor(Date.now() / 1000);
   db.prepare(
     `INSERT INTO providers
-      (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, models_fetched_at, cooldown_until, cooldown_reason, created_at)
-     VALUES (?, ?, ?, ?, 'sk-t…test', ?, 'aes-256-gcm+worker-secret', ?, ?, 1, ?, ?, ?, ?)`,
+      (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, models_fetched_at, cooldown_until, cooldown_reason, created_at)
+     VALUES (?, ?, ?, ?, 'sk-t…test', ?, 'aes-256-gcm+worker-secret', ?, 1, ?, ?, ?, ?)`,
   ).run(
     opts.id,
     opts.address,
@@ -346,7 +344,6 @@ async function seedProvider(
     opts.baseUrl,
     sealed,
     opts.protocol,
-    opts.scope ?? 'private',
     now,
     opts.cooldownUntil ?? null,
     opts.cooldownReason ?? null,
@@ -408,7 +405,7 @@ describe('端到端熔断与 backup 故障转移（OpenCode Go 周限额场景�
       address: POOL_ADMIN,
       protocol: 'openai-chat',
       baseUrl: 'https://backup.example.com/v1',
-      scope: 'pool',
+      isPublic: true,
       model: MODEL,
     });
     db.prepare('INSERT INTO user_trusted_hosts (address, host, created_at) VALUES (?, ?, ?)').run(

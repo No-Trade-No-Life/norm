@@ -124,8 +124,8 @@ async function seedAccount(
   });
   db.prepare(
     `INSERT OR REPLACE INTO providers
-       (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
-     VALUES ('prv_ds', ?, 'DeepSeek', 'https://api.deepseek.com', 'sk-…fake', ?, 'aes-256-gcm+worker-secret', 'deepseek', 'private', 1, 1700000000)`,
+       (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at)
+     VALUES ('prv_ds', ?, 'DeepSeek', 'https://api.deepseek.com', 'sk-…fake', ?, 'aes-256-gcm+worker-secret', 'deepseek', 1, 1700000000)`,
   ).run(address, sealed);
   db.prepare(
     `INSERT OR REPLACE INTO provider_models (provider_id, model, is_public, modalities, fetched_at)

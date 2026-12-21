@@ -1,4 +1,4 @@
-import type { CatalogModel, ModelCatalog, Protocol, ProviderScope } from '../types';
+import type { CatalogModel, ModelCatalog, Protocol } from '../types';
 
 /**
  * 模型目录的纯逻辑：两片合一、筛选、分组、分面、模态键。
@@ -18,7 +18,6 @@ export type ProviderView = {
   label: string | null;
   host: string;
   protocol: Protocol;
-  scope: ProviderScope;
   /** 1 = 参与选址。禁用的那条只列不贡献型号。 */
   enabled: number;
   /** 它在这一份目录里露出来的型号数。 */
@@ -45,7 +44,6 @@ export function catalogProviders(catalog: ModelCatalog | undefined): ProviderVie
       label: owned?.label ?? null,
       host: provider.host,
       protocol: provider.protocol,
-      scope: provider.scope,
       // 全站那片只收启用中的上游：能被任何人调用的，都是此刻参与选址的。
       enabled: 1,
       count: provider.count,
@@ -61,7 +59,6 @@ export function catalogProviders(catalog: ModelCatalog | undefined): ProviderVie
       label: provider.label,
       host: provider.host,
       protocol: provider.protocol,
-      scope: provider.scope,
       enabled: provider.enabled,
       count: provider.count,
       models_fetched_at: provider.models_fetched_at,

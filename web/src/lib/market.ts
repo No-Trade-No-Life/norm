@@ -11,7 +11,7 @@ import { catalogModels, catalogProviders, type ProviderView } from './model-cata
 export type MarketAskEntry = {
   provider: ProviderView;
   price_rate_bps: number;
-  source: 'listed' | 'pool' | 'owned';
+  source: 'listed' | 'owned';
   /** 当前账户下这条卖单能否立即被撮合：自有恒可成交；他人/公共池需要信任主机且 <= BUY LIMIT。 */
   matchable: boolean;
   /** 不能成交的原因：未信任主机 或 超出 BUY LIMIT。 */
@@ -113,7 +113,7 @@ function asksOfModel(
     merged.set(providerId, {
       provider_id: providerId,
       price_rate_bps: 10_000,
-      source: provider.mine ? 'owned' : provider.scope === 'pool' ? 'pool' : 'listed',
+      source: provider.mine ? 'owned' : 'listed',
     });
   }
 

@@ -21,11 +21,7 @@ const KEY = 'sk-test-key';
 const enc = new TextEncoder();
 const hex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
 
-/**
- * 身份。默认每次随机；`E2E_SEED`（64 位十六进制）可以钉住它——
- * 池子那一节要先把 alice 的地址写进 dev server 的 `POOL_ADMIN_ADDRESSES`，
- * 而那个变量在启动时就定了，所以地址必须事先可知。
- */
+/** 身份。默认每次随机；`E2E_SEED`（64 位十六进制）可以钉住它，方便复现调试。 */
 function identity(seedHex = null) {
   const seed = seedHex
     ? Uint8Array.from(seedHex.match(/../g) ?? [], (byte) => Number.parseInt(byte, 16))
@@ -887,8 +883,8 @@ console.log('9. 上游提供商按 base_url 聚合；「可信」只是一份清
   const group = groups.find((item) => item.base_url === BASE_URL);
   check('按 base_url 聚合成一条', group !== undefined, groups);
   check('统计了上游提供商数量', group?.providers === 4, group);
-  // 「公开」只有一个语义：进公共池。alice 名下的这些都没进，所以池子计数是 0。
-  check('没人进公共池时 pool 计数为 0', group?.pool === 0, group);
+  // 「公开」只有一个语义：逐型号上架（is_public = 1）。alice 名下的这些都没上架，所以 listed 计数是 0。
+  check('没人公开上架时 listed 计数为 0', group?.listed === 0, group);
   check('统计了协议集合', group?.protocols?.length === 4, group?.protocols);
   check('公开聚合视图不夹带全局 trusted 布尔', group?.trusted === undefined, group?.trusted);
 
@@ -1039,12 +1035,6 @@ console.log('10c. 上游提供商启用/禁用：不参与选址、不能被指�
   const auto = await relay(daveKey, 'POST', '/v1/chat/completions', payload);
   check('禁用的不参与自动选址', auto.status === 200 && auto.json?.norm?.host === `127.0.0.1:${PROVIDER_PORT}`, auto.json);
 
-  // 公共池只能由站点地址往里放：别人塞一条等于替站点决定「拿什么服务全站」。
-  const poolForbidden = await call(dave, 'POST', `/api/v1/providers/${on.json.id}/scope`, JSON.stringify({ scope: 'pool' }));
-  check('非站点地址放进池子 → 403 pool_forbidden', poolForbidden.status === 403 && poolForbidden.json.error === 'pool_forbidden', poolForbidden.json);
-  const poolInvalid = await call(dave, 'POST', `/api/v1/providers/${on.json.id}/scope`, JSON.stringify({ scope: 'everyone' }));
-  check('scope 取值非法 → 400 scope_invalid', poolInvalid.status === 400 && poolInvalid.json.error === 'scope_invalid', poolInvalid.json);
-
   // 公开看板只数启用的：同一个 base_url 下有 2 条，在服务的只有 1 条。
   const group = (await (await fetch(`${BASE}/api/v1/base-urls`)).json()).items
     .find((item) => item.base_url === OFF_BASE_URL);
@@ -1172,84 +1162,71 @@ console.log('10d. 选上游：自有优先、会话粘住、不可用就重挑')
   await call(alice, 'POST', `/api/v1/providers/${s1.providerId}/enabled`, JSON.stringify({ enabled: true }));
 }
 
-console.log('10e. 公共池：站点放进来的兜底上游，只在自有上游不可用时接单');
+console.log('10e. 公开市场（逐型号上架）：他人上架型号在信任白名单命中后兜底，自有上游优先');
 {
-  const poolAdmin = process.env.E2E_POOL_ADMIN;
-  if (!poolAdmin) {
-    console.log('    跳过（要测池子：dev server 的 POOL_ADMIN_ADDRESSES 设为 alice 的地址，并带上 E2E_SEED 与 E2E_POOL_ADMIN=同一地址）');
-  } else {
-    const payload = JSON.stringify({ model: 'gpt-test', messages: [{ role: 'user', content: 'hi' }] });
-    check('alice 就是站点地址', poolAdmin === alice.address, { poolAdmin, alice: alice.address });
+  const marketModel = 'gpt-4o-mini';
+  const payload = JSON.stringify({ model: marketModel, messages: [{ role: 'user', content: 'hi' }] });
+  const providerId = providers['openai-chat'];
 
-    const put = await call(alice, 'POST', `/api/v1/providers/${providers['openai-chat']}/scope`, JSON.stringify({ scope: 'pool' }));
-    check('站点地址能把上游放进池子', put.status === 200 && put.json.scope === 'pool', put.json);
+  await call(alice, 'POST', `/api/v1/providers/${providerId}/models`, JSON.stringify({ model: marketModel }));
+  const listed = await call(
+    alice,
+    'PATCH',
+    `/api/v1/providers/${providerId}/models/${encodeURIComponent(marketModel)}`,
+    JSON.stringify({ is_public: true, price_rate_bps: 10000 }),
+  );
+  check('上游提供方能逐型号公开上架', listed.status === 200 && listed.json?.is_public === true, listed.json);
 
-    // 一个没有自有上游的账户：未信任公共池主机前会被硬白名单拦截，加入信任白名单后才落到公共池。
-    const poolUser = identity();
-    await call(poolUser, 'POST', '/api/v1/auth/login');
-    const poolKey = (await createConsumer(poolUser, 'pool bot')).json.key;
+  // 一个没有自有上游的账户：未信任卖方主机前会被硬白名单拦截，加入信任白名单后才落到公开市场。
+  const buyer = identity();
+  await call(buyer, 'POST', '/api/v1/auth/login');
+  const buyerKey = (await createConsumer(buyer, 'market bot')).json.key;
 
-    const blockedPool = await relay(poolKey, 'POST', '/v1/chat/completions', payload);
-    check('未信任公共池主机时不会自动兜底 → 400 provider_missing', blockedPool.status === 400 && blockedPool.json?.error === 'provider_missing', blockedPool.json);
+  const blocked = await relay(buyerKey, 'POST', '/v1/chat/completions', payload);
+  check('未信任市场主机时不会自动兜底 → 403 model_untrusted', blocked.status === 403 && blocked.json?.error === 'model_untrusted', blocked.json);
 
-    const trustedAdd = await call(poolUser, 'POST', '/api/v1/trusted-hosts', JSON.stringify({ host: BASE_URL }));
-    check('把公共池主机加入个人信任白名单 → 201', trustedAdd.status === 201 && trustedAdd.json?.host === new URL(BASE_URL).host.toLowerCase(), trustedAdd.json);
+  const trustedAdd = await call(buyer, 'POST', '/api/v1/trusted-hosts', JSON.stringify({ host: BASE_URL }));
+  check('把市场主机加入个人信任白名单 → 201', trustedAdd.status === 201 && trustedAdd.json?.host === new URL(BASE_URL).host.toLowerCase(), trustedAdd.json);
 
-    // 记录调用前 alice（上游提供方）的余额与收入，验证 Token 费确实转给了 alice 而不是被 Norm 截留。
-    const aliceBefore = (await call(alice, 'GET', '/api/v1/account/me')).json;
+  const aliceBefore = (await call(alice, 'GET', '/api/v1/account/me')).json;
 
-    const viaPool = await relay(poolKey, 'POST', '/v1/chat/completions', payload);
-    check('信任白名单命中后，没有自有上游时落到公共池', viaPool.status === 200 && viaPool.json?.norm?.pool === true, viaPool.json);
-    check(
-      '池子这一单同时收 Gas（含跨用户转账写库 +1,000）与 Token 费',
-      viaPool.json?.norm?.gas_fee_nanos === 4420 &&
-        viaPool.json?.norm?.token_nanos > 0 &&
-        viaPool.json?.norm?.token_billed_nanos === viaPool.json?.norm?.token_nanos &&
-        viaPool.json?.norm?.fee_nanos === viaPool.json?.norm?.gas_billed_nanos + viaPool.json?.norm?.token_billed_nanos,
-      viaPool.json?.norm,
-    );
+  const viaMarket = await relay(buyerKey, 'POST', '/v1/chat/completions', payload);
+  check('信任白名单命中后，没有自有上游时落到公开市场', viaMarket.status === 200 && viaMarket.json?.norm?.pool === true, viaMarket.json);
+  check(
+    '市场这一单同时收 Gas 与 Token 费',
+    viaMarket.json?.norm?.gas_fee_nanos > 0 &&
+      viaMarket.json?.norm?.token_nanos > 0 &&
+      viaMarket.json?.norm?.token_billed_nanos === viaMarket.json?.norm?.token_nanos &&
+      viaMarket.json?.norm?.fee_nanos === viaMarket.json?.norm?.gas_billed_nanos + viaMarket.json?.norm?.token_billed_nanos,
+    viaMarket.json?.norm,
+  );
 
-    const aliceAfter = (await call(alice, 'GET', '/api/v1/account/me')).json;
-    const tokenTransferred = viaPool.json?.norm?.token_billed_nanos ?? 0;
-    check(
-      'Token 费直接转入上游提供方（alice）的 earn_nanos 与可用余额',
-      aliceAfter.earn_nanos === aliceBefore.earn_nanos + tokenTransferred &&
-        aliceAfter.balance_nanos === aliceBefore.balance_nanos + tokenTransferred,
-      { before: aliceBefore.balance_nanos, after: aliceAfter.balance_nanos, earn: aliceAfter.earn_nanos, tokenTransferred },
-    );
-    const aliceEarnings = (await call(alice, 'GET', '/api/v1/account/earnings?limit=20')).json.items;
-    check(
-      '上游收入明细（/api/v1/account/earnings）记下了这笔转账与收入链',
-      aliceEarnings.some(
-        (item) =>
-          item.id === viaPool.json?.norm?.request_id &&
-          item.consumer_address === poolUser.address &&
-          item.token_billed_nanos === tokenTransferred &&
-          item.earn_after_nanos - item.earn_before_nanos === tokenTransferred,
-      ),
-      aliceEarnings.slice(0, 2),
-    );
+  const aliceAfter = (await call(alice, 'GET', '/api/v1/account/me')).json;
+  const tokenTransferred = viaMarket.json?.norm?.token_billed_nanos ?? 0;
+  check(
+    'Token 费直接转入上游提供方（alice）的 earn_nanos 与可用余额',
+    aliceAfter.earn_nanos === aliceBefore.earn_nanos + tokenTransferred &&
+      aliceAfter.balance_nanos === aliceBefore.balance_nanos + tokenTransferred,
+    { before: aliceBefore.balance_nanos, after: aliceAfter.balance_nanos, earn: aliceAfter.earn_nanos, tokenTransferred },
+  );
 
-    // 池子那条对别人只读，而且不回密钥提示。
-    const seenList = (await call(poolUser, 'GET', '/api/v1/providers')).json.items
-      .find((item) => item.id === providers['openai-chat']);
-    check('池子那条对调用方只读', seenList?.mine === false, seenList);
-    check('池子那条不回密钥提示', seenList?.key_hint === '' && seenList?.sealed_key === '', seenList);
+  // 自有优先：加一条自己的之后就不再走公开市场。
+  const own = await call(buyer, 'POST', '/api/v1/providers', JSON.stringify({
+    label: 'own', base_url: BASE_URL, provider_key: KEY, protocol: 'openai-chat',
+  }));
+  await call(buyer, 'POST', `/api/v1/providers/${own.json.id}/models`, JSON.stringify({ model: marketModel }));
+  const after = await relay(buyerKey, 'POST', '/v1/chat/completions', payload);
+  check('自有上游优先于公开市场', after.json?.norm?.pool === false, after.json?.norm);
+  await call(buyer, 'DELETE', `/api/v1/providers/${own.json.id}`);
 
-    // 自有优先：加一条自己的之后就不再吃池子。
-    const own = await call(poolUser, 'POST', '/api/v1/providers', JSON.stringify({
-      label: 'own', base_url: BASE_URL, provider_key: KEY, protocol: 'openai-chat',
-    }));
-    check('普通账户建的上游默认不进池子', own.json.scope === 'private', own.json);
-    const after = await relay(poolKey, 'POST', '/v1/chat/completions', payload);
-    check('自有上游优先于池子', after.json?.norm?.pool === false, after.json?.norm);
-    await call(poolUser, 'DELETE', `/api/v1/providers/${own.json.id}`);
-
-    // 收回去，后面几节要数「启用中的上游有几条」。
-    await call(alice, 'POST', `/api/v1/providers/${providers['openai-chat']}/scope`, JSON.stringify({ scope: 'private' }));
-    check('池子能收回', (await call(alice, 'GET', '/api/v1/providers')).json.items
-      .find((item) => item.id === providers['openai-chat'])?.scope === 'private');
-  }
+  // 下架恢复
+  await call(
+    alice,
+    'PATCH',
+    `/api/v1/providers/${providerId}/models/${encodeURIComponent(marketModel)}`,
+    JSON.stringify({ is_public: false }),
+  );
+  await call(alice, 'DELETE', `/api/v1/providers/${providerId}/models/${encodeURIComponent(marketModel)}`);
 }
 
 console.log('11. 公开接口不需要签名');

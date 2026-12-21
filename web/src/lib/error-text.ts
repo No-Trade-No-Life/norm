@@ -20,7 +20,6 @@ const ERROR_CODE_COPY: Record<string, CopyKey> = {
   consumer_not_found: 'err.consumer_not_found',
   rate_limited: 'err.rate_limited',
   stream_required: 'err.stream_required',
-  pool_forbidden: 'err.pool_forbidden',
   host_invalid: 'err.host_invalid',
   base_url_invalid: 'err.base_url_invalid',
   proxy_url_invalid: 'err.proxy_url_invalid',

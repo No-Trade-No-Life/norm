@@ -24,7 +24,6 @@ import {
   type BuyLimitRow,
   type ProviderModelRow,
   type ProviderRow,
-  type ProviderScope,
 } from '../store';
 
 /**
@@ -44,9 +43,7 @@ export type SiteProvider = {
   base_url: string;
   host: string;
   protocol: Protocol;
-  /** pool = 站点的兜底产能；private = 别家（公开上架了型号）的那一条。 */
-  scope: ProviderScope;
-  /** 它在「全站」这一片里露出来的型号数（表里的行 + 池子协议自带的型号表）。 */
+  /** 它在「全站」这一片里露出来的公开上架型号数。 */
   count: number;
   /** 其中标了公开上架的几个。 */
   public_models: number;
@@ -141,7 +138,7 @@ async function siteCatalogRaw(
   const catalogs: SiteProvider[] = [];
   const entries: CatalogEntry[] = [];
   for (const provider of providers) {
-    const items = siteItemsOf(provider, rows.get(provider.id) ?? []);
+    const items = siteItemsOf(rows.get(provider.id) ?? []);
     catalogs.push(siteProviderRow(provider, items.length));
     if (items.length > 0) entries.push({ provider_id: provider.id, protocol: provider.protocol, items });
   }
@@ -215,21 +212,8 @@ async function ownedCatalogRaw(
   };
 }
 
-/** 站点切片里一条上游贡献的型号与卖单报价：池子全部露，别家上架只露公开行。 */
-function siteItemsOf(provider: ProviderRow, rows: readonly ProviderModelRow[]): CatalogItem[] {
-  if (provider.scope === 'pool') {
-    return [
-      ...itemsOf(rows, (row) => ({
-        price_rate_bps: row.is_public === 1 ? row.price_rate_bps : MAX_PRICE_RATE_BPS,
-        source: row.is_public === 1 ? ('listed' as const) : ('pool' as const),
-      })),
-      ...declaredModelsFor(provider.protocol).map((item) => ({
-        ...item,
-        price_rate_bps: MAX_PRICE_RATE_BPS,
-        source: 'pool' as const,
-      })),
-    ];
-  }
+/** 站点切片里一条上游贡献的型号与卖单报价：只露逐型号公开上架的那几行。 */
+function siteItemsOf(rows: readonly ProviderModelRow[]): CatalogItem[] {
   return itemsOf(
     rows.filter((row) => row.is_public === 1),
     (row) => ({ price_rate_bps: row.price_rate_bps, source: 'listed' as const }),
@@ -239,7 +223,7 @@ function siteItemsOf(provider: ProviderRow, rows: readonly ProviderModelRow[]): 
 /** 清单里的行 → 型号项（带上模态与报价）。 */
 function itemsOf(
   rows: readonly ProviderModelRow[],
-  askOf: (row: ProviderModelRow) => { price_rate_bps: number; source: 'listed' | 'pool' | 'owned' },
+  askOf: (row: ProviderModelRow) => { price_rate_bps: number; source: 'listed' | 'owned' },
 ): CatalogItem[] {
   return rows.map((row) => {
     const modalities = parseModalitiesText(row.modalities);
@@ -254,7 +238,6 @@ function siteProviderRow(provider: ProviderRow & { public_models: number }, coun
     base_url: provider.base_url,
     host: hostOf(provider.base_url),
     protocol: provider.protocol,
-    scope: provider.scope,
     count,
     public_models: provider.public_models,
     models_fetched_at: provider.models_fetched_at,

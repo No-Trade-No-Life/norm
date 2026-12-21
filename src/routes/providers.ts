@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { canOwnPool, type Env } from '../env';
+import type { Env } from '../env';
 import type { Identity } from '../auth';
 import { fail } from '../http';
 import { nowSeconds, uuidv4 } from '../ids';
@@ -55,11 +55,6 @@ type Body = {
   /** 上游提供商明文密钥：只在这一次请求体里出现，服务端立刻封装，之后再也不见明文。 */
   provider_key?: string;
   protocol?: string;
-  /**
-   * private / pool，默认 private。pool 的那条是**公共池**：所有账户在自己的上游
-   * 不可用时都能兜底用到它。只有站点地址（POOL_ADMIN_ADDRESSES）能写这个值。
-   */
-  scope?: string;
   /** 可选，默认启用。禁用后不参与选址。 */
   enabled?: boolean;
   /**
@@ -78,9 +73,6 @@ providerRoutes.get('/', async (c) => {
   const address = c.get('principal').address;
   return c.json({
     items: await listProviders(c.env, address),
-    // 「公开」只有一个开关（进公共池），但能拨它的只有站点地址：前端据此把开关置灰，
-    // 而不是让人点完才收一个 403。
-    can_own_pool: canOwnPool(c.env, address),
   });
 });
 
@@ -223,17 +215,11 @@ providerRoutes.post('/', async (c) => {
   const body = await c.req.json<Body>();
   // 标签不填就不填：它只影响回头认人，不影响这条上游能不能用。
   const label = labelOf(body.label);
-  // 协议可省，默认最通用的 chat；scope 不写就绝不会进池子。
+  // 协议可省，默认最通用的 chat；新建上游默认私有，按型号在「模型」页逐行上架。
   const protocol = body.protocol ?? 'openai-chat';
-  // 不写就绝不会进池子：池子里的密钥是站点的，进不进是一个显式动作。
-  const scope = body.scope ?? 'private';
   const enabled = body.enabled ?? true;
 
   if (!isProtocol(protocol)) fail(400, 'protocol_invalid', `protocol 只能是 ${PROTOCOLS.join(' / ')}`);
-  if (scope !== 'private' && scope !== 'pool') fail(400, 'scope_invalid', 'scope 只能是 private / pool');
-  if (scope === 'pool' && !canOwnPool(c.env, c.get('principal').address)) {
-    fail(403, 'pool_forbidden', '只有站点地址可以把上游放进公共池');
-  }
   if (typeof enabled !== 'boolean') fail(400, 'enabled_invalid', 'enabled 必须是布尔值');
 
   // 基址从哪来由协议决定：厂商协议（`deepseek` / `opencode-go`）的地址是协议自带的，用户不填；通用的
@@ -269,8 +255,8 @@ providerRoutes.post('/', async (c) => {
   await c.env.DB.prepare(
     `INSERT INTO providers
        (id, address, label, base_url, key_hint, sealed_key, kdf,
-        protocol, scope, enabled, created_at, sealed_proxy, proxy_hint)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        protocol, enabled, created_at, sealed_proxy, proxy_hint)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       id,
@@ -281,7 +267,6 @@ providerRoutes.post('/', async (c) => {
       sealedKey,
       KDF,
       protocol,
-      scope,
       enabled ? 1 : 0,
       now,
       sealedProxy,
@@ -299,26 +284,7 @@ providerRoutes.post('/', async (c) => {
   await ensureProviderVideoModels(c.env, id, protocol, now);
   await ensureProviderAudioModels(c.env, id, protocol, now);
 
-  return c.json({ id, scope }, 201);
-});
-
-/**
- * 把一条已在名下的上游放进 / 拿回公共池。只有站点地址能动这个开关：
- * 池子里的密钥是站点付钱，别人往里塞一条等于替站点决定「拿什么服务全站」。
- */
-providerRoutes.post('/:id/scope', async (c) => {
-  const { scope } = await c.req.json<{ scope?: string }>();
-  if (scope !== 'private' && scope !== 'pool') fail(400, 'scope_invalid', 'scope 只能是 private / pool');
-  const address = c.get('principal').address;
-  if (scope === 'pool' && !canOwnPool(c.env, address)) fail(403, 'pool_forbidden', '只有站点地址可以把上游放进公共池');
-  const id = c.req.param('id');
-  const updated = await c.env.DB.prepare(
-    'UPDATE providers SET scope = ? WHERE id = ? AND address = ? AND revoked_at IS NULL',
-  )
-    .bind(scope, id, address)
-    .run();
-  if (updated.meta.changes === 0) fail(404, 'provider_not_found', '上游提供商不存在或已撤销');
-  return c.json({ id, scope });
+  return c.json({ id }, 201);
 });
 
 providerRoutes.post('/:id/enabled', async (c) => {

@@ -225,7 +225,7 @@ export function ProvenancePage() {
                 <TableHead>{t('pv.col_trust')}</TableHead>
                 <TableHead className="min-w-32">{t('pv.col_base_url')}</TableHead>
                 <TableHead className="hidden w-20 sm:table-cell">{t('pv.col_providers')}</TableHead>
-                <TableHead className="hidden w-20 sm:table-cell">{t('pv.col_pool')}</TableHead>
+                <TableHead className="hidden w-20 sm:table-cell">{t('pv.col_listed')}</TableHead>
                 <TableHead className="hidden min-w-40 md:table-cell">{t('pv.col_protocols')}</TableHead>
                 {slaOpen ? (
                   <>
@@ -296,11 +296,11 @@ function BaseUrlRow({
         </span>
         <span className="block text-[11px] text-muted-foreground">{item.host}</span>
         <span className="block text-[11px] text-muted-foreground sm:hidden">
-          {item.providers} {t('pv.col_providers')} · {item.pool} {t('pv.col_pool')}
+          {item.providers} {t('pv.col_providers')} · {item.listed} {t('pv.col_listed')}
         </span>
       </TableCell>
       <TableCell className="hidden tabular-nums sm:table-cell">{item.providers}</TableCell>
-      <TableCell className="hidden tabular-nums sm:table-cell">{item.pool}</TableCell>
+      <TableCell className="hidden tabular-nums sm:table-cell">{item.listed}</TableCell>
       <TableCell className="hidden md:table-cell">
         <div className="flex flex-wrap gap-1">
           {item.protocols.map((protocol) => (

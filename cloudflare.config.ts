@@ -78,11 +78,6 @@ export default defineConfig({
       SIGNATURE_WINDOW_SECONDS: bindings.text('60'),
       // 亲和有效期：一个 thread-id / session-id 在这段时间里留在同一条上游上。
       AFFINITY_TTL_SECONDS: bindings.text('604800'),
-      // 可以往公共池里放上游的地址（逗号分隔，空 = 谁都不行）。
-      // 地址是 Ed25519 公钥，不是秘密；但它决定「谁能让全站用自己的密钥」，所以是显式清单。
-      // 这一条是站点主账户：池子里的上游都用它的密钥付钱、替全站兜底。
-      POOL_ADMIN_ADDRESSES: bindings.text('75A9RSbK1rvZUQ1ZA8Wp247AwutTJhUdTJ9dt77YtkY5'),
-
       // 独立链上 USDC 结算基础设施（BaseVault，https://github.com/zccz14/BaseVault）：
       // Norm 本身不再持有任何链上签名或中继私钥，所有充提与公开储备校验通过 BASEVAULT_URL + Secret BASEVAULT_API_KEY 委托给独立 BaseVault。
       BASEVAULT_URL: bindings.text('https://norm-vault.ntnl.io'),

@@ -373,7 +373,6 @@ export const COPY = {
   'pr.col_protocol': { zh: '协议', en: 'Protocol' },
   'pr.col_hint': { zh: '密钥提示', en: 'Key hint' },
   'pr.col_enabled': { zh: '启用', en: 'Enabled' },
-  'pr.col_pool': { zh: '范围', en: 'Scope' },
   'pr.col_actions': { zh: '', en: '' },
   'pr.models_action': { zh: '模型', en: 'Models' },
   'pr.balance_action': { zh: '额度', en: 'Balance' },
@@ -417,7 +416,6 @@ export const COPY = {
   'pr.window_chat': { zh: '对话', en: 'Chat' },
   'pr.window_completions': { zh: '补全', en: 'Completions' },
   'pr.models_count': { zh: '{count} 个模型', en: '{count} models' },
-  'pr.scope_readonly': { zh: '站点公共池', en: 'Public pool' },
   'pr.trust_host': { zh: '信任主机', en: 'Trust host' },
   'pr.untrust_host': { zh: '移出白名单', en: 'Untrust host' },
   'pr.empty': {
@@ -429,8 +427,6 @@ export const COPY = {
   'pr.cooldown_badge': { zh: '熔断中', en: 'Circuit open' },
   'pr.cooldown_until': { zh: '熔断至 {time}', en: 'Cooling down until {time}' },
   'pr.cooldown_reset': { zh: '解除熔断', en: 'Reset circuit' },
-  'pr.pool_on': { zh: '站点公共池', en: 'Public pool' },
-  'pr.pool_off': { zh: '仅自用', en: 'Private' },
   'pr.new_title': { zh: '添加上游提供商', en: 'Add provider' },
   'pr.new_desc': {
     zh: '密钥经这一次请求交给服务端封装，之后只能看到前后各四位。',
@@ -1119,7 +1115,7 @@ export const COPY = {
   'pv.col_trust': { zh: '我的白名单', en: 'My whitelist' },
   'pv.col_base_url': { zh: '接口地址', en: 'Base URL' },
   'pv.col_providers': { zh: '上游提供商数', en: 'Providers' },
-  'pv.col_pool': { zh: '公共池', en: 'Pool' },
+  'pv.col_listed': { zh: '已上架', en: 'Listed' },
   'pv.col_protocols': { zh: '协议', en: 'Protocols' },
   'pv.col_last_seen': { zh: '最近添加', en: 'Last added' },
   'pv.empty': {
@@ -2511,7 +2507,6 @@ export const COPY = {
     zh: '兼容 OpenAI 音频规范的上游地址，用于语音转写或合成。',
     en: 'OpenAI-compatible audio endpoint for transcription or speech synthesis.',
   },
-  'pr.pool_market_hint': { zh: '在「模型」页按型号上架至市场', en: 'List per model under Models' },
   'ld.proof_source': { zh: '源码哈希', en: 'Source hash' },
   'ld.proof_assets': { zh: '前端哈希', en: 'Assets hash' },
   'ld.proof_commit': { zh: '代码提交', en: 'Commit' },
@@ -2584,10 +2579,6 @@ export const COPY = {
   'err.stream_required': {
     zh: '该上游协议仅支持流式调用，请开启「流式」选项后重试。',
     en: 'This upstream protocol requires streaming. Enable Stream and try again.',
-  },
-  'err.pool_forbidden': {
-    zh: '仅站点维护地址可操作公共池；如需出售额度请在「模型」页上架。',
-    en: 'Only the site address can modify the public pool. List individual models under Models to sell capacity.',
   },
   'err.host_invalid': {
     zh: '主机名格式无效，请输入如 api.openai.com 或完整接口地址。',

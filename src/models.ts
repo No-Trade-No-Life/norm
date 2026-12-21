@@ -368,14 +368,14 @@ export type CatalogAsk = {
   provider_id: string;
   /** 卖方挂牌倍率（基点，100 bps = 1%，10000 = 100% 官方指导价）。 */
   price_rate_bps: number;
-  /** listed = 逐型号公开挂牌；pool = 公共池兜底（按 100% 官方价成交）；owned = 自己的私有上游。 */
-  source: 'listed' | 'pool' | 'owned';
+  /** listed = 逐型号公开挂牌；owned = 自己的私有上游。 */
+  source: 'listed' | 'owned';
 };
 
 /** 合并目录时的单个型号项：在 ModelInfo 基础上可选携带这条上游的报价倍率与来源。 */
 export type CatalogItem = ModelInfo & {
   price_rate_bps?: number;
-  source?: 'listed' | 'pool' | 'owned';
+  source?: 'listed' | 'owned';
 };
 
 export type CatalogEntry = { provider_id: string; protocol: Protocol; items: CatalogItem[] };
@@ -525,7 +525,7 @@ export function mergeCatalog(entries: CatalogEntry[]): CatalogModelRow[] {
           : {
               provider_id: entry.provider_id,
               price_rate_bps: item.price_rate_bps,
-              source: item.source ?? 'pool',
+              source: item.source ?? 'listed',
             };
       if (!existing) {
         const asksByProvider = new Map<string, CatalogAsk>();

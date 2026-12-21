@@ -40,7 +40,6 @@ function siteEnv(limiter?: RateLimit): Env {
     MIN_BALANCE_NANOS: '10000',
     SIGNATURE_WINDOW_SECONDS: '60',
     AFFINITY_TTL_SECONDS: '604800',
-    POOL_ADMIN_ADDRESSES: '',
     NORM_MASTER_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     ATTEST_COMMIT: 'test-commit',
     ATTEST_BUILT_AT: 'test-built-at',
@@ -214,9 +213,9 @@ function seed(db: DatabaseSync, balanceNanos: number): void {
     'INSERT INTO consumers (id, address, name, key_sha256, key_hint, created_at) VALUES (?, ?, ?, ?, ?, ?)',
   ).run(CONSUMER, ME, 'rate-limit', 'sha-rate-limit', 'sk-…r', 1_700_000_000);
   db.prepare(
-    `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
-  ).run('prv_rate_limit', ME, 'own', 'https://api.openai.com/v1', 'sk-o…n', 'sealed', 'aes-256-gcm', 'openai-chat', 'private', 1_700_000_000);
+    `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+  ).run('prv_rate_limit', ME, 'own', 'https://api.openai.com/v1', 'sk-o…n', 'sealed', 'aes-256-gcm', 'openai-chat', 1_700_000_000);
   db.prepare(
     'INSERT INTO provider_models (provider_id, model, fetched_at, modalities, is_public, price_rate_bps) VALUES (?, ?, ?, ?, 0, ?)',
   ).run('prv_rate_limit', MODEL, 1_700_000_000, null, 10_000);

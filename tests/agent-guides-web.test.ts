@@ -114,7 +114,7 @@ describe('agent-guides', () => {
     const catalog = {
       site: {
         providers: [
-          { id: 'p1', host: 'api.openai.com', protocol: 'openai-responses', scope: 'pool', count: 2, models_fetched_at: 1 },
+          { id: 'p1', host: 'api.openai.com', protocol: 'openai-responses', count: 2, models_fetched_at: 1 },
         ],
         models: [
           { id: 'gpt-4o', vendor: 'openai', kind: 'chat', providers: ['p1'], modalities: null },
@@ -124,7 +124,7 @@ describe('agent-guides', () => {
       mine: {
         trusted_hosts: ['api.openai.com'],
         providers: [
-          { id: 'p2', label: 'my-anthropic', host: 'api.anthropic.com', protocol: 'anthropic-messages', scope: 'private', enabled: 1, count: 1, models_fetched_at: 1 },
+          { id: 'p2', label: 'my-anthropic', host: 'api.anthropic.com', protocol: 'anthropic-messages', enabled: 1, count: 1, models_fetched_at: 1 },
         ],
         models: [
           { id: 'claude-sonnet-4-20250514', vendor: 'anthropic', kind: 'chat', providers: ['p2'], modalities: null },

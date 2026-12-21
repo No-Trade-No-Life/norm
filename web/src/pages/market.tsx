@@ -954,14 +954,10 @@ function AskDepthRow({
               {entry.provider.mine ? providerName(entry.provider.label, entry.provider.host) : entry.provider.host}
             </span>
             <Badge
-              variant={entry.provider.mine ? 'secondary' : entry.source === 'listed' ? 'default' : 'outline'}
+              variant={entry.provider.mine ? 'secondary' : 'default'}
               className="h-4 px-1.5 text-[10px] font-normal"
             >
-              {entry.provider.mine
-                ? t('md.scope_mine')
-                : entry.source === 'listed'
-                  ? t('mk.source_listed')
-                  : t('md.pool')}
+              {entry.provider.mine ? t('md.scope_mine') : t('mk.source_listed')}
             </Badge>
           </div>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">

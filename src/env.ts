@@ -34,13 +34,6 @@ export type Env = {
    * 到期不是「换一台」，而是重新按候选集挑一次——候选没变通常还是同一条。
    */
   AFFINITY_TTL_SECONDS: string;
-  /**
-   * 可以往公共池里放上游的地址，逗号分隔，空 = 没有人可以。
-   *
-   * 池子里的密钥是站点的，谁都能用；所以「谁能往里放」必须是一个显式清单，
-   * 不能是「谁先建谁算」。地址是公钥，不是秘密。
-   */
-  POOL_ADMIN_ADDRESSES: string;
   /** 32 字节 base64url，只由 Secret 写入，不进仓库、不进 D1。 */
   NORM_MASTER_KEY: string;
 
@@ -122,11 +115,6 @@ function parseAddressList(raw: string | undefined): string[] {
     .split(',')
     .map((entry) => entry.trim())
     .filter((entry) => entry.length > 0);
-}
-
-/** 这个地址能不能往公共池里放上游。 */
-export function canOwnPool(env: Env, address: string): boolean {
-  return parseAddressList(env.POOL_ADMIN_ADDRESSES).includes(address);
 }
 
 /** 这个地址能不能发起「提取站点实收 Gas 费」。 */

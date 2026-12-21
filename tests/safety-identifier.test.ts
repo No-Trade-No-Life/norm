@@ -77,7 +77,6 @@ function envOf(db: DatabaseSync): Env {
     MIN_BALANCE_NANOS: '1',
     SIGNATURE_WINDOW_SECONDS: '60',
     AFFINITY_TTL_SECONDS: '604800',
-    POOL_ADMIN_ADDRESSES: '',
     NORM_MASTER_KEY: MASTER_KEY,
     ATTEST_COMMIT: 'test',
     ATTEST_BUILT_AT: 'test',
@@ -140,9 +139,9 @@ async function seedProvider(
     providerKey: 'oc_sk_test_key_123456',
   });
   db.prepare(
-    `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
-  ).run(opts.id, ADDRESS, opts.protocol, opts.baseUrl, 'oc_s…56', sealed, 'aes-256-gcm', opts.protocol, 'private', 1_700_000_000);
+    `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+  ).run(opts.id, ADDRESS, opts.protocol, opts.baseUrl, 'oc_s…56', sealed, 'aes-256-gcm', opts.protocol, 1_700_000_000);
   db.prepare(
     'INSERT INTO provider_models (provider_id, model, fetched_at, modalities, is_public, price_rate_bps) VALUES (?, ?, ?, ?, 0, ?)',
   ).run(opts.id, opts.model, 1_700_000_000, null, 10_000);

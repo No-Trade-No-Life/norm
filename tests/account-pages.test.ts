@@ -116,8 +116,8 @@ function fixture(): { db: DatabaseSync; recentId: string; oldId: string } {
     ['prv_old', '旧上游'],
   ] as const) {
     db.prepare(
-      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, scope, enabled, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'private', 1, ?)`,
+      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
     ).run(id, ALICE, label, 'https://api.example.com/v1', 'sk-a…z', 'sealed', 'aes-256-gcm', 'openai-chat', 1_700_000_000);
   }
 
