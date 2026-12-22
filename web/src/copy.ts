@@ -785,8 +785,8 @@ export const COPY = {
   'us.tokens_out': { zh: '输出 Token', en: 'Output tokens' },
   'us.billed': { zh: '费用与用量构成', en: 'Usage & fee breakdown' },
   'us.billed_desc': {
-    zh: 'Gas 费（付给 Norm）与 Token 费用分开统计；调用自有上游不扣除账户余额。',
-    en: 'Gas (to Norm) and token charges are tracked separately; own-upstream calls do not deduct token fees from your balance.',
+    zh: 'Gas 费（付给 Norm）与 Token 费用分开统计（近 90 天由 Analytics Engine 聚合，上方账户余额与累计收支为永久精确账本）；调用自有上游不扣除账户余额。',
+    en: 'Gas (to Norm) and token charges are tracked separately (rolling 90-day Analytics Engine aggregation; top balance & cumulative totals are permanent ledger counters); own-upstream calls do not deduct token fees from your balance.',
   },
   'us.billed_gas': { zh: 'Gas 费（付给 Norm）', en: 'Gas fee (to Norm)' },
   'us.billed_tokens': { zh: 'Token 费用', en: 'Token charges' },
@@ -819,18 +819,17 @@ export const COPY = {
     en: 'Account-level entries only: top-ups and withdrawals. Spending lives on the request rows.',
   },
   'us.by_consumer_desc': {
-    zh: '按 API 密钥聚合消费，Gas 与 Token 费用分列，默认显示近 30 天。',
-    en: 'Spend aggregated by API key with Gas and Token fees separated (30 days by default).',
+    zh: '按 API 密钥聚合消费（由 Analytics Engine 近 90 天实时聚合），Gas 与 Token 费用分列，默认近 30 天。',
+    en: 'Spend aggregated by API key (powered by 90-day Analytics Engine), with Gas and Token fees separated (30 days by default).',
   },
   'us.by_provider_desc': {
-    zh: '钱花在哪：按上游提供商聚合，自有与公共池分开标。按时间窗聚合，默认近 30 天。',
-    en: 'Where it went: aggregated by provider, own and pool marked apart. Windowed — 30 days by default.',
+    zh: '钱花在哪：按上游提供商聚合（由 Analytics Engine 近 90 天实时聚合），自有与公共池分开标，默认近 30 天。',
+    en: 'Where it went: aggregated by provider (powered by 90-day Analytics Engine), own and pool marked apart (30 days by default).',
   },
   'us.window': { zh: '时间窗', en: 'Window' },
   'us.window_7': { zh: '近 7 天', en: '7 days' },
   'us.window_30': { zh: '近 30 天', en: '30 days' },
   'us.window_90': { zh: '近 90 天', en: '90 days' },
-  'us.window_all': { zh: '全部', en: 'All' },
   'us.share_btn': { zh: '分享战绩图', en: 'Share card' },
   'us.share_title': { zh: '生成社交媒体战绩图', en: 'Share your usage card' },
   'us.share_desc': {
