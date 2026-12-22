@@ -170,3 +170,199 @@ describe('账本拆页后的查询边界', () => {
     expect(recentId > uuidv7(Date.now() - 7 * DAY_MS - 1)).toBe(true);
   });
 });
+
+describe('Analytics Engine 聚合优先与零 D1 requests 扫描', () => {
+  function aeClient(
+    db: DatabaseSync,
+    aeHandler: (req: AnalyticsSQLQuery, idx: number) => Promise<Record<string, unknown>[]> | Record<string, unknown>[],
+  ) {
+    const d1Sqls: string[] = [];
+    const aeCalls: Array<{ query: string; params?: AnalyticsSQLQuery['params'] }> = [];
+    const rawD1 = d1(db);
+    const trackedD1 = {
+      ...rawD1,
+      prepare(sql: string) {
+        d1Sqls.push(sql);
+        return rawD1.prepare(sql);
+      },
+    } as unknown as Env['DB'];
+
+    const binding: AnalyticsSQLBinding = {
+      async query<T extends Record<string, unknown>>(req: AnalyticsSQLQuery) {
+        const idx = aeCalls.length;
+        aeCalls.push({ query: req.query, params: req.params });
+        const data = (await aeHandler(req, idx)) as T[];
+        return {
+          data,
+          rows: data.length,
+          statistics: { elapsed_ms: 4, rows_read: data.length, bytes_read: 512 },
+        };
+      },
+    };
+
+    const app = new Hono<{ Bindings: Env; Variables: { principal: { address: string } } }>();
+    app.use('*', async (c, next) => {
+      c.set('principal', { address: ALICE });
+      await next();
+    });
+    app.route('/account', accountRoutes);
+    const env = { DB: trackedD1, ANALYTICS_SQL: binding } as unknown as Env;
+    return {
+      d1Sqls,
+      aeCalls,
+      get: async (path: string) => (await app.request(`https://norm.test${path}`, {}, env)).json() as Promise<any>,
+    };
+  }
+
+  it('/me 优先走 AE 聚合且不扫描 D1 requests（0 外部供给只发 1 次 AE 查询，保留 principals 永久请求数）', async () => {
+    const { db } = fixture();
+    db.prepare('UPDATE principals SET request_count = 42, external_earn_count = 0 WHERE address = ?').run(ALICE);
+    const { get, d1Sqls, aeCalls } = aeClient(db, () => [
+      {
+        n: 10,
+        input_tokens: 12_000,
+        cached_tokens: 4_000,
+        output_tokens: 3_000,
+        gas_fee_nanos: 30_000,
+        gas_billed_nanos: 30_000,
+        token_nanos: 100_000,
+        token_billed_nanos: 90_000,
+        unbilled_nanos: 10_000,
+        avg_first_token_ms: 320.4,
+        avg_latency_ms: 1500.6,
+        streamed_requests: 8,
+        tps_tokens: 3_000,
+        tps_ms: 15_000,
+      },
+    ]);
+
+    const body = await get('/account/me');
+    expect(aeCalls).toHaveLength(1);
+    expect(aeCalls[0].query).toContain('index1 = $address');
+    expect(d1Sqls.some((sql) => /FROM\s+requests\b/i.test(sql))).toBe(false);
+    // 永久计数器 42 大于近 90 天窗口 10，顶层 requests 不回落
+    expect(body.requests).toBe(42);
+    expect(body.usage).toEqual({ input_tokens: 12_000, cached_tokens: 4_000, output_tokens: 3_000 });
+    expect(body.billed).toEqual({
+      gas_fee_nanos: 30_000,
+      gas_billed_nanos: 30_000,
+      token_nanos: 100_000,
+      token_billed_nanos: 90_000,
+      unbilled_nanos: 10_000,
+    });
+    expect(body.latency).toEqual({
+      avg_first_token_ms: 320,
+      avg_latency_ms: 1501,
+      streamed_requests: 8,
+      tps: 200,
+    });
+    expect(body.earned).toEqual({ requests: 0, input_tokens: 0, cached_tokens: 0, output_tokens: 0, token_nanos: 0 });
+  });
+
+  it('/me 存在外部供给时并发查 2 次 AE（含 blob3 卖方聚合），同样 0 次 D1 requests 扫描', async () => {
+    const { db } = fixture();
+    db.prepare('UPDATE principals SET external_earn_count = 3 WHERE address = ?').run(ALICE);
+    const { get, d1Sqls, aeCalls } = aeClient(db, (req) => {
+      if (req.query.includes('blob3 = $address')) {
+        return [{ n: 3, input_tokens: 500, cached_tokens: 100, output_tokens: 200, token_billed_nanos: 77_000 }];
+      }
+      return [{ n: 5, input_tokens: 1_000, cached_tokens: 0, output_tokens: 400, gas_fee_nanos: 5_000, gas_billed_nanos: 5_000, token_nanos: 0, token_billed_nanos: 0, unbilled_nanos: 0, avg_first_token_ms: 0, avg_latency_ms: 200, streamed_requests: 0, tps_tokens: 400, tps_ms: 1_000 }];
+    });
+
+    const body = await get('/account/me');
+    expect(aeCalls).toHaveLength(2);
+    expect(d1Sqls.some((sql) => /FROM\s+requests\b/i.test(sql))).toBe(false);
+    expect(body.earned).toEqual({
+      requests: 3,
+      input_tokens: 500,
+      cached_tokens: 100,
+      output_tokens: 200,
+      token_nanos: 77_000,
+    });
+  });
+
+  it('/usage/by-consumer 与 /usage/by-provider 走 AE 聚合、轻量补全本户名称且不泄露他人上游 label', async () => {
+    const { db } = fixture();
+    db.prepare(
+      `INSERT INTO consumers (id, address, name, key_sha256, key_hint, created_at)
+       VALUES ('con_1', ?, '主应用', 'hash_1', 'nk-1…a', 1700000000)`,
+    ).run(ALICE);
+    db.prepare('INSERT INTO principals (address, created_at) VALUES (?, ?)').run('bob-seller', 1_700_000_000);
+    db.prepare(
+      `INSERT INTO providers (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at)
+       VALUES ('prv_bob', 'bob-seller', 'Bob私密名', 'https://api.example.com/v1', 'sk-b…z', 'sealed', 'aes-256-gcm', 'openai-chat', 1, 1700000000)`,
+    ).run();
+
+    const { get, d1Sqls, aeCalls } = aeClient(db, (req) => {
+      if (req.query.includes('GROUP BY blob4')) {
+        return [
+          { consumer_id: 'con_1', requests: 7, input_tokens: 700, cached_tokens: 70, output_tokens: 140, gas_fee_nanos: 7_000, token_nanos: 21_000 },
+        ];
+      }
+      return [
+        { provider_id: 'prv_recent', own_hits: 4, requests: 4, input_tokens: 400, cached_tokens: 0, output_tokens: 80, gas_fee_nanos: 4_000, token_nanos: 12_000 },
+        { provider_id: 'prv_bob', own_hits: 0, requests: 3, input_tokens: 300, cached_tokens: 0, output_tokens: 60, gas_fee_nanos: 3_000, token_nanos: 9_000 },
+      ];
+    });
+
+    const byConsumer = await get('/account/usage/by-consumer?days=30');
+    expect(byConsumer.items).toEqual([
+      {
+        consumer_id: 'con_1',
+        consumer_name: '主应用',
+        key_hint: 'nk-1…a',
+        requests: 7,
+        input_tokens: 700,
+        cached_tokens: 70,
+        output_tokens: 140,
+        gas_fee_nanos: 7_000,
+        token_nanos: 21_000,
+        fee_nanos: 28_000,
+      },
+    ]);
+
+    const byProvider = await get('/account/usage/by-provider?days=30');
+    expect(byProvider.items).toEqual([
+      {
+        provider_id: 'prv_recent',
+        provider_label: '主力上游',
+        is_own: 1,
+        requests: 4,
+        input_tokens: 400,
+        cached_tokens: 0,
+        output_tokens: 80,
+        gas_fee_nanos: 4_000,
+        token_nanos: 12_000,
+        fee_nanos: 16_000,
+      },
+      {
+        provider_id: 'prv_bob',
+        provider_label: null,
+        is_own: 0,
+        requests: 3,
+        input_tokens: 300,
+        cached_tokens: 0,
+        output_tokens: 60,
+        gas_fee_nanos: 3_000,
+        token_nanos: 9_000,
+        fee_nanos: 12_000,
+      },
+    ]);
+
+    expect(aeCalls).toHaveLength(2);
+    expect(aeCalls.every((c) => Boolean(c.params && !Array.isArray(c.params) && (c.params as Record<string, unknown>).start))).toBe(true);
+    expect(d1Sqls.some((sql) => /FROM\s+requests\b/i.test(sql))).toBe(false);
+  });
+
+  it('AE 瞬时异常时自动静默降级回 D1，不中断账户接口', async () => {
+    const { db } = fixture();
+    const { get, d1Sqls } = aeClient(db, () => {
+      throw new Error('simulated AE timeout');
+    });
+
+    const body = await get('/account/usage/by-provider?days=7');
+    expect(body.items).toHaveLength(1);
+    expect(body.items[0]).toMatchObject({ provider_id: 'prv_recent', provider_label: '主力上游', requests: 1 });
+    expect(d1Sqls.some((sql) => /FROM\s+requests\b/i.test(sql))).toBe(true);
+  });
+});

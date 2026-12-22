@@ -34,7 +34,6 @@ export const WINDOWS = [
   { days: 7, labelKey: 'us.window_7' },
   { days: 30, labelKey: 'us.window_30' },
   { days: 90, labelKey: 'us.window_90' },
-  { days: 0, labelKey: 'us.window_all' },
 ] as const;
 
 /** 聚合页上的窗口选择器。窗口进查询 key：换窗口就是另一份数据，不能复用。 */
