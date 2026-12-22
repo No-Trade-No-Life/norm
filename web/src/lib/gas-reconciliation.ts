@@ -88,6 +88,7 @@ export type ReconciliationView = {
     clamped: boolean;
     poolAfterNanos: number | null;
     nextReadSubsidyNanos: number | null;
+    nextReadSubsidyBps: number | null;
   };
 };
 
@@ -223,7 +224,7 @@ export function buildReconciliationFromLive(
       cfCostNanos: live.datasets.d1_storage ? live.actual_d1_storage_nanos : null,
       normBilledNanos: null,
       deltaNanos: null,
-      channel: 'observed',
+      channel: 'channel_b',
       observed: live.datasets.d1_storage,
     },
     {
@@ -269,7 +270,8 @@ export function buildReconciliationFromLive(
   const actualReadCost =
     nonBilled * (R.worker_invocation.nanos_per_unit ?? 300) +
     Math.max(0, live.actual_d1_read_nanos - live.billed_d1_read_nanos) +
-    Math.max(0, live.actual_d1_write_nanos - live.billed_d1_write_nanos);
+    Math.max(0, live.actual_d1_write_nanos - live.billed_d1_write_nanos) +
+    live.actual_d1_storage_nanos;
 
   return {
     mode: 'live_24h',
@@ -300,6 +302,7 @@ export function buildReconciliationFromLive(
       clamped: false,
       poolAfterNanos: null,
       nextReadSubsidyNanos: null,
+      nextReadSubsidyBps: null,
     },
   };
 }
@@ -413,7 +416,7 @@ export function buildReconciliationFromEpoch(
       cfCostNanos: actualD1StorageNanos,
       normBilledNanos: null,
       deltaNanos: null,
-      channel: 'observed',
+      channel: 'channel_b',
       observed: hasStorage,
     },
     {
@@ -494,6 +497,7 @@ export function buildReconciliationFromEpoch(
       clamped: ep.read_anomaly_clamped === 1,
       poolAfterNanos: ep.read_pool_nanos,
       nextReadSubsidyNanos: ep.read_subsidy_nanos,
+      nextReadSubsidyBps: ep.algorithm_version === 'dual_channel_reservoir_pi_v2' ? (ep.read_subsidy_bps ?? 0) : null,
     },
   };
 }

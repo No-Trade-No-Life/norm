@@ -103,6 +103,7 @@ export type LiveGasTelemetry24h = {
   billed_worker_invocation_nanos: number;
   billed_log_event_nanos: number;
   billed_cpu_nanos: number;
+  billed_direct_gas_nanos: number;
   billed_read_subsidy_nanos: number;
   billed_d1_read_nanos: number;
   billed_d1_write_nanos: number;
@@ -287,10 +288,25 @@ export async function loadLiveGasTelemetry24h(
     Math.ceil((billedOutputTokens * GAS_OUTPUT_BYTES_PER_TOKEN) / 1024) * activeRates.cpu_per_kb +
     streamInferences * activeRates.cpu_stream +
     bridgedInferences * activeRates.cpu_bridge;
-  const billedReadSubsidyNanos = billedInferences * activeRates.read_subsidy;
   const billedD1ReadNanos = billedInferences * GAS_SCHEDULE.d1_reads;
   const billedD1WriteNanos = (billedInferences * 2 + externalTransfers) * GAS_SCHEDULE.d1_row_write;
   const billedAeWriteNanos = billedInferences * GAS_SCHEDULE.ae_write;
+  const componentDirectGasNanos =
+    billedWorkerInvocationNanos +
+    billedLogEventNanos +
+    billedCpuNanos +
+    billedD1ReadNanos +
+    billedD1WriteNanos +
+    billedAeWriteNanos;
+  const safeReadBps = Math.max(0, Math.round(activeRates.read_subsidy_bps));
+  const billedDirectGasNanos =
+    billedGasTotalNanos > 0
+      ? Math.round((billedGasTotalNanos * 10_000) / (10_000 + safeReadBps))
+      : componentDirectGasNanos;
+  const billedReadSubsidyNanos =
+    billedGasTotalNanos > 0
+      ? Math.max(0, billedGasTotalNanos - billedDirectGasNanos)
+      : Math.round((componentDirectGasNanos * safeReadBps) / 10_000);
 
   const actualWorkerInvocationNanos = cfInvocations * CF_OFFICIAL_RATES.worker_invocation.nanos_per_unit;
   const actualCpuNanos = Math.round((cfCpuUs / 1_000) * CF_OFFICIAL_RATES.worker_cpu_ms.nanos_per_unit);
@@ -333,6 +349,7 @@ export async function loadLiveGasTelemetry24h(
     billed_worker_invocation_nanos: billedWorkerInvocationNanos,
     billed_log_event_nanos: billedLogEventNanos,
     billed_cpu_nanos: billedCpuNanos,
+    billed_direct_gas_nanos: billedDirectGasNanos,
     billed_read_subsidy_nanos: billedReadSubsidyNanos,
     billed_d1_read_nanos: billedD1ReadNanos,
     billed_d1_write_nanos: billedD1WriteNanos,

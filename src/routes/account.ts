@@ -63,8 +63,10 @@ accountRoutes.get('/me', async (c) => {
 
   // 累计供给的明细（他人用你的上游）：只有在确实收到过跨用户 Token 供给时才查请求表，
   // 0 供给账户省掉一次扫描。自有上游的自转自不在这里——那只是自己转给自己。
+  const hasExternalEarnings =
+    principal.external_earn_count !== undefined ? principal.external_earn_count > 0 : principal.earn_nanos > 0;
   const earnedTotals =
-    principal.earn_nanos > 0
+    hasExternalEarnings
       ? await c.env.DB.prepare(
           `SELECT COUNT(*) AS n,
                   COALESCE(SUM(input_tokens), 0) AS input_tokens,

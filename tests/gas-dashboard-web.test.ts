@@ -24,6 +24,7 @@ import type { GasEpoch, GasEpochsResponse, LiveGasTelemetry24h } from '../web/sr
 function makeEpoch(overrides: Partial<GasEpoch> = {}): GasEpoch {
   return {
     epoch_id: 1,
+    algorithm_version: 'dual_channel_reservoir_pi_v2',
     effective_at: 1_797_033_600, // 2026-12-12 00:00 UTC
     window_start: 1_796_947_200,
     window_end: 1_797_033_600,
@@ -42,14 +43,17 @@ function makeEpoch(overrides: Partial<GasEpoch> = {}): GasEpoch {
     read_anomaly_clamped: 0,
     cpu_ff_bps: 10_400,
     cpu_pool_nanos: -300_000,
-    read_ff_nanos: 18,
+    read_ff_nanos: 0,
+    read_ff_bps: 450,
     read_pool_nanos: -180_000,
+    direct_gas_ewma_nanos: 8_000_000,
     cpu_multiplier_bps: 10_650,
     cpu_base_nanos: 594,
     cpu_per_kb_nanos: 477,
     cpu_bridge_nanos: 107,
     cpu_stream_nanos: 64,
-    read_subsidy_nanos: 35,
+    read_subsidy_nanos: 0,
+    read_subsidy_bps: 500,
     trigger_source: 'cron',
     skipped_reason: null,
     created_at: 1_797_033_600,
@@ -61,7 +65,7 @@ describe('gas-dashboard 前端纯计算逻辑', () => {
   it('正确提取静态基准与动态生效费率并计算差额与典型请求总 Gas', () => {
     const resp: GasEpochsResponse = {
       params: {
-        algorithm: 'dual_channel_reservoir_pi_v1',
+        algorithm: 'dual_channel_reservoir_pi_v2',
         window_seconds: 86_400,
         cpu: {
           base_cpu_base: 558,
@@ -72,8 +76,8 @@ describe('gas-dashboard 前端纯计算逻辑', () => {
           max_multiplier_bps: 25_000,
         },
         read_subsidy: {
-          min_nanos: 0,
-          max_nanos: 500,
+          min_bps: 0,
+          max_bps: 5_000,
           max_accountable_read_ratio_bps: 30_000,
         },
       },
@@ -85,23 +89,24 @@ describe('gas-dashboard 前端纯计算逻辑', () => {
         cpu_per_kb: 477,
         cpu_bridge: 107,
         cpu_stream: 64,
-        read_subsidy: 35,
+        read_subsidy_bps: 500,
       },
       epochs: [makeEpoch()],
     };
 
     const baseline = extractBaselineRates(resp);
     const active = extractActiveRates(resp);
-    expect(baseline).toEqual({ cpu_base: 558, cpu_per_kb: 448, cpu_bridge: 100, cpu_stream: 60, read_subsidy: 0 });
+    expect(baseline).toEqual({ cpu_base: 558, cpu_per_kb: 448, cpu_bridge: 100, cpu_stream: 60, read_subsidy_bps: 0 });
     expect(typicalRequestGas(baseline).direct).toBe(315 + 2_250 + 558);
-    expect(typicalRequestGas(active).direct).toBe(315 + 2_250 + 594 + 35);
+    const expectedActiveDirect = Math.ceil(((315 + 2_250 + 594) * 10_500) / 10_000);
+    expect(typicalRequestGas(active).direct).toBe(expectedActiveDirect);
 
     const rows = buildRateCompareRows(baseline, active);
     expect(rows).toHaveLength(8);
     expect(rows.find((r) => r.id === 'cpu_base')?.delta).toBe(36);
-    expect(rows.find((r) => r.id === 'read_subsidy')?.delta).toBe(35);
-    expect(rows.find((r) => r.id === 'read_subsidy')?.deltaPct).toBeNull();
-    expect(rows.find((r) => r.id === 'typical_direct')?.delta).toBe(71);
+    expect(rows.find((r) => r.id === 'read_subsidy_bps')?.delta).toBe(500);
+    expect(rows.find((r) => r.id === 'read_subsidy_bps')?.deltaPct).toBeNull();
+    expect(rows.find((r) => r.id === 'typical_direct')?.delta).toBe(expectedActiveDirect - (315 + 2_250 + 558));
 
     const bars = buildCompositionBars(baseline, active);
     expect(bars).toHaveLength(6);
@@ -190,7 +195,7 @@ describe('gas-dashboard 前端纯计算逻辑', () => {
     expect(epView.mode).toBe('epoch');
     expect(epView.rows).toHaveLength(8);
     expect(epView.channelA.nextMultBps).toBe(10_650);
-    expect(epView.channelB.nextReadSubsidyNanos).toBe(35);
+    expect(epView.channelB.nextReadSubsidyBps).toBe(500);
     expect(formatBytesCompact(14_753_792)).toBe('14.75 MB');
     expect(formatUsdFromNanos(11_670_840)).toBe('$0.0117');
   });
@@ -201,17 +206,17 @@ describe('gas-dashboard 前端纯计算逻辑', () => {
       cpu_per_kb: 448,
       cpu_bridge: 100,
       cpu_stream: 60,
-      read_subsidy: 0,
+      read_subsidy_bps: 0,
     };
     const active = {
       cpu_base: 540,
       cpu_per_kb: 433,
       cpu_bridge: 97,
       cpu_stream: 58,
-      read_subsidy: 40,
+      read_subsidy_bps: 1_000, // +10.00%
     };
 
-    // 256 tokens -> 256 * 4 = 1024 B = 1 KB, stream=true, own upstream (2 D1 writes)
+    // 256 tokens -> 1 KB, stream=true, own upstream (2 D1 writes)
     const s1 = estimateInferenceGas(baseline, active, {
       outputTokens: 256,
       stream: true,
@@ -223,12 +228,13 @@ describe('gas-dashboard 前端纯计算逻辑', () => {
     expect(s1.cpuTotal).toBe(540 + 433 + 58);
     expect(s1.baselineCpuTotal).toBe(558 + 448 + 60);
     expect(s1.cpuDeltaVsBaseline).toBe(-35);
-    expect(s1.readSubsidy).toBe(40);
-    expect(s1.totalNanos).toBe(2_565 + 1_031 + 40);
-    expect(s1.deltaVsBaseline).toBe(5);
+    expect(s1.directGasTotal).toBe(2_565 + 1_031);
+    expect(s1.totalNanos).toBe(Math.ceil((3_596 * 11_000) / 10_000));
+    expect(s1.readSubsidy).toBe(s1.totalNanos - s1.directGasTotal);
     expect(s1.fixedSharePct + s1.autoSharePct).toBeCloseTo(100, 6);
 
     // Public pool adds +1 D1 write (+1,000 fixed), bridged adds cpu_bridge, 1025 tokens -> 5 KB
+    // 按 DirectGas 等比分摊：重请求承担的通道 B 绝对额严格大于轻请求
     const s2 = estimateInferenceGas(baseline, active, {
       outputTokens: 1_025,
       stream: false,
@@ -241,8 +247,9 @@ describe('gas-dashboard 前端纯计算逻辑', () => {
     expect(s2.d1WriteRows).toBe(3);
     expect(s2.fixedTotal).toBe(300 + 10 + 13 + 3_000 + 250);
     expect(s2.cpuTotal).toBe(540 + 5 * 433 + 97);
-    expect(s2.readSubsidy).toBe(40);
-    expect(s2.totalNanos).toBe(s2.fixedTotal + s2.cpuTotal + 40);
+    expect(s2.directGasTotal).toBe(s2.fixedTotal + s2.cpuTotal);
+    expect(s2.totalNanos).toBe(Math.ceil((s2.directGasTotal * 11_000) / 10_000));
+    expect(s2.readSubsidy).toBeGreaterThan(s1.readSubsidy);
 
     // 0 tokens -> 0 KB
     const s0 = estimateInferenceGas(baseline, active, {

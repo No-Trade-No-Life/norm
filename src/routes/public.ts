@@ -47,9 +47,9 @@ publicRoutes.get('/health', (c) =>
 );
 
 /**
- * 公开看板的缓存窗口：`/stats` 要数一遍整张 `requests` 表，而 D1 按行计费。
- * 整条响应在边缘缓存一个 TTL，全表扫于是每个 colo 每个窗口只发生一次，
- * 而不是每个访客一次。60 秒是「数量级够新」与「读放大够小」之间的取舍。
+ * 公开看板的缓存窗口：`/stats` 全部指标均直接聚合 `principals` / `providers` 小表
+ * （含 `SUM(request_count)`，彻底告别 `COUNT(*) FROM requests` 50k+ 行全表扫），
+ * 并保留 60 秒边缘缓存继续压缩免费读调用。
  */
 const STATS_TTL_SECONDS = 60;
 
@@ -64,7 +64,7 @@ publicRoutes.get('/stats', async (c) => {
     `SELECT
        (SELECT COUNT(*) FROM principals) AS principals,
        (SELECT COUNT(*) FROM providers WHERE revoked_at IS NULL AND enabled = 1) AS providers,
-       (SELECT COUNT(*) FROM requests) AS requests,
+       (SELECT COALESCE(SUM(request_count), 0) FROM principals) AS requests,
        -- Gas（付给 Norm）与 Token（用户间价值转移）分开统计，均直接读 principals 累计数，不扫请求表。
        (SELECT COALESCE(SUM(gas_spend_nanos), 0) FROM principals) AS gas_spend_nanos,
        (SELECT COALESCE(SUM(token_spend_nanos), 0) FROM principals) AS token_spend_nanos,

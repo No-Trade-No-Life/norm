@@ -10,6 +10,8 @@ import {
   OUTPUT_TOKEN_PRESETS,
   STATIC_NON_CONTROLLED_GAS,
   estimateInferenceGas,
+  formatBpsAsMult,
+  formatBpsAsPct,
   formatSignedNanosCompact,
   type ActiveRatesView,
   type BaselineRates,
@@ -59,8 +61,10 @@ export function GasFormulaPanel({
   const cpuMinPct = Math.round((data?.params.cpu.min_multiplier_bps ?? 3_500) / 100);
   const cpuMaxPct = Math.round((data?.params.cpu.max_multiplier_bps ?? 25_000) / 100);
   const cpuStepPct = Math.round((Math.exp(data?.params.cpu.max_step_log ?? 0.15) - 1) * 100);
-  const readMax = data?.params.read_subsidy.max_nanos ?? 500;
-  const readStep = data?.params.read_subsidy.max_step_nanos ?? 40;
+  const readMaxPct = Math.round((data?.params.read_subsidy.max_bps ?? 5_000) / 100);
+  const readStepPct = Math.round((data?.params.read_subsidy.max_step_bps ?? 300) / 100);
+  const readCurPct = formatBpsAsPct(active.read_subsidy_bps);
+  const readCurMult = formatBpsAsMult(active.read_subsidy_bps);
   const ratioClamp = ((data?.params.read_subsidy.max_accountable_read_ratio_bps ?? 30_000) / 10_000).toFixed(1);
 
   const fixedBaseTotal = STATIC_NON_CONTROLLED_GAS.entry_fixed + STATIC_NON_CONTROLLED_GAS.settle_fixed;
@@ -88,7 +92,7 @@ export function GasFormulaPanel({
             </div>
 
             <div className="flex flex-wrap items-stretch gap-2 font-mono text-xs tabular-nums">
-              <div className="flex items-center font-semibold text-foreground">Gas =</div>
+              <div className="flex items-center font-semibold text-foreground">Gas = (</div>
 
               <div className="min-w-0 max-w-full flex flex-col justify-center rounded-md border border-border bg-background px-2.5 py-1.5">
                 <div className="flex items-center gap-1.5 text-[10px] font-sans text-muted-foreground">
@@ -112,14 +116,16 @@ export function GasFormulaPanel({
                 </div>
               </div>
 
-              <div className="flex items-center font-semibold text-muted-foreground">+</div>
+              <div className="flex items-center font-semibold text-foreground">) ×</div>
 
               <div className="min-w-0 max-w-full flex flex-col justify-center rounded-md border border-foreground/30 bg-background px-2.5 py-1.5">
                 <div className="flex items-center gap-1.5 text-[10px] font-sans text-foreground">
                   <SlidersHorizontalIcon className="size-3 shrink-0" />
                   <span>{t('gas.formula_part_knob2')}</span>
                 </div>
-                <div className="mt-0.5 break-words text-[11px] text-foreground">+{active.read_subsidy} nUSD</div>
+                <div className="mt-0.5 break-words text-[11px] text-foreground">
+                  {readCurMult} ({readCurPct})
+                </div>
               </div>
             </div>
 
@@ -227,14 +233,14 @@ export function GasFormulaPanel({
                     <Badge variant="outline" className="font-mono text-[10px]">
                       KNOB 2
                     </Badge>
-                    <span className="font-mono text-xs font-semibold">read_subsidy_nanos</span>
+                    <span className="font-mono text-xs font-semibold">read_subsidy_bps</span>
                   </div>
                   <span className="font-mono text-xs font-semibold tabular-nums text-foreground">
-                    +{active.read_subsidy} nUSD
+                    {readCurMult} ({readCurPct})
                   </span>
                 </div>
                 <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-                  {t('gas.formula_knob2_desc', { max: readMax, step: readStep, ratio: ratioClamp })}
+                  {t('gas.formula_knob2_desc', { max: readMaxPct, step: readStepPct, ratio: ratioClamp })}
                 </p>
               </div>
             </div>
@@ -306,8 +312,11 @@ export function GasFormulaPanel({
               <SimTile
                 label={t('gas.formula_sim_knob2')}
                 value={`+${est.readSubsidy.toLocaleString('en-US')} nUSD`}
-                delta={est.readSubsidy - baseline.read_subsidy}
-                sub={t('gas.formula_sim_knob2_sub')}
+                delta={est.readSubsidy - est.baselineReadSubsidy}
+                sub={t('gas.formula_sim_knob2_sub', {
+                  pct: (est.readSubsidyBps / 100).toFixed(2),
+                  direct: est.directGasTotal.toLocaleString('en-US'),
+                })}
               />
               <SimTile
                 label={t('gas.formula_sim_total')}

@@ -1,5 +1,6 @@
 /**
- * 动态 Gas 计费：从 300 纳美元（Worker 调用）起步，按请求实际经过的付费点逐项累加。
+ * 动态 Gas 计费：从 300 纳美元（Worker 调用）起步，按请求实际经过的付费点逐项累加直接资源成本，
+ * 再统一乘以通道 B 公共只读摊销系数（按 DirectGas 等比分摊，谁用的多谁承担多）。
  *
  * 四条硬约束：
  *   1. 不允许在计费（结算）发生后再事后获取计费信息：`finalizeForSettlement()` 冻结计量器，
@@ -25,7 +26,7 @@ export const D1_ROW_READ_NANOS = 1;
  */
 export const D1_READ_RESERVED_ROWS = 5;
 
-/** Cloudflare 列表价换算后的单价（整数纳美元）。 */
+/** Cloudflare 列表价换算后的单价（整数纳美元；比例项单位为基点 bps，10,000 = 100%）。 */
 export const GAS_SCHEDULE = {
   /** Workers Paid：$0.30 / 1M 次调用。 */
   worker_invocation: 300,
@@ -73,18 +74,19 @@ export const GAS_SCHEDULE = {
    */
   ae_write: 250,
   /**
-   * 免费只读操作的公共成本摊销（纳美元 / 次计费推理）：
-   * 读操作不计费、不写库（忌讳「读导致写」），其 Worker + Log 成本按全站真实读写比
-   * R × C_read 由计费推理/写操作全体交叉补贴。冷启动期先置 0，按线上实际读写比定期校准。
+   * 免费只读与公共设施维护的等比摊销比例（基点 bps，10,000 = +100%）：
+   * 读操作不计费、不写库（忌讳「读导致写」），其非 CPU 公共开销（非推理调用、未落账 D1 读写与存储）
+   * 不再按次收固定人头税，而是按本次请求的直接资源 Gas（DirectGas）等比乘以 `(1 + read_subsidy_bps / 10000)`
+   * 均摊：谁消耗的直接 Gas 更多，谁承担更多的公共维护费，所有人体感完全一致。冷启动初始 0 bps（1.00×）。
    */
-  read_subsidy: 0,
+  read_subsidy_bps: 0,
 } as const;
 
 /**
  * 结算那两条语句各写多少行——**结构事实**，不是经验值。
  *
  *   - `UPDATE principals`（消费方扣款）：按 `address` 主键命中 1 行。线上 `principals`
- *     只有主键自动索引，扣款改的三列（gas_spend / token_spend / earn）都不在二级索引里 → 1 行。
+ *     只有主键自动索引，扣款改的列（gas_spend / token_spend / earn / request_count）都不在二级索引里 → 1 行。
  *     乐观锁冲突时未命中 = 0 行，那一次不收费、直接重来。
  *   - `INSERT requests`：`requests` 是 WITHOUT ROWID 聚簇表（主键 (address, id)），
  *     线上 `sqlite_master` 里 0 条二级索引 → 1 行。
@@ -124,7 +126,7 @@ export const D1_ROW_WRITES = {
   settle: D1_SETTLE_WRITES.debit + D1_SETTLE_WRITES.request,
   /**
    * 跨用户 Token 价值转移结算：调用他人/公共池上游且产生 Token 费时，
-   * 额外 UPDATE principals（上游提供方 earn_nanos 非索引，1 行）；调用自有上游时为 0 行。
+   * 额外 UPDATE principals（上游提供方 earn_nanos / external_earn_count 非索引，1 行）；调用自有上游时为 0 行。
    */
   token_transfer: 1,
   /**
@@ -173,17 +175,29 @@ export function applyGasMargin(rawNanos: number, marginBps: number = GAS_MARGIN_
 }
 
 /**
- * 请求刚进入 Worker 就已经发生的固有基础成本（300 + 10 + 5 + 0 = 315 纳）。
+ * 向上取整施加通道 B 公共只读摊销系数（按 DirectGas 等比分摊，绝不向下截断导致少收）。
+ * 例如 `readSubsidyBps = 1_500` 表示乘以 `1.1500×`（+15.00%）。
+ */
+export function applyReadSubsidy(
+  directNanos: number,
+  readSubsidyBps: number = GAS_SCHEDULE.read_subsidy_bps,
+): number {
+  if (readSubsidyBps <= 0 || directNanos <= 0) return directNanos;
+  return Math.ceil((directNanos * (10_000 + readSubsidyBps)) / 10_000);
+}
+
+/**
+ * 请求刚进入 Worker 就已经发生的固有直接基础成本（300 + 10 + 5 = 315 纳）。
  *
- * **CPU 定额不在这里**：它只对真正发往上游的那一次转发计（`GAS_FORWARD_BASE_NANOS`）。
- * 被闸门挡下、路径不存在、鉴权失败的请求没有做推理那部分工作，就不该付推理的 CPU——
- * 让它们按 1,041 纳结账会把「每次调用摊多少 CPU」这条曲线拉歪，定额怎么校都校不准。
+ * **CPU 定额与通道 B 公共摊销不在这里**：
+ *   - CPU 定额只对真正发往上游的那一次转发计（`GAS_FORWARD_BASE_NANOS`）；
+ *   - 通道 B 公共只读摊销按整笔请求的直接资源总成本（`DirectGas`）等比乘以 `(1 + read_subsidy_bps / 10000)`，
+ *     不再作为按次人头税塞进入口常量。
  */
 export const GAS_ENTRY_BASE_NANOS =
   GAS_SCHEDULE.worker_invocation +
   GAS_SCHEDULE.log_event +
-  GAS_SCHEDULE.d1_reads +
-  GAS_SCHEDULE.read_subsidy;
+  GAS_SCHEDULE.d1_reads;
 
 /**
  * 一次**真正开始的转发**要计的基础 CPU（`cpu_base`，纳/次）。
@@ -217,7 +231,9 @@ export const GAS_AFFINITY_UPSERT_NANOS = D1_ROW_WRITES.affinity_upsert * GAS_SCH
 export const GAS_VIDEO_JOB_WRITE_NANOS = D1_ROW_WRITES.video_job_write * GAS_SCHEDULE.d1_row_write;
 
 /** 一次完整结算的最低 Gas 底线（不含转发 CPU：入口 315 + 结算 2,250 = 2,565 纳）。 */
-export const GAS_FLOOR_NANOS = applyGasMargin(GAS_ENTRY_BASE_NANOS + GAS_SETTLE_NANOS);
+export const GAS_FLOOR_NANOS = applyGasMargin(
+  applyReadSubsidy(GAS_ENTRY_BASE_NANOS + GAS_SETTLE_NANOS, GAS_SCHEDULE.read_subsidy_bps),
+);
 
 /**
  * 动态 Gas 费率快照（由双通道水库 PI 控制器按 24h 整周期产出，见 `src/gas-controller.ts`）。
@@ -236,8 +252,8 @@ export type DynamicGasRates = {
   cpu_per_kb: number;
   cpu_bridge: number;
   cpu_stream: number;
-  /** 通道 B：免费只读与公共开销的动态分摊（纳美元 / 次计费推理）。 */
-  read_subsidy: number;
+  /** 通道 B：免费只读与公共开销的等比摊销比例（基点 bps，10,000 = +100%，乘于 DirectGas）。 */
+  read_subsidy_bps: number;
 };
 
 /** 静态基准动态费率快照（冷启动 / 单测 / 未配置 CF 只读凭据时的 fail-closed 默认值）。 */
@@ -249,7 +265,7 @@ export const DEFAULT_DYNAMIC_GAS_RATES: DynamicGasRates = {
   cpu_per_kb: GAS_SCHEDULE.cpu_per_kb,
   cpu_bridge: GAS_SCHEDULE.cpu_bridge,
   cpu_stream: GAS_SCHEDULE.cpu_stream,
-  read_subsidy: GAS_SCHEDULE.read_subsidy,
+  read_subsidy_bps: GAS_SCHEDULE.read_subsidy_bps,
 };
 
 /** 将动态费率快照与静态资源单价表合并为当前生效的完整价目表。 */
@@ -260,31 +276,27 @@ export function gasScheduleFor(rates: DynamicGasRates = DEFAULT_DYNAMIC_GAS_RATE
     cpu_per_kb: rates.cpu_per_kb,
     cpu_bridge: rates.cpu_bridge,
     cpu_stream: rates.cpu_stream,
-    read_subsidy: rates.read_subsidy,
+    read_subsidy_bps: rates.read_subsidy_bps,
   };
 }
 
-/** 根据当前动态费率计算入口基础 Gas（Worker 调用 + 日志摊销 + D1 预留读 + 动态只读摊销）。 */
-export function gasEntryBaseFor(rates: DynamicGasRates = DEFAULT_DYNAMIC_GAS_RATES): number {
-  return (
-    GAS_SCHEDULE.worker_invocation +
-    GAS_SCHEDULE.log_event +
-    GAS_SCHEDULE.d1_reads +
-    rates.read_subsidy
-  );
+/** 计算入口直接基础 Gas（Worker 调用 + 日志摊销 + D1 预留读 = 315 纳；通道 B 改为乘数作用于总 DirectGas）。 */
+export function gasEntryBaseFor(_rates: DynamicGasRates = DEFAULT_DYNAMIC_GAS_RATES): number {
+  return GAS_ENTRY_BASE_NANOS;
 }
 
-/** 根据当前动态费率计算单次完整结算的最低 Gas 底线（不含转发 CPU）。 */
+/** 根据当前动态费率计算单次完整结算的最低 Gas 底线（不含转发 CPU，含通道 B 等比摊销与毛利）。 */
 export function gasFloorFor(
   rates: DynamicGasRates = DEFAULT_DYNAMIC_GAS_RATES,
   marginBps: number = GAS_MARGIN_BPS,
 ): number {
-  return applyGasMargin(gasEntryBaseFor(rates) + GAS_SETTLE_NANOS, marginBps);
+  const directFloor = gasEntryBaseFor(rates) + GAS_SETTLE_NANOS;
+  return applyGasMargin(applyReadSubsidy(directFloor, rates.read_subsidy_bps), marginBps);
 }
 
 /**
  * 默认余额安全阈值（10,000 纳 = $0.00001）：
- * 余裕覆盖「跨方言 + 流式 + 当日首次 touch + 写亲和」（5,283 纳：315 + 558 + 100 + 60 + 1,000 + 1,000 + 2,250 结算）；
+ * 余裕覆盖「跨方言 + 流式 + 当日首次 touch + 写亲和」（5,283 纳，即使叠加 50% 通道 B 封顶也仅 7,925 纳）；
  * 更贵的纠偏重试路径由发往上游前的预算熔断兜底，不会欠费。
  * 余额低于该阈值时在入口直接 402 拒绝，0 次 D1 写、0 次上游调用。
  */
@@ -320,8 +332,9 @@ export type GasMeterOptions = {
 /**
  * 请求级动态 Gas 计量器。
  *
- * 生命周期：new GasMeter() → 沿执行路径多次 charge() → settle 前 finalizeForSettlement() 冻结。
- * 冻结后禁止再写入任何费用，从类型与运行时两层杜绝「计费后再事后补数」。
+ * 生命周期：new GasMeter() → 沿执行路径多次 charge() 累计纯净 DirectGas → settle 前 finalizeForSettlement() 冻结。
+ * 冻结时（以及所有 currentNanos / projectedTotal 估算点）统一施加通道 B 公共摊销乘数与毛利倍数，
+ * 从类型与运行时两层杜绝「计费后再事后补数」。
  */
 export class GasMeter {
   readonly availableNanos: number;
@@ -343,6 +356,7 @@ export class GasMeter {
   private routePinned = false;
   /** 这一单是不是自转自（调用自己名下的上游）。 */
   private selfHosted = false;
+  /** 纯净的直接资源成本累计（DirectGas，不含通道 B 公共摊销与毛利）。 */
   private rawNanos: number;
   private finalized = false;
   private frozenTotal = 0;
@@ -361,6 +375,11 @@ export class GasMeter {
     this.floorNanos = gasFloorFor(this.rates, this.marginBps);
     this.rawNanos = this.entryBaseNanos;
     this.minBalanceNanos = Math.max(options.minBalanceNanos ?? DEFAULT_MIN_BALANCE_NANOS, this.floorNanos);
+  }
+
+  /** 将纯净直接资源成本换算为最终结算总 Gas（施加通道 B 公共摊销乘数与毛利倍数）。 */
+  private totalForDirect(directNanos: number): number {
+    return applyGasMargin(applyReadSubsidy(directNanos, this.rates.read_subsidy_bps), this.marginBps);
   }
 
   /** 是否已冻结（已进入结算）。 */
@@ -406,7 +425,7 @@ export class GasMeter {
     return this.availableNanos >= this.minBalanceNanos;
   }
 
-  /** 累加一项真实发生的原始成本（纳美元整数）。冻结后调用直接抛错。 */
+  /** 累加一项真实发生的直接资源成本（纳美元整数）。冻结后调用直接抛错。 */
   charge(amountNanos: number): void {
     if (this.finalized) {
       throw new Error('GasMeter 已冻结：不允许在计费发生后再追加计费');
@@ -458,15 +477,20 @@ export class GasMeter {
     this.charge(rows * GAS_SCHEDULE.d1_row_write);
   }
 
-  /** 当前已累加金额（含毛利倍数）。 */
-  currentNanos(): number {
-    return this.finalized ? this.frozenTotal : applyGasMargin(this.rawNanos, this.marginBps);
+  /** 当前已累加的直接资源成本（不含通道 B 摊销与毛利）。 */
+  directNanos(): number {
+    return this.rawNanos;
   }
 
-  /** 预估「当前已累加 + 接下来必经/计划发生的原始成本」的总 Gas（含毛利倍数）。 */
+  /** 当前已累加总金额（含通道 B 公共摊销乘数与毛利倍数）。 */
+  currentNanos(): number {
+    return this.finalized ? this.frozenTotal : this.totalForDirect(this.rawNanos);
+  }
+
+  /** 预估「当前已累加 + 接下来必经/计划发生的直接成本」的总 Gas（含通道 B 公共摊销乘数与毛利倍数）。 */
   projectedTotal(additionalRawNanos = 0): number {
     if (this.finalized) return this.frozenTotal;
-    return applyGasMargin(this.rawNanos + additionalRawNanos, this.marginBps);
+    return this.totalForDirect(this.rawNanos + additionalRawNanos);
   }
 
   /** 判断余额快照是否足以覆盖当前已累计 + 后续必经/待执行成本（用于中途中止省费）。 */
@@ -490,7 +514,7 @@ export class GasMeter {
     if (this.finalized) {
       throw new Error('GasMeter 已冻结：不能重复结算');
     }
-    this.frozenTotal = applyGasMargin(this.rawNanos, this.marginBps);
+    this.frozenTotal = this.totalForDirect(this.rawNanos);
     this.finalized = true;
     return this.frozenTotal;
   }

@@ -29,8 +29,11 @@ import {
   buildEpochChartSeries,
   buildRateCompareRows,
   clampTrackPct,
+  epochEffectiveReadSubsidyBps,
   extractActiveRates,
   extractBaselineRates,
+  formatBpsAsMult,
+  formatBpsAsPct,
   formatSignedNanosCompact,
   formatUtcShort,
   nextDailyUtcCron,
@@ -54,7 +57,7 @@ const ROW_LABEL_KEYS: Record<RateCompareRow['id'], CopyKey> = {
   cpu_per_kb: 'gas.row_cpu_per_kb',
   cpu_bridge: 'gas.row_cpu_bridge',
   cpu_stream: 'gas.row_cpu_stream',
-  read_subsidy: 'gas.row_read_subsidy',
+  read_subsidy_bps: 'gas.row_read_subsidy',
   typical_direct: 'gas.row_typical_direct',
   typical_stream: 'gas.row_typical_stream',
   typical_bridge: 'gas.row_typical_bridge',
@@ -86,13 +89,15 @@ export default function GasDashboardPage() {
   const cpuMaxPct = Math.round((data?.params.cpu.max_multiplier_bps ?? 25_000) / 100);
   const cpuCurPct = active.cpu_multiplier_bps / 100;
   const cpuStepPct = Math.round((Math.exp(data?.params.cpu.max_step_log ?? 0.15) - 1) * 100);
-  const readMin = data?.params.read_subsidy.min_nanos ?? 0;
-  const readMax = data?.params.read_subsidy.max_nanos ?? 500;
+  const readMinPct = Math.round((data?.params.read_subsidy.min_bps ?? 0) / 100);
+  const readMaxPct = Math.round((data?.params.read_subsidy.max_bps ?? 5_000) / 100);
+  const readCurPct = active.read_subsidy_bps / 100;
+  const readStepPct = Math.round((data?.params.read_subsidy.max_step_bps ?? 300) / 100);
   const ratioClamp = ((data?.params.read_subsidy.max_accountable_read_ratio_bps ?? 30_000) / 10_000).toFixed(1);
 
   const cpuTrackPct = clampTrackPct(cpuCurPct, cpuMinPct, cpuMaxPct);
   const cpuBaseMarkPct = clampTrackPct(100, cpuMinPct, cpuMaxPct);
-  const readTrackPct = clampTrackPct(active.read_subsidy, readMin, readMax);
+  const readTrackPct = clampTrackPct(readCurPct, readMinPct, readMaxPct);
   const cpuDeltaPct = cpuCurPct - 100;
 
   return (
@@ -150,10 +155,10 @@ export default function GasDashboardPage() {
         />
         <KpiCard
           label={t('gas.kpi_read_subsidy')}
-          value={`+${active.read_subsidy} nUSD`}
+          value={`${formatBpsAsPct(active.read_subsidy_bps)} (${formatBpsAsMult(active.read_subsidy_bps)})`}
           badge={latestEpoch ? `${(latestEpoch.read_ratio_bps / 10_000).toFixed(2)}×` : undefined}
           badgeTone={latestEpoch?.read_anomaly_clamped ? 'warn' : 'neutral'}
-          sub={t('gas.kpi_read_sub', { max: readMax, ratio: ratioClamp })}
+          sub={t('gas.kpi_read_sub', { max: readMaxPct, step: readStepPct, ratio: ratioClamp })}
         />
         <KpiCard
           label={t('gas.kpi_pool')}
@@ -194,9 +199,9 @@ export default function GasDashboardPage() {
                 />
                 <GuardrailTrack
                   label={t('gas.gauge_read_label')}
-                  currentText={`+${active.read_subsidy} nUSD`}
-                  minText={`${readMin} nUSD`}
-                  maxText={`${readMax} nUSD`}
+                  currentText={formatBpsAsPct(active.read_subsidy_bps)}
+                  minText={`+${readMinPct}%`}
+                  maxText={`+${readMaxPct}%`}
                   fillPct={readTrackPct}
                 />
               </div>
@@ -216,10 +221,10 @@ export default function GasDashboardPage() {
                       <TableRow key={row.id} className={cn(row.isSummary && 'bg-muted/35 font-medium')}>
                         <TableCell className="text-xs">{t(ROW_LABEL_KEYS[row.id])}</TableCell>
                         <TableCell className="text-right font-mono text-xs tabular-nums text-muted-foreground">
-                          {row.baseline.toLocaleString('en-US')}
+                          {row.unit === 'bps' ? formatBpsAsPct(row.baseline) : row.baseline.toLocaleString('en-US')}
                         </TableCell>
                         <TableCell className="text-right font-mono text-xs font-medium tabular-nums">
-                          {row.active.toLocaleString('en-US')}
+                          {row.unit === 'bps' ? formatBpsAsPct(row.active) : row.active.toLocaleString('en-US')}
                         </TableCell>
                         <TableCell
                           className={cn(
@@ -232,10 +237,12 @@ export default function GasDashboardPage() {
                           )}
                         >
                           {row.delta === 0
-                            ? '0'
-                            : `${row.delta > 0 ? '+' : ''}${row.delta.toLocaleString('en-US')}${
-                                row.deltaPct !== null ? ` (${row.deltaPct > 0 ? '+' : ''}${row.deltaPct.toFixed(1)}%)` : ''
-                              }`}
+                            ? row.unit === 'bps' ? '0.00%' : '0'
+                            : row.unit === 'bps'
+                              ? formatBpsAsPct(row.delta)
+                              : `${row.delta > 0 ? '+' : ''}${row.delta.toLocaleString('en-US')}${
+                                  row.deltaPct !== null ? ` (${row.deltaPct > 0 ? '+' : ''}${row.deltaPct.toFixed(1)}%)` : ''
+                                }`}
                         </TableCell>
                       </TableRow>
                     ))}
@@ -284,7 +291,7 @@ export default function GasDashboardPage() {
                 {t('gas.waiting_first_epoch', { time: nextCron.nextUtcLabel, countdown: nextCron.countdown })}
               </p>
               <p className="font-mono text-[11px] text-muted-foreground">
-                Epoch #0 · cpu_base={baseline.cpu_base} · cpu_per_kb={baseline.cpu_per_kb} · cpu_bridge={baseline.cpu_bridge} · cpu_stream={baseline.cpu_stream} · read_subsidy=0 nUSD
+                Epoch #0 · cpu_base={baseline.cpu_base} · cpu_per_kb={baseline.cpu_per_kb} · cpu_bridge={baseline.cpu_bridge} · cpu_stream={baseline.cpu_stream} · read_subsidy_bps=0 (+0.00%)
               </p>
             </div>
           </Empty>
@@ -324,14 +331,14 @@ export default function GasDashboardPage() {
                   <ComposedChart data={series} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                     <CartesianGrid stroke={CHART_COLORS.grid} strokeDasharray="3 3" vertical={false} />
                     <XAxis dataKey="label" tick={{ fontSize: 11, fill: CHART_COLORS.muted }} />
-                    <YAxis yAxisId="nanos" domain={[0, readMax]} tick={{ fontSize: 11, fill: CHART_COLORS.muted }} />
+                    <YAxis yAxisId="pct" domain={[0, readMaxPct]} tick={{ fontSize: 11, fill: CHART_COLORS.muted }} tickFormatter={(v: number) => `+${v}%`} />
                     <YAxis yAxisId="ratio" orientation="right" tick={{ fontSize: 11, fill: CHART_COLORS.muted }} tickFormatter={(v: number) => `${v}×`} />
                     <Tooltip contentStyle={TOOLTIP_CONTENT_STYLE} />
                     <Legend wrapperStyle={{ fontSize: '11px' }} />
                     <ReferenceLine yAxisId="ratio" y={Number(ratioClamp)} stroke={CHART_COLORS.amber} strokeDasharray="4 4" />
                     <Bar yAxisId="ratio" dataKey="readRatio" name={t('gas.leg_read_ratio')} fill={CHART_COLORS.inkFaint} radius={[3, 3, 0, 0]} />
-                    <Line yAxisId="nanos" type="monotone" dataKey="readSubsidy" name={t('gas.leg_read_subsidy')} stroke={CHART_COLORS.ink} strokeWidth={2} dot={{ r: 3 }} />
-                    <Line yAxisId="nanos" type="monotone" dataKey="readFf" name={t('gas.leg_read_ff')} stroke={CHART_COLORS.amber} strokeWidth={1.5} strokeDasharray="4 3" dot={false} />
+                    <Line yAxisId="pct" type="monotone" dataKey="readSubsidyPct" name={t('gas.leg_read_subsidy')} stroke={CHART_COLORS.ink} strokeWidth={2} dot={{ r: 3 }} />
+                    <Line yAxisId="pct" type="monotone" dataKey="readFfPct" name={t('gas.leg_read_ff')} stroke={CHART_COLORS.amber} strokeWidth={1.5} strokeDasharray="4 3" dot={false} />
                   </ComposedChart>
                 </ResponsiveContainer>
               </div>
@@ -411,7 +418,12 @@ export default function GasDashboardPage() {
                       </TableCell>
                       <TableCell className="text-right">{(ep.cpu_multiplier_bps / 100).toFixed(2)}%</TableCell>
                       <TableCell className="text-right">
-                        +{ep.read_subsidy_nanos} ({(ep.read_ratio_bps / 10_000).toFixed(2)}×)
+                        {(() => {
+                          const eff = epochEffectiveReadSubsidyBps(ep);
+                          return eff.legacyV1
+                            ? `+${ep.read_subsidy_nanos} nUSD (≈${formatBpsAsPct(eff.bps)})`
+                            : `${formatBpsAsPct(eff.bps)} (${(ep.read_ratio_bps / 10_000).toFixed(2)}×)`;
+                        })()}
                       </TableCell>
                       <TableCell className="text-right">
                         {formatSignedNanosCompact(ep.cpu_pool_nanos)} / {formatSignedNanosCompact(ep.read_pool_nanos)}
@@ -430,7 +442,7 @@ export default function GasDashboardPage() {
 
       <Section title={t('gas.params_title')} description={t('gas.params_desc')} bodyClassName="p-0">
         <dl className="grid divide-y divide-border sm:grid-cols-2 lg:grid-cols-3 sm:divide-y-0">
-          <ParamCell label={t('gas.param_algo')} value={data?.params.algorithm ?? 'dual_channel_reservoir_pi_v1'} />
+          <ParamCell label={t('gas.param_algo')} value={data?.params.algorithm ?? 'dual_channel_reservoir_pi_v2'} />
           <ParamCell
             label={t('gas.param_window')}
             value={`${Math.round((data?.params.window_seconds ?? 86_400) / 3_600)}h / ≥ ${data?.params.min_inferences_for_step ?? 20} req`}

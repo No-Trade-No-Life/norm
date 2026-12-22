@@ -303,8 +303,12 @@ export function GasReconciliationPanel({
               step="04"
               title={t('gas.rec_step4_title')}
               metric={
-                view.channelA.nextMultBps !== null && view.channelB.nextReadSubsidyNanos !== null
-                  ? `${(view.channelA.nextMultBps / 100).toFixed(2)}% / +${view.channelB.nextReadSubsidyNanos}`
+                view.channelA.nextMultBps !== null && (view.channelB.nextReadSubsidyBps !== null || view.channelB.nextReadSubsidyNanos !== null)
+                  ? `${(view.channelA.nextMultBps / 100).toFixed(2)}% / ${
+                      view.channelB.nextReadSubsidyBps !== null
+                        ? `+${(view.channelB.nextReadSubsidyBps / 100).toFixed(2)}%`
+                        : `+${view.channelB.nextReadSubsidyNanos} nUSD`
+                    }`
                   : t('gas.rec_step4_pending')
               }
               body={t('gas.rec_step4_body')}

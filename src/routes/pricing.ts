@@ -70,16 +70,16 @@ pricingRoutes.get('/', async (c) => {
           epoch_id: rates.epoch_id,
           effective_at: rates.effective_at,
           cpu_multiplier_bps: rates.cpu_multiplier_bps,
-          read_subsidy_nanos: rates.read_subsidy,
+          read_subsidy_bps: rates.read_subsidy_bps,
           window_seconds: GAS_CONTROLLER_PARAMS.window_seconds,
           bounds: {
             cpu_multiplier_bps: [
               GAS_CONTROLLER_PARAMS.cpu.min_multiplier_bps,
               GAS_CONTROLLER_PARAMS.cpu.max_multiplier_bps,
             ],
-            read_subsidy_nanos: [
-              GAS_CONTROLLER_PARAMS.read_subsidy.min_nanos,
-              GAS_CONTROLLER_PARAMS.read_subsidy.max_nanos,
+            read_subsidy_bps: [
+              GAS_CONTROLLER_PARAMS.read_subsidy.min_bps,
+              GAS_CONTROLLER_PARAMS.read_subsidy.max_bps,
             ],
           },
           epochs_endpoint: '/api/v1/gas/epochs',

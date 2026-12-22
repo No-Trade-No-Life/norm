@@ -150,8 +150,7 @@ const fetchSchedule = async () => {
       const entry =
         Number(schedule?.worker_invocation ?? 0) +
         Number(schedule?.log_event ?? 0) +
-        Number(schedule?.d1_reads ?? 0) +
-        Number(schedule?.read_subsidy ?? 0);
+        Number(schedule?.d1_reads ?? 0);
       if (!Number.isFinite(base) || !Number.isFinite(perKb) || base <= 0 || entry <= 0) {
         throw new Error('价目表里没有 cpu_base / cpu_per_kb / 入口基础成本');
       }

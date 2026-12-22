@@ -71,6 +71,8 @@ describe('/api/v1/stats 的缓存', () => {
     expect(seen[0]).toContain('SUM(gas_spend_nanos)');
     expect(seen[0]).toContain('SUM(token_spend_nanos)');
     expect(seen[0]).toContain('SUM(earn_nanos)');
+    expect(seen[0]).toContain('SUM(request_count)');
+    expect(seen[0]).not.toContain('FROM requests');
     expect(seen[0]).toContain('FROM principals');
     expect(seen[0]).not.toContain('SUM(fee_nanos)');
     const body = await first.clone().json();

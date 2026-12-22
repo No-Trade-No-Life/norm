@@ -20,6 +20,7 @@ import {
   GAS_TOKEN_TRANSFER_NANOS,
   GasMeter,
   applyGasMargin,
+  applyReadSubsidy,
 } from '../src/gas';
 import {
   consumerKeyHash,
@@ -126,7 +127,7 @@ describe('GasMeter 动态累加与四条硬约束', () => {
     expect(GAS_SCHEDULE.worker_invocation).toBe(300);
     expect(GAS_SCHEDULE.log_event).toBe(10);
     expect(GAS_SCHEDULE.ae_write).toBe(250);
-    expect(GAS_SCHEDULE.read_subsidy).toBe(0);
+    expect(GAS_SCHEDULE.read_subsidy_bps).toBe(0);
     expect(GAS_MARGIN_BPS).toBe(0);
     expect(GAS_ENTRY_BASE_NANOS).toBe(315);
     expect(GAS_SETTLE_NANOS).toBe(2_250);
@@ -232,6 +233,11 @@ describe('GasMeter 动态累加与四条硬约束', () => {
     expect(applyGasMargin(2_565, 1_000)).toBe(2_822);
     // 出现小数时向上取整：1 × 1.0001 = 1.0001 → 2
     expect(applyGasMargin(1, 1)).toBe(2);
+    // 通道 B 等比公共摊销：向上取整，消耗 DirectGas 越多承担越多且比例一致
+    expect(applyReadSubsidy(3_000, 0)).toBe(3_000);
+    expect(applyReadSubsidy(3_000, 1_500)).toBe(3_450);
+    expect(applyReadSubsidy(6_000, 1_500)).toBe(6_900);
+    expect(applyReadSubsidy(1, 1)).toBe(2);
   });
 
   it('约束 3：入口安全阈值（闸门 A）与预算检查（闸门 B/C）提前拒绝省费', () => {
