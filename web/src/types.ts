@@ -597,7 +597,7 @@ export type Pricing = {
       d1_reads: number;
       d1_row_write: number;
       ae_write: number;
-      read_subsidy: number;
+      read_subsidy_bps: number;
       d1_writes: Record<string, number>;
     };
     controller?: {
@@ -606,11 +606,11 @@ export type Pricing = {
       epoch_id: number;
       effective_at: number;
       cpu_multiplier_bps: number;
-      read_subsidy_nanos: number;
+      read_subsidy_bps: number;
       window_seconds: number;
       bounds: {
         cpu_multiplier_bps: [number, number];
-        read_subsidy_nanos: [number, number];
+        read_subsidy_bps: [number, number];
       };
       epochs_endpoint: string;
     };
@@ -663,6 +663,7 @@ export type LiveGasTelemetry24h = {
   billed_worker_invocation_nanos: number;
   billed_log_event_nanos: number;
   billed_cpu_nanos: number;
+  billed_direct_gas_nanos?: number;
   billed_read_subsidy_nanos: number;
   billed_d1_read_nanos: number;
   billed_d1_write_nanos: number;
@@ -686,6 +687,7 @@ export type LiveGasTelemetry24h = {
 
 export type GasEpoch = {
   epoch_id: number;
+  algorithm_version?: string;
   effective_at: number;
   window_start: number;
   window_end: number;
@@ -700,6 +702,7 @@ export type GasEpoch = {
   billed_inferences: number;
   billed_output_tokens: number;
   billed_cpu_nanos: number;
+  billed_direct_gas_nanos?: number;
   billed_read_subsidy_nanos: number;
   billed_d1_read_nanos?: number;
   billed_d1_write_nanos?: number;
@@ -713,13 +716,16 @@ export type GasEpoch = {
   cpu_ff_bps: number;
   cpu_pool_nanos: number;
   read_ff_nanos: number;
+  read_ff_bps?: number;
   read_pool_nanos: number;
+  direct_gas_ewma_nanos?: number;
   cpu_multiplier_bps: number;
   cpu_base_nanos: number;
   cpu_per_kb_nanos: number;
   cpu_bridge_nanos: number;
   cpu_stream_nanos: number;
   read_subsidy_nanos: number;
+  read_subsidy_bps?: number;
   trigger_source: string;
   skipped_reason: string | null;
   created_at: number;
@@ -747,9 +753,9 @@ export type GasEpochsResponse = {
       horizon_windows?: number;
     };
     read_subsidy: {
-      min_nanos: number;
-      max_nanos: number;
-      max_step_nanos?: number;
+      min_bps: number;
+      max_bps: number;
+      max_step_bps?: number;
       max_accountable_read_ratio_bps: number;
       alpha_ff?: number;
       k_pool?: number;
@@ -765,7 +771,7 @@ export type GasEpochsResponse = {
     cpu_per_kb: number;
     cpu_bridge: number;
     cpu_stream: number;
-    read_subsidy: number;
+    read_subsidy_bps: number;
   };
   live_24h?: LiveGasTelemetry24h | null;
   epochs: GasEpoch[];

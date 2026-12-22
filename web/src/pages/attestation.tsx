@@ -143,7 +143,11 @@ export function AttestationPage() {
                 <div className="divide-y divide-border">
                   <Row
                     label={t('at.gas_read_subsidy')}
-                    value={gasData ? `+${gasData.active.read_subsidy} nUSD / req` : '+0 nUSD / req'}
+                    value={
+                      gasData
+                        ? `+${(gasData.active.read_subsidy_bps / 100).toFixed(2)}% (${((10_000 + gasData.active.read_subsidy_bps) / 10_000).toFixed(4)}× DirectGas)`
+                        : '+0.00% (1.0000× DirectGas)'
+                    }
                     mono
                   />
                   <Row
@@ -153,8 +157,8 @@ export function AttestationPage() {
                         ? t('at.gas_bounds_val', {
                             cpuMin: Math.round(gasData.params.cpu.min_multiplier_bps / 100),
                             cpuMax: Math.round(gasData.params.cpu.max_multiplier_bps / 100),
-                            readMin: gasData.params.read_subsidy.min_nanos,
-                            readMax: gasData.params.read_subsidy.max_nanos,
+                            readMin: Math.round(gasData.params.read_subsidy.min_bps / 100),
+                            readMax: Math.round(gasData.params.read_subsidy.max_bps / 100),
                             ratio: (gasData.params.read_subsidy.max_accountable_read_ratio_bps / 10_000).toFixed(1),
                           })
                         : undefined
@@ -197,7 +201,9 @@ export function AttestationPage() {
                             </td>
                             <td className="px-3 py-2 text-right">{(ep.cpu_multiplier_bps / 100).toFixed(2)}%</td>
                             <td className="px-3 py-2 text-right">
-                              +{ep.read_subsidy_nanos} ({(ep.read_ratio_bps / 10_000).toFixed(2)}×)
+                              {ep.algorithm_version === 'dual_channel_reservoir_pi_v2'
+                                ? `+${((ep.read_subsidy_bps ?? 0) / 100).toFixed(2)}% (${(ep.read_ratio_bps / 10_000).toFixed(2)}×)`
+                                : `+${ep.read_subsidy_nanos} nUSD (${(ep.read_ratio_bps / 10_000).toFixed(2)}×)`}
                             </td>
                             <td className="px-3 py-2 text-right">
                               {formatNanosShort(ep.cpu_pool_nanos)} / {formatNanosShort(ep.read_pool_nanos)}

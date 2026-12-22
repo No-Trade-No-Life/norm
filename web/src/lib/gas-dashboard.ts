@@ -16,7 +16,8 @@ export type BaselineRates = {
   cpu_per_kb: number;
   cpu_bridge: number;
   cpu_stream: number;
-  read_subsidy: number;
+  /** 通道 B 等比公共摊销比例（基点 bps，10,000 = +100%）。 */
+  read_subsidy_bps: number;
 };
 
 export type ActiveRatesView = BaselineRates & {
@@ -31,7 +32,7 @@ export type RateCompareRow = {
     | 'cpu_per_kb'
     | 'cpu_bridge'
     | 'cpu_stream'
-    | 'read_subsidy'
+    | 'read_subsidy_bps'
     | 'typical_direct'
     | 'typical_stream'
     | 'typical_bridge';
@@ -39,6 +40,7 @@ export type RateCompareRow = {
   active: number;
   delta: number;
   deltaPct: number | null;
+  unit?: 'nUSD' | 'bps';
   isSummary?: boolean;
 };
 
@@ -61,13 +63,52 @@ export type EpochChartPoint = {
   cpuMultPct: number;
   cpuFfPct: number;
   readRatio: number;
-  readSubsidy: number;
-  readFf: number;
+  /** 通道 B 公共摊销比例（%，历史 v1 行按该期平均直接 Gas 折算等效 %）。 */
+  readSubsidyPct: number;
+  /** 通道 B 前馈 EWMA（%）。 */
+  readFfPct: number;
+  /** 该行是否为旧版 v1（按次定额）折算值。 */
+  legacyV1: boolean;
   cpuPoolK: number;
   readPoolK: number;
   clamped: boolean;
   lowTraffic: boolean;
 };
+
+/** 向上取整施加通道 B 等比公共摊销（与 src/gas.ts::applyReadSubsidy 完全同构）。 */
+export function applyReadSubsidyBps(directNanos: number, readSubsidyBps: number): number {
+  if (readSubsidyBps <= 0 || directNanos <= 0) return directNanos;
+  return Math.ceil((directNanos * (10_000 + readSubsidyBps)) / 10_000);
+}
+
+/** 将基点 bps 格式化为百分比字符串（如 838 → "+8.38%"）。 */
+export function formatBpsAsPct(bps: number, withPlus = true): string {
+  const pct = (bps / 100).toFixed(2);
+  if (withPlus && bps >= 0) return `+${pct}%`;
+  return `${pct}%`;
+}
+
+/** 将基点 bps 格式化为乘数字符串（如 838 → "1.0838×"）。 */
+export function formatBpsAsMult(bps: number): string {
+  return `${((10_000 + bps) / 10_000).toFixed(4)}×`;
+}
+
+/** 提取某期 Epoch 的等效通道 B 基点（v2 直接读取；历史 v1 按该期平均直接 Gas 折算）。 */
+export function epochEffectiveReadSubsidyBps(ep: GasEpoch): { bps: number; ffBps: number; legacyV1: boolean } {
+  const isV2 = ep.algorithm_version === 'dual_channel_reservoir_pi_v2';
+  if (isV2) {
+    return { bps: ep.read_subsidy_bps ?? 0, ffBps: ep.read_ff_bps ?? 0, legacyV1: false };
+  }
+  const avgDirect =
+    ep.billed_inferences > 0 && (ep.billed_gas_total_nanos ?? 0) > ep.billed_read_subsidy_nanos
+      ? Math.max(1_000, Math.round(((ep.billed_gas_total_nanos ?? 0) - ep.billed_read_subsidy_nanos) / ep.billed_inferences))
+      : 3_500;
+  return {
+    bps: Math.round((ep.read_subsidy_nanos / avgDirect) * 10_000),
+    ffBps: Math.round((ep.read_ff_nanos / avgDirect) * 10_000),
+    legacyV1: true,
+  };
+}
 
 export function extractBaselineRates(data: GasEpochsResponse | undefined): BaselineRates {
   return {
@@ -75,7 +116,7 @@ export function extractBaselineRates(data: GasEpochsResponse | undefined): Basel
     cpu_per_kb: data?.params.cpu.base_cpu_per_kb ?? 448,
     cpu_bridge: data?.params.cpu.base_cpu_bridge ?? 100,
     cpu_stream: data?.params.cpu.base_cpu_stream ?? 60,
-    read_subsidy: 0,
+    read_subsidy_bps: 0,
   };
 }
 
@@ -92,26 +133,35 @@ export function extractActiveRates(data: GasEpochsResponse | undefined): ActiveR
     cpu_per_kb: data.active.cpu_per_kb,
     cpu_bridge: data.active.cpu_bridge,
     cpu_stream: data.active.cpu_stream,
-    read_subsidy: data.active.read_subsidy,
+    read_subsidy_bps: data.active.read_subsidy_bps,
   };
 }
 
 export function typicalRequestGas(rates: BaselineRates) {
   const fixed = STATIC_NON_CONTROLLED_GAS.entry_fixed + STATIC_NON_CONTROLLED_GAS.settle_fixed;
-  const direct = fixed + rates.read_subsidy + rates.cpu_base;
-  const stream1kb = direct + rates.cpu_stream + rates.cpu_per_kb;
-  const bridgeStream1kb = stream1kb + rates.cpu_bridge;
+  const direct = applyReadSubsidyBps(fixed + rates.cpu_base, rates.read_subsidy_bps);
+  const stream1kb = applyReadSubsidyBps(fixed + rates.cpu_base + rates.cpu_stream + rates.cpu_per_kb, rates.read_subsidy_bps);
+  const bridgeStream1kb = applyReadSubsidyBps(
+    fixed + rates.cpu_base + rates.cpu_stream + rates.cpu_per_kb + rates.cpu_bridge,
+    rates.read_subsidy_bps,
+  );
   return { direct, stream1kb, bridgeStream1kb };
 }
 
 export function buildRateCompareRows(baseline: BaselineRates, active: BaselineRates): RateCompareRow[] {
-  const makeRow = (id: RateCompareRow['id'], b: number, a: number, isSummary = false): RateCompareRow => ({
+  const makeRow = (
+    id: RateCompareRow['id'],
+    b: number,
+    a: number,
+    opts?: { isSummary?: boolean; unit?: 'nUSD' | 'bps' },
+  ): RateCompareRow => ({
     id,
     baseline: b,
     active: a,
     delta: a - b,
-    deltaPct: b > 0 ? ((a - b) / b) * 100 : null,
-    isSummary,
+    deltaPct: opts?.unit === 'bps' ? null : b > 0 ? ((a - b) / b) * 100 : null,
+    unit: opts?.unit ?? 'nUSD',
+    isSummary: opts?.isSummary ?? false,
   });
   const baseTyp = typicalRequestGas(baseline);
   const actTyp = typicalRequestGas(active);
@@ -120,31 +170,35 @@ export function buildRateCompareRows(baseline: BaselineRates, active: BaselineRa
     makeRow('cpu_per_kb', baseline.cpu_per_kb, active.cpu_per_kb),
     makeRow('cpu_bridge', baseline.cpu_bridge, active.cpu_bridge),
     makeRow('cpu_stream', baseline.cpu_stream, active.cpu_stream),
-    makeRow('read_subsidy', baseline.read_subsidy, active.read_subsidy),
-    makeRow('typical_direct', baseTyp.direct, actTyp.direct, true),
-    makeRow('typical_stream', baseTyp.stream1kb, actTyp.stream1kb, true),
-    makeRow('typical_bridge', baseTyp.bridgeStream1kb, actTyp.bridgeStream1kb, true),
+    makeRow('read_subsidy_bps', baseline.read_subsidy_bps, active.read_subsidy_bps, { unit: 'bps' }),
+    makeRow('typical_direct', baseTyp.direct, actTyp.direct, { isSummary: true }),
+    makeRow('typical_stream', baseTyp.stream1kb, actTyp.stream1kb, { isSummary: true }),
+    makeRow('typical_bridge', baseTyp.bridgeStream1kb, actTyp.bridgeStream1kb, { isSummary: true }),
   ];
 }
 
 export function buildCompositionBars(baseline: BaselineRates, active: BaselineRates): CompositionBarRow[] {
   const entry = STATIC_NON_CONTROLLED_GAS.entry_fixed;
   const settle = STATIC_NON_CONTROLLED_GAS.settle_fixed;
-  const mk = (id: CompositionBarRow['id'], cpu: number, readSubsidy: number): CompositionBarRow => ({
-    id,
-    entry,
-    cpu,
-    readSubsidy,
-    settle,
-    total: entry + cpu + readSubsidy + settle,
-  });
+  const mk = (id: CompositionBarRow['id'], cpu: number, readSubsidyBps: number): CompositionBarRow => {
+    const direct = entry + cpu + settle;
+    const total = applyReadSubsidyBps(direct, readSubsidyBps);
+    return {
+      id,
+      entry,
+      cpu,
+      readSubsidy: total - direct,
+      settle,
+      total,
+    };
+  };
   return [
-    mk('direct_base', baseline.cpu_base, baseline.read_subsidy),
-    mk('direct_now', active.cpu_base, active.read_subsidy),
-    mk('stream_base', baseline.cpu_base + baseline.cpu_stream + baseline.cpu_per_kb, baseline.read_subsidy),
-    mk('stream_now', active.cpu_base + active.cpu_stream + active.cpu_per_kb, active.read_subsidy),
-    mk('bridge_base', baseline.cpu_base + baseline.cpu_stream + baseline.cpu_per_kb + baseline.cpu_bridge, baseline.read_subsidy),
-    mk('bridge_now', active.cpu_base + active.cpu_stream + active.cpu_per_kb + active.cpu_bridge, active.read_subsidy),
+    mk('direct_base', baseline.cpu_base, baseline.read_subsidy_bps),
+    mk('direct_now', active.cpu_base, active.read_subsidy_bps),
+    mk('stream_base', baseline.cpu_base + baseline.cpu_stream + baseline.cpu_per_kb, baseline.read_subsidy_bps),
+    mk('stream_now', active.cpu_base + active.cpu_stream + active.cpu_per_kb, active.read_subsidy_bps),
+    mk('bridge_base', baseline.cpu_base + baseline.cpu_stream + baseline.cpu_per_kb + baseline.cpu_bridge, baseline.read_subsidy_bps),
+    mk('bridge_now', active.cpu_base + active.cpu_stream + active.cpu_per_kb + active.cpu_bridge, active.read_subsidy_bps),
   ];
 }
 
@@ -154,6 +208,7 @@ export function buildEpochChartSeries(epochs: GasEpoch[]): EpochChartPoint[] {
     .map((ep) => {
       const iso = ep.effective_at ? new Date(ep.effective_at * 1_000).toISOString() : '';
       const shortDate = iso ? iso.slice(5, 10) : `#${ep.epoch_id}`;
+      const eff = epochEffectiveReadSubsidyBps(ep);
       return {
         epochId: ep.epoch_id,
         label: `#${ep.epoch_id} ${shortDate}`,
@@ -164,8 +219,9 @@ export function buildEpochChartSeries(epochs: GasEpoch[]): EpochChartPoint[] {
         cpuMultPct: Number((ep.cpu_multiplier_bps / 100).toFixed(2)),
         cpuFfPct: Number((ep.cpu_ff_bps / 100).toFixed(2)),
         readRatio: Number((ep.read_ratio_bps / 10_000).toFixed(2)),
-        readSubsidy: ep.read_subsidy_nanos,
-        readFf: ep.read_ff_nanos,
+        readSubsidyPct: Number((eff.bps / 100).toFixed(2)),
+        readFfPct: Number((eff.ffBps / 100).toFixed(2)),
+        legacyV1: eff.legacyV1,
         cpuPoolK: Number((ep.cpu_pool_nanos / 1_000).toFixed(1)),
         readPoolK: Number((ep.read_pool_nanos / 1_000).toFixed(1)),
         clamped: ep.read_anomaly_clamped === 1,
@@ -204,15 +260,10 @@ export function formatSignedNanosCompact(nanos: number): string {
 }
 
 export type InferenceGasEstimateInput = {
-  /** 出站输出 token 数（按 ×4B / 1024 向上取整为 KB；入站 token 不计 CPU）。 */
   outputTokens: number;
-  /** 是否流式 SSE。 */
   stream: boolean;
-  /** 是否跨协议方言桥接。 */
   bridged: boolean;
-  /** 是否调用他人/公共池上游（跨用户 Token 价值转移额外 +1 行 D1 写 = +1,000 nUSD）。 */
   publicPool: boolean;
-  /** 除入口预留 5 行外的额外 D1 选址实测行读（默认 0）。 */
   extraD1ReadRows?: number;
 };
 
@@ -233,7 +284,10 @@ export type InferenceGasEstimate = {
   cpuTotal: number;
   baselineCpuTotal: number;
   cpuDeltaVsBaseline: number;
+  directGasTotal: number;
+  readSubsidyBps: number;
   readSubsidy: number;
+  baselineReadSubsidy: number;
   autoTunedTotal: number;
   totalNanos: number;
   baselineTotalNanos: number;
@@ -242,15 +296,12 @@ export type InferenceGasEstimate = {
   autoSharePct: number;
 };
 
-/** 试算器快捷出站 token 档位（与 src/gas.ts 的 4B/token 口径一致）。 */
 export const OUTPUT_TOKEN_PRESETS = [0, 256, 1_024, 4_096] as const;
 
 /**
- * 与 src/gas.ts::GasMeter 同构的单次推理 Gas 精确公式拆解：
- *   Gas = 固定单价项（写死在代码，永不自动调）
- *       + 旋钮 ① 通道 A（cpu_multiplier_bps 联动缩放 4 项 CPU）
- *       + 旋钮 ② 通道 B（read_subsidy_nanos 定额分摊）
- * 注：GAS_MARGIN_BPS = 0（1.0× 纯成本）。
+ * 与 src/gas.ts::GasMeter 同构的单次推理 Gas 精确公式拆解（方案 A）：
+ *   DirectGas = 固定单价项 + 旋钮 ① 通道 A（cpu_multiplier_bps 联动缩放 4 项 CPU）
+ *   Gas       = ⌈DirectGas × (1 + read_subsidy_bps / 10,000)⌉
  */
 export function estimateInferenceGas(
   baseline: BaselineRates,
@@ -285,11 +336,15 @@ export function estimateInferenceGas(
     (input.bridged ? baseline.cpu_bridge : 0) +
     (input.stream ? baseline.cpu_stream : 0);
 
-  const readSubsidy = active.read_subsidy;
-  const autoTunedTotal = cpuTotal + readSubsidy;
-  const totalNanos = fixedTotal + autoTunedTotal;
-  const baselineTotalNanos = fixedTotal + baselineCpuTotal + baseline.read_subsidy;
+  const directGasTotal = fixedTotal + cpuTotal;
+  const totalNanos = applyReadSubsidyBps(directGasTotal, active.read_subsidy_bps);
+  const readSubsidy = totalNanos - directGasTotal;
 
+  const baselineDirectTotal = fixedTotal + baselineCpuTotal;
+  const baselineTotalNanos = applyReadSubsidyBps(baselineDirectTotal, baseline.read_subsidy_bps);
+  const baselineReadSubsidy = baselineTotalNanos - baselineDirectTotal;
+
+  const autoTunedTotal = cpuTotal + readSubsidy;
   const fixedSharePct = totalNanos > 0 ? (fixedTotal / totalNanos) * 100 : 0;
   const autoSharePct = totalNanos > 0 ? (autoTunedTotal / totalNanos) * 100 : 0;
 
@@ -310,7 +365,10 @@ export function estimateInferenceGas(
     cpuTotal,
     baselineCpuTotal,
     cpuDeltaVsBaseline: cpuTotal - baselineCpuTotal,
+    directGasTotal,
+    readSubsidyBps: active.read_subsidy_bps,
     readSubsidy,
+    baselineReadSubsidy,
     autoTunedTotal,
     totalNanos,
     baselineTotalNanos,

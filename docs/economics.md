@@ -30,7 +30,7 @@ Norm 在每次推理请求内维护一个纯内存 `GasMeter`：**从 300 纳（
 | | `log_event` | 已关闭 `invocation_logs`（只留 `console.error` 异常日志），留 10 纳作偶发错误日志摊销 | 10 |
 | | `cpu_per_kb` | 与**出站**体积成正比的 CPU（按 `output_tokens × 4 B` 折算，结算前计入）：Worker 的 CPU 花在把上游的流逐帧读进来再吐出去，长度由输出决定——24 小时逐小时回归里入站 token 解释力为零（系数为负），输出 token 的 R²=0.993 | +448 / KB |
 | | `d1_reads` | D1 行读保守上界（$0.001 / 1M 行，5 纳覆盖 5,000 行读） | 5 |
-| | `read_subsidy` | 免费只读与公共开销摊销（**仅含非 CPU 部分**，由双通道水库 PI 控制器按 24h 自动校准，硬封顶 500 纳） | 0–500（动态） |
+| | `read_subsidy_bps` | 免费只读与公共开销的**等比摊销乘数**（**仅含非 CPU 部分**，按本次 DirectGas 乘以 `1 + read_subsidy_bps / 10,000`，硬封顶 +50%） | +0%–+50%（动态） |
 | **执行路径** | `consumer_touch` | `UPDATE consumers SET last_used_at`（非索引列，按 UTC 自然日节流：当日首次 1 行，同日后续 +0；按 `meta.rows_written` 实测） | +0 或 +1,000 |
 | | `affinity_write` | 首次/过期 `UPSERT affinities`（`WITHOUT ROWID`，0 二级索引 = 1 行写；7 天内命中 +0；按 `meta.rows_written` 实测） | +0 或 +1,000 |
 | | `cpu_base` | 基础 CPU 定额（≈ 27.9 CPU-ms × $0.02 / 1M CPU-ms，按 `scripts/cpu-drift.mjs` 的 CF 实测 CPU 校准）。**只在真正发往上游的那次转发才计**：被闸门挡下、路径不存在、鉴权失败的请求没做推理，不付这笔；二次重试再计一次 | +558 |
@@ -95,29 +95,29 @@ Norm **不给任何只读操作单独计费**，原因同时落在工程与经�
 3. **写全体补贴读全体**：关闭 `invocation_logs` 后，未命中缓存的免费读请求单次基础设施成本已从 1,670 纳压降至约 **360 纳**（Worker 300 + CPU ~50 + 异常日志摊销 10）。这笔公共读成本原则上由**计费的写/推理操作全体按实际读写比交叉补贴**：
 
 ```
-单次推理需分摊的 read_subsidy = R × C_read
-  其中 R = 未缓存的免费读请求数 ÷ 计费推理请求数，C_read ≈ 360 纳
+单次推理总 Gas = ⌈DirectGas × (1 + read_subsidy_bps / 10,000)⌉
+  其中 read_subsidy_bps ≈ (非 CPU 公共开销 ÷ 全站直接 Gas 总额) × 10,000
 ```
 
 - API 自动化为主（如 `R = 0.2`）：每次推理仅需摊约 **72 纳**（约占稳态 Gas 的 3%）；
 - Web 控制台与 API 1:1（`R = 1.0`）：每次推理约摊 **360 纳**（约占稳态 Gas 的 15%）。
 
-`src/gas.ts` 为这项摊销提供公开槽位 `GAS_SCHEDULE.read_subsidy`（冷启动初始 `0`），并与四项难以在请求内精确观测的 CPU 定额（`cpu_base` / `cpu_per_kb` / `cpu_bridge` / `cpu_stream`）一起交由开源自动闭环控制器每日自动校准。
+`src/gas.ts` 为这项摊销提供公开槽位 `GAS_SCHEDULE.read_subsidy_bps`（冷启动初始 `0`，即 1.00×），并与四项难以在请求内精确观测的 CPU 定额（`cpu_base` / `cpu_per_kb` / `cpu_bridge` / `cpu_stream`）一起交由开源自动闭环控制器每日自动校准。
 
 ## 自动 Gas 双通道水库 PI 控制器（`src/gas-controller.ts`）
 
-由于 Cloudflare Workers 运行时内无法读取当前请求真实消耗的 CPU 毫秒数，且上游 SSE 分帧粒度、非推理免费读流量比例会随时间漂移，Norm 在 Worker 内生每日 UTC 00:00 Cron Trigger（`cloudflare.config.ts` 的 `triggers.scheduled`）中运行确定性的**双通道水库 PI 控制器**（`dual_channel_reservoir_pi_v1`），将不可观测的 CPU 漂移与免费只读公共开销闭环归零，同时守住「无特权人工改价、零热路径开销、防恶意刷读毒化」三条底线：
+由于 Cloudflare Workers 运行时内无法读取当前请求真实消耗的 CPU 毫秒数，且上游 SSE 分帧粒度、非推理免费读流量比例会随时间漂移，Norm 在 Worker 内生每日 UTC 00:00 Cron Trigger（`cloudflare.config.ts` 的 `triggers.scheduled`）中运行确定性的**双通道水库 PI 控制器**（`dual_channel_reservoir_pi_v2`），将不可观测的 CPU 漂移与免费只读公共开销闭环归零，同时守住「无特权人工改价、零热路径开销、防恶意刷读毒化」三条底线：
 
 1. **严格正交拆分（杜绝重复计费）**：
    - **通道 A（`cpu_multiplier_bps`）**：直接对账 Cloudflare GraphQL 全站实测 `workersInvocationsAdaptive.sum.cpuTimeUs`（$0.02 / 1M CPU-ms = 20 纳/ms），按统一乘数缩放 `cpu_base` / `cpu_per_kb` / `cpu_bridge` / `cpu_stream`。因为全站 CPU 天然已涵盖推理、只读、管理面与拒单的全部 CPU，所以通道 B 绝不再计一次 CPU。
-   - **通道 B（`read_subsidy_nanos`）**：仅对账**非 CPU** 的未落账公共基础设施成本——未收费调用 `(cf_invocations - billed_inferences) × 300 纳` 以及全库与推理侧的 D1 行读/行写差值。
+   - **通道 B（`read_subsidy_bps`）**：仅对账**非 CPU** 的未落账公共基础设施成本——未收费调用 `(cf_invocations - billed_inferences) × 300 纳`、全库与推理侧的 D1 行读/行写差值以及 D1 存储日均成本，并按每笔请求的直接 Gas（DirectGas）等比乘数分摊（不再按次收固定人头税，让消耗更多 Gas 的人承担更多公共维护费、所有人体感一致）。
 2. **为什么是「24h 整周期 + 前馈 EWMA + 累计盈亏水库 PI」而非经典位置式 PID**：
    - Workers CPU 在 6h 窗口内的自然观测噪声高达 ±40%，加入原始微分项 D 只会放大抖动；
    - 6h 调价与昼夜不对称流量/分帧周期会产生反相共振，改为 **24h 整周期** 消除昼夜耦合；
    - 财务守恒目标是**累计净盈亏水库 `B_cum → 0`**，而非单窗瞬时比率恰好为 1.0：前馈 EWMA（带 Huber 截断与样本量加权）追踪稳态成本中枢，累计盈亏水库在未来 5 天内平缓消化历史欠收或退还多收。
 3. **四道防毒化与防抖动硬护栏（写死在 `GAS_CONTROLLER_PARAMS`，进 `source_sha256`）**：
    - CPU 乘数硬边界 `[35%, 250%]`（`3,500–25,000 bps`），单日最大步幅 `|ln(next/prev)| ≤ 0.15`（约 ±16%）；
-   - `read_subsidy` 硬封顶 `[0, 500]` 纳美元，单日最大步幅 `±40` 纳美元；
+   - `read_subsidy_bps` 硬封顶 `[0, 5000]` bps（+0%–+50%，即 1.00×–1.50×），单日最大步幅 `±300` bps（±3.00%）；
    - **异常读写比 Anti-Windup**：当窗口非推理/推理比超过 `3.0×`（`30,000 bps`）或超额只读成本突破硬封顶时，超额成本直接截断不计入水库，杜绝恶意刷免费只读接口事后持续转嫁给正常推理用户；
    - **低流量与 Fail-Closed**：单窗落账推理 `< 20` 时冻结费率（仍诚实累加水库）；未配置只读凭据（`CF_ANALYTICS_READ_TOKEN` / `CF_ACCOUNT_ID`）或外部 GraphQL 异常时安静保持上一合法 epoch，绝不阻断转发。
 4. **零热路径开销与公开独立复算**：

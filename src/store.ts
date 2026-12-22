@@ -54,6 +54,10 @@ export type PrincipalRow = PrincipalCounters & {
   address: string;
   label: string;
   created_at: number;
+  /** 累计落账推理次数（结算同条主键 UPDATE 维护，0 额外 D1 写行；供 /stats 零全表扫汇总）。 */
+  request_count?: number;
+  /** 累计跨用户供给成交次数（仅他人付费调用本账户上游时 +1；供 /me 跳过纯自用全表扫）。 */
+  external_earn_count?: number;
 };
 
 /** 累计总消费 = Gas 支出（付给 Norm）+ Token 支出（转给上游用户）。 */
@@ -1793,7 +1797,8 @@ export async function chargeSettlement(
         `UPDATE principals
             SET gas_spend_nanos = gas_spend_nanos + ${gasSetSql},
                 token_spend_nanos = token_spend_nanos + ${tokenSetSql},
-                earn_nanos = earn_nanos + ${earnSetSql}
+                earn_nanos = earn_nanos + ${earnSetSql},
+                request_count = request_count + 1
           WHERE address = ?
           RETURNING ${countersSql}`,
       )
@@ -1833,7 +1838,8 @@ export async function chargeSettlement(
   if (isExternal && tokenBilled > 0 && row.providerUser) {
     const credited = await env.DB.prepare(
       `UPDATE principals
-          SET earn_nanos = earn_nanos + ?
+          SET earn_nanos = earn_nanos + ?,
+              external_earn_count = external_earn_count + 1
         WHERE address = ?
         RETURNING earn_nanos`,
     )

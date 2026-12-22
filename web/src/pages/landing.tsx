@@ -1160,16 +1160,18 @@ function EconSection() {
   const cpuPerKb = sched?.cpu_per_kb ?? 448;
   const cpuStream = sched?.cpu_stream ?? 60;
   const cpuBridge = sched?.cpu_bridge ?? 100;
-  const readSubsidy = sched?.read_subsidy ?? 0;
+  const readSubsidyBps = sched?.read_subsidy_bps ?? ctrl?.read_subsidy_bps ?? 0;
   const d1Write = sched?.d1_row_write ?? 1_000;
   const aeWrite = sched?.ae_write ?? 250;
-  const steadyBase = baseInvoke + logEvent + d1Reads + readSubsidy + cpuBase + 2 * d1Write + aeWrite;
+  const steadyDirect = baseInvoke + logEvent + d1Reads + cpuBase + 2 * d1Write + aeWrite;
+  const steadyBase = Math.ceil((steadyDirect * (10_000 + readSubsidyBps)) / 10_000);
+  const readSubsidyPct = (readSubsidyBps / 100).toFixed(2);
   const fmt = (n: number) => n.toLocaleString('en-US');
 
   const feeRows: Array<{ labelKey: CopyKey; value: string }> = [
     { labelKey: 'ld.fee_base', value: fmt(baseInvoke) },
     { labelKey: 'ld.fee_steady', value: fmt(steadyBase) },
-    { labelKey: 'ld.fee_read_subsidy', value: `+${fmt(readSubsidy)}` },
+    { labelKey: 'ld.fee_read_subsidy', value: `+${readSubsidyPct}% × DirectGas` },
     { labelKey: 'ld.fee_output_cpu', value: `+${fmt(cpuPerKb)} / KB` },
     { labelKey: 'ld.fee_stream', value: `+${fmt(cpuStream)}` },
     { labelKey: 'ld.fee_bridge', value: `+${fmt(cpuBridge)}` },
@@ -1195,7 +1197,7 @@ function EconSection() {
               {t('ld.fee_auto_badge', {
                 epoch: ctrl?.epoch_id ?? 0,
                 mult: multPct,
-                subsidy: fmt(readSubsidy),
+                subsidy: `+${readSubsidyPct}%`,
               })}
               <ArrowUpRightIcon className="size-3" />
             </Link>
