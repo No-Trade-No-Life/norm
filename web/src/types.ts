@@ -145,6 +145,8 @@ export type Provider = {
   mine: boolean;
   /** 1 = 启用，0 = 禁用。禁用后不参与选址。 */
   enabled: number;
+  /** 自有上游选址优先级：整数，数值越大越优先，默认 0，支持负数。 */
+  priority: number;
   /** 熔断截止时刻（unix 秒）；null 或 <= 当前时刻 = 健康可用。 */
   cooldown_until: number | null;
   /** 触发熔断的简短原因摘要；null = 未熔断。 */

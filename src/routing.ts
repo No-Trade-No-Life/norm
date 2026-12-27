@@ -45,6 +45,27 @@ export function affinityFresh(expiresAt: number, now: number): boolean {
   return expiresAt > now;
 }
 
+/** 自有上游优先级边界：有界整数，支持负数，默认 0，数值越大越优先。 */
+export const MIN_PROVIDER_PRIORITY = -1000;
+export const MAX_PROVIDER_PRIORITY = 1000;
+export const DEFAULT_PROVIDER_PRIORITY = 0;
+
+/**
+ * 自有上游优先级收窄：数值越大越优先，默认 0，支持负数（如给纯兜底渠道设为 -10）。
+ * 只留下当前候选中 priority 最高的一档；同档多条全部保留，交给会话粘性与 rendezvous 均摊。
+ * 仅作用于自有上游集合（公开市场仍按最低价撮合，互不干扰）。
+ */
+export function narrowToHighestPriority<T extends { priority: number }>(
+  candidates: readonly T[],
+): readonly T[] {
+  if (candidates.length <= 1) return candidates;
+  let best = -Infinity;
+  for (const candidate of candidates) {
+    if (candidate.priority > best) best = candidate.priority;
+  }
+  return candidates.filter((candidate) => candidate.priority === best);
+}
+
 /** 自有优先：有自有候选就只留自有的；一条都没有时原样返回（请求落到池子上）。 */
 export function narrowToOwned<T extends { address: string }>(candidates: readonly T[], me: string): readonly T[] {
   const owned = candidates.filter((candidate) => candidate.address === me);

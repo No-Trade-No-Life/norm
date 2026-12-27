@@ -41,6 +41,12 @@ function schemaForCurrentRoutes(db: DatabaseSync): void {
     db.exec('ALTER TABLE provider_models ADD COLUMN is_public INTEGER NOT NULL DEFAULT 0');
     db.exec('ALTER TABLE provider_models ADD COLUMN price_rate_bps INTEGER NOT NULL DEFAULT 10000');
   }
+  const providerColumns = (db.prepare('PRAGMA table_info(providers)').all() as Array<{ name: string }>).map(
+    (column) => column.name,
+  );
+  if (!providerColumns.includes('priority')) {
+    db.exec('ALTER TABLE providers ADD COLUMN priority INTEGER NOT NULL DEFAULT 0');
+  }
 }
 
 /** 只覆盖结算两段用到的那几个 D1 方法，跑的是真 SQLite；`meta` 用 SQLite 自己的计数。 */
