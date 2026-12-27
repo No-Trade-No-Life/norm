@@ -1,7 +1,97 @@
 {
-  "version": 12,
-  "updated_at": "2026-12-23",
+  "version": 13,
+  "updated_at": "2026-12-27",
   "models": [
+    {
+      "match": "agnes-2.5-flash",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://norm.ntnl.io",
+      "checked_at": "2026-12-27",
+      "note": "Sapiens AI 预览型号，官方未公布统一公开美元指导价。"
+    },
+    {
+      "match": "agnes-2.5-pro",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://norm.ntnl.io",
+      "checked_at": "2026-12-27",
+      "note": "Sapiens AI 预览型号，官方未公布统一公开美元指导价。"
+    },
+    {
+      "match": "atria-dawn",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://norm.ntnl.io",
+      "checked_at": "2026-12-27",
+      "note": "独立/预览研究型号，官方未公布统一公开美元指导价。"
+    },
+    {
+      "match": "auto",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://norm.ntnl.io",
+      "checked_at": "2026-12-27",
+      "note": "动态自动路由占位符，不指向单一固定模型，无统一官方指导价。"
+    },
+    {
+      "match": "beam-contributor",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://opencode.ai/console/go",
+      "checked_at": "2026-12-27",
+      "note": "OpenCode Go 贡献者通道型号，无公开商业指导价。"
+    },
+    {
+      "match": "beam-free",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://opencode.ai/console/go",
+      "checked_at": "2026-12-27",
+      "note": "OpenCode Go 限时免费通道型号，无公开商业指导价。"
+    },
     {
       "match": "chat-latest",
       "kind": "chat",
@@ -14,7 +104,8 @@
         "text"
       ],
       "source": "https://developers.openai.com/api/docs/pricing",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-12-27",
+      "note": "通用动态别名，指向不同代际最新对话模型，无固定单一官方指导价。"
     },
     {
       "match": "claude",
@@ -207,6 +298,44 @@
       "note": "Haiku 4.5 标准价：$1 / $5 / 缓存读 $0.10；5 分钟缓存写 $1.25。"
     },
     {
+      "match": "claude-haiku-4-5-20251001",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "1.00",
+        "cached": "0.10",
+        "output": "5.00"
+      },
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "claude-haiku-4.5",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "1.00",
+        "cached": "0.10",
+        "output": "5.00"
+      },
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "checked_at": "2026-12-27"
+    },
+    {
       "match": "claude-haiku-5-5",
       "kind": "chat",
       "billing": "token",
@@ -347,6 +476,82 @@
       "note": "Opus 4.5 系列价 $5 / $25；Opus 4 / 4.1 为 $15 / $75（已退役）。"
     },
     {
+      "match": "claude-opus-4.5",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "5.00",
+        "cached": "0.50",
+        "output": "25.00"
+      },
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "claude-opus-4.6",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "5.00",
+        "cached": "0.50",
+        "output": "25.00"
+      },
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "claude-opus-4.7",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "5.00",
+        "cached": "0.50",
+        "output": "25.00"
+      },
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "claude-opus-4.8",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "5.00",
+        "cached": "0.50",
+        "output": "25.00"
+      },
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "checked_at": "2026-12-27"
+    },
+    {
       "match": "claude-opus-5",
       "kind": "chat",
       "billing": "token",
@@ -384,6 +589,25 @@
       "source": "https://platform.claude.com/docs/en/about-claude/pricing",
       "checked_at": "2026-12-14",
       "note": "连字符写法，与 claude-opus-5.5 同价。"
+    },
+    {
+      "match": "claude-opus-5-6",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "4.00",
+        "cached": "0.20",
+        "output": "20.00"
+      },
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "checked_at": "2026-12-27"
     },
     {
       "match": "claude-opus-5.5",
@@ -464,6 +688,44 @@
       "note": "Sonnet 4.6 标准价：$3 / $15 / 缓存读 $0.30；5 分钟缓存写 $3.75。"
     },
     {
+      "match": "claude-sonnet-4.5",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "3.00",
+        "cached": "0.30",
+        "output": "15.00"
+      },
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "claude-sonnet-4.6",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "3.00",
+        "cached": "0.30",
+        "output": "15.00"
+      },
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "checked_at": "2026-12-27"
+    },
+    {
       "match": "claude-sonnet-5",
       "kind": "chat",
       "billing": "token",
@@ -502,6 +764,25 @@
       "source": "https://platform.claude.com/docs/en/about-claude/pricing",
       "checked_at": "2026-12-14",
       "note": "连字符写法，与 claude-sonnet-5.5 同价。"
+    },
+    {
+      "match": "claude-sonnet-5-6",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "2.00",
+        "cached": "0.10",
+        "output": "10.00"
+      },
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "checked_at": "2026-12-27"
     },
     {
       "match": "claude-sonnet-5.5",
@@ -626,6 +907,81 @@
       "note": "OpenAI 价目页没有 codex-auto-review 这个内部 slug 的价目，第三方报价彼此差几十倍，不挂一个对不上的价。"
     },
     {
+      "match": "codex-auto-review",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-27",
+      "note": "OpenAI OAuth 订阅侧自动代码审查专用型号，官方 API 价目页无公开按量单价。"
+    },
+    {
+      "match": "cosyvoice-v3.5-flash",
+      "kind": "audio",
+      "billing": "other",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "audio"
+      ],
+      "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+      "checked_at": "2026-12-27",
+      "note": "阿里云百炼语音合成，字符费率（$0.000011111/字符，超 6 位小数）登记于 src/pricing.ts AUDIO_RATES。"
+    },
+    {
+      "match": "cosyvoice-v3.5-plus",
+      "kind": "audio",
+      "billing": "other",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "audio"
+      ],
+      "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+      "checked_at": "2026-12-27",
+      "note": "阿里云百炼语音合成专业版，字符费率（$0.000020833/字符，超 6 位小数）登记于 src/pricing.ts AUDIO_RATES。"
+    },
+    {
+      "match": "decision-model",
+      "kind": "decision",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [],
+      "source": "https://norm.ntnl.io",
+      "checked_at": "2026-12-27",
+      "note": "通用决策模型路由占位符，未绑定单一厂商官方指导价。"
+    },
+    {
+      "match": "deepseek",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.30",
+        "cached": "0.006",
+        "output": "1.20"
+      },
+      "source": "https://api-docs.deepseek.com/quick_start/pricing",
+      "checked_at": "2026-12-27",
+      "note": "DeepSeek 默认对话型号；高峰价 $0.30 / $1.20 / 缓存 $0.006，低峰减半。"
+    },
+    {
       "match": "deepseek-flash",
       "kind": "chat",
       "billing": "token",
@@ -696,6 +1052,45 @@
       "note": "退役旧名（含 deepseek-v4-flash-vision-exp），仍被接受；请求由 DeepSeek-V4.1-Flash-1017 按 Flash 价计费，高峰价 $0.30 / $1.20 / 缓存命中 $0.006，低峰减半。"
     },
     {
+      "match": "deepseek-v4-flash-0731",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.30",
+        "cached": "0.006",
+        "output": "1.20"
+      },
+      "source": "https://api-docs.deepseek.com/quick_start/pricing",
+      "checked_at": "2026-12-27",
+      "note": "DeepSeek V4 Flash 0731 快照；高峰价 $0.30 / $1.20 / 缓存 $0.006，低峰减半。"
+    },
+    {
+      "match": "deepseek-v4-flash-vision-exp",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.30",
+        "cached": "0.006",
+        "output": "1.20"
+      },
+      "source": "https://api-docs.deepseek.com/quick_start/pricing",
+      "checked_at": "2026-12-27",
+      "note": "DeepSeek V4 Flash 视觉实验快照；按 Flash 高峰价计费，低峰减半。"
+    },
+    {
       "match": "deepseek-v4-pro",
       "kind": "chat",
       "billing": "token",
@@ -713,6 +1108,25 @@
       "source": "https://api-docs.deepseek.com/quick_start/pricing",
       "checked_at": "2026-11-30",
       "note": "高峰价；低谷减半（$0.66/$1.98）。"
+    },
+    {
+      "match": "deepseek-v4-pro-0813",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "1.32",
+        "cached": "0.044",
+        "output": "3.96"
+      },
+      "source": "https://api-docs.deepseek.com/quick_start/pricing",
+      "checked_at": "2026-12-27",
+      "note": "DeepSeek V4 Pro 0813 快照；高峰价 $1.32 / $3.96 / 缓存 $0.044，低峰减半。"
     },
     {
       "match": "deepseek-v4.1-flash",
@@ -735,6 +1149,101 @@
       "note": "高峰价 $0.30 / $1.20 / 缓存命中 $0.006；低峰 $0.15 / $0.60 / 缓存 $0.003。"
     },
     {
+      "match": "deepseek-v4.1-flash-1017",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.30",
+        "cached": "0.006",
+        "output": "1.20"
+      },
+      "source": "https://api-docs.deepseek.com/quick_start/pricing",
+      "checked_at": "2026-12-27",
+      "note": "DeepSeek V4.1 Flash 1017 快照；高峰价 $0.30 / $1.20 / 缓存 $0.006，低峰减半。"
+    },
+    {
+      "match": "deepseek-v4.1-flash-fast",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.60",
+        "cached": "0.012",
+        "output": "2.40"
+      },
+      "source": "https://opencode.ai/console/go",
+      "checked_at": "2026-12-27",
+      "note": "OpenCode Go 加速档（标准档 2× 费率）。"
+    },
+    {
+      "match": "deepseek-v4.1-flash:deepseek",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.30",
+        "cached": "0.006",
+        "output": "1.20"
+      },
+      "source": "https://api-docs.deepseek.com/quick_start/pricing",
+      "checked_at": "2026-12-27",
+      "note": "DeepSeek 官方路由后缀；按 V4.1 Flash 高峰价计费。"
+    },
+    {
+      "match": "deepseek-v4.1-flash:tencent-cloud",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.30",
+        "cached": "0.006",
+        "output": "1.20"
+      },
+      "source": "https://api-docs.deepseek.com/quick_start/pricing",
+      "checked_at": "2026-12-27",
+      "note": "腾讯云路由后缀；对齐 DeepSeek V4.1 Flash 官方指导价。"
+    },
+    {
+      "match": "dots3-note-prev",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://norm.ntnl.io",
+      "checked_at": "2026-12-27",
+      "note": "独立/预览研究型号，官方未公布统一公开美元指导价。"
+    },
+    {
       "match": "doubao-seed",
       "kind": "chat",
       "billing": "token",
@@ -747,6 +1256,146 @@
       ],
       "source": "https://www.volcengine.com/docs/82379/1099320",
       "checked_at": "2026-11-30"
+    },
+    {
+      "match": "doubao-seed-1.8",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "video"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.119",
+        "cached": "0.0238",
+        "output": "1.19"
+      },
+      "source": "https://docs.volcengine.com/docs/82379/1544106",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "doubao-seed-2.0-code",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "video"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.476",
+        "cached": "0.0952",
+        "output": "2.38"
+      },
+      "source": "https://docs.volcengine.com/docs/82379/1544106",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "doubao-seed-2.0-lite",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "video"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.0893",
+        "cached": "0.0179",
+        "output": "0.536"
+      },
+      "source": "https://docs.volcengine.com/docs/82379/1544106",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "doubao-seed-2.0-mini",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "video"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.0298",
+        "cached": "0.006",
+        "output": "0.298"
+      },
+      "source": "https://docs.volcengine.com/docs/82379/1544106",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "doubao-seed-2.0-pro",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "video"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.476",
+        "cached": "0.0952",
+        "output": "2.38"
+      },
+      "source": "https://docs.volcengine.com/docs/82379/1544106",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "doubao-seed-2.1-pro",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "video"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.893",
+        "cached": "0.178",
+        "output": "4.46"
+      },
+      "source": "https://docs.volcengine.com/docs/82379/1544106",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "doubao-seed-2.1-turbo",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "video"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.446",
+        "cached": "0.0893",
+        "output": "2.23"
+      },
+      "source": "https://docs.volcengine.com/docs/82379/1544106",
+      "checked_at": "2026-12-27"
     },
     {
       "match": "doubao-seed-asr",
@@ -762,18 +1411,93 @@
       "checked_at": "2026-11-30"
     },
     {
-      "match": "doubao-seed-character",
-      "kind": "image",
-      "billing": "other",
+      "match": "doubao-seed-asr-2.0",
+      "kind": "audio",
+      "billing": "duration",
       "input": [
-        "text",
-        "image"
+        "audio"
       ],
       "output": [
-        "image"
+        "text"
       ],
-      "source": "https://www.volcengine.com/docs/82379/1099320",
-      "checked_at": "2026-11-30"
+      "source": "https://docs.volcengine.com/docs/82379/1544106",
+      "checked_at": "2026-12-27",
+      "note": "火山方舟语音识别模型按音频时长/并发资源包计费，未公布单一美元指导价。"
+    },
+    {
+      "match": "doubao-seed-character",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "video"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://console.volcengine.com/ark/region:cn-beijing/docs/model-pricing",
+      "checked_at": "2026-12-27",
+      "note": "火山方舟官方常规价（≤32K 输入）：¥0.80 / 缓存 ¥0.16 / 输出 ¥2.00 每百万 token 折美元。",
+      "price": {
+        "input": "0.119",
+        "cached": "0.0238",
+        "output": "0.297"
+      }
+    },
+    {
+      "match": "doubao-seed-code",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "video"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.476",
+        "cached": "0.0952",
+        "output": "2.38"
+      },
+      "source": "https://docs.volcengine.com/docs/82379/1544106",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "doubao-seed-evolving",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "video"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.893",
+        "cached": "0.178",
+        "output": "4.46"
+      },
+      "source": "https://docs.volcengine.com/docs/82379/1544106",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "doubao-seed-tts-3.0",
+      "kind": "audio",
+      "billing": "other",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "audio"
+      ],
+      "source": "https://docs.volcengine.com/docs/82379/1544106",
+      "checked_at": "2026-12-27",
+      "note": "火山方舟语音合成模型按字符包计费，未公布单一美元指导价。"
     },
     {
       "match": "doubao-seedance",
@@ -788,6 +1512,51 @@
       ],
       "source": "https://www.volcengine.com/docs/82379/1099320",
       "checked_at": "2026-11-30"
+    },
+    {
+      "match": "doubao-seedance-2.0",
+      "kind": "video",
+      "billing": "duration",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "video"
+      ],
+      "source": "https://docs.volcengine.com/docs/82379/1544106",
+      "checked_at": "2026-12-27",
+      "note": "字节 Seedance 2.0 视频生成模型按分辨率与时长分档计费，未设单一价格锚点。"
+    },
+    {
+      "match": "doubao-seedance-2.5",
+      "kind": "video",
+      "billing": "duration",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "video"
+      ],
+      "source": "https://docs.volcengine.com/docs/82379/1544106",
+      "checked_at": "2026-12-27",
+      "note": "字节 Seedance 2.5 视频生成模型按分辨率与时长分档计费，未设单一价格锚点。"
+    },
+    {
+      "match": "doubao-seedance-2.5-flash",
+      "kind": "video",
+      "billing": "duration",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "video"
+      ],
+      "source": "https://docs.volcengine.com/docs/82379/1544106",
+      "checked_at": "2026-12-27",
+      "note": "字节 Seedance 2.5 Flash 视频生成模型按分辨率与时长分档计费，未设单一价格锚点。"
     },
     {
       "match": "edge-tts",
@@ -979,6 +1748,44 @@
       "checked_at": "2026-11-30"
     },
     {
+      "match": "ernie-5.1",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.56",
+        "cached": "0.56",
+        "output": "2.53"
+      },
+      "source": "https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "ernie-5.5-flash-preview",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.28",
+        "cached": "0.029",
+        "output": "1.13"
+      },
+      "source": "https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya",
+      "checked_at": "2026-12-27"
+    },
+    {
       "match": "flux-3-video",
       "kind": "video",
       "billing": "duration",
@@ -990,7 +1797,23 @@
         "video"
       ],
       "source": "https://bfl.ai/pricing",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-12-27",
+      "note": "Black Forest Labs 视频生成模型按分辨率与时长分档计费，官方未公布单一单价。"
+    },
+    {
+      "match": "fugu-ultra-v2",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://norm.ntnl.io",
+      "checked_at": "2026-12-27",
+      "note": "Sakana 独立/预览研究型号，官方未公布统一公开美元指导价。"
     },
     {
       "match": "gemini",
@@ -1075,6 +1898,62 @@
       "checked_at": "2026-11-30"
     },
     {
+      "match": "gemini-3-flash-preview",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "audio",
+        "video"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.50",
+        "cached": "0.05",
+        "output": "3.00"
+      },
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "gemini-3.1-flash-lite",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "audio",
+        "video"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.25",
+        "cached": "0.025",
+        "output": "1.50"
+      },
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "gemini-3.1-flash-tts-preview",
+      "kind": "audio",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "audio"
+      ],
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "checked_at": "2026-12-27",
+      "note": "预览版语音合成模型，官方价目页未列统一公开单价。"
+    },
+    {
       "match": "gemini-3.1-pro",
       "kind": "chat",
       "billing": "token",
@@ -1095,6 +1974,69 @@
       "source": "https://ai.google.dev/gemini-api/docs/pricing",
       "checked_at": "2026-11-30",
       "note": "≤200K 上下文；超出另有长上下文价。"
+    },
+    {
+      "match": "gemini-3.1-pro-preview",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "audio",
+        "video"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "2.00",
+        "cached": "0.20",
+        "output": "12.00"
+      },
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "gemini-3.5-flash",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "audio",
+        "video"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "1.50",
+        "cached": "0.15",
+        "output": "9.00"
+      },
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "gemini-3.5-flash-lite",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "audio",
+        "video"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.30",
+        "cached": "0.03",
+        "output": "2.50"
+      },
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "checked_at": "2026-12-27"
     },
     {
       "match": "gemini-3.6-flash",
@@ -1156,6 +2098,42 @@
       "source": "https://ai.google.dev/gemini-api/docs/pricing",
       "checked_at": "2026-11-30",
       "note": "标准价 $1.50 / $7.50 / 缓存 $0.15；2026-12-31 前促销 $0.75 / $3.75 / $0.075。"
+    },
+    {
+      "match": "gemini-3.8-flash-lite-tts",
+      "kind": "audio",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "audio"
+      ],
+      "price": {
+        "input": "0.50",
+        "cached": "0.50",
+        "output": "6.00"
+      },
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "gemini-3.8-flash-tts",
+      "kind": "audio",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "audio"
+      ],
+      "price": {
+        "input": "0.50",
+        "cached": "0.50",
+        "output": "9.00"
+      },
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "checked_at": "2026-12-27"
     },
     {
       "match": "gemini-4-argon",
@@ -1334,6 +2312,21 @@
       "note": "官方文本输入标准价 $0.20 / 1M token，输出为向量不计费。"
     },
     {
+      "match": "gemini-helium",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "checked_at": "2026-12-27",
+      "note": "Google 内部预览代号，官方价目页未公布公开指导价。"
+    },
+    {
       "match": "gemma-4",
       "kind": "chat",
       "billing": "token",
@@ -1349,6 +2342,36 @@
       "note": "开放权重，按托管方定价。"
     },
     {
+      "match": "gemma-4-26b-a4b-it",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "checked_at": "2026-12-27",
+      "note": "Google 开源权重模型，官方无统一商业 API 指导价。"
+    },
+    {
+      "match": "gemma-4-31b-it",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "checked_at": "2026-12-27",
+      "note": "Google 开源权重模型，官方无统一商业 API 指导价。"
+    },
+    {
       "match": "glm-4.5",
       "kind": "chat",
       "billing": "token",
@@ -1359,7 +2382,30 @@
         "text"
       ],
       "source": "https://docs.z.ai/guides/overview/pricing",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-12-27",
+      "price": {
+        "input": "0.60",
+        "cached": "0.11",
+        "output": "2.20"
+      }
+    },
+    {
+      "match": "glm-4.5-air",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.20",
+        "cached": "0.03",
+        "output": "1.10"
+      },
+      "source": "https://docs.z.ai/guides/overview/pricing",
+      "checked_at": "2026-12-27"
     },
     {
       "match": "glm-4.6",
@@ -1372,7 +2418,12 @@
         "text"
       ],
       "source": "https://docs.z.ai/guides/overview/pricing",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-12-27",
+      "price": {
+        "input": "0.60",
+        "cached": "0.11",
+        "output": "2.20"
+      }
     },
     {
       "match": "glm-4.6v",
@@ -1386,7 +2437,27 @@
         "text"
       ],
       "source": "https://docs.z.ai/guides/overview/pricing",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-12-27",
+      "price": {
+        "input": "0.30",
+        "cached": "0.30",
+        "output": "0.90"
+      }
+    },
+    {
+      "match": "glm-4.6v-flash",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://docs.z.ai/guides/overview/pricing",
+      "checked_at": "2026-12-27",
+      "note": "Z.ai 免费版视觉模型，官方 API 计费 $0，无商业指导价。"
     },
     {
       "match": "glm-4.6v-flash-free",
@@ -1414,7 +2485,12 @@
         "text"
       ],
       "source": "https://docs.z.ai/guides/overview/pricing",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-12-27",
+      "price": {
+        "input": "0.60",
+        "cached": "0.11",
+        "output": "2.20"
+      }
     },
     {
       "match": "glm-4.7-flash-free",
@@ -1431,6 +2507,24 @@
       "note": "限时免费；免费期结束后按官方价目。"
     },
     {
+      "match": "glm-4.7-flashx",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.07",
+        "cached": "0.01",
+        "output": "0.40"
+      },
+      "source": "https://docs.z.ai/guides/overview/pricing",
+      "checked_at": "2026-12-27"
+    },
+    {
       "match": "glm-5",
       "kind": "chat",
       "billing": "token",
@@ -1441,7 +2535,30 @@
         "text"
       ],
       "source": "https://docs.z.ai/guides/overview/pricing",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-12-27",
+      "price": {
+        "input": "1.00",
+        "cached": "0.20",
+        "output": "3.20"
+      }
+    },
+    {
+      "match": "glm-5-turbo",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "1.20",
+        "cached": "0.24",
+        "output": "4.00"
+      },
+      "source": "https://docs.z.ai/guides/overview/pricing",
+      "checked_at": "2026-12-27"
     },
     {
       "match": "glm-5.1",
@@ -1454,7 +2571,12 @@
         "text"
       ],
       "source": "https://docs.z.ai/guides/overview/pricing",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-12-27",
+      "price": {
+        "input": "1.40",
+        "cached": "0.26",
+        "output": "4.40"
+      }
     },
     {
       "match": "glm-5.2",
@@ -1492,6 +2614,24 @@
       },
       "source": "https://docs.z.ai/guides/overview/pricing",
       "checked_at": "2026-11-30"
+    },
+    {
+      "match": "glm-5.3-fast",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "2.80",
+        "cached": "0.52",
+        "output": "8.80"
+      },
+      "source": "https://docs.z.ai/guides/overview/pricing",
+      "checked_at": "2026-12-27"
     },
     {
       "match": "glm-5.3-flash",
@@ -1542,7 +2682,12 @@
         "text"
       ],
       "source": "https://docs.z.ai/guides/overview/pricing",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-12-27",
+      "price": {
+        "input": "2.80",
+        "cached": "0.52",
+        "output": "8.80"
+      }
     },
     {
       "match": "glm-5.4",
@@ -1577,6 +2722,25 @@
       ],
       "source": "https://docs.z.ai/guides/overview/pricing",
       "checked_at": "2026-11-30"
+    },
+    {
+      "match": "glm-5v-turbo",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "1.20",
+        "cached": "0.24",
+        "output": "4.00"
+      },
+      "source": "https://docs.z.ai/guides/overview/pricing",
+      "checked_at": "2026-12-27"
     },
     {
       "match": "gpt-4.1",
@@ -1674,6 +2838,60 @@
       "checked_at": "2026-11-30"
     },
     {
+      "match": "gpt-4o-mini-transcribe",
+      "kind": "audio",
+      "billing": "duration",
+      "input": [
+        "audio"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "unit": "second",
+        "amount": "0.00005"
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-27",
+      "note": "OpenAI 语音转写，$0.003 / 分钟折 $0.00005 / 秒。"
+    },
+    {
+      "match": "gpt-4o-mini-tts",
+      "kind": "audio",
+      "billing": "other",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "audio"
+      ],
+      "price": {
+        "unit": "character",
+        "amount": "0.000015"
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-27",
+      "note": "OpenAI 语音合成，$15 / 1M 字符折 $0.000015 / 字符。"
+    },
+    {
+      "match": "gpt-4o-transcribe",
+      "kind": "audio",
+      "billing": "duration",
+      "input": [
+        "audio"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "unit": "second",
+        "amount": "0.0001"
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-27",
+      "note": "OpenAI 语音转写，$0.006 / 分钟折 $0.0001 / 秒。"
+    },
+    {
       "match": "gpt-5",
       "kind": "chat",
       "billing": "token",
@@ -1691,6 +2909,25 @@
       },
       "source": "https://developers.openai.com/api/docs/pricing",
       "checked_at": "2026-11-30"
+    },
+    {
+      "match": "gpt-5-codex",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "1.25",
+        "cached": "0.125",
+        "output": "10.00"
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-27"
     },
     {
       "match": "gpt-5-mini",
@@ -1749,6 +2986,139 @@
       "source": "https://developers.openai.com/api/docs/pricing",
       "checked_at": "2026-11-30",
       "note": "官方未提供缓存价（表中为 -）；缓存价按输入价上估。"
+    },
+    {
+      "match": "gpt-5.1",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "1.25",
+        "cached": "0.125",
+        "output": "10.00"
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "gpt-5.1-codex",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "1.25",
+        "cached": "0.125",
+        "output": "10.00"
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "gpt-5.1-codex-mini",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.25",
+        "cached": "0.025",
+        "output": "2.00"
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "gpt-5.2",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "1.75",
+        "cached": "0.175",
+        "output": "14.00"
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "gpt-5.2-codex",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "1.75",
+        "cached": "0.175",
+        "output": "14.00"
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "gpt-5.2-pro",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "21.00",
+        "cached": "21.00",
+        "output": "168.00"
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "gpt-5.3-codex",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "1.75",
+        "cached": "0.175",
+        "output": "14.00"
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-27"
     },
     {
       "match": "gpt-5.4",
@@ -1845,6 +3215,25 @@
       },
       "source": "https://developers.openai.com/api/docs/pricing",
       "checked_at": "2026-11-30"
+    },
+    {
+      "match": "gpt-5.5-pro",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "30.00",
+        "cached": "30.00",
+        "output": "180.00"
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-27"
     },
     {
       "match": "gpt-5.6-luna",
@@ -2177,6 +3566,141 @@
       "checked_at": "2026-11-30"
     },
     {
+      "match": "gpt-image-1",
+      "kind": "image",
+      "billing": "other",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image"
+      ],
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-27",
+      "note": "按张与画质分档计费（低 $0.011 / 中 $0.042 / 高 $0.167），官方锚点价登记于 src/pricing.ts IMAGE_RATES。"
+    },
+    {
+      "match": "gpt-image-1-mini",
+      "kind": "image",
+      "billing": "other",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image"
+      ],
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-27",
+      "note": "按张与画质分档计费（低 $0.005 / 中 $0.011 / 高 $0.036），官方锚点价登记于 src/pricing.ts IMAGE_RATES。"
+    },
+    {
+      "match": "gpt-image-1.5",
+      "kind": "image",
+      "billing": "other",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image"
+      ],
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-27",
+      "note": "按张与画质分档计费（低 $0.009 / 中 $0.034 / 高 $0.133），官方锚点价登记于 src/pricing.ts IMAGE_RATES。"
+    },
+    {
+      "match": "gpt-image-2",
+      "kind": "image",
+      "billing": "other",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image"
+      ],
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-27",
+      "note": "按张与画质分档计费（低 $0.006 / 中 $0.053 / 高 $0.211），官方锚点价登记于 src/pricing.ts IMAGE_RATES。"
+    },
+    {
+      "match": "gpt-image-2.5-flare",
+      "kind": "image",
+      "billing": "other",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image"
+      ],
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-27",
+      "note": "按张与画质分档计费（对齐 gpt-image-2），官方锚点价登记于 src/pricing.ts IMAGE_RATES。"
+    },
+    {
+      "match": "gpt-image-2.5-sunburst",
+      "kind": "image",
+      "billing": "other",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image"
+      ],
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-27",
+      "note": "按张与画质分档计费（对齐 gpt-image-2），官方锚点价登记于 src/pricing.ts IMAGE_RATES。"
+    },
+    {
+      "match": "gpt-image-2.6-flare",
+      "kind": "image",
+      "billing": "other",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image"
+      ],
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-27",
+      "note": "按张与画质分档计费（对齐 gpt-image-2），官方锚点价登记于 src/pricing.ts IMAGE_RATES。"
+    },
+    {
+      "match": "gpt-image-2.6-sunburst",
+      "kind": "image",
+      "billing": "other",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image"
+      ],
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-27",
+      "note": "按张与画质分档计费（对齐 gpt-image-2），官方锚点价登记于 src/pricing.ts IMAGE_RATES。"
+    },
+    {
+      "match": "gpt-reserve",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-27",
+      "note": "OpenAI OAuth 订阅侧保留路由型号，官方 API 价目页无公开按量单价。"
+    },
+    {
       "match": "gpt-transcribe",
       "kind": "audio",
       "billing": "duration",
@@ -2187,7 +3711,8 @@
         "text"
       ],
       "source": "https://developers.openai.com/api/docs/pricing",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-12-27",
+      "note": "通用转写别名，未指向单一确定型号，官方价目页无独立单价。"
     },
     {
       "match": "grok-4.2",
@@ -2202,6 +3727,44 @@
       ],
       "source": "https://docs.x.ai/docs/models",
       "checked_at": "2026-11-30"
+    },
+    {
+      "match": "grok-4.2-fast",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "2.00",
+        "cached": "0.50",
+        "output": "6.00"
+      },
+      "source": "https://docs.x.ai/docs/models",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "grok-4.2-fast-non-reasoning",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "2.00",
+        "cached": "0.50",
+        "output": "6.00"
+      },
+      "source": "https://docs.x.ai/docs/models",
+      "checked_at": "2026-12-27"
     },
     {
       "match": "grok-4.3",
@@ -2235,7 +3798,12 @@
         "text"
       ],
       "source": "https://docs.x.ai/docs/models",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-12-27",
+      "price": {
+        "input": "2.00",
+        "cached": "0.30",
+        "output": "6.00"
+      }
     },
     {
       "match": "grok-4.6",
@@ -2292,6 +3860,21 @@
       "checked_at": "2026-11-30"
     },
     {
+      "match": "grok-imagine-image-2.0",
+      "kind": "image",
+      "billing": "other",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image"
+      ],
+      "source": "https://docs.x.ai/docs/models",
+      "checked_at": "2026-12-27",
+      "note": "xAI 图像生成模型按张与规格分档计费（$0.04–$0.08/张），未设单一价格锚点。"
+    },
+    {
       "match": "grok-voice-stt",
       "kind": "audio",
       "billing": "duration",
@@ -2303,6 +3886,24 @@
       ],
       "source": "https://docs.x.ai/docs/models",
       "checked_at": "2026-11-30"
+    },
+    {
+      "match": "grok-voice-stt-1.0",
+      "kind": "audio",
+      "billing": "duration",
+      "input": [
+        "audio"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "unit": "second",
+        "amount": "0.000028"
+      },
+      "source": "https://docs.x.ai/docs/models",
+      "checked_at": "2026-12-27",
+      "note": "xAI 语音转写，$0.10 / 小时折约 $0.000028 / 秒。"
     },
     {
       "match": "grok-voice-tts",
@@ -2318,6 +3919,69 @@
       "checked_at": "2026-11-30"
     },
     {
+      "match": "grok-voice-tts-1.0",
+      "kind": "audio",
+      "billing": "other",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "audio"
+      ],
+      "price": {
+        "unit": "character",
+        "amount": "0.000015"
+      },
+      "source": "https://docs.x.ai/docs/models",
+      "checked_at": "2026-12-27",
+      "note": "xAI 语音合成，$15 / 1M 字符折 $0.000015 / 字符。"
+    },
+    {
+      "match": "happywan",
+      "kind": "video",
+      "billing": "duration",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "video"
+      ],
+      "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+      "checked_at": "2026-12-27",
+      "note": "阿里云视频生成系列型号，按分辨率与时长分档计费，未设单一美元指导价。"
+    },
+    {
+      "match": "happywan-prime",
+      "kind": "video",
+      "billing": "duration",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "video"
+      ],
+      "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+      "checked_at": "2026-12-27",
+      "note": "阿里云视频生成旗舰型号，按分辨率与时长分档计费，未设单一美元指导价。"
+    },
+    {
+      "match": "hungerg-free",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://opencode.ai/console/go",
+      "checked_at": "2026-12-27",
+      "note": "OpenCode Go 限时免费通道型号，无公开商业指导价。"
+    },
+    {
       "match": "hy3",
       "kind": "chat",
       "billing": "token",
@@ -2327,8 +3991,13 @@
       "output": [
         "text"
       ],
-      "source": "https://cloud.tencent.com/document/product/1729/97731",
-      "checked_at": "2026-11-30"
+      "source": "https://cloud.tencent.com/document/product/1823/130055",
+      "checked_at": "2026-12-27",
+      "price": {
+        "input": "0.139",
+        "cached": "0.035",
+        "output": "0.556"
+      }
     },
     {
       "match": "hy4",
@@ -2411,6 +4080,21 @@
       "note": "hy4 的预览别名，按同一官方标准价。"
     },
     {
+      "match": "iceman-contributor-free",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://opencode.ai/console/go",
+      "checked_at": "2026-12-27",
+      "note": "OpenCode Go 贡献者免费通道型号，无公开商业指导价。"
+    },
+    {
       "match": "jev-1.13",
       "kind": "decision",
       "billing": "token",
@@ -2478,6 +4162,97 @@
       "checked_at": "2026-11-30"
     },
     {
+      "match": "kimi-k2.5",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.60",
+        "cached": "0.60",
+        "output": "3.00"
+      },
+      "source": "https://platform.kimi.ai/docs/pricing/chat",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "kimi-k2.6",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.95",
+        "cached": "0.16",
+        "output": "4.00"
+      },
+      "source": "https://platform.kimi.ai/docs/pricing/chat",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "kimi-k2.7-code",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.95",
+        "cached": "0.19",
+        "output": "4.00"
+      },
+      "source": "https://platform.kimi.ai/docs/pricing/chat",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "kimi-k2.7-code-highspeed",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "1.90",
+        "cached": "0.38",
+        "output": "8.00"
+      },
+      "source": "https://platform.kimi.ai/docs/pricing/chat",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "kimi-k2.8-preview",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://platform.kimi.ai/docs/pricing/chat",
+      "checked_at": "2026-12-27",
+      "note": "Moonshot 预览型号，官方价目页暂未公布统一公开指导价。"
+    },
+    {
       "match": "kimi-k3",
       "kind": "chat",
       "billing": "token",
@@ -2516,6 +4291,26 @@
       "note": "国际站标准版美元价 $2.00 / $10.00，缓存命中 $0.20（国内 ¥13 / ¥1.30 / ¥68）。"
     },
     {
+      "match": "kimi-k3.1-pro-fast",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "4.00",
+        "cached": "0.40",
+        "output": "20.00"
+      },
+      "source": "https://opencode.ai/console/go",
+      "checked_at": "2026-12-27",
+      "note": "OpenCode Go 加速档（kimi-k3.1-pro 标准档 2× 费率）。"
+    },
+    {
       "match": "kimi-k3.1-pro-highspeed",
       "kind": "chat",
       "billing": "token",
@@ -2535,6 +4330,21 @@
       "note": "国际站高速版美元价 $4.00 / $20.00，缓存命中 $0.20（国内 ¥26 / ¥1.30 / ¥136）。"
     },
     {
+      "match": "kimi-k3.2-flash",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://opencode.ai/console/go",
+      "checked_at": "2026-12-27",
+      "note": "OpenCode Go 渠道新预览型号，官方价目页暂未公布统一公开指导价。"
+    },
+    {
       "match": "kling",
       "kind": "video",
       "billing": "duration",
@@ -2547,6 +4357,81 @@
       ],
       "source": "https://klingai.com",
       "checked_at": "2026-11-30"
+    },
+    {
+      "match": "kling-3.0",
+      "kind": "video",
+      "billing": "duration",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "video"
+      ],
+      "source": "https://klingai.com/global/dev/pricing",
+      "checked_at": "2026-12-27",
+      "note": "可灵 3.0 视频生成模型按时长与画质分档计费，未设单一价格锚点。"
+    },
+    {
+      "match": "kling-3.0-omni",
+      "kind": "video",
+      "billing": "duration",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "video"
+      ],
+      "source": "https://klingai.com/global/dev/pricing",
+      "checked_at": "2026-12-27",
+      "note": "可灵 3.0 Omni 视频生成模型按时长与画质分档计费，未设单一价格锚点。"
+    },
+    {
+      "match": "kling-3.0-turbo",
+      "kind": "video",
+      "billing": "duration",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "video"
+      ],
+      "source": "https://klingai.com/global/dev/pricing",
+      "checked_at": "2026-12-27",
+      "note": "可灵 3.0 Turbo 视频生成模型按时长与画质分档计费，未设单一价格锚点。"
+    },
+    {
+      "match": "kling-4.0",
+      "kind": "video",
+      "billing": "duration",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "video"
+      ],
+      "source": "https://klingai.com/global/dev/pricing",
+      "checked_at": "2026-12-27",
+      "note": "可灵 4.0 视频生成模型按时长与画质分档计费，未设单一价格锚点。"
+    },
+    {
+      "match": "kling-4.0-flash",
+      "kind": "video",
+      "billing": "duration",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "video"
+      ],
+      "source": "https://klingai.com/global/dev/pricing",
+      "checked_at": "2026-12-27",
+      "note": "可灵 4.0 Flash 视频生成模型按时长与画质分档计费，未设单一价格锚点。"
     },
     {
       "match": "ling",
@@ -2562,6 +4447,56 @@
       "checked_at": "2026-11-30"
     },
     {
+      "match": "ling-3.0-flash",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.021",
+        "cached": "0.0042",
+        "output": "0.063"
+      },
+      "source": "https://huggingface.co/inclusionAI",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "ling-3.0-flash-fin",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.06",
+        "cached": "0.012",
+        "output": "0.18"
+      },
+      "source": "https://huggingface.co/inclusionAI",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "ling-3.0-flash-sante",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://huggingface.co/inclusionAI",
+      "checked_at": "2026-12-27",
+      "note": "InclusionAI 医疗垂直领域型号，官方未公布统一商业 API 美元指导价。"
+    },
+    {
       "match": "ling-3.0-flash-vl",
       "kind": "chat",
       "billing": "token",
@@ -2572,8 +4507,78 @@
       "output": [
         "text"
       ],
-      "source": "https://ling.tbox.cn",
-      "checked_at": "2026-11-30"
+      "source": "https://huggingface.co/inclusionAI",
+      "checked_at": "2026-12-27",
+      "price": {
+        "input": "0.06",
+        "cached": "0.012",
+        "output": "0.18"
+      }
+    },
+    {
+      "match": "ling-3.1-flash",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.05",
+        "cached": "0.01",
+        "output": "0.14"
+      },
+      "source": "https://huggingface.co/inclusionAI",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "ling-3.2-air",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://huggingface.co/inclusionAI",
+      "checked_at": "2026-12-27",
+      "note": "InclusionAI 轻量开源权重型号，官方未公布统一商业 API 美元指导价。"
+    },
+    {
+      "match": "ling-3.2-flash",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.30",
+        "cached": "0.06",
+        "output": "0.90"
+      },
+      "source": "https://huggingface.co/inclusionAI",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "lingsante-3.1-air-vl",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://huggingface.co/inclusionAI",
+      "checked_at": "2026-12-27",
+      "note": "InclusionAI 医疗多模态型号，官方未公布统一商业 API 美元指导价。"
     },
     {
       "match": "llada",
@@ -2599,7 +4604,36 @@
         "image"
       ],
       "source": "https://ling.tbox.cn",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-12-27",
+      "note": "InclusionAI 开源扩散图像模型，官方未公布统一 API 美元指导价。"
+    },
+    {
+      "match": "llada-image-turbo",
+      "kind": "image",
+      "billing": "other",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "image"
+      ],
+      "source": "https://huggingface.co/inclusionAI",
+      "checked_at": "2026-12-27",
+      "note": "InclusionAI 开源扩散图像高速版，官方未公布统一商业 API 美元指导价。"
+    },
+    {
+      "match": "llada2.1-flash",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://huggingface.co/inclusionAI",
+      "checked_at": "2026-12-27",
+      "note": "InclusionAI 扩散语言模型开源权重，官方未公布统一商业 API 美元指导价。"
     },
     {
       "match": "llama-4",
@@ -2616,6 +4650,21 @@
       "checked_at": "2026-11-30"
     },
     {
+      "match": "llama-4-scout-17b-16e-instruct",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://www.llama.com/models/llama-4/",
+      "checked_at": "2026-12-27",
+      "note": "Meta 开源权重模型，官方无统一商业 API 指导价。"
+    },
+    {
       "match": "longcat",
       "kind": "chat",
       "billing": "token",
@@ -2627,6 +4676,24 @@
       ],
       "source": "https://longcat.chat",
       "checked_at": "2026-11-30"
+    },
+    {
+      "match": "longcat-2.0",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.30",
+        "cached": "0.006",
+        "output": "1.20"
+      },
+      "source": "https://longcat.chat",
+      "checked_at": "2026-12-27"
     },
     {
       "match": "longcat-2.5",
@@ -2647,6 +4714,54 @@
       "source": "https://longcat.chat",
       "checked_at": "2026-12-14",
       "note": "LongCat 2.5 官方标准价 $0.30 / $1.20，缓存命中 $0.006。"
+    },
+    {
+      "match": "longcat-2.5-preview",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.30",
+        "cached": "0.006",
+        "output": "1.20"
+      },
+      "source": "https://longcat.chat",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "macaron-v1-tall",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://norm.ntnl.io",
+      "checked_at": "2026-12-27",
+      "note": "MindAI 预览型号，官方未公布统一公开美元指导价。"
+    },
+    {
+      "match": "macaron-v1-venti",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://norm.ntnl.io",
+      "checked_at": "2026-12-27",
+      "note": "MindAI 预览型号，官方未公布统一公开美元指导价。"
     },
     {
       "match": "microsoft-decision-1",
@@ -2726,7 +4841,8 @@
         "text"
       ],
       "source": "https://platform.xiaomimimo.com/#/docs/pricing",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-12-27",
+      "note": "小米语音识别预览型号，官方价目页未公布统一美元单价。"
     },
     {
       "match": "mimo-v2.6-flash",
@@ -2796,16 +4912,33 @@
     },
     {
       "match": "minimax-h3",
-      "kind": "audio",
-      "billing": "other",
+      "kind": "video",
+      "billing": "duration",
       "input": [
-        "text"
+        "text",
+        "image"
       ],
       "output": [
-        "audio"
+        "video"
       ],
-      "source": "https://platform.minimaxi.com/document/Price",
-      "checked_at": "2026-11-30"
+      "source": "https://platform.minimax.io/docs/guides/pricing-paygo",
+      "checked_at": "2026-12-27",
+      "note": "MiniMax Hailuo 3 视频生成模型按分辨率与时长分档计费（768p $0.08/s、2K $0.13/s），未设单一价格锚点。"
+    },
+    {
+      "match": "minimax-h3-highspeed",
+      "kind": "video",
+      "billing": "duration",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "video"
+      ],
+      "source": "https://platform.minimax.io/docs/guides/pricing-paygo",
+      "checked_at": "2026-12-27",
+      "note": "MiniMax Hailuo 3 视频生成高速档，按分辨率与时长分档计费，未设单一价格锚点。"
     },
     {
       "match": "minimax-h3-image",
@@ -2818,8 +4951,54 @@
       "output": [
         "image"
       ],
-      "source": "https://platform.minimaxi.com/document/Price",
-      "checked_at": "2026-11-30"
+      "source": "https://platform.minimax.io/docs/guides/pricing-paygo",
+      "checked_at": "2026-12-27",
+      "note": "MiniMax 图像生成模型按张计费，官方国际区未列统一单价锚点。"
+    },
+    {
+      "match": "minimax-h3-image-highspeed",
+      "kind": "image",
+      "billing": "other",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image"
+      ],
+      "source": "https://platform.minimax.io/docs/guides/pricing-paygo",
+      "checked_at": "2026-12-27",
+      "note": "MiniMax 图像生成高速档，按张计费，官方国际区未列统一单价锚点。"
+    },
+    {
+      "match": "minimax-h3-lite",
+      "kind": "video",
+      "billing": "duration",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "video"
+      ],
+      "source": "https://platform.minimax.io/docs/guides/pricing-paygo",
+      "checked_at": "2026-12-27",
+      "note": "MiniMax Hailuo 3 轻量视频生成模型，按分辨率与时长分档计费，未设单一价格锚点。"
+    },
+    {
+      "match": "minimax-h3-max",
+      "kind": "video",
+      "billing": "duration",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "video"
+      ],
+      "source": "https://platform.minimax.io/docs/guides/pricing-paygo",
+      "checked_at": "2026-12-27",
+      "note": "MiniMax Hailuo 3 旗舰视频生成模型，按分辨率与时长分档计费，未设单一价格锚点。"
     },
     {
       "match": "minimax-m2",
@@ -2839,6 +5018,110 @@
       "source": "https://platform.minimaxi.com/document/Price",
       "checked_at": "2026-11-30",
       "note": "官网现价目页已下架；按旧表 ¥2.1 / ¥8.4 / ¥0.21 每百万折 $0.30 / $1.20 / 缓存 $0.03。"
+    },
+    {
+      "match": "minimax-m2-her",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://platform.minimax.io/docs/guides/pricing-paygo",
+      "checked_at": "2026-12-27",
+      "note": "MiniMax 角色扮演专用型号，官方国际区 pay-as-you-go 价目页未列统一美元单价。"
+    },
+    {
+      "match": "minimax-m2.1",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.30",
+        "cached": "0.03",
+        "output": "1.20"
+      },
+      "source": "https://platform.minimax.io/docs/guides/pricing-paygo",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "minimax-m2.5",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.30",
+        "cached": "0.03",
+        "output": "1.20"
+      },
+      "source": "https://platform.minimax.io/docs/guides/pricing-paygo",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "minimax-m2.5-lightning",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.60",
+        "cached": "0.03",
+        "output": "2.40"
+      },
+      "source": "https://platform.minimax.io/docs/guides/pricing-paygo",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "minimax-m2.7",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.30",
+        "cached": "0.06",
+        "output": "1.20"
+      },
+      "source": "https://platform.minimax.io/docs/guides/pricing-paygo",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "minimax-m2.7-highspeed",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.60",
+        "cached": "0.06",
+        "output": "2.40"
+      },
+      "source": "https://platform.minimax.io/docs/guides/pricing-paygo",
+      "checked_at": "2026-12-27"
     },
     {
       "match": "minimax-m3",
@@ -2912,6 +5195,44 @@
       ],
       "source": "https://mistral.ai/pricing",
       "checked_at": "2026-11-30"
+    },
+    {
+      "match": "mistral-large-2512",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.50",
+        "cached": "0.05",
+        "output": "1.50"
+      },
+      "source": "https://mistral.ai/pricing",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "mistral-large-4",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.70",
+        "cached": "0.07",
+        "output": "2.10"
+      },
+      "source": "https://mistral.ai/pricing",
+      "checked_at": "2026-12-27"
     },
     {
       "match": "muse",
@@ -3007,6 +5328,21 @@
       ],
       "source": "https://www.llama.com/models/",
       "checked_at": "2026-11-30"
+    },
+    {
+      "match": "muse-image-1.0",
+      "kind": "image",
+      "billing": "other",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image"
+      ],
+      "source": "https://ai.meta.com/",
+      "checked_at": "2026-12-27",
+      "note": "Meta 图像生成型号，官方未公布统一按张美元指导价。"
     },
     {
       "match": "muse-spark-1.1",
@@ -3147,6 +5483,34 @@
       "note": "标准档 $4.00 / $20.00，缓存读 $0.20。"
     },
     {
+      "match": "naive-n0.5-flash",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://norm.ntnl.io",
+      "checked_at": "2026-12-27",
+      "note": "Naive 协议自有实验型号，无第三方官方商业指导价。"
+    },
+    {
+      "match": "naive-n0.5-lite",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://norm.ntnl.io",
+      "checked_at": "2026-12-27",
+      "note": "Naive 协议自有实验型号，无第三方官方商业指导价。"
+    },
+    {
       "match": "pixverse",
       "kind": "video",
       "billing": "duration",
@@ -3196,6 +5560,36 @@
       "note": "新一代旗舰，支持 3–60 秒、480p–2K、有声无声同价（480p $0.036/s · 720p $0.071/s · 1080p $0.142/s · 2K $0.267/s）；含参考视频时累加计费。"
     },
     {
+      "match": "pixverse/c1",
+      "kind": "video",
+      "billing": "duration",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "video"
+      ],
+      "source": "https://docs.platform.pixverse.ai/",
+      "checked_at": "2026-12-27",
+      "note": "PixVerse C1 视频生成模型按分辨率与时长分档计费，未纳入 VIDEO_RATES 单价锚点。"
+    },
+    {
+      "match": "pixverse/v6",
+      "kind": "video",
+      "billing": "duration",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "video"
+      ],
+      "source": "https://docs.platform.pixverse.ai/",
+      "checked_at": "2026-12-27",
+      "note": "PixVerse V6 视频生成模型按分辨率与时长分档计费，未纳入 VIDEO_RATES 单价锚点。"
+    },
+    {
       "match": "qwen-audio",
       "kind": "audio",
       "billing": "other",
@@ -3227,6 +5621,123 @@
       "note": "按输入音频秒数计费，输出不计费。取华北2（北京）的美元价；国际（新加坡）为 0.000035 美元/秒。"
     },
     {
+      "match": "qwen-audio-3.0-realtime-plus",
+      "kind": "audio",
+      "billing": "token",
+      "input": [
+        "text",
+        "audio"
+      ],
+      "output": [
+        "text",
+        "audio"
+      ],
+      "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+      "checked_at": "2026-12-27",
+      "note": "多模态实时语音对话模型（文本与音频分别计价），未设单一 token 价目。"
+    },
+    {
+      "match": "qwen-audio-3.0-tts-plus",
+      "kind": "audio",
+      "billing": "other",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "audio"
+      ],
+      "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+      "checked_at": "2026-12-27",
+      "note": "阿里云百炼语音合成型号，国际区未列统一美元单价。"
+    },
+    {
+      "match": "qwen-audio-3.1-asr-flash",
+      "kind": "audio",
+      "billing": "duration",
+      "input": [
+        "audio"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+      "checked_at": "2026-12-27",
+      "note": "阿里云百炼语音转写型号，国际区未列统一美元单价。"
+    },
+    {
+      "match": "qwen-audio-3.1-tts-flash",
+      "kind": "audio",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "audio"
+      ],
+      "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+      "checked_at": "2026-12-27",
+      "note": "阿里云百炼语音合成，token 费率（$0.208333333 / $1.666666667 per 1M）登记于 src/pricing.ts AUDIO_RATES。"
+    },
+    {
+      "match": "qwen-audio-3.1-tts-next",
+      "kind": "audio",
+      "billing": "other",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "audio"
+      ],
+      "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+      "checked_at": "2026-12-27",
+      "note": "阿里云百炼语音合成预览型号，官方价目页未列统一美元单价。"
+    },
+    {
+      "match": "qwen-image-2.0",
+      "kind": "image",
+      "billing": "other",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image"
+      ],
+      "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+      "checked_at": "2026-12-27",
+      "note": "Qwen 图像生成模型，按张与分辨率分档计费，未设单一价格锚点。"
+    },
+    {
+      "match": "qwen-image-2.0-pro",
+      "kind": "image",
+      "billing": "other",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image"
+      ],
+      "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+      "checked_at": "2026-12-27",
+      "note": "Qwen 图像生成专业版，按张与分辨率分档计费，未设单一价格锚点。"
+    },
+    {
+      "match": "qwen-image-3.0-pro",
+      "kind": "image",
+      "billing": "other",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image"
+      ],
+      "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+      "checked_at": "2026-12-27",
+      "note": "Qwen 3.0 图像生成专业版，按张与分辨率分档计费，未设单一价格锚点。"
+    },
+    {
       "match": "qwen3-asr",
       "kind": "audio",
       "billing": "duration",
@@ -3238,6 +5749,20 @@
       ],
       "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
       "checked_at": "2026-11-30"
+    },
+    {
+      "match": "qwen3-asr-flash",
+      "kind": "audio",
+      "billing": "duration",
+      "input": [
+        "audio"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+      "checked_at": "2026-12-27",
+      "note": "阿里云百炼语音转写型号，按时长计费且未纳入单一美元价目。"
     },
     {
       "match": "qwen3-embedding",
@@ -3278,7 +5803,22 @@
         "text"
       ],
       "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-12-27",
+      "note": "重排模型仅按输入 token 计费且不产出自由文本，未设输出价，暂不纳入 token 价目表。"
+    },
+    {
+      "match": "qwen3-tts-flash",
+      "kind": "audio",
+      "billing": "other",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "audio"
+      ],
+      "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+      "checked_at": "2026-12-27",
+      "note": "阿里云百炼语音合成，字符费率（$0.000011111/字符，超 6 位小数）登记于 src/pricing.ts AUDIO_RATES。"
     },
     {
       "match": "qwen3-vl",
@@ -3295,6 +5835,55 @@
       "checked_at": "2026-11-30"
     },
     {
+      "match": "qwen3-vl-embedding",
+      "kind": "embedding",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "video"
+      ],
+      "output": [],
+      "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+      "checked_at": "2026-12-27",
+      "note": "多模态向量嵌入模型，官方国际区价目页未列统一美元单价。"
+    },
+    {
+      "match": "qwen3-vl-plus",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image",
+        "video"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.20",
+        "cached": "0.04",
+        "output": "1.60"
+      },
+      "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "qwen3-vl-rerank",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+      "checked_at": "2026-12-27",
+      "note": "多模态重排模型仅按输入计费，官方未公布统一美元输出价。"
+    },
+    {
       "match": "qwen3.5-flash",
       "kind": "chat",
       "billing": "token",
@@ -3306,7 +5895,12 @@
         "text"
       ],
       "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-12-27",
+      "price": {
+        "input": "0.10",
+        "cached": "0.10",
+        "output": "0.40"
+      }
     },
     {
       "match": "qwen3.5-plus",
@@ -3320,7 +5914,12 @@
         "text"
       ],
       "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-12-27",
+      "price": {
+        "input": "0.40",
+        "cached": "0.04",
+        "output": "2.40"
+      }
     },
     {
       "match": "qwen3.6-flash",
@@ -3334,7 +5933,12 @@
         "text"
       ],
       "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-12-27",
+      "price": {
+        "input": "0.25",
+        "cached": "0.025",
+        "output": "1.50"
+      }
     },
     {
       "match": "qwen3.6-plus",
@@ -3348,7 +5952,12 @@
         "text"
       ],
       "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-12-27",
+      "price": {
+        "input": "0.50",
+        "cached": "0.05",
+        "output": "3.00"
+      }
     },
     {
       "match": "qwen3.7-flash",
@@ -3362,7 +5971,12 @@
         "text"
       ],
       "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-12-27",
+      "price": {
+        "input": "0.03",
+        "cached": "0.003",
+        "output": "0.13"
+      }
     },
     {
       "match": "qwen3.7-max",
@@ -3419,6 +6033,42 @@
       "checked_at": "2026-11-30"
     },
     {
+      "match": "qwen3.8-2.4t-a95b",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "2.00",
+        "cached": "0.28",
+        "output": "6.00"
+      },
+      "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+      "checked_at": "2026-12-27"
+    },
+    {
+      "match": "qwen3.8-27b",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.50",
+        "cached": "0.10",
+        "output": "3.00"
+      },
+      "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+      "checked_at": "2026-12-27"
+    },
+    {
       "match": "qwen3.8-flash",
       "kind": "chat",
       "billing": "token",
@@ -3459,6 +6109,24 @@
       "note": "新加坡国际站 $2 / $6；缓存命中 ¥1.874/1M ÷ 6.708 = $0.28。"
     },
     {
+      "match": "qwen3.8-max-0902",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "2.00",
+        "cached": "0.28",
+        "output": "6.00"
+      },
+      "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+      "checked_at": "2026-12-27"
+    },
+    {
       "match": "qwen3.8-omni-flash",
       "kind": "chat",
       "billing": "token",
@@ -3473,7 +6141,31 @@
         "audio"
       ],
       "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-12-27",
+      "price": {
+        "input": "0.15",
+        "cached": "0.016",
+        "output": "0.47"
+      }
+    },
+    {
+      "match": "qwen4-35b-a3b",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.06",
+        "cached": "0.003",
+        "output": "0.36"
+      },
+      "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+      "checked_at": "2026-12-27"
     },
     {
       "match": "qwen4-max",
@@ -3565,6 +6257,24 @@
       "checked_at": "2026-11-30"
     },
     {
+      "match": "step-3.5-flash",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.10",
+        "cached": "0.02",
+        "output": "0.30"
+      },
+      "source": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+      "checked_at": "2026-12-27"
+    },
+    {
       "match": "step-3.7",
       "kind": "chat",
       "billing": "token",
@@ -3577,6 +6287,24 @@
       ],
       "source": "https://platform.stepfun.com/docs/pricing",
       "checked_at": "2026-11-30"
+    },
+    {
+      "match": "step-3.7-flash",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "input": "0.20",
+        "cached": "0.04",
+        "output": "1.15"
+      },
+      "source": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+      "checked_at": "2026-12-27"
     },
     {
       "match": "step-5",
@@ -3619,6 +6347,49 @@
       "source": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
       "checked_at": "2026-12-14",
       "note": "step-5 的预览别名，按同一官方标准价。"
+    },
+    {
+      "match": "step-asr",
+      "kind": "audio",
+      "billing": "duration",
+      "input": [
+        "audio"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+      "checked_at": "2026-12-27",
+      "note": "阶跃星辰语音识别型号，官方价目页未列统一美元单价。"
+    },
+    {
+      "match": "stepaudio-3-asr-max",
+      "kind": "audio",
+      "billing": "duration",
+      "input": [
+        "audio"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://platform.stepfun.com/docs/zh/guides/pricing/details",
+      "checked_at": "2026-12-27",
+      "note": "阶跃星辰 StepAudio 3 语音识别型号，官方价目页未列统一美元单价。"
+    },
+    {
+      "match": "subq-savant-1.4-free",
+      "kind": "chat",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "source": "https://opencode.ai/console/go",
+      "checked_at": "2026-12-27",
+      "note": "OpenCode Go 限时免费通道型号，无公开商业指导价。"
     },
     {
       "match": "text-embedding-3-large",
@@ -3670,6 +6441,86 @@
       "note": "阿里云百炼国际区（新加坡/香港）官方价 $0.07 / 1M 输入 token，输出为向量不计费。"
     },
     {
+      "match": "tts-1",
+      "kind": "audio",
+      "billing": "other",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "audio"
+      ],
+      "price": {
+        "unit": "character",
+        "amount": "0.000015"
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-27",
+      "note": "OpenAI 语音合成，$15 / 1M 字符折 $0.000015 / 字符。"
+    },
+    {
+      "match": "tts-1-hd",
+      "kind": "audio",
+      "billing": "other",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "audio"
+      ],
+      "price": {
+        "unit": "character",
+        "amount": "0.00003"
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-27",
+      "note": "OpenAI 高清语音合成，$30 / 1M 字符折 $0.00003 / 字符。"
+    },
+    {
+      "match": "unlimited-svg",
+      "kind": "image",
+      "billing": "other",
+      "input": [
+        "text"
+      ],
+      "output": [
+        "image"
+      ],
+      "source": "https://cloud.baidu.com/doc/qianfan/s/wmh4sv6ya",
+      "checked_at": "2026-12-27",
+      "note": "百度 SVG 生成实验型号，官方未公布独立美元指导价。"
+    },
+    {
+      "match": "wan2.7-image",
+      "kind": "image",
+      "billing": "other",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image"
+      ],
+      "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+      "checked_at": "2026-12-27",
+      "note": "通义万相 2.7 图像生成模型，按张与分辨率分档计费，未设单一价格锚点。"
+    },
+    {
+      "match": "wan2.7-image-pro",
+      "kind": "image",
+      "billing": "other",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image"
+      ],
+      "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+      "checked_at": "2026-12-27",
+      "note": "通义万相 2.7 Pro 图像生成模型，按张与分辨率分档计费，未设单一价格锚点。"
+    },
+    {
       "match": "wan3.0-video",
       "kind": "video",
       "billing": "duration",
@@ -3681,7 +6532,41 @@
         "video"
       ],
       "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
-      "checked_at": "2026-11-30"
+      "checked_at": "2026-12-27",
+      "note": "按分辨率与时长分档计费，官方未设单一美元指导价，不开放公开上架。"
+    },
+    {
+      "match": "wan3.0-video-prime",
+      "kind": "video",
+      "billing": "duration",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "video"
+      ],
+      "source": "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+      "checked_at": "2026-12-27",
+      "note": "阿里云通义万相 3.0 旗舰视频型号，按分辨率与时长分档计费，未设单一美元指导价。"
+    },
+    {
+      "match": "whisper-1",
+      "kind": "audio",
+      "billing": "duration",
+      "input": [
+        "audio"
+      ],
+      "output": [
+        "text"
+      ],
+      "price": {
+        "unit": "second",
+        "amount": "0.0001"
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked_at": "2026-12-27",
+      "note": "OpenAI Whisper 语音转写，$0.006 / 分钟折 $0.0001 / 秒。"
     }
   ]
 }

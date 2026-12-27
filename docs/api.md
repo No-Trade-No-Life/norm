@@ -72,7 +72,7 @@ message = "norm-v1\n" + METHOD + "\n" + PATH + "\n" + timestamp + "\n" + sha256h
 - `severity`：`error` / `warning`
 - `code`：`missing_catalog_entry` / `missing_official_price` / `unknown_vendor` / `catalog_price_missing` / `runtime_config_missing`
 
-响应顶层含 `ok`（过滤后 `summary.total === 0`）、`checked_at`、`catalog`、`filters`、`summary` 与按严重程度排序的 `items[]`（每项含 `code` / `category` / `severity` / `target` / `message` / `action` / `files` / `details`）。
+响应顶层含 `ok`（过滤后 `summary.total === 0`）、`checked_at`、`catalog`、`filters`、`summary` 与按严重程度排序的 `items[]`（每项含 `code` / `category` / `severity` / `target` / `message` / `action` / `files` / `details`）。对已核实无官方统一价、在 `catalog/models.json` 写明 `note` 且 `public_listings === 0` 的模型不报 `missing_official_price`（若存在公开上架则仍报 `error`）。
 
 ```bash
 # 巡检阻断级配置缺失（例如活跃模型缺目录或官方价、半配置变量）；无缺口时退出 0

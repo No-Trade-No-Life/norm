@@ -234,7 +234,11 @@ export function collectModelGaps(activeModels: readonly ActiveModelSummary[]): C
       });
     }
 
-    if (fromActiveOrDeclared && !hasPrice) {
+    // 已在受监督目录 catalog/models.json 中显式说明无官价原因且未公开上架的模型不再误报 error，
+    // 避免开源权重 / 限时免费 / 已下架 / 分档视频模型导致巡检永远无法收敛；若存在公开上架则仍硬报 error。
+    const hasDocumentedNoPrice =
+      entry !== null && entry.note !== undefined && entry.note.trim() !== '' && row.publicListings === 0;
+    if (fromActiveOrDeclared && !hasPrice && !hasDocumentedNoPrice) {
       items.push({
         code: 'missing_official_price',
         category: 'model',
