@@ -65,6 +65,8 @@ export type ProbeTarget = {
   base_url: string;
   protocol: Protocol;
   sealed_key: string;
+  /** 链接到的上游代理节点 ID（可选，用于解封代理密文的 AAD）。 */
+  proxy_id?: string | null;
   /** 代理密文。清单请求和转发请求得走同一条路，否则配了代理的上游永远抓不到型号。 */
   sealed_proxy: string;
 };

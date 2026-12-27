@@ -14,10 +14,9 @@ import { normalizeModelName } from '../model-names';
 import { isSearchModel, searchModelFor } from '../search';
 import { DEEPSEEK_SEARCH_CALL_NANOS } from '../deepseek';
 import { keyHintOf, sealProviderKey } from '../seal';
-import { connectTargetOf, parseProxyUrl, proxyHintOf } from '../proxy';
 import { summarizeProxyError } from '../circuit';
 import { DEFAULT_PROVIDER_PRIORITY, MAX_PROVIDER_PRIORITY, MIN_PROVIDER_PRIORITY } from '../routing';
-import { probeProviderProxy, probeProxyTarget } from '../tunnel';
+import { probeProviderProxy } from '../tunnel';
 import {
   applyProviderModels,
   clearProviderCooldown,
@@ -28,6 +27,7 @@ import {
   dropProviderModels,
   findProvider,
   findProviderModel,
+  findUpstreamProxy,
   insertProviderModel,
   listProviderModels,
   listProviders,
@@ -61,10 +61,10 @@ type Body = {
   /** 可选，自有上游选址优先级：整数，数值越大越优先，默认 0，支持负数。 */
   priority?: unknown;
   /**
-   * 这条上游专用的 HTTP 代理：`http://host:port`，可带 `user:pass`。
-   * 不填 = 直连；更新时空串 = 拆掉原来那条。
+   * 链接到的上游代理节点 ID（`upstream_proxies.id`）。
+   * 不填 / null / 空串 = 直连；更新时不传 = 保持原链接，传 null / 空串 = 解除代理链接。
    */
-  proxy_url?: string | null;
+  proxy_id?: string | null;
 };
 
 /** 库里密文的封装方式。改这个常量意味着要迁移全部旧密文。 */
@@ -148,43 +148,8 @@ providerRoutes.post('/copilot/device/poll', async (c) => {
 });
 
 /**
- * 保存前测试一条代理地址（只测连通、认证与 CONNECT 握手，不落库、不记录明文）。
- * 若提供了 base_url 或固定基址的 protocol，则测试到该上游主机端口的 CONNECT 隧道；
- * 否则以 `api.openai.com:443` 作为默认目标验证代理自身是否可建隧道。
- */
-providerRoutes.post('/proxy/probe', async (c) => {
-  const body = await c.req.json<{ proxy_url?: string; base_url?: string; protocol?: string }>();
-  const proxyUrl = (body.proxy_url ?? '').trim();
-  const proxy = parseProxyUrl(proxyUrl);
-  if (proxy === null) {
-    fail(400, 'proxy_url_invalid', 'proxy_url 只能是 http:// 或 https:// 的 host:port，可带 user:pass');
-  }
-  const givenBaseUrl = (body.base_url ?? '').trim();
-  let targetUrl = givenBaseUrl;
-  if (!targetUrl && typeof body.protocol === 'string' && isProtocol(body.protocol)) {
-    targetUrl = protocolFor(body.protocol).base_url ?? '';
-  }
-  if (!targetUrl) targetUrl = 'https://api.openai.com';
-  const connectTarget = connectTargetOf(targetUrl);
-  if (connectTarget === null) {
-    fail(400, 'base_url_invalid', 'base_url 必须是绝对 URL');
-  }
-  const probe = await probeProxyTarget({ proxy, target: connectTarget });
-  return c.json(
-    {
-      configured: true,
-      proxy_hint: proxyHintOf(proxyUrl),
-      checked_at: nowSeconds(),
-      ...probe,
-    },
-    200,
-    { 'Cache-Control': 'no-store' },
-  );
-});
-
-/**
- * 检查一条已保存上游的代理状态，并把结果落库到 `providers.proxy_status / proxy_error / proxy_checked_at`。
- * 若代理测试通过且该上游正因代理故障处于熔断期，顺带解除代理熔断，使其立刻恢复参与选址。
+ * 检查一条已保存上游所链接代理节点的连通状态，并将结果落库到 `upstream_proxies`。
+ * 若测试通过，同步解除所有链接到该节点且因代理故障处于熔断期的上游冷却。
  */
 providerRoutes.post('/:id/proxy/probe', async (c) => {
   const address = c.get('principal').address;
@@ -205,6 +170,8 @@ providerRoutes.post('/:id/proxy/probe', async (c) => {
   return c.json(
     {
       id: provider.id,
+      proxy_id: provider.proxy_id,
+      proxy_label: provider.proxy_label,
       proxy_hint: provider.proxy_hint,
       checked_at: checkedAt,
       ...probe,
@@ -248,19 +215,14 @@ providerRoutes.post('/', async (c) => {
   const providerKey = keyless ? '' : (body.provider_key ?? '').trim();
   const oauth = keyless ? null : credentialFor(protocol, providerKey);
   const sealedKey = await sealProviderKey({ env: c.env, address, providerId: id, providerKey });
-  // 代理地址和密钥一样进门就封装：里面通常带着 user:pass，明文不该在库里过夜。
-  const proxyUrl = (body.proxy_url ?? '').trim();
-  if (proxyUrl !== '' && parseProxyUrl(proxyUrl) === null) {
-    fail(400, 'proxy_url_invalid', 'proxy_url 只能是 http:// 或 https:// 的 host:port，可带 user:pass');
-  }
-  const sealedProxy =
-    proxyUrl === '' ? '' : await sealProviderKey({ env: c.env, address, providerId: id, providerKey: proxyUrl });
+  // 代理节点须先存于当前用户的 upstream_proxies 表中，此处仅校验归属并记录外键链接。
+  const proxyId = await resolveOwnedProxyId(c.env, address, body.proxy_id);
 
   await c.env.DB.prepare(
     `INSERT INTO providers
        (id, address, label, base_url, key_hint, sealed_key, kdf,
-        protocol, enabled, priority, created_at, sealed_proxy, proxy_hint)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        protocol, enabled, priority, created_at, proxy_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       id,
@@ -274,8 +236,7 @@ providerRoutes.post('/', async (c) => {
       enabled ? 1 : 0,
       priority,
       now,
-      sealedProxy,
-      proxyHintOf(proxyUrl),
+      proxyId,
     )
     .run();
 
@@ -787,22 +748,12 @@ providerRoutes.patch('/:id', async (c) => {
       : existing.sealed_key;
   const keyHint = nextKeyless ? '—' : nextKey ? hintOf(nextKey, oauth) : existing.key_hint;
 
-  // 代理有三种意思：字段没提 = 不动；空串 = 拆掉；有值 = 换一条。
-  const givenProxy = body.proxy_url === undefined ? undefined : (body.proxy_url ?? '').trim();
-  if (givenProxy !== undefined && givenProxy !== '' && parseProxyUrl(givenProxy) === null) {
-    fail(400, 'proxy_url_invalid', 'proxy_url 只能是 http:// 或 https:// 的 host:port，可带 user:pass');
-  }
-  const sealedProxy =
-    givenProxy === undefined
-      ? existing.sealed_proxy
-      : givenProxy === ''
-        ? ''
-        : await sealProviderKey({ env: c.env, address, providerId: existing.id, providerKey: givenProxy });
-  const proxyHint = givenProxy === undefined ? existing.proxy_hint : proxyHintOf(givenProxy);
+  // 代理链接三态：字段未传 = 保持原值；null / 空串 = 改为直连；有值 = 校验归属后切换节点。
+  const proxyId =
+    body.proxy_id === undefined ? existing.proxy_id : await resolveOwnedProxyId(c.env, address, body.proxy_id);
 
-  // 换了新密钥、改动或移除代理、或从禁用切回启用时，顺带解除旧的熔断冷却；
-  // 改动或移除代理时同时清空旧的代理观测状态，避免沿用上一条代理的红标或绿标。
-  const proxyChanged = givenProxy !== undefined;
+  // 换了新密钥、切换或解除代理链接、或从禁用切回启用时，顺带解除旧的熔断冷却。
+  const proxyChanged = proxyId !== existing.proxy_id;
   const resetCooldown = nextKey !== '' || proxyChanged || (existing.enabled === 0 && enabled);
   const setClauses = [
     'label = ?',
@@ -813,12 +764,8 @@ providerRoutes.patch('/:id', async (c) => {
     'sealed_key = ?',
     'key_hint = ?',
     'kdf = ?',
-    'sealed_proxy = ?',
-    'proxy_hint = ?',
+    'proxy_id = ?',
   ];
-  if (proxyChanged) {
-    setClauses.push('proxy_status = NULL', 'proxy_error = NULL', 'proxy_checked_at = NULL');
-  }
   if (resetCooldown) {
     setClauses.push('cooldown_until = NULL', 'cooldown_reason = NULL');
   }
@@ -827,7 +774,7 @@ providerRoutes.patch('/:id', async (c) => {
         SET ${setClauses.join(', ')}
       WHERE id = ? AND address = ? AND revoked_at IS NULL`,
   )
-    .bind(label, baseUrl, protocol, enabled ? 1 : 0, priority, sealedKey, keyHint, KDF, sealedProxy, proxyHint, existing.id, address)
+    .bind(label, baseUrl, protocol, enabled ? 1 : 0, priority, sealedKey, keyHint, KDF, proxyId, existing.id, address)
     .run();
   if (updated.meta.changes === 0) fail(404, 'provider_not_found', '上游提供商不存在或已撤销');
 
@@ -869,6 +816,21 @@ function parsePriority(raw: unknown, fallback: number): number {
     );
   }
   return raw;
+}
+
+/** 校验并归一上游链接的代理节点 ID：空值返回 null（直连），非空值必须属于当前用户。 */
+async function resolveOwnedProxyId(
+  env: Env,
+  address: string,
+  raw: string | null | undefined,
+): Promise<string | null> {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== 'string') fail(400, 'proxy_id_invalid', 'proxy_id 必须是字符串或 null');
+  const id = raw.trim();
+  if (id === '') return null;
+  const proxy = await findUpstreamProxy(env, address, id);
+  if (!proxy) fail(404, 'proxy_not_found', '上游代理节点不存在或不属于当前账户');
+  return proxy.id;
 }
 
 function labelOf(input: string | null | undefined): string | null {

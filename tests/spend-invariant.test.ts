@@ -47,6 +47,23 @@ function schemaForCurrentRoutes(db: DatabaseSync): void {
   if (!providerColumns.includes('priority')) {
     db.exec('ALTER TABLE providers ADD COLUMN priority INTEGER NOT NULL DEFAULT 0');
   }
+  db.exec(
+    `CREATE TABLE IF NOT EXISTS upstream_proxies (
+      id TEXT PRIMARY KEY,
+      address TEXT NOT NULL,
+      label TEXT,
+      sealed_url TEXT NOT NULL,
+      proxy_hint TEXT NOT NULL,
+      status TEXT,
+      error TEXT,
+      checked_at INTEGER,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    )`,
+  );
+  if (!providerColumns.includes('proxy_id')) {
+    db.exec('ALTER TABLE providers ADD COLUMN proxy_id TEXT');
+  }
 }
 
 /** 只覆盖结算两段用到的那几个 D1 方法，跑的是真 SQLite；`meta` 用 SQLite 自己的计数。 */

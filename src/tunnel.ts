@@ -725,7 +725,64 @@ export async function probeProxyTarget({
   }
 }
 
-/** 检查一条已保存上游提供商的代理连通性。 */
+/** 检查一条已保存上游代理节点的连通性（按节点 id 作为 AAD 解封密文，测到目标主机的 CONNECT 隧道）。 */
+export async function probeSavedProxy({
+  env,
+  address,
+  proxyId,
+  sealedUrl,
+  targetUrl,
+  timeoutMs = PROXY_PROBE_TIMEOUT_MS,
+  dial = connect,
+}: {
+  env: Env;
+  address: string;
+  proxyId: string;
+  sealedUrl: string;
+  targetUrl: string;
+  timeoutMs?: number;
+  dial?: ProxyDialer;
+}): Promise<ProxyProbeResult> {
+  const connectTarget = connectTargetOf(targetUrl);
+  const targetText = connectTarget ? formatAuthority(connectTarget.host, connectTarget.port) : targetUrl;
+  let raw: string;
+  try {
+    raw = await unsealProviderKey({ env, address, providerId: proxyId, sealed: sealedUrl });
+  } catch (error) {
+    return {
+      ok: false,
+      stage: 'config',
+      status_code: null,
+      latency_ms: 0,
+      target: targetText,
+      error: `这条代理节点的密文解不开：${errorMessageOf(error)}`,
+    };
+  }
+  const proxy = parseProxyUrl(raw);
+  if (proxy === null) {
+    return {
+      ok: false,
+      stage: 'config',
+      status_code: null,
+      latency_ms: 0,
+      target: targetText,
+      error: '这条代理节点的地址格式无效',
+    };
+  }
+  if (connectTarget === null) {
+    return {
+      ok: false,
+      stage: 'config',
+      status_code: null,
+      latency_ms: 0,
+      target: targetText,
+      error: `无法解析目标地址：${targetUrl}`,
+    };
+  }
+  return probeProxyTarget({ proxy, target: connectTarget, timeoutMs, dial });
+}
+
+/** 检查一条已保存上游提供商所链接代理节点的连通性。 */
 export async function probeProviderProxy({
   env,
   address,
@@ -735,7 +792,7 @@ export async function probeProviderProxy({
 }: {
   env: Env;
   address: string;
-  provider: { id: string; base_url: string; sealed_proxy: string };
+  provider: { id: string; proxy_id?: string | null; base_url: string; sealed_proxy: string };
   timeoutMs?: number;
   dial?: ProxyDialer;
 }): Promise<ProxyProbeResult & { configured: boolean }> {
@@ -754,7 +811,12 @@ export async function probeProviderProxy({
   }
   let raw: string;
   try {
-    raw = await unsealProviderKey({ env, address, providerId: provider.id, sealed: provider.sealed_proxy });
+    raw = await unsealProviderKey({
+      env,
+      address,
+      providerId: provider.proxy_id ?? provider.id,
+      sealed: provider.sealed_proxy,
+    });
   } catch (error) {
     return {
       configured: true,
@@ -806,7 +868,7 @@ export async function sendUpstream({
   env: Env;
   /** 上游主人的地址（公共池那条属于站点），与解密钥用的是同一个。 */
   address: string;
-  provider: { id: string; sealed_proxy: string };
+  provider: { id: string; proxy_id?: string | null; sealed_proxy: string };
   url: string;
   init: { method?: string; headers: Record<string, string>; body?: UpstreamBody };
 }): Promise<Response> {
@@ -818,7 +880,12 @@ export async function sendUpstream({
   }
   let raw: string;
   try {
-    raw = await unsealProviderKey({ env, address, providerId: provider.id, sealed: provider.sealed_proxy });
+    raw = await unsealProviderKey({
+      env,
+      address,
+      providerId: provider.proxy_id ?? provider.id,
+      sealed: provider.sealed_proxy,
+    });
   } catch (error) {
     throw new ProxyTunnelError('config', `这条上游的代理密文解不开：${errorMessageOf(error)}`);
   }

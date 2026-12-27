@@ -6,6 +6,7 @@ import {
   FileCheck2Icon,
   FilmIcon,
   GaugeIcon,
+  GlobeIcon,
   ImageIcon,
   InfoIcon,
   KeyRoundIcon,
@@ -111,6 +112,7 @@ function SidebarBody({ collapsed, onNavigate }: { collapsed: boolean; onNavigate
       labelKey: 'nav.group_main',
       items: [
         { to: '/providers', labelKey: 'nav.providers', icon: <KeyRoundIcon /> },
+        { to: '/proxies', labelKey: 'nav.proxies', icon: <GlobeIcon /> },
         { to: '/consumers', labelKey: 'nav.consumers', icon: <PlugZapIcon /> },
         { to: '/connect', labelKey: 'nav.connect', icon: <TerminalIcon /> },
         { to: '/funds', labelKey: 'nav.funds', icon: <WalletIcon /> },

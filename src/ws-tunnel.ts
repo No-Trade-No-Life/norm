@@ -434,7 +434,7 @@ export async function openUpstreamWebSocket({
 }: {
   env: Env;
   address: string;
-  provider: { id: string; sealed_proxy: string };
+  provider: { id: string; proxy_id?: string | null; sealed_proxy: string };
   url: string;
   headers: Record<string, string>;
 }): Promise<EdgeWsOpenResult> {
@@ -462,7 +462,12 @@ export async function openUpstreamWebSocket({
 
   let raw: string;
   try {
-    raw = await unsealProviderKey({ env, address, providerId: provider.id, sealed: provider.sealed_proxy });
+    raw = await unsealProviderKey({
+      env,
+      address,
+      providerId: provider.proxy_id ?? provider.id,
+      sealed: provider.sealed_proxy,
+    });
   } catch (error) {
     throw new ProxyTunnelError('config', `这条上游的代理密文解不开：${(error as Error).message}`);
   }

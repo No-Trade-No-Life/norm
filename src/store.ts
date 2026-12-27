@@ -96,6 +96,33 @@ export type ProviderView = ProviderRow & {
 /** 配置了代理的上游最近一次观测到的代理连通状态。 */
 export type ProviderProxyStatus = 'ok' | 'error';
 
+/** 独立上游代理节点行（`upstream_proxies` 表）：每条属于单个用户，可被多条上游提供商链接复用。 */
+export type UpstreamProxyRow = {
+  id: string;
+  address: string;
+  label: string | null;
+  sealed_url: string;
+  proxy_hint: string;
+  status: ProviderProxyStatus | null;
+  error: string | null;
+  checked_at: number | null;
+  created_at: number;
+  updated_at: number;
+};
+
+/** 面向管理面的代理节点视图：隐去密文与归属地址，附带当前未撤销的引用上游数。 */
+export type UpstreamProxyView = Omit<UpstreamProxyRow, 'address' | 'sealed_url'> & {
+  providers_count: number;
+};
+
+/** 统一的上游代理投影列：所有读取 `ProviderRow` 的查询共用同一份 `LEFT JOIN upstream_proxies` 映射。 */
+const PROVIDER_PROXY_SELECT = `COALESCE(up.sealed_url, '') AS sealed_proxy,
+            COALESCE(up.proxy_hint, '') AS proxy_hint,
+            up.label AS proxy_label,
+            up.status AS proxy_status,
+            up.error AS proxy_error,
+            up.checked_at AS proxy_checked_at`;
+
 export type ProviderRow = {
   id: string;
   address: string;
@@ -104,7 +131,11 @@ export type ProviderRow = {
   base_url: string;
   key_hint: string;
   sealed_key: string;
-  /** 代理地址的密文（`http://user:pass@host:port`）。空串 = 直连，不走隧道。 */
+  /** 链接到的上游代理节点 ID（`upstream_proxies.id`）；null = 直连。 */
+  proxy_id: string | null;
+  /** 链接到的代理节点标签（投影自 `upstream_proxies.label`）；直连或未命名时为 null。 */
+  proxy_label: string | null;
+  /** 代理地址的密文（投影自 `upstream_proxies.sealed_url`）。空串 = 直连，不走隧道。 */
   sealed_proxy: string;
   /** 展示用提示：密码位置是 ***。空串 = 没配代理。 */
   proxy_hint: string;
@@ -308,10 +339,12 @@ export async function listProviders(
 ): Promise<ProviderView[]> {
   const { results } = await env.DB.prepare(
     `SELECT p.*,
+            ${PROVIDER_PROXY_SELECT},
             (SELECT COUNT(*) FROM provider_models m WHERE m.provider_id = p.id) AS models_count,
             (SELECT COUNT(*) FROM provider_models m
               WHERE m.provider_id = p.id AND m.is_public = 1) AS public_models
        FROM providers p
+       LEFT JOIN upstream_proxies up ON up.id = p.proxy_id
       WHERE p.revoked_at IS NULL
         AND (p.address = ?
              OR (? = 1 AND EXISTS (
@@ -337,6 +370,8 @@ export async function listProviders(
             label: null,
             key_hint: '',
             sealed_key: '',
+            proxy_id: null,
+            proxy_label: null,
             sealed_proxy: '',
             proxy_hint: '',
             proxy_status: null,
@@ -357,10 +392,12 @@ export async function listProviders(
 export async function listOwnedProviders(env: Env, address: string): Promise<ProviderView[]> {
   const { results } = await env.DB.prepare(
     `SELECT p.*,
+            ${PROVIDER_PROXY_SELECT},
             (SELECT COUNT(*) FROM provider_models m WHERE m.provider_id = p.id) AS models_count,
             (SELECT COUNT(*) FROM provider_models m
               WHERE m.provider_id = p.id AND m.is_public = 1) AS public_models
        FROM providers p
+       LEFT JOIN upstream_proxies up ON up.id = p.proxy_id
       WHERE p.address = ? AND p.revoked_at IS NULL
       ORDER BY p.priority DESC, p.created_at DESC, p.rowid DESC`,
   )
@@ -381,9 +418,11 @@ export async function siteProviders(
 ): Promise<Array<ProviderRow & { public_models: number }>> {
   const { results } = await env.DB.prepare(
     `SELECT p.*,
+            ${PROVIDER_PROXY_SELECT},
             (SELECT COUNT(*) FROM provider_models m
               WHERE m.provider_id = p.id AND m.is_public = 1) AS public_models
        FROM providers p
+       LEFT JOIN upstream_proxies up ON up.id = p.proxy_id
       WHERE p.revoked_at IS NULL AND p.enabled = 1
         AND EXISTS (SELECT 1 FROM provider_models m
                      WHERE m.provider_id = p.id AND m.is_public = 1)
@@ -393,9 +432,142 @@ export async function siteProviders(
 }
 
 export async function findProvider(env: Env, address: string, id: string): Promise<ProviderRow | null> {
-  return env.DB.prepare('SELECT * FROM providers WHERE id = ? AND address = ? AND revoked_at IS NULL')
+  return env.DB.prepare(
+    `SELECT p.*, ${PROVIDER_PROXY_SELECT}
+       FROM providers p
+       LEFT JOIN upstream_proxies up ON up.id = p.proxy_id
+      WHERE p.id = ? AND p.address = ? AND p.revoked_at IS NULL`,
+  )
     .bind(id, address)
     .first<ProviderRow>();
+}
+
+/** 列出当前用户的全部上游代理节点，并附带当前未撤销的引用上游数。 */
+export async function listUpstreamProxies(env: Env, address: string): Promise<UpstreamProxyView[]> {
+  const { results } = await env.DB.prepare(
+    `SELECT up.id,
+            up.label,
+            up.proxy_hint,
+            up.status,
+            up.error,
+            up.checked_at,
+            up.created_at,
+            up.updated_at,
+            (SELECT COUNT(*) FROM providers p
+              WHERE p.proxy_id = up.id AND p.revoked_at IS NULL) AS providers_count
+       FROM upstream_proxies up
+      WHERE up.address = ?
+      ORDER BY up.created_at DESC, up.rowid DESC`,
+  )
+    .bind(address)
+    .all<UpstreamProxyView>();
+  return results;
+}
+
+/** 按归属地址和主键读取单条上游代理节点（含密文，供探测或编辑使用）。 */
+export async function findUpstreamProxy(
+  env: Env,
+  address: string,
+  id: string,
+): Promise<UpstreamProxyRow | null> {
+  return env.DB.prepare('SELECT * FROM upstream_proxies WHERE id = ? AND address = ?')
+    .bind(id, address)
+    .first<UpstreamProxyRow>();
+}
+
+/** 写入一条新的上游代理节点。 */
+export async function insertUpstreamProxy(
+  env: Env,
+  row: {
+    id: string;
+    address: string;
+    label: string | null;
+    sealedUrl: string;
+    proxyHint: string;
+    createdAt: number;
+  },
+): Promise<void> {
+  await env.DB.prepare(
+    `INSERT INTO upstream_proxies
+       (id, address, label, sealed_url, proxy_hint, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(row.id, row.address, row.label, row.sealedUrl, row.proxyHint, row.createdAt, row.createdAt)
+    .run();
+}
+
+/**
+ * 更新一条上游代理节点。
+ * 若更换了代理连接地址（`urlChanged === true`），自动清空该节点旧的健康观测状态，
+ * 并同步解除所有链接到该节点的上游熔断冷却，让新连接方式立即恢复参与路由。
+ */
+export async function updateUpstreamProxy(
+  env: Env,
+  input: {
+    id: string;
+    address: string;
+    label: string | null;
+    sealedUrl: string;
+    proxyHint: string;
+    urlChanged: boolean;
+    updatedAt: number;
+  },
+): Promise<boolean> {
+  if (input.urlChanged) {
+    const [updated] = await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE upstream_proxies
+            SET label = ?,
+                sealed_url = ?,
+                proxy_hint = ?,
+                status = NULL,
+                error = NULL,
+                checked_at = NULL,
+                updated_at = ?
+          WHERE id = ? AND address = ?`,
+      ).bind(input.label, input.sealedUrl, input.proxyHint, input.updatedAt, input.id, input.address),
+      env.DB.prepare(
+        `UPDATE providers
+            SET cooldown_until = NULL,
+                cooldown_reason = NULL
+          WHERE proxy_id = ? AND address = ? AND revoked_at IS NULL`,
+      ).bind(input.id, input.address),
+    ]);
+    return (updated.meta.changes ?? 0) > 0;
+  }
+  const updated = await env.DB.prepare(
+    `UPDATE upstream_proxies
+        SET label = ?,
+            updated_at = ?
+      WHERE id = ? AND address = ?`,
+  )
+    .bind(input.label, input.updatedAt, input.id, input.address)
+    .run();
+  return (updated.meta.changes ?? 0) > 0;
+}
+
+/**
+ * 删除一条上游代理节点：先原子解绑引用它的未撤销上游（恢复直连并解除代理故障熔断），再删节点。
+ */
+export async function deleteUpstreamProxy(
+  env: Env,
+  address: string,
+  id: string,
+): Promise<{ deleted: boolean; unboundProviders: number }> {
+  const [unbound, removed] = await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE providers
+          SET proxy_id = NULL,
+              cooldown_until = CASE WHEN cooldown_reason LIKE '502 proxy_error:%' THEN NULL ELSE cooldown_until END,
+              cooldown_reason = CASE WHEN cooldown_reason LIKE '502 proxy_error:%' THEN NULL ELSE cooldown_reason END
+        WHERE proxy_id = ? AND address = ? AND revoked_at IS NULL`,
+    ).bind(id, address),
+    env.DB.prepare('DELETE FROM upstream_proxies WHERE id = ? AND address = ?').bind(id, address),
+  ]);
+  return {
+    deleted: (removed.meta.changes ?? 0) > 0,
+    unboundProviders: unbound.meta.changes ?? 0,
+  };
 }
 
 /**
@@ -926,26 +1098,22 @@ export async function tripProviderCooldown(
   proxyFailure?: { error: string; checkedAt: number },
 ): Promise<number> {
   if (proxyFailure) {
-    const result = await env.DB.prepare(
-      `UPDATE providers
-          SET cooldown_until = CASE WHEN cooldown_until IS NULL OR cooldown_until < ? THEN ? ELSE cooldown_until END,
-              cooldown_reason = CASE WHEN cooldown_until IS NULL OR cooldown_until < ? THEN ? ELSE cooldown_reason END,
-              proxy_status = 'error',
-              proxy_error = ?,
-              proxy_checked_at = ?
-        WHERE id = ? AND revoked_at IS NULL`,
-    )
-      .bind(
-        cooldownUntil,
-        cooldownUntil,
-        cooldownUntil,
-        reason,
-        proxyFailure.error,
-        proxyFailure.checkedAt,
-        providerId,
-      )
-      .run();
-    return result.meta?.rows_written ?? 0;
+    const [providerUpdate, proxyUpdate] = await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE providers
+            SET cooldown_until = CASE WHEN cooldown_until IS NULL OR cooldown_until < ? THEN ? ELSE cooldown_until END,
+                cooldown_reason = CASE WHEN cooldown_until IS NULL OR cooldown_until < ? THEN ? ELSE cooldown_reason END
+          WHERE id = ? AND revoked_at IS NULL`,
+      ).bind(cooldownUntil, cooldownUntil, cooldownUntil, reason, providerId),
+      env.DB.prepare(
+        `UPDATE upstream_proxies
+            SET status = 'error',
+                error = ?,
+                checked_at = ?
+          WHERE id = (SELECT proxy_id FROM providers WHERE id = ? AND revoked_at IS NULL)`,
+      ).bind(proxyFailure.error, proxyFailure.checkedAt, providerId),
+    ]);
+    return (providerUpdate.meta?.rows_written ?? 0) + (proxyUpdate.meta?.rows_written ?? 0);
   }
   const result = await env.DB.prepare(
     `UPDATE providers
@@ -958,10 +1126,52 @@ export async function tripProviderCooldown(
 }
 
 /**
- * 记录一条配置了代理的上游最近一次代理连通状态（按主键单行写，无二级索引）。
+ * 记录一条独立上游代理节点最近一次连通观测状态（按主键单行写，无二级索引）。
  *
- * 当 `status === 'ok'` 且 `options?.clearProxyCooldown === true` 时，若当前熔断原因正是代理故障
- * （`502 proxy_error:`），顺带解除熔断，让修好后的代理立刻恢复参与路由。
+ * 当 `status === 'ok'` 且 `options?.clearProxyCooldown === true` 时，顺带解除所有链接到该节点且
+ * 因代理故障（`502 proxy_error:`）处于熔断冷却的上游，让修好后的代理一次性恢复全部关联上游。
+ */
+export async function recordUpstreamProxyStatus(
+  env: Env,
+  proxyId: string,
+  status: ProviderProxyStatus,
+  error: string | null,
+  checkedAt: number,
+  options?: { clearProxyCooldown?: boolean },
+): Promise<number> {
+  if (status === 'ok' && options?.clearProxyCooldown === true) {
+    const [proxyUpdate, providersUpdate] = await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE upstream_proxies
+            SET status = 'ok',
+                error = NULL,
+                checked_at = ?
+          WHERE id = ?`,
+      ).bind(checkedAt, proxyId),
+      env.DB.prepare(
+        `UPDATE providers
+            SET cooldown_until = NULL,
+                cooldown_reason = NULL
+          WHERE proxy_id = ? AND revoked_at IS NULL AND cooldown_reason LIKE '502 proxy_error:%'`,
+      ).bind(proxyId),
+    ]);
+    return (proxyUpdate.meta?.rows_written ?? 0) + (providersUpdate.meta?.rows_written ?? 0);
+  }
+  const result = await env.DB.prepare(
+    `UPDATE upstream_proxies
+        SET status = ?,
+            error = ?,
+            checked_at = ?
+      WHERE id = ?`,
+  )
+    .bind(status, status === 'ok' ? null : error, checkedAt, proxyId)
+    .run();
+  return result.meta?.rows_written ?? 0;
+}
+
+/**
+ * 按上游提供商 ID 更新其所链接代理节点的健康状态（转发面与上游探针共用入口）。
+ * 未链接代理节点时 0 行写；若 `clearProxyCooldown === true`，同步解除绑定该节点的所有代理熔断。
  */
 export async function recordProviderProxyStatus(
   env: Env,
@@ -971,30 +1181,13 @@ export async function recordProviderProxyStatus(
   checkedAt: number,
   options?: { clearProxyCooldown?: boolean },
 ): Promise<number> {
-  if (status === 'ok' && options?.clearProxyCooldown === true) {
-    const result = await env.DB.prepare(
-      `UPDATE providers
-          SET proxy_status = 'ok',
-              proxy_error = NULL,
-              proxy_checked_at = ?,
-              cooldown_until = CASE WHEN cooldown_reason LIKE '502 proxy_error:%' THEN NULL ELSE cooldown_until END,
-              cooldown_reason = CASE WHEN cooldown_reason LIKE '502 proxy_error:%' THEN NULL ELSE cooldown_reason END
-        WHERE id = ? AND revoked_at IS NULL AND sealed_proxy != ''`,
-    )
-      .bind(checkedAt, providerId)
-      .run();
-    return result.meta?.rows_written ?? 0;
-  }
-  const result = await env.DB.prepare(
-    `UPDATE providers
-        SET proxy_status = ?,
-            proxy_error = ?,
-            proxy_checked_at = ?
-      WHERE id = ? AND revoked_at IS NULL AND sealed_proxy != ''`,
+  const row = await env.DB.prepare(
+    'SELECT proxy_id FROM providers WHERE id = ? AND revoked_at IS NULL',
   )
-    .bind(status, status === 'ok' ? null : error, checkedAt, providerId)
-    .run();
-  return result.meta?.rows_written ?? 0;
+    .bind(providerId)
+    .first<{ proxy_id: string | null }>();
+  if (!row?.proxy_id) return 0;
+  return recordUpstreamProxyStatus(env, row.proxy_id, status, error, checkedAt, options);
 }
 
 /** 人工解除熔断（或更换密钥 / 重新启用时复位），让上游立刻恢复参与路由。 */
@@ -1220,7 +1413,9 @@ async function pinnedProvider(
 ): Promise<{ provider: ProviderRow; listingRateBps: number | null } | null> {
   const model = (request.model ?? '').trim();
   const { results, meta } = await env.DB.prepare(
-    `SELECT p.*, m.model AS served_model,
+    `SELECT p.*,
+            ${PROVIDER_PROXY_SELECT},
+            m.model AS served_model,
             m.is_public AS listed, m.price_rate_bps AS listing_rate_bps,
             EXISTS(SELECT 1 FROM provider_models x WHERE x.provider_id = p.id) AS has_models,
             CASE WHEN p.address = ? THEN EXISTS(
@@ -1237,6 +1432,7 @@ async function pinnedProvider(
                           AND NOT EXISTS(SELECT 1 FROM provider_models ox WHERE ox.provider_id = o.id)))
             ) ELSE 0 END AS has_higher_owned
        FROM providers p
+       LEFT JOIN upstream_proxies up ON up.id = p.proxy_id
        LEFT JOIN provider_models m ON m.provider_id = p.id AND m.model = ?
       WHERE p.id = ? AND p.revoked_at IS NULL AND p.enabled = 1
         AND (p.address = ?
@@ -1348,7 +1544,9 @@ export async function resolveProvider(
   // （列清单、搜索）不该因为某家上架过一个型号就落到别人的上游上。
   const model = (request.model ?? '').trim();
   const { results, meta } = await env.DB.prepare(
-    `SELECT * FROM providers p
+    `SELECT p.*, ${PROVIDER_PROXY_SELECT}
+       FROM providers p
+       LEFT JOIN upstream_proxies up ON up.id = p.proxy_id
       WHERE p.revoked_at IS NULL AND p.enabled = 1
         AND (p.address = ?
              OR (? <> '' AND EXISTS (
@@ -1702,7 +1900,9 @@ export async function catalogProviders(
   const allowOwnProviders = policy.allowOwnProviders ?? true;
   const allowMarket = policy.allowMarket ?? true;
   const { results } = await env.DB.prepare(
-    `SELECT * FROM providers p
+    `SELECT p.*, ${PROVIDER_PROXY_SELECT}
+       FROM providers p
+       LEFT JOIN upstream_proxies up ON up.id = p.proxy_id
       WHERE p.revoked_at IS NULL AND p.enabled = 1
         AND (p.address = ?
              OR EXISTS (SELECT 1 FROM provider_models m
@@ -2086,7 +2286,10 @@ export async function findProviderById(
   gas?: GasMeter,
 ): Promise<ProviderRow | null> {
   const { results, meta } = await env.DB.prepare(
-    'SELECT * FROM providers WHERE id = ? AND revoked_at IS NULL',
+    `SELECT p.*, ${PROVIDER_PROXY_SELECT}
+       FROM providers p
+       LEFT JOIN upstream_proxies up ON up.id = p.proxy_id
+      WHERE p.id = ? AND p.revoked_at IS NULL`,
   )
     .bind(providerId)
     .all<ProviderRow>();

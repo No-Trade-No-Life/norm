@@ -231,7 +231,7 @@ export function ProviderModelsPage() {
                   : 'outline'
             }
             className="cursor-pointer font-normal"
-            title={provider.proxy_hint}
+            title={[provider.proxy_label, provider.proxy_hint].filter(Boolean).join(' — ')}
             onClick={() => setProxyOpen(true)}
           >
             {provider.proxy_status === 'error'

@@ -18,6 +18,7 @@ import { MarketPage } from './pages/market';
 import { ModelsPage } from './pages/models';
 import { ProviderModelsPage } from './pages/provider-models';
 import { ProvidersPage } from './pages/providers';
+import { ProxiesPage } from './pages/proxies';
 import { ChatPage } from './pages/chat';
 import { DecisionsPage } from './pages/decisions';
 import { EmbeddingsPage } from './pages/embeddings';
@@ -58,6 +59,7 @@ const ROUTE_TITLES: Record<string, CopyKey> = {
   '/transcriptions': 'nav.transcriptions',
   '/speech': 'nav.speech',
   '/providers': 'nav.providers',
+  '/proxies': 'nav.proxies',
   '/models': 'nav.models',
   '/consumers': 'nav.consumers',
   '/connect': 'nav.connect',
@@ -178,6 +180,7 @@ const ROUTES: Array<{ path: string; element: ReactNode }> = [
   { path: '/providers', element: <ProvidersPage /> },
   // 一条上游的模型清单单独一页：拉取的勾选屏与清单本身都要地方摆。
   { path: '/providers/:id/models', element: <ProviderModelsPage /> },
+  { path: '/proxies', element: <ProxiesPage /> },
   { path: '/models', element: <ModelsPage /> },
   { path: '/consumers', element: <ConsumersPage /> },
   { path: '/connect', element: <ConnectPage /> },

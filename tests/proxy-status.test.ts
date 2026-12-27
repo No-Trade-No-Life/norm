@@ -18,8 +18,9 @@ import { probeProviderBalance } from '../src/balance';
 import { probeProviderModels } from '../src/models';
 import { parseProxyUrl, readResponse } from '../src/proxy';
 import { providerRoutes } from '../src/routes/providers';
-import { sealProviderKey } from '../src/seal';
-import { listProviders, recordProviderProxyStatus, tripProviderCooldown } from '../src/store';
+import { proxyRoutes } from '../src/routes/proxies';
+import { sealProviderKey, unsealProviderKey } from '../src/seal';
+import { findProvider, listProviders, recordProviderProxyStatus, tripProviderCooldown } from '../src/store';
 import {
   ProxyTunnelError,
   fetchViaProxy,
@@ -144,6 +145,7 @@ function makeProviderApp(address: string = ME) {
     await next();
   });
   app.route('/providers', providerRoutes);
+  app.route('/proxies', proxyRoutes);
   app.onError((error, c) => {
     if (error instanceof HttpError) {
       return c.json({ error: error.code, message: error.message }, error.status as 400, error.headers);
@@ -314,21 +316,28 @@ describe('fetchViaProxy 明文 HTTP 代理故障拦截与 readResponse 增强', 
   });
 });
 
-describe('熔断联动、D1 代理状态持久化、隐私脱敏与管理面 API', () => {
-  it('tripTransportDecision 区分代理错误与普通网络错误，并联动 D1 持久化与恢复', async () => {
+describe('独立上游代理节点表、熔断联动、隐私隔离与管理面 API', () => {
+  it('tripTransportDecision 区分代理错误与普通网络错误，并联动 upstream_proxies 持久化与多上游一键恢复', async () => {
     const { db, env } = openD1();
     const now = 1_765_000_000;
     const sealedProxy = await sealProviderKey({
       env,
       address: ME,
-      providerId: 'prv_1',
+      providerId: 'px_1',
       providerKey: 'http://user:pass@proxy.example.com:8888',
     });
     db.prepare(
+      `INSERT INTO upstream_proxies
+        (id, address, label, sealed_url, proxy_hint, created_at, updated_at)
+       VALUES ('px_1', ?, 'Tokyo Proxy', ?, 'http://***@proxy.example.com:8888', ?, ?)`,
+    ).run(ME, sealedProxy, now, now);
+    db.prepare(
       `INSERT INTO providers
-        (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at, sealed_proxy, proxy_hint)
-       VALUES ('prv_1', ?, 'My Proxy Provider', 'https://api.openai.com/v1', 'sk-1…2345', 'sealed', 'aes-256-gcm+worker-secret', 'openai-chat', 1, ?, ?, 'http://***@proxy.example.com:8888')`,
-    ).run(ME, now, sealedProxy);
+        (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at, proxy_id)
+       VALUES
+        ('prv_1', ?, 'My Proxy Provider 1', 'https://api.openai.com/v1', 'sk-1…2345', 'sealed', 'aes-256-gcm+worker-secret', 'openai-chat', 1, ?, 'px_1'),
+        ('prv_2', ?, 'My Proxy Provider 2', 'https://api.deepseek.com', 'sk-2…6789', 'sealed', 'aes-256-gcm+worker-secret', 'deepseek', 1, ?, 'px_1')`,
+    ).run(ME, now, ME, now);
 
     const proxyErr = new ProxyTunnelError('connect', '无法连接到代理服务器：ECONNREFUSED');
     const decision = tripTransportDecision(proxyErr, now);
@@ -339,6 +348,7 @@ describe('熔断联动、D1 代理状态持久化、隐私脱敏与管理面 API
     expect(decision.decision.cooldownSeconds).toBe(DEFAULT_PROXY_COOLDOWN_SECONDS);
     expect(decision.decision.reason).toContain('502 proxy_error:');
 
+    // 两条共享同一代理的上游均因代理故障熔断，同时把节点状态写入 upstream_proxies
     await tripProviderCooldown(
       env,
       'prv_1',
@@ -346,39 +356,46 @@ describe('熔断联动、D1 代理状态持久化、隐私脱敏与管理面 API
       decision.decision.reason,
       decision.proxyFailure,
     );
-    const rowAfterErr = db
-      .prepare('SELECT cooldown_until, cooldown_reason, proxy_status, proxy_error, proxy_checked_at FROM providers WHERE id = ?')
-      .get('prv_1') as {
-      cooldown_until: number;
-      cooldown_reason: string;
-      proxy_status: string;
-      proxy_error: string;
-      proxy_checked_at: number;
-    };
-    expect(rowAfterErr.cooldown_until).toBe(now + DEFAULT_PROXY_COOLDOWN_SECONDS);
-    expect(rowAfterErr.cooldown_reason).toContain('502 proxy_error:');
-    expect(rowAfterErr.proxy_status).toBe('error');
-    expect(rowAfterErr.proxy_error).toContain('ECONNREFUSED');
-    expect(rowAfterErr.proxy_checked_at).toBe(now);
+    await tripProviderCooldown(
+      env,
+      'prv_2',
+      decision.decision.cooldownUntil,
+      decision.decision.reason,
+      decision.proxyFailure,
+    );
 
-    // 恢复正常且 clearProxyCooldown=true 时，清掉 proxy_error 熔断与红标
+    const proxyAfterErr = db
+      .prepare('SELECT status, error, checked_at FROM upstream_proxies WHERE id = ?')
+      .get('px_1') as { status: string; error: string; checked_at: number };
+    expect(proxyAfterErr.status).toBe('error');
+    expect(proxyAfterErr.error).toContain('ECONNREFUSED');
+    expect(proxyAfterErr.checked_at).toBe(now);
+
+    // 经 findProvider 投影出来的两条上游均实时看到该代理节点的红标
+    const p1 = await findProvider(env, ME, 'prv_1');
+    const p2 = await findProvider(env, ME, 'prv_2');
+    expect(p1?.proxy_id).toBe('px_1');
+    expect(p1?.proxy_label).toBe('Tokyo Proxy');
+    expect(p1?.proxy_status).toBe('error');
+    expect(p2?.proxy_status).toBe('error');
+
+    // 恢复正常且 clearProxyCooldown=true 时，清掉节点红标并一次性解除所有共享该节点的代理熔断
     await recordProviderProxyStatus(env, 'prv_1', 'ok', null, now + 10, { clearProxyCooldown: true });
-    const rowAfterOk = db
-      .prepare('SELECT cooldown_until, cooldown_reason, proxy_status, proxy_error, proxy_checked_at FROM providers WHERE id = ?')
-      .get('prv_1') as {
-      cooldown_until: number | null;
-      cooldown_reason: string | null;
-      proxy_status: string;
-      proxy_error: string | null;
-      proxy_checked_at: number;
-    };
-    expect(rowAfterOk).toEqual({
-      cooldown_until: null,
-      cooldown_reason: null,
-      proxy_status: 'ok',
-      proxy_error: null,
-      proxy_checked_at: now + 10,
+    const proxyAfterOk = db
+      .prepare('SELECT status, error, checked_at FROM upstream_proxies WHERE id = ?')
+      .get('px_1') as { status: string; error: string | null; checked_at: number };
+    expect(proxyAfterOk).toEqual({
+      status: 'ok',
+      error: null,
+      checked_at: now + 10,
     });
+    const cooldowns = db
+      .prepare('SELECT id, cooldown_until, cooldown_reason FROM providers WHERE proxy_id = ? ORDER BY id')
+      .all('px_1') as Array<{ id: string; cooldown_until: number | null; cooldown_reason: string | null }>;
+    expect(cooldowns).toEqual([
+      { id: 'prv_1', cooldown_until: null, cooldown_reason: null },
+      { id: 'prv_2', cooldown_until: null, cooldown_reason: null },
+    ]);
 
     // 非代理熔断（例如 429 限额）不会被代理检查通过误清除
     db.prepare('UPDATE providers SET cooldown_until = ?, cooldown_reason = ? WHERE id = ?').run(
@@ -402,20 +419,27 @@ describe('熔断联动、D1 代理状态持久化、隐私脱敏与管理面 API
     expect(summarizeProxyError('Bearer sk-abcdefghijklmnopqrstuvwxyz123456')).toContain('[redacted]');
   });
 
-  it('listProviders 对他人 / 公共池上游严格隐藏 proxy_status / proxy_error / proxy_checked_at', async () => {
+  it('listProviders 对他人 / 公共池上游严格隐藏 proxy_id / proxy_label / proxy_hint / proxy_status', async () => {
     const { db, env } = openD1();
     const now = 1_765_000_000;
     db.prepare(
+      `INSERT INTO upstream_proxies
+        (id, address, label, sealed_url, proxy_hint, status, error, checked_at, created_at, updated_at)
+       VALUES ('px_pool', ?, 'Secret Pool Proxy', 'sealed-proxy', 'http://***@secret-proxy:8888', 'error', 'proxy down', ?, ?, ?)`,
+    ).run(OTHER, now, now, now);
+    db.prepare(
       `INSERT INTO providers
-        (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at, sealed_proxy, proxy_hint, proxy_status, proxy_error, proxy_checked_at)
-       VALUES ('prv_pool', ?, 'Pool', 'https://api.openai.com/v1', 'sk-p…1234', 'sealed', 'aes-256-gcm+worker-secret', 'openai-chat', 1, ?, 'sealed-proxy', 'http://***@secret-proxy:8888', 'error', 'proxy down', ?)`,
-    ).run(OTHER, now, now);
+        (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at, proxy_id)
+       VALUES ('prv_pool', ?, 'Pool', 'https://api.openai.com/v1', 'sk-p…1234', 'sealed', 'aes-256-gcm+worker-secret', 'openai-chat', 1, ?, 'px_pool')`,
+    ).run(OTHER, now);
     db.prepare(
       `INSERT INTO provider_models (provider_id, model, fetched_at, modalities, is_public, price_rate_bps)
        VALUES ('prv_pool', 'gpt-4o-mini', ?, NULL, 1, 10000)`,
     ).run(now);
 
     const mineView = await listProviders(env, OTHER);
+    expect(mineView[0].proxy_id).toBe('px_pool');
+    expect(mineView[0].proxy_label).toBe('Secret Pool Proxy');
     expect(mineView[0].proxy_hint).toBe('http://***@secret-proxy:8888');
     expect(mineView[0].proxy_status).toBe('error');
     expect(mineView[0].proxy_error).toBe('proxy down');
@@ -423,25 +447,83 @@ describe('熔断联动、D1 代理状态持久化、隐私脱敏与管理面 API
     expect(await listProviders(env, ME)).toEqual([]);
     const outsiderView = await listProviders(env, ME, { includePublic: true });
     expect(outsiderView[0].mine).toBe(false);
+    expect(outsiderView[0].proxy_id).toBeNull();
+    expect(outsiderView[0].proxy_label).toBeNull();
     expect(outsiderView[0].proxy_hint).toBe('');
     expect(outsiderView[0].proxy_status).toBeNull();
     expect(outsiderView[0].proxy_error).toBeNull();
     expect(outsiderView[0].proxy_checked_at).toBeNull();
   });
 
-  it('管理面 POST /proxy/probe、POST /:id/proxy/probe 与 PATCH /:id 换代理自动清除状态与熔断', async () => {
+  it('管理面 /api/v1/proxies CRUD、探测、跨用户隔离、上游 proxy_id 链接与删除自动解绑', async () => {
     const { db, env } = openD1();
     const app = makeProviderApp(ME);
+    const otherApp = makeProviderApp(OTHER);
 
     // 1. 保存前测试非法代理地址返 400
     const badRes = await app.request(
-      '/providers/proxy/probe',
+      '/proxies/probe',
       { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ proxy_url: 'socks5://1.2.3.4:1080' }) },
       env,
     );
     expect(badRes.status).toBe(400);
 
-    // 2. 创建一条未配代理的上游与一条配了代理的上游
+    // 2. 创建代理节点：不返回密文，脱敏 hint 正确
+    const createProxyRes = await app.request(
+      '/proxies',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          label: '东京出口',
+          proxy_url: 'http://user:pass@127.0.0.1:18888',
+        }),
+      },
+      env,
+    );
+    expect(createProxyRes.status).toBe(201);
+    const createdProxy = (await createProxyRes.json()) as {
+      id: string;
+      label: string;
+      proxy_hint: string;
+      providers_count: number;
+      sealed_url?: string;
+    };
+    expect(createdProxy.label).toBe('东京出口');
+    expect(createdProxy.proxy_hint).toBe('http://***@127.0.0.1:18888');
+    expect(createdProxy.providers_count).toBe(0);
+    expect(createdProxy.sealed_url).toBeUndefined();
+
+    // 3. 跨用户隔离：OTHER 无法读取、编辑、探测、删除 ME 的代理，也不能在新建上游时链接 ME 的 proxy_id
+    await expect((await otherApp.request('/proxies', {}, env)).json()).resolves.toEqual({ items: [] });
+    expect((await otherApp.request(`/proxies/${createdProxy.id}/probe`, { method: 'POST' }, env)).status).toBe(404);
+    expect(
+      (
+        await otherApp.request(
+          `/proxies/${createdProxy.id}`,
+          { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label: 'hack' }) },
+          env,
+        )
+      ).status,
+    ).toBe(404);
+    expect((await otherApp.request(`/proxies/${createdProxy.id}`, { method: 'DELETE' }, env)).status).toBe(404);
+    const stealLink = await otherApp.request(
+      '/providers',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          label: 'Steal',
+          protocol: 'deepseek',
+          provider_key: 'sk-other-1234567890',
+          proxy_id: createdProxy.id,
+        }),
+      },
+      env,
+    );
+    expect(stealLink.status).toBe(404);
+
+    // 4. 创建一条直连上游与两条链接到同一代理节点的上游
     const createDirect = await app.request(
       '/providers',
       {
@@ -461,28 +543,51 @@ describe('熔断联动、D1 代理状态持久化、隐私脱敏与管理面 API
 
     const directProbe = await app.request(`/providers/${directId}/proxy/probe`, { method: 'POST' }, env);
     expect(directProbe.status).toBe(200);
-    const directBody = (await directProbe.json()) as { configured: boolean; ok: boolean };
-    expect(directBody.configured).toBe(false);
-    expect(directBody.ok).toBe(false);
+    expect(await directProbe.json()).toMatchObject({ configured: false, ok: false });
 
-    const createProxied = await app.request(
+    const createProxied1 = await app.request(
       '/providers',
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          label: 'Proxied',
+          label: 'Proxied 1',
           protocol: 'deepseek',
           provider_key: 'sk-proxied-1234567890',
-          proxy_url: 'http://user:pass@127.0.0.1:18888',
+          proxy_id: createdProxy.id,
         }),
       },
       env,
     );
-    expect(createProxied.status).toBe(201);
-    const { id: proxiedId } = (await createProxied.json()) as { id: string };
+    expect(createProxied1.status).toBe(201);
+    const { id: proxiedId } = (await createProxied1.json()) as { id: string };
 
-    // 3. 在 Node 测试环境中（cloudflare:sockets stub 抛错），POST /:id/proxy/probe 明确归因到 connect 并落库 error
+    const createProxied2 = await app.request(
+      '/providers',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          label: 'Proxied 2',
+          protocol: 'openai-chat',
+          base_url: 'https://api.openai.com/v1',
+          provider_key: 'sk-proxied-0987654321',
+          proxy_id: createdProxy.id,
+        }),
+      },
+      env,
+    );
+    expect(createProxied2.status).toBe(201);
+    const { id: proxiedId2 } = (await createProxied2.json()) as { id: string };
+
+    // GET /proxies 正确统计 providers_count === 2
+    const listProxies = (await (await app.request('/proxies', {}, env)).json()) as {
+      items: Array<{ id: string; providers_count: number }>;
+    };
+    expect(listProxies.items).toHaveLength(1);
+    expect(listProxies.items[0].providers_count).toBe(2);
+
+    // 5. POST /providers/:id/proxy/probe 归因到 connect 并落库到 upstream_proxies
     const proxyProbe = await app.request(`/providers/${proxiedId}/proxy/probe`, { method: 'POST' }, env);
     expect(proxyProbe.status).toBe(200);
     expect(proxyProbe.headers.get('Cache-Control')).toBe('no-store');
@@ -492,78 +597,186 @@ describe('熔断联动、D1 代理状态持久化、隐私脱敏与管理面 API
       stage: string;
       target: string;
       error: string;
+      proxy_id: string;
+      proxy_label: string;
     };
     expect(proxyBody.configured).toBe(true);
     expect(proxyBody.ok).toBe(false);
     expect(proxyBody.stage).toBe('connect');
     expect(proxyBody.target).toBe('api.deepseek.com:443');
+    expect(proxyBody.proxy_id).toBe(createdProxy.id);
+    expect(proxyBody.proxy_label).toBe('东京出口');
     expect(proxyBody.error).toContain('无法连接代理');
 
     const stored = db
-      .prepare('SELECT proxy_status, proxy_error, proxy_checked_at FROM providers WHERE id = ?')
-      .get(proxiedId) as { proxy_status: string; proxy_error: string; proxy_checked_at: number };
-    expect(stored.proxy_status).toBe('error');
-    expect(stored.proxy_error).toContain('无法连接代理');
-    expect(stored.proxy_checked_at).toBeGreaterThan(0);
+      .prepare('SELECT status, error, checked_at FROM upstream_proxies WHERE id = ?')
+      .get(createdProxy.id) as { status: string; error: string; checked_at: number };
+    expect(stored.status).toBe('error');
+    expect(stored.error).toContain('无法连接代理');
+    expect(stored.checked_at).toBeGreaterThan(0);
 
-    // 4. 拉取模型与查询额度在代理不通时均返回 error_source: 'proxy'
+    // 6. 拉取模型与查询额度在代理不通时均返回 error_source: 'proxy'
     const modelsRes = await app.request(`/providers/${proxiedId}/models/probe`, { method: 'POST' }, env);
     expect(modelsRes.status).toBe(200);
-    const modelsBody = (await modelsRes.json()) as { ok: boolean; error_source: string; proxy_stage: string };
-    expect(modelsBody.ok).toBe(false);
-    expect(modelsBody.error_source).toBe('proxy');
-    expect(modelsBody.proxy_stage).toBe('connect');
+    expect(await modelsRes.json()).toMatchObject({ ok: false, error_source: 'proxy', proxy_stage: 'connect' });
 
     const balRes = await app.request(`/providers/${proxiedId}/balance`, { method: 'GET' }, env);
     expect(balRes.status).toBe(200);
-    const balBody = (await balRes.json()) as { ok: boolean; error_source: string; proxy_stage: string };
-    expect(balBody.ok).toBe(false);
-    expect(balBody.error_source).toBe('proxy');
-    expect(balBody.proxy_stage).toBe('connect');
+    expect(await balRes.json()).toMatchObject({ ok: false, error_source: 'proxy', proxy_stage: 'connect' });
 
-    // 5. 同时验证底层 probeProviderModels / probeProviderBalance 直接归因到 kind === 'proxy'
-    const pRow = db.prepare('SELECT * FROM providers WHERE id = ?').get(proxiedId) as {
-      id: string;
-      base_url: string;
-      protocol: 'deepseek';
-      sealed_key: string;
-      sealed_proxy: string;
-    };
-    const mProbe = await probeProviderModels({ env, address: ME, provider: pRow });
+    // 验证底层 probeProviderModels / probeProviderBalance 通过 proxy_id AAD 正常解封并归因到 kind === 'proxy'
+    const pRow = await findProvider(env, ME, proxiedId);
+    expect(pRow).not.toBeNull();
+    const mProbe = await probeProviderModels({ env, address: ME, provider: pRow! });
     expect(mProbe.ok).toBe(false);
     if (!mProbe.ok) expect(mProbe.kind).toBe('proxy');
-    const bProbe = await probeProviderBalance({ env, address: ME, provider: pRow });
+    const bProbe = await probeProviderBalance({ env, address: ME, provider: pRow! });
     expect(bProbe.ok).toBe(false);
     if (!bProbe.ok) expect(bProbe.kind).toBe('proxy');
 
-    // 6. PATCH /:id 修改或移除 proxy_url 时，自动清空 proxy_status / proxy_error / proxy_checked_at 并复位熔断
+    // 7. PATCH /proxies/:id 更换连接地址，自动清空节点旧状态并解除全部关联上游的熔断冷却
     const future = Math.floor(Date.now() / 1000) + 600;
-    db.prepare('UPDATE providers SET cooldown_until = ?, cooldown_reason = ? WHERE id = ?').run(
+    db.prepare('UPDATE providers SET cooldown_until = ?, cooldown_reason = ? WHERE proxy_id = ?').run(
       future,
       '502 proxy_error: down',
-      proxiedId,
+      createdProxy.id,
     );
-    const patchRes = await app.request(
+    const patchProxy = await app.request(
+      `/proxies/${createdProxy.id}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          label: '新加坡出口',
+          proxy_url: 'https://newuser:newpass@sg.proxy.test:8443',
+        }),
+      },
+      env,
+    );
+    expect(patchProxy.status).toBe(200);
+    const proxyAfterPatch = db
+      .prepare('SELECT label, proxy_hint, status, error, checked_at FROM upstream_proxies WHERE id = ?')
+      .get(createdProxy.id) as Record<string, unknown>;
+    expect(proxyAfterPatch).toEqual({
+      label: '新加坡出口',
+      proxy_hint: 'https://***@sg.proxy.test:8443',
+      status: null,
+      error: null,
+      checked_at: null,
+    });
+    const bothCleared = db
+      .prepare('SELECT cooldown_until, cooldown_reason FROM providers WHERE proxy_id = ?')
+      .all(createdProxy.id) as Array<{ cooldown_until: number | null; cooldown_reason: string | null }>;
+    expect(bothCleared).toEqual([
+      { cooldown_until: null, cooldown_reason: null },
+      { cooldown_until: null, cooldown_reason: null },
+    ]);
+
+    // 8. PATCH /providers/:id 解除单条上游的代理链接，不影响另一条上游与节点本身
+    const unlinkOne = await app.request(
       `/providers/${proxiedId}`,
       {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ proxy_url: '' }),
+        body: JSON.stringify({ proxy_id: null }),
       },
       env,
     );
-    expect(patchRes.status).toBe(200);
-    const afterPatch = db
-      .prepare('SELECT sealed_proxy, proxy_hint, proxy_status, proxy_error, proxy_checked_at, cooldown_until, cooldown_reason FROM providers WHERE id = ?')
-      .get(proxiedId) as Record<string, unknown>;
-    expect(afterPatch).toEqual({
-      sealed_proxy: '',
-      proxy_hint: '',
-      proxy_status: null,
-      proxy_error: null,
-      proxy_checked_at: null,
-      cooldown_until: null,
-      cooldown_reason: null,
+    expect(unlinkOne.status).toBe(200);
+    expect((await findProvider(env, ME, proxiedId))?.proxy_id).toBeNull();
+    expect((await findProvider(env, ME, proxiedId2))?.proxy_id).toBe(createdProxy.id);
+
+    // 9. DELETE /proxies/:id 自动解绑剩余关联上游并解除代理故障熔断
+    db.prepare('UPDATE providers SET cooldown_until = ?, cooldown_reason = ? WHERE id = ?').run(
+      future,
+      '502 proxy_error: down',
+      proxiedId2,
+    );
+    const delRes = await app.request(`/proxies/${createdProxy.id}`, { method: 'DELETE' }, env);
+    expect(delRes.status).toBe(200);
+    expect(await delRes.json()).toEqual({
+      id: createdProxy.id,
+      deleted: true,
+      unbound_providers: 1,
     });
+    const afterDel = await findProvider(env, ME, proxiedId2);
+    expect(afterDel?.proxy_id).toBeNull();
+    expect(afterDel?.sealed_proxy).toBe('');
+    expect(afterDel?.cooldown_until).toBeNull();
+  });
+
+  it('迁移 0052_upstream_proxies.sql 零损迁移存量内联代理并保持 AAD 密文可直接解封', async () => {
+    const db = new DatabaseSync(':memory:');
+    const files = readdirSync(MIGRATIONS)
+      .filter((f) => f.endsWith('.sql'))
+      .sort();
+    const before0052 = files.filter((f) => f < '0052_');
+    const migration0052 = files.find((f) => f.startsWith('0052_'));
+    expect(migration0052).toBeDefined();
+    for (const file of before0052) {
+      db.exec(readFileSync(join(MIGRATIONS, file), 'utf8'));
+    }
+
+    const makeStmt = (sql: string, params: unknown[] = []) => ({
+      bind: (...next: unknown[]) => makeStmt(sql, next),
+      first: async <T,>() => (db.prepare(sql).get(...(params as string[])) as T | undefined) ?? null,
+      all: async <T,>() => ({ results: db.prepare(sql).all(...(params as string[])) as T[] }),
+      run: async () => {
+        const info = db.prepare(sql).run(...(params as string[]));
+        const changes = Number(info.changes ?? 0);
+        return { success: true, meta: { changes, rows_written: changes } };
+      },
+    });
+    const env = {
+      DB: { prepare: (sql: string) => makeStmt(sql) } as unknown as D1Database,
+      NORM_MASTER_KEY: MASTER_KEY,
+    } as unknown as Env;
+
+    const now = 1_765_100_000;
+    const rawProxyUrl = 'http://legacyUser:legacyPass@legacy.proxy.example:9090';
+    const legacySealed = await sealProviderKey({
+      env,
+      address: ME,
+      providerId: 'prv_legacy',
+      providerKey: rawProxyUrl,
+    });
+    db.prepare('INSERT INTO principals (address, created_at) VALUES (?, ?)').run(ME, now);
+    db.prepare(
+      `INSERT INTO providers
+        (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at, sealed_proxy, proxy_hint, proxy_status, proxy_error, proxy_checked_at)
+       VALUES
+        ('prv_legacy', ?, 'Legacy Proxied', 'https://api.openai.com/v1', 'sk-l…egac', 'sealed', 'aes-256-gcm+worker-secret', 'openai-chat', 1, ?, ?, 'http://***@legacy.proxy.example:9090', 'ok', NULL, ?),
+        ('prv_direct', ?, 'Legacy Direct', 'https://api.deepseek.com', 'sk-d…irec', 'sealed', 'aes-256-gcm+worker-secret', 'deepseek', 1, ?, '', '', NULL, NULL, NULL)`,
+    ).run(ME, now, legacySealed, now + 5, ME, now);
+
+    // 执行 0052 迁移
+    db.exec(readFileSync(join(MIGRATIONS, migration0052!), 'utf8'));
+
+    // providers 不再包含旧 5 列
+    const cols = (db.prepare('PRAGMA table_info(providers)').all() as Array<{ name: string }>).map((c) => c.name);
+    expect(cols).toContain('proxy_id');
+    expect(cols).not.toContain('sealed_proxy');
+    expect(cols).not.toContain('proxy_hint');
+    expect(cols).not.toContain('proxy_status');
+
+    // 存量上游自动链接到迁移生成的代理节点，且原密文按 proxy_id AAD 逐字节无损解封
+    const migrated = await findProvider(env, ME, 'prv_legacy');
+    expect(migrated?.proxy_id).toBe('prv_legacy');
+    expect(migrated?.proxy_label).toBe('Legacy Proxied');
+    expect(migrated?.proxy_hint).toBe('http://***@legacy.proxy.example:9090');
+    expect(migrated?.proxy_status).toBe('ok');
+    expect(migrated?.proxy_checked_at).toBe(now + 5);
+
+    const decrypted = await unsealProviderKey({
+      env,
+      address: ME,
+      providerId: migrated!.proxy_id!,
+      sealed: migrated!.sealed_proxy,
+    });
+    expect(decrypted).toBe(rawProxyUrl);
+
+    const direct = await findProvider(env, ME, 'prv_direct');
+    expect(direct?.proxy_id).toBeNull();
+    expect(direct?.sealed_proxy).toBe('');
   });
 });

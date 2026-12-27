@@ -34,6 +34,7 @@ import type {
   FundsOverview,
   FundsReserve,
   TrustedHost,
+  UpstreamProxy,
   WithdrawalMode,
   WithdrawalRecord,
   AnalyticsWindow,
@@ -402,6 +403,71 @@ export function useAttestation() {
   });
 }
 
+export function useUpstreamProxies(enabled = true) {
+  return useQuery({
+    queryKey: ['proxies'],
+    enabled,
+    queryFn: () => requestJson<{ items: UpstreamProxy[] }>({ path: '/api/v1/proxies' }),
+  });
+}
+
+export function useCreateUpstreamProxy() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { label?: string | null; proxy_url: string }) =>
+      requestJson<UpstreamProxy>({ path: '/api/v1/proxies', method: 'POST', body: JSON.stringify(body) }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['proxies'] });
+    },
+  });
+}
+
+export function useUpdateUpstreamProxy() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: { label?: string | null; proxy_url?: string } }) =>
+      requestJson<{ id: string }>({ path: `/api/v1/proxies/${id}`, method: 'PATCH', body: JSON.stringify(body) }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['proxies'] });
+      void queryClient.invalidateQueries({ queryKey: ['providers'] });
+    },
+  });
+}
+
+export function useDeleteUpstreamProxy() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      requestJson<{ id: string; deleted: boolean; unbound_providers: number }>({
+        path: `/api/v1/proxies/${id}`,
+        method: 'DELETE',
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['proxies'] });
+      void queryClient.invalidateQueries({ queryKey: ['providers'] });
+    },
+  });
+}
+
+export function useProbeUpstreamProxy(id: string) {
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey: ['upstream-proxy-probe', id],
+    retry: false,
+    gcTime: 0,
+    staleTime: 0,
+    queryFn: async () => {
+      const data = await requestJson<ProviderProxyProbe>({
+        path: `/api/v1/proxies/${id}/probe`,
+        method: 'POST',
+      });
+      void queryClient.invalidateQueries({ queryKey: ['proxies'] });
+      void queryClient.invalidateQueries({ queryKey: ['providers'] });
+      return data;
+    },
+  });
+}
+
 export function useCreateProvider() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -409,6 +475,7 @@ export function useCreateProvider() {
       requestJson<{ id: string }>({ path: '/api/v1/providers', method: 'POST', body: JSON.stringify(body) }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['providers'] });
+      void queryClient.invalidateQueries({ queryKey: ['proxies'] });
       void queryClient.invalidateQueries({ queryKey: ['me'] });
     },
   });
@@ -487,6 +554,7 @@ export function useUpdateProvider() {
       requestJson<{ id: string }>({ path: `/api/v1/providers/${id}`, method: 'PATCH', body: JSON.stringify(body) }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['providers'] });
+      void queryClient.invalidateQueries({ queryKey: ['proxies'] });
       void queryClient.invalidateQueries({ queryKey: ['base-urls'] });
       void queryClient.invalidateQueries({ queryKey: ['me'] });
     },
@@ -530,6 +598,7 @@ export function useRevokeProvider() {
     mutationFn: (id: string) => requestJson<{ id: string; revoked: boolean }>({ path: `/api/v1/providers/${id}`, method: 'DELETE' }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['providers'] });
+      void queryClient.invalidateQueries({ queryKey: ['proxies'] });
       void queryClient.invalidateQueries({ queryKey: ['base-urls'] });
       void queryClient.invalidateQueries({ queryKey: ['me'] });
     },
@@ -796,16 +865,18 @@ export function useProbeProviderProxy(id: string) {
         method: 'POST',
       });
       void queryClient.invalidateQueries({ queryKey: ['providers'] });
+      void queryClient.invalidateQueries({ queryKey: ['proxies'] });
       return data;
     },
   });
 }
 
-/** 保存前即时测试一条代理地址，或手动触发已保存上游的代理复检。 */
+/** 保存前即时测试一条代理地址，或测试已保存的代理节点 / 上游代理连通性。 */
 export function useTestProxy() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (input: {
+      proxyId?: string;
       providerId?: string;
       proxyUrl?: string;
       baseUrl?: string;
@@ -813,7 +884,7 @@ export function useTestProxy() {
     }) => {
       if (input.proxyUrl && input.proxyUrl.trim() !== '') {
         return requestJson<ProviderProxyProbe>({
-          path: '/api/v1/providers/proxy/probe',
+          path: '/api/v1/proxies/probe',
           method: 'POST',
           body: JSON.stringify({
             proxy_url: input.proxyUrl.trim(),
@@ -822,15 +893,29 @@ export function useTestProxy() {
           }),
         });
       }
+      if (input.proxyId && input.proxyId.trim() !== '') {
+        const data = await requestJson<ProviderProxyProbe>({
+          path: `/api/v1/proxies/${input.proxyId.trim()}/probe`,
+          method: 'POST',
+          body: JSON.stringify({
+            ...(input.baseUrl?.trim() ? { base_url: input.baseUrl.trim() } : {}),
+            ...(input.protocol ? { protocol: input.protocol } : {}),
+          }),
+        });
+        void queryClient.invalidateQueries({ queryKey: ['proxies'] });
+        void queryClient.invalidateQueries({ queryKey: ['providers'] });
+        return data;
+      }
       if (input.providerId) {
         const data = await requestJson<ProviderProxyProbe>({
           path: `/api/v1/providers/${input.providerId}/proxy/probe`,
           method: 'POST',
         });
         void queryClient.invalidateQueries({ queryKey: ['providers'] });
+        void queryClient.invalidateQueries({ queryKey: ['proxies'] });
         return data;
       }
-      throw new Error('缺少代理地址');
+      throw new Error('缺少代理地址或代理节点');
     },
   });
 }

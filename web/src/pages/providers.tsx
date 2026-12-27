@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 
 import { Empty, ErrorNote, PageHeader, Section, SkeletonRows } from '../components/page';
 import { ProviderProxyDialog, ProxyTestControl } from '../components/provider-proxy-dialog';
+import { UpstreamProxyFormDialog } from '../components/upstream-proxy-dialog';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import {
@@ -33,6 +34,7 @@ import {
   useStartCopilotDevice,
   useStartOAuth,
   useUpdateProvider,
+  useUpstreamProxies,
 } from '../queries';
 import type { CopyKey } from '../copy';
 import type { Provider, ProviderQuotaWindow } from '../types';
@@ -132,10 +134,15 @@ export function ProvidersPage() {
         title={t('pr.title')}
         description={t('pr.desc')}
         actions={
-          <Button onClick={() => setDialogOpen(true)}>
-            <PlusIcon />
-            {t('action.new_provider')}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" render={<Link to="/proxies" />}>
+              {t('pr.field_proxy_manage')}
+            </Button>
+            <Button onClick={() => setDialogOpen(true)}>
+              <PlusIcon />
+              {t('action.new_provider')}
+            </Button>
+          </div>
         }
       />
 
@@ -257,6 +264,7 @@ function ProviderRow({
     (cooling && (item.cooldown_reason ?? '').includes('proxy_error:') ? item.cooldown_reason : null);
   const proxyBadgeTitle = hasProxy
     ? [
+        item.proxy_label,
         item.proxy_hint,
         item.proxy_checked_at ? when(item.proxy_checked_at) : null,
         proxyReason,
@@ -615,6 +623,89 @@ function CopilotConnect({ onConnected }: { onConnected: (providerKey: string) =>
  * 要你填自己的上游地址，`deepseek` 的地址是官方固定值、只要密钥。字段集合由
  * `GET /api/v1/protocols` 给出，前端不留第二份判断。
  */
+const PROXY_NONE_VALUE = '__none__';
+
+/**
+ * 上游配置里的代理节点选择器：从用户已保存的 `upstream_proxies` 节点中选择链接，
+ * 并提供内联「新建代理节点」弹窗（创建后自动选中，不打断当前上游表单）与即时测试。
+ */
+function ProviderProxySelectField({
+  proxyId,
+  onChange,
+  baseUrl,
+  protocol,
+}: {
+  proxyId: string | null;
+  onChange: (next: string | null) => void;
+  baseUrl?: string;
+  protocol?: string;
+}) {
+  const { t } = useI18n();
+  const proxies = useUpstreamProxies(true);
+  const [creatingProxy, setCreatingProxy] = useState(false);
+
+  const items = proxies.data?.items ?? [];
+  const selected = proxyId ? (items.find((item) => item.id === proxyId) ?? null) : null;
+  const selectValue = proxyId && items.some((item) => item.id === proxyId) ? proxyId : PROXY_NONE_VALUE;
+  const selectItems = [
+    { value: PROXY_NONE_VALUE, label: t('pr.field_proxy_select_none') },
+    ...items.map((item) => ({
+      value: item.id,
+      label: item.label ? `${item.label} (${item.proxy_hint})` : item.proxy_hint,
+    })),
+  ];
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <Label>{t('pr.field_proxy')}</Label>
+        <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => setCreatingProxy(true)}>
+          <PlusIcon className="size-3.5" />
+          {t('pr.field_proxy_add_inline')}
+        </Button>
+      </div>
+      <Select
+        value={selectValue}
+        onValueChange={(value) => {
+          const next = String(value);
+          onChange(next === PROXY_NONE_VALUE ? null : next);
+        }}
+        items={selectItems}
+      >
+        <SelectTrigger>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {selectItems.map((item) => (
+            <SelectItem key={item.value} value={item.value}>
+              {item.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {selected && selected.status === 'error' && selected.error ? (
+        <ErrorNote
+          title={t('pr.proxy_error_title')}
+          message={t('pr.proxy_current_error', { reason: selected.error })}
+        />
+      ) : null}
+      <p className="text-[11px] leading-relaxed text-muted-foreground">
+        {items.length === 0 ? t('pr.field_proxy_empty_hint') : t('pr.field_proxy_select_hint')}
+      </p>
+      {proxyId ? <ProxyTestControl proxyId={proxyId} baseUrl={baseUrl} protocol={protocol} /> : null}
+      {creatingProxy ? (
+        <UpstreamProxyFormDialog
+          proxy={null}
+          baseUrl={baseUrl}
+          protocol={protocol}
+          onClose={() => setCreatingProxy(false)}
+          onCreated={(created) => onChange(created.id)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
 function NewProviderDialog({
   open,
   onOpenChange,
@@ -634,7 +725,7 @@ function NewProviderDialog({
   const [label, setLabel] = useState('');
   const [enabled, setEnabled] = useState(true);
   const [priorityText, setPriorityText] = useState('0');
-  const [proxyUrl, setProxyUrl] = useState('');
+  const [proxyId, setProxyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const schemas = protocols.data ?? [];
@@ -648,7 +739,7 @@ function NewProviderDialog({
     setBaseUrl('');
     setEnabled(true);
     setPriorityText('0');
-    setProxyUrl('');
+    setProxyId(null);
     setError(null);
   };
 
@@ -675,7 +766,7 @@ function NewProviderDialog({
         enabled,
         priority,
         ...(asksBaseUrl ? { base_url: baseUrl.trim() } : {}),
-        ...(proxyUrl.trim() ? { proxy_url: proxyUrl.trim() } : {}),
+        ...(proxyId ? { proxy_id: proxyId } : {}),
       });
       reset();
       onCreated();
@@ -780,22 +871,12 @@ function NewProviderDialog({
             </>
           )}
 
-          <div className="flex flex-col gap-1.5">
-            <Label>{t('pr.field_proxy')}</Label>
-            <Input
-              value={proxyUrl}
-              onChange={(event) => setProxyUrl(event.target.value)}
-              placeholder={t('pr.field_proxy_placeholder')}
-              autoComplete="off"
-              spellCheck={false}
-            />
-            <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_proxy_hint')}</p>
-            <ProxyTestControl
-              proxyUrl={proxyUrl}
-              baseUrl={asksBaseUrl ? baseUrl : (schema?.base_url ?? undefined)}
-              protocol={protocol}
-            />
-          </div>
+          <ProviderProxySelectField
+            proxyId={proxyId}
+            onChange={setProxyId}
+            baseUrl={asksBaseUrl ? baseUrl : (schema?.base_url ?? undefined)}
+            protocol={protocol}
+          />
 
           <div className="flex flex-col gap-1.5">
             <Label>{t('pr.field_label')}</Label>
@@ -846,8 +927,7 @@ function EditProviderDialog({ provider, onClose }: { provider: Provider; onClose
   const [enabled, setEnabled] = useState(provider.enabled === 1);
   const [priorityText, setPriorityText] = useState(String(provider.priority ?? 0));
   const [providerKey, setProviderKey] = useState('');
-  const [proxyUrl, setProxyUrl] = useState('');
-  const [clearProxy, setClearProxy] = useState(false);
+  const [proxyId, setProxyId] = useState<string | null>(provider.proxy_id);
   const [error, setError] = useState<string | null>(null);
 
   const schemas = protocols.data ?? [];
@@ -886,9 +966,7 @@ function EditProviderDialog({ provider, onClose }: { provider: Provider; onClose
       };
       if (asksBaseUrl) body.base_url = baseUrl.trim();
       if (providerKey.trim()) body.provider_key = providerKey.trim();
-      // 代理的三态：没动就不发（服务端保持原值）、点了拆掉发空串、填了就换一条。
-      if (clearProxy) body.proxy_url = '';
-      else if (proxyUrl.trim()) body.proxy_url = proxyUrl.trim();
+      body.proxy_id = proxyId;
       await update.mutateAsync({ id: provider.id, body });
       onClose();
     } catch (caught) {
@@ -1006,43 +1084,12 @@ function EditProviderDialog({ provider, onClose }: { provider: Provider; onClose
             <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_label_hint')}</p>
           </div>
 
-          <div className="flex flex-col gap-1.5">
-            <Label>{t('pr.field_proxy')}</Label>
-            {provider.proxy_hint ? (
-              <p className="text-[11px] leading-relaxed text-muted-foreground">
-                {t('pr.field_proxy_current', { hint: provider.proxy_hint })}
-              </p>
-            ) : null}
-            {provider.proxy_hint && !clearProxy && provider.proxy_status === 'error' && provider.proxy_error ? (
-              <ErrorNote
-                title={t('pr.proxy_error_title')}
-                message={t('pr.proxy_current_error', { reason: provider.proxy_error })}
-              />
-            ) : null}
-            <Input
-              value={proxyUrl}
-              onChange={(event) => setProxyUrl(event.target.value)}
-              placeholder={t('pr.field_proxy_placeholder')}
-              autoComplete="off"
-              spellCheck={false}
-              disabled={clearProxy}
-            />
-            <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_proxy_hint')}</p>
-            <ProxyTestControl
-              proxyUrl={proxyUrl}
-              providerId={provider.id}
-              hasSavedProxy={provider.proxy_hint !== ''}
-              baseUrl={asksBaseUrl ? baseUrl : (schema?.base_url ?? undefined)}
-              protocol={protocol}
-              disabled={clearProxy}
-            />
-            {provider.proxy_hint ? (
-              <div className="flex items-center justify-between gap-3">
-                <Label>{t('pr.field_proxy_clear')}</Label>
-                <Switch checked={clearProxy} onCheckedChange={setClearProxy} aria-label={t('pr.field_proxy_clear')} />
-              </div>
-            ) : null}
-          </div>
+          <ProviderProxySelectField
+            proxyId={proxyId}
+            onChange={setProxyId}
+            baseUrl={asksBaseUrl ? baseUrl : (schema?.base_url ?? undefined)}
+            protocol={protocol}
+          />
 
           <PriorityField value={priorityText} onChange={setPriorityText} />
 

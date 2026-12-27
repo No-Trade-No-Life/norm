@@ -8,6 +8,7 @@ import { publicRoutes } from './routes/public';
 import { pricingRoutes } from './routes/pricing';
 import { accountRoutes } from './routes/account';
 import { providerRoutes } from './routes/providers';
+import { proxyRoutes } from './routes/proxies';
 import { trustedHostRoutes } from './routes/trusted-hosts';
 import { buyLimitRoutes } from './routes/buy-limits';
 import { consumerRoutes } from './routes/consumers';
@@ -119,6 +120,7 @@ function signedOnly() {
   signed.route('/account', accountRoutes);
   signed.route('/funds', vaultSignedRoutes);
   signed.route('/providers', providerRoutes);
+  signed.route('/proxies', proxyRoutes);
   signed.route('/trusted-hosts', trustedHostRoutes);
   signed.route('/buy-limits', buyLimitRoutes);
   // 模型总表：账户现在到底能调哪些模型，由管理面回答（不带下游 Token）。
