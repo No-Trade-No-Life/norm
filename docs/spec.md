@@ -141,7 +141,7 @@ Norm 把**线缆方言（`Dialect`）**和**上游协议契约（`Protocol`）**
 - **线缆方言只有四种**（`openai-chat` / `openai-responses` / `anthropic-messages` / `google-gemini`），入站与出站共用同一套方言名。
 - **上游协议是「方言 + 厂商契约」**：四条通用方言协议由用户填写 `base_url`；厂商协议（如 `deepseek`、`opencode-go`）在 `src/protocols.ts` 里声明复用哪一种 `dialect` 并叠加固定基址、路径前缀、会话头或分时计价，**不包含任何翻译代码**。
 
-直通判定只比较线缆方言（`entry.dialect === profile.dialect`）：同方言时**不转换**——请求体按原始字节发出去，响应体原样回来，一个字段都不碰（包括我们不打算理解的 `tools`、`response_format`）。
+直通判定只比较线缆方言（`entry.dialect === profile.dialectFor(model)`）：同方言时**不转换**——请求体按原始字节发出去，响应体原样回来，一个字段都不碰（包括我们不打算理解的 `tools`、`response_format`）。
 
 例外只有一个：流式请求打向 `openai-chat` 方言的上游（含 `opencode-go`）时补 `stream_options.include_usage`，
 因为那种上游默认不回用量，而账本必须知道这次花了多少 token。多出来的那条用量帧
@@ -174,6 +174,7 @@ Norm 把**线缆方言（`Dialect`）**和**上游协议契约（`Protocol`）**
 | `naive` | `openai-chat` | `{base}/chat/completions` | NaiveAI（`api.naive.ai/v1`，官方只有 Chat Completions 与 Anthropic Messages，没有 Responses）：零翻译复用 `openai-chat`；钉死官方基址，并叠加一条请求契约 `drop_service_tier`——`ultrafast` 贵 10 倍且上游不回显档位，接住了就无法核对，转发层在发出去之前把它删掉 |
 | `pixverse` | `openai-chat` | `{base}`（没有聊天端点） | PixVerse 官方异步视频 API（基址钉死 `https://app-api.pixverse.ai`，鉴权头 `API-KEY` + 每次新 UUID `Ai-trace-id`），支持 `pixverse-v7`（3–60s，480p–2K，文生/图生/多参考 Fusion 融合）与 `pixverse-v6`（含首尾帧插值），只读余额与探活走 `GET /openapi/v2/account/balance` |
 | `github-copilot` | `openai-responses` | `{base}/chat/completions` | 对外暴露 `openai-responses` 方言，协议内部通过 `src/copilot-responses.ts` 与 Copilot `/chat/completions` 方言（含 `reasoning_text` / `reasoning_opaque` 思考签名）等价互译；基址钉死为 `https://api.githubcopilot.com`，并叠加**两层凭据**（凭据来自 GitHub 的设备码 OAuth——公共客户端 `Iv1.b507a08c87ecfe98`，发的 `ghu_` 令牌；转发前在 `api.github.com/copilot_internal/v2/token` 换一枚约半小时有效的 Copilot 令牌写回库，见 `src/copilot.ts`；PAT 换不出来，因为该端点只认它认得的 App）与客户端身份头（`Copilot-Integration-Id: vscode-chat` + `Editor-Version` + `Editor-Plugin-Version` + `X-GitHub-Api-Version`，缺一个网关就拒）；换令牌应答里的 `endpoints.api` 故意不用，地址永远是协议的常量 |
+| `derouter` | 按模型动态路由：Claude 走 `anthropic-messages`、GPT 走 `openai-responses` | Claude：`{base}/proxy/v1/messages`；GPT：`{base}/openai/v1/responses` | DeRouter.AI 专属协议，推理基址钉死为 `https://api-direct.derouter.ai`，零新增翻译代码；协议内通过 `dialectFor(model)` 与 `headers(key, model)` 按模型族自动选择方言、路径与鉴权头（Claude 用 `x-api-key` + `anthropic-version`，GPT 用 `Authorization: Bearer`）；模型探针先打 `GET /openai/v1/models` 真实校验密钥真伪，通过后再拉 `GET /proxy/v1/models` 合并全量 Claude + GPT 清单；余额查询走独立管理域名 `https://cf-api.derouter.ai`（自动兼容 Account Key `/balance` 与 Client Key `/sub-key/balance`） |
 
 四种方言都支持流式：同方言直通时上游 SSE 原样透传（仅 `openai-chat` 入口在流末补一条 `norm` 事件与 `data: [DONE]`）；跨方言时由 `src/codecs.ts` 拆成规范事件，再由 `src/dialects.ts` 渲染成入口方言自己的 SSE 帧。
 

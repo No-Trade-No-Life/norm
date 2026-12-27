@@ -9,6 +9,8 @@ import {
   balanceErrorText,
   decodeCopilotBalance,
   decodeDeepSeekBalance,
+  decodeDeRouterAccountBalance,
+  decodeDeRouterClientBalance,
   decodePixVerseBalance,
   decodeOpenAIOAuthBalance,
   decodeOpenCodeGoBalance,
@@ -612,5 +614,159 @@ describe('decodePixVerseBalance', () => {
       Resp: null,
     });
     expect(out.ok).toBe(false);
+  });
+});
+
+describe('DeRouter 余额解码与探针（Account Key / Client Key）', () => {
+  it('Account Key：解析 available / balance 并保留原始字符串精度', () => {
+    const res = decodeDeRouterAccountBalance({
+      balance: '100.0000',
+      locked_balance: '20.0000',
+      available: '80.0000',
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.snapshot.available).toBe(true);
+    expect(res.snapshot.plan).toBe('account');
+    expect(res.snapshot.balances).toEqual([{ currency: 'USD', total: '80.0000' }]);
+    expect(res.snapshot.windows).toEqual([]);
+  });
+
+  it('Client Key：解析 remaining 余额、label 套餐与 budget 额度窗口', () => {
+    const res = decodeDeRouterClientBalance({
+      budget: 200,
+      spent: 50,
+      remaining: 150,
+      label: 'Client A',
+      usage: { today: { requests: 5, cost: 1.0 } },
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.snapshot.available).toBe(true);
+    expect(res.snapshot.plan).toBe('client · Client A');
+    expect(res.snapshot.balances).toEqual([{ currency: 'USD', total: '150' }]);
+    expect(res.snapshot.windows).toEqual([
+      {
+        id: 'budget',
+        used_percent: 25,
+        remaining_percent: 75,
+        entitlement: 200,
+        remaining: 150,
+        reset_at: null,
+        window_seconds: null,
+        unlimited: false,
+        limited: false,
+      },
+    ]);
+  });
+
+  it('probeProviderBalance(derouter)：Account Key 一次命中 https://cf-api.derouter.ai/balance', async () => {
+    const sealed = await sealProviderKey({
+      env: TEST_ENV,
+      address: TEST_ADDRESS,
+      providerId: 'prv_dr_acct',
+      providerKey: 'sk-ant-dr-account',
+    });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(input)).toBe('https://cf-api.derouter.ai/balance');
+      expect((init?.headers as Record<string, string>)?.Authorization).toBe('Bearer sk-ant-dr-account');
+      return new Response(
+        JSON.stringify({ balance: '100.0000', locked_balance: '10.0000', available: '90.0000' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const probe = await probeProviderBalance({
+      env: TEST_ENV,
+      address: TEST_ADDRESS,
+      provider: {
+        id: 'prv_dr_acct',
+        base_url: 'https://api-direct.derouter.ai',
+        protocol: 'derouter',
+        sealed_key: sealed,
+        sealed_proxy: '',
+      },
+    });
+    expect(probe.ok).toBe(true);
+    if (!probe.ok) return;
+    expect(probe.snapshot.plan).toBe('account');
+    expect(probe.snapshot.balances).toEqual([{ currency: 'USD', total: '90.0000' }]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('probeProviderBalance(derouter)：Client Key 在 /balance 回 401 后自动回退 /sub-key/balance', async () => {
+    const sealed = await sealProviderKey({
+      env: TEST_ENV,
+      address: TEST_ADDRESS,
+      providerId: 'prv_dr_client',
+      providerKey: 'sk-ant-dr-client',
+    });
+    const urls: string[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      urls.push(url);
+      expect((init?.headers as Record<string, string>)?.Authorization).toBe('Bearer sk-ant-dr-client');
+      if (url === 'https://cf-api.derouter.ai/balance') {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(
+        JSON.stringify({ budget: 100, spent: 40, remaining: 60, label: 'Norm Prod' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const probe = await probeProviderBalance({
+      env: TEST_ENV,
+      address: TEST_ADDRESS,
+      provider: {
+        id: 'prv_dr_client',
+        base_url: 'https://api-direct.derouter.ai',
+        protocol: 'derouter',
+        sealed_key: sealed,
+        sealed_proxy: '',
+      },
+    });
+    expect(urls).toEqual([
+      'https://cf-api.derouter.ai/balance',
+      'https://cf-api.derouter.ai/sub-key/balance',
+    ]);
+    expect(probe.ok).toBe(true);
+    if (!probe.ok) return;
+    expect(probe.snapshot.plan).toBe('client · Norm Prod');
+    expect(probe.snapshot.balances).toEqual([{ currency: 'USD', total: '60' }]);
+    expect(probe.snapshot.windows[0]?.used_percent).toBe(40);
+  });
+
+  it('probeProviderBalance(derouter)：无效密钥两边均回 401 时诚实返回上游 401 错误', async () => {
+    const sealed = await sealProviderKey({
+      env: TEST_ENV,
+      address: TEST_ADDRESS,
+      providerId: 'prv_dr_bad',
+      providerKey: 'sk-ant-invalid',
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 })),
+    );
+
+    const probe = await probeProviderBalance({
+      env: TEST_ENV,
+      address: TEST_ADDRESS,
+      provider: {
+        id: 'prv_dr_bad',
+        base_url: 'https://api-direct.derouter.ai',
+        protocol: 'derouter',
+        sealed_key: sealed,
+        sealed_proxy: '',
+      },
+    });
+    expect(probe.ok).toBe(false);
+    if (probe.ok || probe.kind !== 'upstream') return;
+    expect(probe.status).toBe(401);
   });
 });

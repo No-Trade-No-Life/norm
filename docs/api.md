@@ -171,7 +171,7 @@ tps = Σoutput_tokens / Σlatency_ms   // 含首字，算上全部真正产出�
 | POST | `/api/v1/providers` | 新建，body 见下 |
 | PATCH | `/api/v1/providers/:id` | 编辑已保存的配置，body 同下（全部可选，密钥留空即不改） |
 | POST | `/api/v1/providers/:id/enabled` | `{enabled: bool}`，禁用/启用 |
-| GET | `/api/v1/providers/:id/balance` | 按协议实时查询上游余额 / 额度，**只答不写**（带 `Cache-Control: no-store`）：`{id, protocol, supported, ok, fetched_at, latency_ms, available, plan, unlimited, balances, windows, raw, error}`；当前支持 `deepseek`（`GET /user/balance`）、`opencode-go`（`GET /v1/usage`）、`openai-oauth`（`GET /backend-api/wham/usage`，自动刷新 OAuth 凭据并复用代理）、`github-copilot`（`GET https://api.github.com/copilot_internal/user`，直用长效 `github_token`）；其余协议回 `supported: false` |
+| GET | `/api/v1/providers/:id/balance` | 按协议实时查询上游余额 / 额度，**只答不写**（带 `Cache-Control: no-store`）：`{id, protocol, supported, ok, fetched_at, latency_ms, available, plan, unlimited, balances, windows, raw, error}`；当前支持 `deepseek`（`GET /user/balance`）、`opencode-go`（`GET /v1/usage`）、`openai-oauth`（`GET /backend-api/wham/usage`，自动刷新 OAuth 凭据并复用代理）、`github-copilot`（`GET https://api.github.com/copilot_internal/user`，直用长效 `github_token`）、`pixverse`（`GET /openapi/v2/account/balance`）、`derouter`（`GET https://cf-api.derouter.ai/balance`，401/403 时自动回退 `/sub-key/balance` 兼容 Client Key）；其余协议回 `supported: false` |
 | GET | `/api/v1/providers/:id/models` | 这条上游的清单：`{id, models:[{model, modalities, fetched_at}], models_fetched_at}` |
 | POST | `/api/v1/providers/:id/models` | `{model: string}`，手动加一行（已在清单里 → `409 model_exists`） |
 | DELETE | `/api/v1/providers/:id/models/{model}` | 手动删一行（不在清单里 → `404 model_not_found`） |
@@ -207,7 +207,7 @@ tps = Σoutput_tokens / Σlatency_ms   // 含首字，算上全部真正产出�
   "label": "OpenAI 个人",                     // 可选，人看的名字。不填 / 空串 / null 都是
                                             // 「没有标签」，库里存 NULL，页面改用主机名认它
   "base_url": "https://api.openai.com/v1",    // 通用方言必填；创建后只有本人能改。
-                                            // deepseek / opencode-go / naive / github-copilot
+                                            // deepseek / opencode-go / naive / github-copilot / derouter
                                             // 的基址由协议给定，不能也不用填
   "provider_key": "sk-…",                     // 明文，只在这一次请求里；服务端立刻 AES-256-GCM 封装
 
@@ -224,6 +224,9 @@ tps = Σoutput_tokens / Σlatency_ms   // 含首字，算上全部真正产出�
                                      //    保留思考签名，基址是 api.githubcopilot.com，
                                      //    provider_key 是「连接 GitHub」设备码授权发的 ghu_ 令牌，
                                      //    转发前换一枚约半小时有效的 Copilot 令牌；PAT 换不出来）
+                                     // | derouter（基址是 api-direct.derouter.ai，协议内按模型族
+                                     //    路由方言：Claude 走 Anthropic Messages，GPT 走 OpenAI Responses，
+                                     //    余额查 cf-api.derouter.ai 并兼容 Account Key / Client Key）
                                      // | qwen / openai-oauth / openai-search / openai-audio
   "enabled": true,                  // 禁用后不参与选址
 
@@ -543,7 +546,7 @@ fee = price_rate_bps × official_price / 10000        # 按秒时再乘音频秒
 
 ## 转发（只认 Bearer 消费者密钥）
 
-线缆方言只有**四种**（入站与出站共用同一套方言名）；上游协议在方言之上声明厂商契约（`deepseek` 与 `openai-oauth` 复用 `openai-responses`、`opencode-go` 复用 `openai-chat`，新增厂商协议零新增翻译代码）。**直通判定只比线缆上的方言**（`entry.dialect === profile.dialect`）：
+线缆方言只有**四种**（入站与出站共用同一套方言名）；上游协议在方言之上声明厂商契约（`deepseek` 与 `openai-oauth` 复用 `openai-responses`、`opencode-go` 复用 `openai-chat`、`derouter` 在协议内按模型于 `anthropic-messages` 与 `openai-responses` 间分流，新增厂商协议零新增翻译代码）。**直通判定只比线缆上的方言**（`entry.dialect === profile.dialectFor(model)`）：
 
 | 入口 | 客户端 | 上游方言 `openai-chat`（含 `opencode-go`、`naive`） | `openai-responses`（含 `deepseek`、`openai-oauth`） | `anthropic-messages` | `google-gemini` |
 |---|---|---|---|---|---|
@@ -991,6 +994,7 @@ Gas），不记 0——与文本、音频同一口径。
 | `openai-oauth` | `{base}/models?client_version=<v>` | `models[].slug`：形状与四种方言都不同，而且按客户端版本发——版本太旧回一张空表。`v` 钉在 `oauth.ts` 的 `OAUTH_CLIENT_VERSION`，上游抬门槛时跟着抬 |
 | `anthropic-messages` | `{base}/v1/models` | `data[].id` + `created_at`（ISO 字符串 → unix 秒），没有 `owned_by` |
 | `google-gemini` | `{base}/v1beta/models` | `models[].name`，`models/` 前缀被剥掉 |
+| `derouter` | 先 `{base}/openai/v1/models`（Bearer 验密），再 `{base}/proxy/v1/models`（`x-api-key` 全量清单） | 合并去重后的全量 Claude + GPT 型号与 `created_at` |
 
 ### 模态是上游的原话，不是 Norm 的判断
 

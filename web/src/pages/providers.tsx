@@ -50,6 +50,7 @@ const PROTOCOL_HINTS: Record<string, CopyKey> = {
   'github-copilot': 'pr.protocol_hint_github-copilot',
   'openai-audio': 'pr.protocol_hint_openai-audio',
   pixverse: 'pr.protocol_hint_pixverse',
+  derouter: 'pr.protocol_hint_derouter',
 };
 
 function protocolHintKey(protocol: string): CopyKey {
@@ -1078,6 +1079,7 @@ const WINDOW_LABEL_KEY: Record<string, CopyKey> = {
   premium_interactions: 'pr.window_premium_interactions',
   chat: 'pr.window_chat',
   completions: 'pr.window_completions',
+  budget: 'pr.window_budget',
 };
 
 function windowLabel(id: string, t: (key: CopyKey) => string): string {

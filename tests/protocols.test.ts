@@ -92,6 +92,7 @@ describe('协议契约（protocol schema）', () => {
       'edge-tts',
       'pixverse',
       'github-copilot',
+      'derouter',
     ]);
   });
 
@@ -132,6 +133,7 @@ describe('协议契约（protocol schema）', () => {
       'openai-oauth',
       'pixverse',
       'github-copilot',
+      'derouter',
     ]);
   });
 
@@ -602,5 +604,56 @@ describe('系统槽的位置（system slot policy）', () => {
     };
     expect(out.systemInstruction.parts[0].text).toBe('policy A\n\npolicy B\n\n[spend] 1 request');
     expect(JSON.stringify(out.contents)).not.toContain('<system-note>');
+  });
+});
+
+describe('derouter 协议', () => {
+  it('基址钉死为 api-direct.derouter.ai，只要密钥并支持余额查询', () => {
+    expect(schemaOf('derouter')).toEqual({
+      protocol: 'derouter',
+      dialect: 'openai-responses',
+      base_url: 'https://api-direct.derouter.ai',
+      fields: ['provider_key'],
+      oauth: false,
+      oauth_flow: null,
+      stream_only: false,
+      audio: [],
+      image: false,
+      video: false,
+      embedding: false,
+      decision: false,
+      search: false,
+      balance: true,
+    });
+  });
+
+  it('协议内按模型族路由方言、路径与鉴权头：Claude 走 Anthropic Messages，GPT 走 OpenAI Responses', () => {
+    const profile = protocolFor('derouter');
+    expect(profile.dialectFor('claude-opus-4-6')).toBe('anthropic-messages');
+    expect(profile.dialectFor('Claude-Sonnet-5-5')).toBe('anthropic-messages');
+    expect(profile.dialectFor('gpt-6-sol')).toBe('openai-responses');
+    expect(profile.dialectFor('gpt-5.6-luna')).toBe('openai-responses');
+
+    expect(protocolUrlFor('derouter', 'https://api-direct.derouter.ai/', 'claude-opus-4-6', false)).toBe(
+      'https://api-direct.derouter.ai/proxy/v1/messages',
+    );
+    expect(protocolUrlFor('derouter', 'https://api-direct.derouter.ai', 'claude-opus-4-6', true)).toBe(
+      'https://api-direct.derouter.ai/proxy/v1/messages',
+    );
+    expect(protocolUrlFor('derouter', 'https://api-direct.derouter.ai/', 'gpt-6-sol', false)).toBe(
+      'https://api-direct.derouter.ai/openai/v1/responses',
+    );
+    expect(protocolUrlFor('derouter', 'https://api-direct.derouter.ai', 'gpt-6-sol', true)).toBe(
+      'https://api-direct.derouter.ai/openai/v1/responses',
+    );
+    expect(profile.modelsPath()).toBe('/proxy/v1/models');
+
+    expect(profile.headers('sk-ant-dr', 'claude-opus-4-6')).toEqual({
+      'x-api-key': 'sk-ant-dr',
+      'anthropic-version': '2023-06-01',
+    });
+    expect(profile.headers('sk-ant-dr', 'gpt-6-sol')).toEqual({
+      Authorization: 'Bearer sk-ant-dr',
+    });
   });
 });

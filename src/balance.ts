@@ -16,6 +16,12 @@ import type { Env } from './env';
 import { nowSeconds } from './ids';
 import { openaiHeaders } from './oauth';
 import { PIXVERSE_BALANCE_PATH, pixverseHeaders, unwrapPixVerseEnvelope } from './pixverse';
+import {
+  DEROUTER_ACCOUNT_BALANCE_PATH,
+  DEROUTER_ADMIN_BASE_URL,
+  DEROUTER_CLIENT_BALANCE_PATH,
+  derouterBearerHeaders,
+} from './derouter';
 import { protocolFor, type Protocol } from './protocols';
 import { unsealProviderKey } from './seal';
 import {
@@ -27,7 +33,7 @@ import {
 } from './tunnel';
 
 /** 支持查询上游余额 / 额度的协议方言。 */
-export type BalanceDialect = 'deepseek' | 'opencode-go' | 'openai-oauth' | 'github-copilot' | 'pixverse';
+export type BalanceDialect = 'deepseek' | 'opencode-go' | 'openai-oauth' | 'github-copilot' | 'pixverse' | 'derouter';
 
 /** 金额余额（保留字符串精度，避免浮点误差）。 */
 export type BalanceAmount = {
@@ -89,14 +95,29 @@ export type BalanceTarget = {
 
 type DecodeResult = { ok: true; snapshot: BalanceSnapshot } | { ok: false; message: string };
 
+type BalanceRequestSpec = {
+  url: string;
+  headers: Record<string, string>;
+};
+
 type BalanceAdapter = {
   dialect: BalanceDialect;
   request: (ctx: {
     env: Env;
     address: string;
     provider: BalanceTarget;
-  }) => Promise<{ url: string; headers: Record<string, string> }>;
+  }) => Promise<BalanceRequestSpec>;
   decode: (json: unknown, nowSec: number) => DecodeResult;
+  /** 明确回退端点：当主端点命中指定状态码时尝试第二端点（如 DeRouter Account Key → Client Key）。 */
+  fallback?: {
+    statuses: readonly number[];
+    request: (ctx: {
+      env: Env;
+      address: string;
+      provider: BalanceTarget;
+    }) => Promise<BalanceRequestSpec>;
+    decode: (json: unknown, nowSec: number) => DecodeResult;
+  };
 };
 
 const deepseekAdapter: BalanceAdapter = {
@@ -168,12 +189,38 @@ const pixverseAdapter: BalanceAdapter = {
   decode: decodePixVerseBalance,
 };
 
+const derouterAdapter: BalanceAdapter = {
+  dialect: 'derouter',
+  async request({ env, address, provider }) {
+    const key = await providerCredential({ env, address, provider });
+    return {
+      url: `${DEROUTER_ADMIN_BASE_URL}${DEROUTER_ACCOUNT_BALANCE_PATH}`,
+      headers: { Accept: 'application/json', ...derouterBearerHeaders(key) },
+    };
+  },
+  decode: decodeDeRouterAccountBalance,
+  // RECOVERY: DeRouter 的 Account Key 与 Client Key 均以 Authorization: Bearer 鉴权但分属
+  // /balance 与 /sub-key/balance 两个管理端点；/balance 返回 401/403 时回退一次 /sub-key/balance。
+  fallback: {
+    statuses: [401, 403],
+    async request({ env, address, provider }) {
+      const key = await providerCredential({ env, address, provider });
+      return {
+        url: `${DEROUTER_ADMIN_BASE_URL}${DEROUTER_CLIENT_BALANCE_PATH}`,
+        headers: { Accept: 'application/json', ...derouterBearerHeaders(key) },
+      };
+    },
+    decode: decodeDeRouterClientBalance,
+  },
+};
+
 const BALANCE_ADAPTERS: Record<BalanceDialect, BalanceAdapter> = {
   deepseek: deepseekAdapter,
   'opencode-go': opencodeGoAdapter,
   'openai-oauth': openaiOAuthAdapter,
   'github-copilot': githubCopilotAdapter,
   pixverse: pixverseAdapter,
+  derouter: derouterAdapter,
 };
 
 export async function probeProviderBalance({
@@ -206,54 +253,23 @@ export async function probeProviderBalance({
   }
 
   const startedAt = Date.now();
-  let upstream: Response;
-  try {
-    upstream = await sendUpstream({
-      env,
-      address,
-      provider,
-      url: req.url,
-      init: { method: 'GET', headers: req.headers },
-    });
-  } catch (error) {
-    if (isProxyTunnelError(error)) {
-      return {
-        ok: false,
-        supported: true,
-        kind: 'proxy',
-        stage: error.stage,
-        status_code: error.statusCode,
-        message: error.message,
-      };
+  const primary = await fetchBalanceResponse({ env, address, provider, req });
+  if (!primary.ok) return primary.probe;
+
+  let upstream = primary.response;
+  let decoder = adapter.decode;
+
+  if (!upstream.ok && adapter.fallback !== undefined && adapter.fallback.statuses.includes(upstream.status)) {
+    let fallbackReq: BalanceRequestSpec;
+    try {
+      fallbackReq = await adapter.fallback.request({ env, address, provider });
+    } catch (error) {
+      return { ok: false, supported: true, kind: 'local', message: `上游凭据用不了：${(error as Error).message}` };
     }
-    const baseMessage = `上游不可达：${(error as Error).message}`;
-    if (provider.sealed_proxy !== '') {
-      const check = await probeProviderProxy({ env, address, provider, timeoutMs: PROXY_DIAG_TIMEOUT_MS });
-      if (!check.ok) {
-        return {
-          ok: false,
-          supported: true,
-          kind: 'proxy',
-          stage: check.stage,
-          status_code: check.status_code,
-          message: check.error ?? '代理不可达',
-        };
-      }
-      return {
-        ok: false,
-        supported: true,
-        kind: 'unreachable',
-        proxy_ok: true,
-        proxy_latency_ms: check.latency_ms,
-        message: `代理连通正常（${check.latency_ms} ms），但${baseMessage}`,
-      };
-    }
-    return {
-      ok: false,
-      supported: true,
-      kind: 'unreachable',
-      message: baseMessage,
-    };
+    const secondary = await fetchBalanceResponse({ env, address, provider, req: fallbackReq });
+    if (!secondary.ok) return secondary.probe;
+    upstream = secondary.response;
+    decoder = adapter.fallback.decode;
   }
 
   if (!upstream.ok) {
@@ -274,11 +290,85 @@ export async function probeProviderBalance({
     return { ok: false, supported: true, kind: 'invalid', message: '上游返回的不是合法 JSON' };
   }
 
-  const decoded = adapter.decode(parsed, nowSec);
+  const decoded = decoder(parsed, nowSec);
   if (!decoded.ok) {
     return { ok: false, supported: true, kind: 'invalid', message: decoded.message };
   }
   return { ok: true, supported: true, snapshot: decoded.snapshot, latency_ms: Date.now() - startedAt };
+}
+
+async function fetchBalanceResponse({
+  env,
+  address,
+  provider,
+  req,
+}: {
+  env: Env;
+  address: string;
+  provider: BalanceTarget;
+  req: BalanceRequestSpec;
+}): Promise<{ ok: true; response: Response } | { ok: false; probe: BalanceProbe }> {
+  try {
+    const response = await sendUpstream({
+      env,
+      address,
+      provider,
+      url: req.url,
+      init: { method: 'GET', headers: req.headers },
+    });
+    return { ok: true, response };
+  } catch (error) {
+    if (isProxyTunnelError(error)) {
+      return {
+        ok: false,
+        probe: {
+          ok: false,
+          supported: true,
+          kind: 'proxy',
+          stage: error.stage,
+          status_code: error.statusCode,
+          message: error.message,
+        },
+      };
+    }
+    const baseMessage = `上游不可达：${(error as Error).message}`;
+    if (provider.sealed_proxy !== '') {
+      const check = await probeProviderProxy({ env, address, provider, timeoutMs: PROXY_DIAG_TIMEOUT_MS });
+      if (!check.ok) {
+        return {
+          ok: false,
+          probe: {
+            ok: false,
+            supported: true,
+            kind: 'proxy',
+            stage: check.stage,
+            status_code: check.status_code,
+            message: check.error ?? '代理不可达',
+          },
+        };
+      }
+      return {
+        ok: false,
+        probe: {
+          ok: false,
+          supported: true,
+          kind: 'unreachable',
+          proxy_ok: true,
+          proxy_latency_ms: check.latency_ms,
+          message: `代理连通正常（${check.latency_ms} ms），但${baseMessage}`,
+        },
+      };
+    }
+    return {
+      ok: false,
+      probe: {
+        ok: false,
+        supported: true,
+        kind: 'unreachable',
+        message: baseMessage,
+      },
+    };
+  }
 }
 
 /** 上游失败时压成一句话：与 `probeErrorText` 同口径。 */
@@ -587,6 +677,81 @@ export function decodePixVerseBalance(json: unknown): DecodeResult {
       unlimited: false,
       balances,
       windows: [],
+      raw: body,
+    },
+  };
+}
+
+/**
+ * DeRouter Account Key：`GET https://cf-api.derouter.ai/balance`
+ * 形状：`{ balance: "100.0000", locked_balance: "20.0000", available: "80.0000" }`
+ * 以 `available`（缺失时退回 `balance`）作为主展示可用美元余额，完整字段保留在 `raw`。
+ */
+export function decodeDeRouterAccountBalance(json: unknown): DecodeResult {
+  const body = asRecord(json);
+  if (body === null) return { ok: false, message: 'DeRouter 账户余额响应不是 JSON 对象' };
+  const availableText = numericString(body.available);
+  const balanceText = numericString(body.balance);
+  const total = availableText ?? balanceText;
+  if (total === null) {
+    return { ok: false, message: 'DeRouter 账户余额响应缺少 available 与 balance' };
+  }
+  return {
+    ok: true,
+    snapshot: {
+      available: Number(total) > 0,
+      plan: 'account',
+      unlimited: false,
+      balances: [{ currency: 'USD', total }],
+      windows: [],
+      raw: body,
+    },
+  };
+}
+
+/**
+ * DeRouter Client Key（Sub-Key）：`GET https://cf-api.derouter.ai/sub-key/balance`
+ * 形状：`{ budget: 200, spent: 50, remaining: 150, label?: "Client A", usage?: { today, week, month, total } }`
+ */
+export function decodeDeRouterClientBalance(json: unknown): DecodeResult {
+  const body = asRecord(json);
+  if (body === null) return { ok: false, message: 'DeRouter 客户密钥余额响应不是 JSON 对象' };
+  const remainingText = numericString(body.remaining);
+  const budgetNum = finiteNumber(body.budget);
+  const spentNum = finiteNumber(body.spent);
+  const remainingNum = finiteNumber(body.remaining) ?? (remainingText === null ? null : Number(remainingText));
+  if (remainingText === null && budgetNum === null) {
+    return { ok: false, message: 'DeRouter 客户密钥余额响应缺少 remaining 与 budget' };
+  }
+  const total = remainingText ?? String(budgetNum);
+  const label = nonEmptyString(body.label);
+  const plan = label === null ? 'client' : `client · ${label}`;
+  const windows: QuotaWindow[] = [];
+  if (budgetNum !== null && budgetNum > 0) {
+    const rem = remainingNum ?? (spentNum !== null ? Math.max(0, budgetNum - spentNum) : null);
+    const usedVal = spentNum ?? (rem !== null ? Math.max(0, budgetNum - rem) : null);
+    const usedPct = usedVal === null ? null : clampPercent((usedVal / budgetNum) * 100);
+    const remainingPct = usedPct === null ? null : roundPercent(100 - usedPct);
+    windows.push({
+      id: 'budget',
+      used_percent: usedPct,
+      remaining_percent: remainingPct,
+      entitlement: budgetNum,
+      remaining: rem,
+      reset_at: null,
+      window_seconds: null,
+      unlimited: false,
+      limited: (rem !== null && rem <= 0) || (usedPct !== null && usedPct >= 100),
+    });
+  }
+  return {
+    ok: true,
+    snapshot: {
+      available: (remainingNum ?? Number(total)) > 0,
+      plan,
+      unlimited: false,
+      balances: [{ currency: 'USD', total }],
+      windows,
       raw: body,
     },
   };

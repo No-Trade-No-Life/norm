@@ -364,10 +364,11 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
     }
 
     const profile = protocolFor(provider.protocol);
-    const codec = dialectCodecFor(profile.dialect);
+    const upstreamDialect = profile.dialectFor(model);
+    const codec = dialectCodecFor(upstreamDialect);
     // 「同格式直通」比的是**线缆上的方言**，不是协议值的字面：`deepseek` 说 Responses，
-    // 所以 Responses 客户端打给它一样一个字节都不动。
-    const sameShape = entry.dialect === profile.dialect;
+    // `derouter` 按模型在 Anthropic Messages 与 OpenAI Responses 间分流——命中同方言时一个字节都不动。
+    const sameShape = entry.dialect === upstreamDialect;
 
     // 这一轮转发实际会产生的 CPU 成本：基础 CPU 每轮都算（入口不再预收），二次重试再多一次，
     // 跨方言多桥接 CPU，流式多拆帧 CPU。
@@ -474,7 +475,7 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
      * 同格式直通按原始字节发出去——唯一的例外是流式请求打向 openai-chat 上游时：那种上游
      * 默认不回 token 用量，而账本就靠它算钱。跨方言则整份重说一遍。
      */
-    const askForUsage = stream && profile.dialect === 'openai-chat';
+    const askForUsage = stream && upstreamDialect === 'openai-chat';
     /**
      * 系统槽的位置策略：默认只把开头连续那一段 system/developer 送进单槽上游的系统槽，
      * 后段留在原处降级成 `<system-note>` 的 user 轮（见 `codecs.ts` 的 `systemSplit`）。
@@ -583,7 +584,7 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
       // 配了代理就进隧道（见 `src/proxy.ts`）：这条路绕开的不是可达性，而是目标站对
       // 「这请求是 Cloudflare 发的」的判定。
       const url = protocolUrlFor(provider.protocol, provider.base_url, model, stream);
-      const headers = { 'Content-Type': 'application/json', ...profile.headers(providerKey), ...sessionHeaders };
+      const headers = { 'Content-Type': 'application/json', ...profile.headers(providerKey, model), ...sessionHeaders };
       const dispatch = (body: string | ChunkedBody) =>
         sendUpstream({
           env: c.env,
@@ -666,11 +667,11 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
       if (stream) {
         return sameShape
           ? passThroughStream({ ...accounting, reply, dialect: entry.dialect, wantsUsage })
-          : bridgeStream({ ...accounting, reply, entry: entry.dialect, upstream: profile.dialect, wantsUsage });
+          : bridgeStream({ ...accounting, reply, entry: entry.dialect, upstream: upstreamDialect, wantsUsage });
       }
 
       const json = await reply.json<Record<string, unknown>>();
-      const core = readAnswer(profile.dialect, json);
+      const core = readAnswer(upstreamDialect, json);
       const billed = await bill(accounting, core, reply.status);
       // 同格式：响应体一个字段都不动，只把 `norm` 作为附加字段挂上去。
       // 跨方言：整个响应由 renderInbound 说出入口方言。
