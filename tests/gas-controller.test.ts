@@ -773,4 +773,267 @@ describe('D1 持久化、Isolate 缓存、Cron 闭环与公开 API', () => {
     expect(s3).not.toBeNull();
     expect(sqlCalls).toBe(10);
   });
+
+  it('现金口径通道 B：新增自用垫付白条（ΔD > 0）精确并入摊销并守恒，历史欠费冲销（ΔD < 0）自动回吐水库', () => {
+    const prevRates = {
+      ...DEFAULT_DYNAMIC_GAS_RATES,
+      epoch_id: 10,
+      effective_at: 1_798_000_000,
+      read_subsidy_bps: 2_000, // +20%
+    };
+    const prevState: GasControllerState = {
+      ...INITIAL_CONTROLLER_STATE,
+      read_ff_bps: 2_000,
+      read_pool_nanos: 0,
+      direct_gas_ewma_nanos: 8_000_000,
+    };
+
+    // 精确现金守恒场景：
+    //   付费用户 DirectGas = 8,000,000 → 现金付 9,600,000（Direct 8M + Subsidy 1.6M）
+    //   零余额自用 DirectGas = 1,000,000 → 账单记 1,200,000、实收现金 0（ΔD = +1,200,000）
+    //   非 CPU 只读开销 = 2,000 次免费调用 × 300 纳 = 600,000
+    //   应满足：现金 Subsidy (1,600,000) == 只读开销 (600,000) + 未付自用 Direct (1,000,000) → 水库 Δ = 0
+    const day1 = stepGasController(
+      prevState,
+      prevRates,
+      {
+        window_start: 1_798_000_000,
+        window_end: 1_798_086_400,
+        cf_invocations: 4_000, // 2,000 计费 + 2,000 免费 = 600,000 纳只读开销
+        cf_cpu_us: 100_000_000,
+        cf_d1_rows_read: 10_000,
+        cf_d1_rows_written: 4_000,
+        billed_inferences: 2_000,
+        billed_output_tokens: 500_000,
+        billed_cpu_nanos: 2_000_000,
+        billed_direct_gas_nanos: 9_000_000,
+        billed_read_subsidy_nanos: 1_800_000,
+        billed_d1_read_nanos: 10_000,
+        billed_d1_write_nanos: 4_000_000,
+        billed_gas_total_nanos: 10_800_000,
+        overdraft_deficit_nanos: 1_200_000,
+        overdraft_delta_nanos: 1_200_000,
+      },
+      1_798_086_400,
+    );
+    expect(day1.skipped_reason).toBeNull();
+    expect(day1.cash_direct_gas_nanos).toBe(8_000_000);
+    expect(day1.cash_read_subsidy_nanos).toBe(1_600_000);
+    expect(day1.accountable_overdraft_nanos).toBe(1_000_000);
+    expect(day1.accountable_read_cost_nanos).toBe(1_600_000);
+    expect(day1.overdraft_anomaly_clamped).toBe(0);
+    expect(day1.read_pool_nanos).toBe(0);
+    expect(day1.read_subsidy_bps).toBe(2_000);
+
+    // 欠费用户次日充值全额冲销（ΔD = -1,200,000）：
+    //   本日付费用户 DirectGas = 8,000,000（Subsidy = 1,600,000），只读开销 600,000；
+    //   通道 B 现金净盈余 = (1,600,000 - 600,000) + 1,200,000 回流 = +2,200,000，自动拉低 read_subsidy_bps 退钱。
+    const day2 = stepGasController(
+      stateFromEpoch({ epoch_id: 11, ...day1 }),
+      ratesFromEpoch({ epoch_id: 11, ...day1 }),
+      {
+        window_start: 1_798_086_400,
+        window_end: 1_798_172_800,
+        cf_invocations: 4_000,
+        cf_cpu_us: 100_000_000,
+        cf_d1_rows_read: 10_000,
+        cf_d1_rows_written: 4_000,
+        billed_inferences: 2_000,
+        billed_output_tokens: 500_000,
+        billed_cpu_nanos: 2_000_000,
+        billed_direct_gas_nanos: 8_000_000,
+        billed_read_subsidy_nanos: 1_600_000,
+        billed_d1_read_nanos: 10_000,
+        billed_d1_write_nanos: 4_000_000,
+        billed_gas_total_nanos: 9_600_000,
+        overdraft_deficit_nanos: 0,
+        overdraft_delta_nanos: -1_200_000,
+      },
+      1_798_172_800,
+    );
+    expect(day2.cash_direct_gas_nanos).toBe(8_000_000);
+    expect(day2.accountable_overdraft_nanos).toBe(-1_200_000);
+    expect(day2.accountable_read_cost_nanos).toBe(600_000);
+    expect(day2.read_pool_nanos).toBe(2_200_000);
+    expect(day2.read_subsidy_bps).toBeLessThan(day1.read_subsidy_bps);
+  });
+
+  it('自用垫付异常刷量触发 Anti-Windup（≤20% 现金直接 Gas）与 100% 白条窗口冻结费率（no_cash_base）', () => {
+    const prevRates = { ...DEFAULT_DYNAMIC_GAS_RATES, read_subsidy_bps: 1_000 };
+    const prevState: GasControllerState = { ...INITIAL_CONTROLLER_STATE, read_ff_bps: 1_000 };
+
+    // 现金直接 Gas 仅 5,000,000，新增未付直接成本高达 5,000,000（100% > 20% 护栏）
+    const spike = stepGasController(
+      prevState,
+      prevRates,
+      {
+        window_start: 1_798_000_000,
+        window_end: 1_798_086_400,
+        cf_invocations: 2_500,
+        cf_cpu_us: 100_000_000,
+        cf_d1_rows_read: 10_000,
+        cf_d1_rows_written: 4_000,
+        billed_inferences: 2_000,
+        billed_output_tokens: 500_000,
+        billed_cpu_nanos: 2_000_000,
+        billed_direct_gas_nanos: 10_000_000,
+        billed_read_subsidy_nanos: 1_000_000,
+        billed_d1_read_nanos: 10_000,
+        billed_d1_write_nanos: 4_000_000,
+        billed_gas_total_nanos: 11_000_000,
+        overdraft_deficit_nanos: 5_500_000,
+        overdraft_delta_nanos: 5_500_000,
+      },
+      1_798_086_400,
+    );
+    expect(spike.cash_direct_gas_nanos).toBe(5_000_000);
+    expect(spike.overdraft_anomaly_clamped).toBe(1);
+    expect(spike.read_anomaly_clamped).toBe(1);
+    expect(spike.accountable_overdraft_nanos).toBe(1_000_000); // 20% × 5,000,000
+
+    // 100% 未付费白条窗口（cash_direct_gas_nanos = 0）：安全冻结费率，不除零
+    const allUnpaid = stepGasController(
+      prevState,
+      prevRates,
+      {
+        window_start: 1_798_000_000,
+        window_end: 1_798_086_400,
+        cf_invocations: 2_200,
+        cf_cpu_us: 100_000_000,
+        cf_d1_rows_read: 10_000,
+        cf_d1_rows_written: 4_000,
+        billed_inferences: 2_000,
+        billed_output_tokens: 500_000,
+        billed_cpu_nanos: 2_000_000,
+        billed_direct_gas_nanos: 5_000_000,
+        billed_read_subsidy_nanos: 500_000,
+        billed_d1_read_nanos: 10_000,
+        billed_d1_write_nanos: 4_000_000,
+        billed_gas_total_nanos: 5_500_000,
+        overdraft_deficit_nanos: 5_500_000,
+        overdraft_delta_nanos: 5_500_000,
+      },
+      1_798_086_400,
+    );
+    expect(allUnpaid.cash_direct_gas_nanos).toBe(0);
+    expect(allUnpaid.skipped_reason).toBe('no_cash_base');
+    expect(allUnpaid.read_subsidy_bps).toBe(1_000);
+  });
+
+  it('runGasControllerCron 兼容旧周期升级基线锚定（NULL → ΔD=0）并在后续周期精确核算 ΔD', async () => {
+    const db = new DatabaseSync(':memory:');
+    migrate(db);
+    const { DB } = makeD1(db);
+    resetGasRatesCacheForTests();
+
+    // 插入一个已有负余额的纯自用账户（余额 = -400,000）与一个有余额的付费账户
+    db.prepare(
+      `INSERT INTO principals (address, recharge_nanos, earn_nanos, gas_spend_nanos, token_spend_nanos, withdraw_nanos, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).run('addr-self', 0, 0, 400_000, 0, 0, 1_798_000_000);
+    db.prepare(
+      `INSERT INTO principals (address, recharge_nanos, earn_nanos, gas_spend_nanos, token_spend_nanos, withdraw_nanos, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).run('addr-paid', 100_000_000, 0, 10_000_000, 0, 0, 1_798_000_000);
+
+    // 模拟迁移前已存在的旧 Epoch（overdraft_deficit_nanos = NULL）
+    const legacyDraft = stepGasController(
+      INITIAL_CONTROLLER_STATE,
+      DEFAULT_DYNAMIC_GAS_RATES,
+      {
+        window_start: 1_797_913_600,
+        window_end: 1_798_000_000,
+        cf_invocations: 1_200,
+        cf_cpu_us: 50_000_000,
+        cf_d1_rows_read: 5_000,
+        cf_d1_rows_written: 2_000,
+        billed_inferences: 1_000,
+        billed_output_tokens: 200_000,
+        billed_cpu_nanos: 1_000_000,
+        billed_read_subsidy_nanos: 0,
+        billed_d1_read_nanos: 5_000,
+        billed_d1_write_nanos: 2_000_000,
+        billed_gas_total_nanos: 3_500_000,
+      },
+      1_798_000_000,
+    );
+    await appendGasEpoch({ DB }, legacyDraft);
+
+    const mockFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          data: {
+            viewer: {
+              accounts: [
+                {
+                  workersInvocationsAdaptive: [{ sum: { requests: 1_200, cpuTimeUs: 50_000_000 } }],
+                  d1AnalyticsAdaptiveGroups: [{ sum: { rowsRead: 5_000, rowsWritten: 2_000 } }],
+                  d1StorageAdaptiveGroups: [{ max: { databaseSizeBytes: 10_000_000 } }],
+                },
+              ],
+            },
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+
+    const mockSql: AnalyticsSQLBinding = {
+      async query<T extends Record<string, unknown>>(req: AnalyticsSQLQuery) {
+        if (req.query.includes('logs.workersLogs')) {
+          return { data: [{ log_events: 0 } as unknown as T], rows: 1, statistics: { elapsed_ms: 1, rows_read: 1, bytes_read: 32 } };
+        }
+        return {
+          data: [
+            {
+              inferences: 1_000,
+              output_tokens: 200_000,
+              stream_inferences: 500,
+              bridged_inferences: 0,
+              external_transfers: 0,
+              gas_fee_total: 4_000_000,
+              gas_billed_total: 4_000_000,
+            } as unknown as T,
+          ],
+          rows: 1,
+          statistics: { elapsed_ms: 1, rows_read: 1, bytes_read: 64 },
+        };
+      },
+    };
+
+    const env = {
+      DB,
+      ANALYTICS_SQL: mockSql,
+      CF_ANALYTICS_READ_TOKEN: 'tok',
+      CF_ACCOUNT_ID: 'acc',
+      D1_DATABASE_ID: 'db-1',
+    } as unknown as Env;
+
+    // 升级后首个 Cron：锚定基线 overdraft_deficit_nanos = 400,000，不把历史欠费砸进单日（ΔD = 0）
+    const runAnchor = await runGasControllerCron(env, { nowSec: 1_798_086_400, fetchFn: mockFetch });
+    expect(runAnchor.status).toBe('appended');
+    if (runAnchor.status === 'appended') {
+      expect(runAnchor.epoch.overdraft_deficit_nanos).toBe(400_000);
+      expect(runAnchor.epoch.overdraft_delta_nanos).toBe(0);
+    }
+
+    // 次日自用账户新增 150,000 欠费 → D_t = 550,000 → ΔD = +150,000
+    db.prepare('UPDATE principals SET gas_spend_nanos = gas_spend_nanos + 150000 WHERE address = ?').run('addr-self');
+    const runNext = await runGasControllerCron(env, { nowSec: 1_798_172_800, fetchFn: mockFetch });
+    expect(runNext.status).toBe('appended');
+    if (runNext.status === 'appended') {
+      expect(runNext.epoch.overdraft_deficit_nanos).toBe(550_000);
+      expect(runNext.epoch.overdraft_delta_nanos).toBe(150_000);
+      expect(runNext.epoch.accountable_overdraft_nanos).toBeGreaterThan(0);
+    }
+
+    // 第三日自用账户充值 1,000,000 冲销全部负余额 → D_t = 0 → ΔD = -550,000
+    db.prepare('UPDATE principals SET recharge_nanos = recharge_nanos + 1000000 WHERE address = ?').run('addr-self');
+    const runRepay = await runGasControllerCron(env, { nowSec: 1_798_259_200, fetchFn: mockFetch });
+    expect(runRepay.status).toBe('appended');
+    if (runRepay.status === 'appended') {
+      expect(runRepay.epoch.overdraft_deficit_nanos).toBe(0);
+      expect(runRepay.epoch.overdraft_delta_nanos).toBe(-550_000);
+      expect(runRepay.epoch.accountable_overdraft_nanos).toBe(-550_000);
+    }
+  });
 });

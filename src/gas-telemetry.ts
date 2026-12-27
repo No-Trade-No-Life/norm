@@ -117,6 +117,10 @@ export type LiveGasTelemetry24h = {
   actual_d1_storage_nanos: number;
   actual_ae_write_nanos: number;
   actual_total_nanos: number;
+  /** 全站当前负余额亏空总额快照 D_t（纳美元；未传 DB 时为 null）。 */
+  overdraft_deficit_nanos: number | null;
+  /** 相对上一期已落库 Epoch 的负余额净增量 ΔD（纳美元；上期无基线时为 null）。 */
+  overdraft_delta_nanos: number | null;
   /** 各子数据集是否查询成功（便于前端诚实标注可用性）。 */
   datasets: {
     workers: boolean;
@@ -156,9 +160,9 @@ function nonNegInt(value: unknown): number {
  * - 5 张数据集并行查询，单表失败不影响其他表，永不拖垮 `/api/v1/gas/epochs`。
  */
 export async function loadLiveGasTelemetry24h(
-  env: Pick<Env, 'ANALYTICS_SQL' | 'D1_DATABASE_ID'>,
+  env: Pick<Env, 'ANALYTICS_SQL' | 'D1_DATABASE_ID'> & Partial<Pick<Env, 'DB'>>,
   activeRates: DynamicGasRates,
-  options?: { forceRefresh?: boolean; nowMs?: number },
+  options?: { forceRefresh?: boolean; nowMs?: number; prevEpochOverdraftDeficitNanos?: number | null },
 ): Promise<LiveGasTelemetry24h | null> {
   const sql = env.ANALYTICS_SQL;
   if (!sql) return null;
@@ -179,7 +183,7 @@ export async function loadLiveGasTelemetry24h(
   const endIso = new Date(windowEnd * 1_000).toISOString();
   const dbId = env.D1_DATABASE_ID?.trim() ?? '';
 
-  const [workersRes, d1Res, d1StorageRes, aeRes, logsRes] = await Promise.allSettled([
+  const [workersRes, d1Res, d1StorageRes, aeRes, logsRes, overdraftRes] = await Promise.allSettled([
     sql.query<{ reqs?: number; cpu_us?: number }>({
       query: `
         SELECT COUNT(*) AS reqs, SUM(cpuTimeUs) AS cpu_us
@@ -243,6 +247,16 @@ export async function loadLiveGasTelemetry24h(
       `,
       params: { start: startIso, end: endIso },
     }),
+    env.DB
+      ? env.DB.prepare(
+          `SELECT COALESCE(SUM(CASE
+             WHEN (recharge_nanos + earn_nanos - gas_spend_nanos - token_spend_nanos - withdraw_nanos) < 0
+             THEN -(recharge_nanos + earn_nanos - gas_spend_nanos - token_spend_nanos - withdraw_nanos)
+             ELSE 0
+           END), 0) AS overdraft_deficit_nanos
+           FROM principals`,
+        ).first<{ overdraft_deficit_nanos: number }>()
+      : Promise.resolve(null),
   ]);
 
   const workersRow = workersRes.status === 'fulfilled' ? workersRes.value.data?.[0] : undefined;
@@ -250,6 +264,15 @@ export async function loadLiveGasTelemetry24h(
   const d1StorageRow = d1StorageRes.status === 'fulfilled' ? d1StorageRes.value.data?.[0] : undefined;
   const aeRow = aeRes.status === 'fulfilled' ? aeRes.value.data?.[0] : undefined;
   const logsRow = logsRes.status === 'fulfilled' ? logsRes.value.data?.[0] : undefined;
+  const overdraftDeficitNanos =
+    env.DB && overdraftRes.status === 'fulfilled' && overdraftRes.value !== null
+      ? nonNegInt(overdraftRes.value.overdraft_deficit_nanos)
+      : null;
+  const prevOverdraft = options?.prevEpochOverdraftDeficitNanos;
+  const overdraftDeltaNanos =
+    overdraftDeficitNanos !== null && prevOverdraft !== undefined && prevOverdraft !== null
+      ? overdraftDeficitNanos - nonNegInt(prevOverdraft)
+      : null;
 
   const datasets = {
     workers: workersRes.status === 'fulfilled',
@@ -362,6 +385,8 @@ export async function loadLiveGasTelemetry24h(
     actual_d1_storage_nanos: actualD1StorageNanos,
     actual_ae_write_nanos: actualAeWriteNanos,
     actual_total_nanos: actualTotalNanos,
+    overdraft_deficit_nanos: overdraftDeficitNanos,
+    overdraft_delta_nanos: overdraftDeltaNanos,
     datasets,
   };
 

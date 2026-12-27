@@ -73,6 +73,14 @@ export type ReconciliationView = {
   netDeltaNanos: number;
   /** 覆盖率（%）：normTotalBilledNanos / cfTotalNanos * 100。 */
   coveragePct: number | null;
+  /** 现金口径自用垫付透支摘要（全站负余额快照 D_t 与窗口净增量 ΔD_t）。 */
+  overdraft: {
+    deficitNanos: number | null;
+    deltaNanos: number | null;
+    accountableNanos: number | null;
+    clamped: boolean;
+    cashGasTotalNanos: number;
+  };
   /** 通道 A / B 摘要（用于 4 步推演卡片）。 */
   channelA: {
     actualCpuNanos: number;
@@ -273,6 +281,10 @@ export function buildReconciliationFromLive(
     Math.max(0, live.actual_d1_write_nanos - live.billed_d1_write_nanos) +
     live.actual_d1_storage_nanos;
 
+  const liveOverdraftDeficit = live.overdraft_deficit_nanos ?? null;
+  const liveOverdraftDelta = live.overdraft_delta_nanos ?? null;
+  const liveCashGasTotal = liveOverdraftDelta !== null ? Math.max(0, normTotal - liveOverdraftDelta) : normTotal;
+
   return {
     mode: 'live_24h',
     epochId: null,
@@ -287,7 +299,14 @@ export function buildReconciliationFromLive(
     normTotalBilledNanos: normTotal,
     normTotalIsExact: live.billed_gas_total_nanos > 0,
     netDeltaNanos: normTotal - cfTotal,
-    coveragePct: cfTotal > 0 ? (normTotal / cfTotal) * 100 : null,
+    coveragePct: cfTotal > 0 ? (liveCashGasTotal / cfTotal) * 100 : null,
+    overdraft: {
+      deficitNanos: liveOverdraftDeficit,
+      deltaNanos: liveOverdraftDelta,
+      accountableNanos: null,
+      clamped: false,
+      cashGasTotalNanos: liveCashGasTotal,
+    },
     channelA: {
       actualCpuNanos: live.actual_cpu_nanos,
       billedCpuNanos: live.billed_cpu_nanos,
@@ -468,6 +487,10 @@ export function buildReconciliationFromEpoch(
   const hasExactTotal = Boolean(ep.billed_gas_total_nanos && ep.billed_gas_total_nanos > 0);
   const normTotal = hasExactTotal ? ep.billed_gas_total_nanos! : sumItemBilled;
 
+  const epOverdraftDeficit = ep.overdraft_deficit_nanos ?? null;
+  const epOverdraftDelta = epOverdraftDeficit !== null ? (ep.overdraft_delta_nanos ?? 0) : null;
+  const epCashGasTotal = epOverdraftDelta !== null ? Math.max(0, normTotal - epOverdraftDelta) : normTotal;
+
   return {
     mode: 'epoch',
     epochId: ep.epoch_id,
@@ -482,7 +505,14 @@ export function buildReconciliationFromEpoch(
     normTotalBilledNanos: normTotal,
     normTotalIsExact: hasExactTotal,
     netDeltaNanos: normTotal - cfTotal,
-    coveragePct: cfTotal > 0 ? (normTotal / cfTotal) * 100 : null,
+    coveragePct: cfTotal > 0 ? (epCashGasTotal / cfTotal) * 100 : null,
+    overdraft: {
+      deficitNanos: epOverdraftDeficit,
+      deltaNanos: epOverdraftDelta,
+      accountableNanos: epOverdraftDeficit !== null ? (ep.accountable_overdraft_nanos ?? 0) : null,
+      clamped: ep.overdraft_anomaly_clamped === 1,
+      cashGasTotalNanos: epCashGasTotal,
+    },
     channelA: {
       actualCpuNanos: ep.actual_cpu_nanos,
       billedCpuNanos: ep.billed_cpu_nanos,

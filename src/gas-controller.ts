@@ -51,6 +51,8 @@ export const GAS_CONTROLLER_PARAMS = {
     max_bps: 5_000,
     max_step_bps: 300,
     max_accountable_read_ratio_bps: 30_000,
+    /** 单窗新增自用垫付坏账进入通道 B 的 Anti-Windup 硬上限（基点，2,000 bps = 20% 现金直接 Gas）。 */
+    max_accountable_overdraft_bps: 2_000,
     alpha_ff: 0.20,
     k_pool: 0.60,
     horizon_windows: 5,
@@ -94,6 +96,10 @@ export type GasEpochObservation = {
   cf_log_events?: number;
   billed_gas_total_nanos?: number;
   billed_ae_write_nanos?: number;
+  /** 窗口结束时刻全站负余额亏空总额快照 D_t（纳美元；null 表示未观测/旧周期）。 */
+  overdraft_deficit_nanos?: number | null;
+  /** 窗口内全站负余额亏空净增量 ΔD_t = D_t − D_{t-1}（有符号纳美元：正=新增垫付白条，负=欠费冲销回流）。 */
+  overdraft_delta_nanos?: number;
 };
 
 export type GasEpochRecord = {
@@ -119,6 +125,12 @@ export type GasEpochRecord = {
   billed_d1_write_nanos: number;
   billed_gas_total_nanos: number;
   billed_ae_write_nanos: number;
+  overdraft_deficit_nanos: number | null;
+  overdraft_delta_nanos: number;
+  accountable_overdraft_nanos: number;
+  cash_direct_gas_nanos: number;
+  cash_read_subsidy_nanos: number;
+  overdraft_anomaly_clamped: number;
   actual_cpu_nanos: number;
   actual_read_cost_nanos: number;
   accountable_read_cost_nanos: number;
@@ -163,6 +175,11 @@ function clamp(value: number, min: number, max: number): number {
 
 function nonNegInt(value: number): number {
   if (!Number.isFinite(value) || value <= 0) return 0;
+  return Math.round(value);
+}
+
+function signedInt(value: number): number {
+  if (!Number.isFinite(value) || value === 0) return 0;
   return Math.round(value);
 }
 
@@ -318,6 +335,11 @@ export function stepGasController(
   const billedD1WriteNanos = nonNegInt(obs.billed_d1_write_nanos);
   const billedGasTotalNanos = nonNegInt(obs.billed_gas_total_nanos ?? 0);
   const billedAeWriteNanos = nonNegInt(obs.billed_ae_write_nanos ?? billedInferences * GAS_SCHEDULE.ae_write);
+  const overdraftDeficitNanos =
+    obs.overdraft_deficit_nanos === undefined || obs.overdraft_deficit_nanos === null
+      ? null
+      : nonNegInt(obs.overdraft_deficit_nanos);
+  const overdraftDeltaNanos = signedInt(obs.overdraft_delta_nanos ?? 0);
 
   const prevReadBps = Math.round(clamp(prevRates.read_subsidy_bps, Pread.min_bps, Pread.max_bps));
 
@@ -347,6 +369,21 @@ export function stepGasController(
   const d1StorageCost = d1StorageDailyCostNanos(cfD1StorageBytes);
   const actualReadCostNanos = unbilledInvocationCost + unbilledD1ReadCost + unbilledD1WriteCost + d1StorageCost;
 
+  // 现金口径拆分：
+  //   - ΔD > 0（新增自用垫付白条）：按上期 read_subsidy_bps 拆出未付现金的 DirectGas 与 Subsidy，
+  //     从付费分母剥离未付 DirectGas，把未付 DirectGas 并入通道 B 待摊成本（未付 Subsidy 精确抵消）；
+  //   - ΔD < 0（历史欠费充值/卖单冲销）：全额现金回流补入通道 B 水库，后续 5 天自动压低费率退还全站。
+  let unpaidDirectNanos = 0;
+  let unpaidSubsidyNanos = 0;
+  if (overdraftDeltaNanos > 0) {
+    const unpaidSplit = splitGasTotalByReadSubsidy(overdraftDeltaNanos, prevReadBps);
+    unpaidDirectNanos = unpaidSplit.directGasNanos;
+    unpaidSubsidyNanos = unpaidSplit.readSubsidyNanos;
+  }
+  const cashDirectGasNanos = Math.max(0, billedDirectGasNanos - unpaidDirectNanos);
+  const cashReadSubsidyNanos = Math.max(0, billedReadSubsidyNanos - unpaidSubsidyNanos);
+  const overdraftRecoveryNanos = overdraftDeltaNanos < 0 ? -overdraftDeltaNanos : 0;
+
   const rawReadRatioBps =
     billedInferences > 0
       ? Math.round((nonBilledInvocations / billedInferences) * 10_000)
@@ -354,8 +391,11 @@ export function stepGasController(
         ? Pread.max_accountable_read_ratio_bps
         : 0;
 
-  // 反刷只读护栏（Anti-Windup）：单窗按 DirectGas × max_bps 封顶 + 异常读写比截断。
-  const maxAccountableByCap = Math.round((billedDirectGasNanos * Pread.max_bps) / 10_000);
+  // 反刷只读与反恶意白条护栏（Anti-Windup）：
+  //   1. 非推理/推理比超限（> 3.0×）截断未计费调用成本；
+  //   2. 本期新增自用垫付直接成本按现金直接 Gas × max_accountable_overdraft_bps（20%）封顶；
+  //   3. 通道 B 合计可问责成本（只读公共开销 + 自用坏账）严格受现金直接 Gas × max_bps（50%）硬封顶。
+  const maxAccountableByCap = Math.round((cashDirectGasNanos * Pread.max_bps) / 10_000);
   const ratioAnomaly = billedInferences > 0 && rawReadRatioBps > Pread.max_accountable_read_ratio_bps;
   const maxAccountableByRatio =
     billedInferences > 0
@@ -366,13 +406,35 @@ export function stepGasController(
             d1StorageCost,
         )
       : 0;
-  const accountableCap = Math.min(maxAccountableByCap, maxAccountableByRatio);
-  const accountableReadCostNanos =
-    billedInferences > 0 && billedDirectGasNanos > 0 ? Math.min(actualReadCostNanos, accountableCap) : 0;
-  const readAnomalyClamped =
-    billedInferences > 0 && (ratioAnomaly || actualReadCostNanos > accountableCap) ? 1 : 0;
+  const ratioCappedReadCost =
+    billedInferences > 0 && cashDirectGasNanos > 0 ? Math.min(actualReadCostNanos, maxAccountableByRatio) : 0;
 
-  // ── 2. 低流量保护：样本不足时冻结费率，但仍诚实累加水库余额 ──────────────────
+  const maxAccountableOverdraft = Math.round((cashDirectGasNanos * Pread.max_accountable_overdraft_bps) / 10_000);
+  const accountableOverdraftDirect =
+    overdraftDeltaNanos > 0 && billedInferences > 0 && cashDirectGasNanos > 0
+      ? Math.min(unpaidDirectNanos, maxAccountableOverdraft)
+      : 0;
+  const overdraftAnomalyClamped =
+    overdraftDeltaNanos > 0 &&
+    billedInferences > 0 &&
+    (cashDirectGasNanos <= 0 || unpaidDirectNanos > maxAccountableOverdraft)
+      ? 1
+      : 0;
+  const accountableOverdraftNanos =
+    overdraftDeltaNanos < 0 ? overdraftDeltaNanos : accountableOverdraftDirect;
+
+  const combinedPreCapCost = ratioCappedReadCost + accountableOverdraftDirect;
+  const accountableReadCostNanos =
+    billedInferences > 0 && cashDirectGasNanos > 0 ? Math.min(combinedPreCapCost, maxAccountableByCap) : 0;
+  const readAnomalyClamped =
+    billedInferences > 0 &&
+    (ratioAnomaly ||
+      overdraftAnomalyClamped === 1 ||
+      actualReadCostNanos + unpaidDirectNanos > accountableReadCostNanos)
+      ? 1
+      : 0;
+
+  // ── 2. 低流量 / 无现金付费基数保护：冻结费率，但仍诚实累加水库余额 ──────────────
   const prevCpuMult = clamp(prevRates.cpu_multiplier_bps, Pcpu.min_multiplier_bps, Pcpu.max_multiplier_bps) / 10_000;
   const prevCpuFf = clamp(prevState.cpu_ff_bps, Pcpu.min_multiplier_bps, Pcpu.max_multiplier_bps) / 10_000;
   const prevWorkEwma = Math.max(100_000, prevState.cpu_work_ewma_nanos);
@@ -384,11 +446,17 @@ export function stepGasController(
 
   const maxReadPool = Math.round(Pread.pool_anti_windup_windows * (Pread.max_bps / 10_000) * prevDirectEwma);
   const nextReadPool = Math.round(
-    clamp(prevState.read_pool_nanos + (billedReadSubsidyNanos - accountableReadCostNanos), -maxReadPool, maxReadPool),
+    clamp(
+      prevState.read_pool_nanos + (cashReadSubsidyNanos - accountableReadCostNanos + overdraftRecoveryNanos),
+      -maxReadPool,
+      maxReadPool,
+    ),
   );
 
-  if (billedInferences < P.min_inferences_for_step || billedDirectGasNanos <= 0) {
+  if (billedInferences < P.min_inferences_for_step || billedDirectGasNanos <= 0 || cashDirectGasNanos <= 0) {
     const derived = deriveCpuRates(prevRates.cpu_multiplier_bps);
+    const skippedReason =
+      billedInferences < P.min_inferences_for_step || billedDirectGasNanos <= 0 ? 'low_traffic' : 'no_cash_base';
     return {
       algorithm_version: GAS_CONTROLLER_ALGORITHM_V2,
       effective_at: nowSec,
@@ -411,6 +479,12 @@ export function stepGasController(
       billed_d1_write_nanos: billedD1WriteNanos,
       billed_gas_total_nanos: billedGasTotalNanos,
       billed_ae_write_nanos: billedAeWriteNanos,
+      overdraft_deficit_nanos: overdraftDeficitNanos,
+      overdraft_delta_nanos: overdraftDeltaNanos,
+      accountable_overdraft_nanos: accountableOverdraftNanos,
+      cash_direct_gas_nanos: cashDirectGasNanos,
+      cash_read_subsidy_nanos: cashReadSubsidyNanos,
+      overdraft_anomaly_clamped: overdraftAnomalyClamped,
       actual_cpu_nanos: actualCpuNanos,
       actual_read_cost_nanos: actualReadCostNanos,
       accountable_read_cost_nanos: accountableReadCostNanos,
@@ -432,7 +506,7 @@ export function stepGasController(
       read_subsidy_nanos: 0,
       read_subsidy_bps: prevReadBps,
       trigger_source: triggerSource,
-      skipped_reason: 'low_traffic',
+      skipped_reason: skippedReason,
       created_at: nowSec,
     };
   }
@@ -473,16 +547,16 @@ export function stepGasController(
   );
   const derivedCpu = deriveCpuRates(nextCpuMultBps);
 
-  // ── 4. 通道 B：只读公共等比摊销 read_subsidy_bps ──────────────────────────────
+  // ── 4. 通道 B：只读公共 + 自用坏账现金口径等比摊销 read_subsidy_bps ───────────
   const nextDirectEwma = Math.max(
     500_000,
-    Math.round((1 - Pread.direct_gas_ewma_alpha) * prevDirectEwma + Pread.direct_gas_ewma_alpha * billedDirectGasNanos),
+    Math.round((1 - Pread.direct_gas_ewma_alpha) * prevDirectEwma + Pread.direct_gas_ewma_alpha * cashDirectGasNanos),
   );
   const nextInfEwma = Math.max(
     100,
     Math.round((1 - Pread.inferences_ewma_alpha) * prevInfEwma + Pread.inferences_ewma_alpha * billedInferences),
   );
-  const obsReadBps = clamp((accountableReadCostNanos / billedDirectGasNanos) * 10_000, Pread.min_bps, Pread.max_bps);
+  const obsReadBps = clamp((accountableReadCostNanos / cashDirectGasNanos) * 10_000, Pread.min_bps, Pread.max_bps);
   const alphaReadEff = Pread.alpha_ff * sampleWeight;
   const nextReadFfBps = clamp(
     (1 - alphaReadEff) * prevState.read_ff_bps + alphaReadEff * obsReadBps,
@@ -521,6 +595,12 @@ export function stepGasController(
     billed_d1_write_nanos: billedD1WriteNanos,
     billed_gas_total_nanos: billedGasTotalNanos,
     billed_ae_write_nanos: billedAeWriteNanos,
+    overdraft_deficit_nanos: overdraftDeficitNanos,
+    overdraft_delta_nanos: overdraftDeltaNanos,
+    accountable_overdraft_nanos: accountableOverdraftNanos,
+    cash_direct_gas_nanos: cashDirectGasNanos,
+    cash_read_subsidy_nanos: cashReadSubsidyNanos,
+    overdraft_anomaly_clamped: overdraftAnomalyClamped,
     actual_cpu_nanos: actualCpuNanos,
     actual_read_cost_nanos: actualReadCostNanos,
     accountable_read_cost_nanos: accountableReadCostNanos,
@@ -545,6 +625,23 @@ export function stepGasController(
     skipped_reason: null,
     created_at: nowSec,
   };
+}
+
+/** 查询当前全站负余额亏空总额 D_t（纳美元）：与 vault.ts::getReserveSnapshot 口径完全同源，仅读 principals 小表。 */
+export async function queryCurrentOverdraftDeficitNanos(env: Pick<Env, 'DB'>): Promise<number> {
+  try {
+    const row = await env.DB.prepare(
+      `SELECT COALESCE(SUM(CASE
+         WHEN (recharge_nanos + earn_nanos - gas_spend_nanos - token_spend_nanos - withdraw_nanos) < 0
+         THEN -(recharge_nanos + earn_nanos - gas_spend_nanos - token_spend_nanos - withdraw_nanos)
+         ELSE 0
+       END), 0) AS overdraft_deficit_nanos
+       FROM principals`,
+    ).first<{ overdraft_deficit_nanos: number }>();
+    return nonNegInt(row?.overdraft_deficit_nanos ?? 0);
+  } catch {
+    return 0;
+  }
 }
 
 // ── Isolate 级 5 分钟内存缓存（热路径零 D1 开销） ──────────────────────────────
@@ -659,6 +756,8 @@ export async function appendGasEpoch(env: Pick<Env, 'DB'>, draft: GasEpochDraft)
        billed_inferences, billed_output_tokens, billed_cpu_nanos,
        billed_direct_gas_nanos, billed_read_subsidy_nanos,
        billed_d1_read_nanos, billed_d1_write_nanos, billed_gas_total_nanos, billed_ae_write_nanos,
+       overdraft_deficit_nanos, overdraft_delta_nanos, accountable_overdraft_nanos,
+       cash_direct_gas_nanos, cash_read_subsidy_nanos, overdraft_anomaly_clamped,
        actual_cpu_nanos, actual_read_cost_nanos, accountable_read_cost_nanos,
        read_ratio_bps, read_anomaly_clamped,
        cpu_ff_bps, cpu_pool_nanos, cpu_work_ewma_nanos,
@@ -672,6 +771,8 @@ export async function appendGasEpoch(env: Pick<Env, 'DB'>, draft: GasEpochDraft)
        ?, ?, ?,
        ?, ?,
        ?, ?, ?, ?,
+       ?, ?, ?,
+       ?, ?, ?,
        ?, ?, ?,
        ?, ?,
        ?, ?, ?,
@@ -702,6 +803,12 @@ export async function appendGasEpoch(env: Pick<Env, 'DB'>, draft: GasEpochDraft)
       draft.billed_d1_write_nanos,
       draft.billed_gas_total_nanos,
       draft.billed_ae_write_nanos,
+      draft.overdraft_deficit_nanos,
+      draft.overdraft_delta_nanos,
+      draft.accountable_overdraft_nanos,
+      draft.cash_direct_gas_nanos,
+      draft.cash_read_subsidy_nanos,
+      draft.overdraft_anomaly_clamped,
       draft.actual_cpu_nanos,
       draft.actual_read_cost_nanos,
       draft.accountable_read_cost_nanos,
@@ -987,10 +1094,22 @@ export async function runGasControllerCron(
     const windowEnd = nowSec;
     const windowStart = windowEnd - GAS_CONTROLLER_PARAMS.window_seconds;
 
-    const [cf, billed] = await Promise.all([
+    const [cf, billed, currentOverdraftDeficit] = await Promise.all([
       fetchCloudflareMetrics(env, windowStart, windowEnd, options?.fetchFn),
       fetchBilledWindowMetrics(env, windowStart, windowEnd),
+      queryCurrentOverdraftDeficitNanos(env),
     ]);
+
+    // 首次从旧版迁移升级（latest 存在但尚未记录 overdraft_deficit_nanos）时，
+    // 以本期快照锚定现金口径基线（ΔD = 0），避免把历史累计欠费一次性砸进单日窗口；
+    // 全新空库或上一期已落库快照时，按 D_t - D_{t-1} 精确核算净增量。
+    const prevOverdraftDeficit =
+      latest === null
+        ? 0
+        : latest.overdraft_deficit_nanos === null || latest.overdraft_deficit_nanos === undefined
+          ? currentOverdraftDeficit
+          : nonNegInt(latest.overdraft_deficit_nanos);
+    const overdraftDeltaNanos = currentOverdraftDeficit - prevOverdraftDeficit;
 
     // 按上期生效费率精确分解本周期已收的 CPU、read_subsidy 与 D1 读写 Gas：
     const billedCpuNanos =
@@ -1039,6 +1158,8 @@ export async function runGasControllerCron(
         billed_d1_write_nanos: billedD1WriteNanos,
         billed_gas_total_nanos: billed.gasBilledTotalNanos,
         billed_ae_write_nanos: billedAeWriteNanos,
+        overdraft_deficit_nanos: currentOverdraftDeficit,
+        overdraft_delta_nanos: overdraftDeltaNanos,
       },
       nowSec,
       'cron',

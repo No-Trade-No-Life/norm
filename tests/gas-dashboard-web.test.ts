@@ -262,4 +262,24 @@ describe('gas-dashboard 前端纯计算逻辑', () => {
     expect(s0.cpuTotal).toBe(540);
     expect(s0.fixedTotal).toBe(2_565);
   });
+
+  it('buildReconciliationFromEpoch 按现金口径扣除新增自用透支 ΔD 并计算现金覆盖率', () => {
+    const epView = buildReconciliationFromEpoch(
+      makeEpoch({
+        cf_d1_storage_bytes: 10_000_000,
+        cf_ae_writes: 2_000,
+        billed_gas_total_nanos: 10_000_000,
+        overdraft_deficit_nanos: 1_500_000,
+        overdraft_delta_nanos: 1_000_000,
+        accountable_overdraft_nanos: 952_381,
+        overdraft_anomaly_clamped: 0,
+      }),
+      DEFAULT_CF_OFFICIAL_RATES,
+    );
+    expect(epView.overdraft.deficitNanos).toBe(1_500_000);
+    expect(epView.overdraft.deltaNanos).toBe(1_000_000);
+    expect(epView.overdraft.cashGasTotalNanos).toBe(9_000_000);
+    expect(epView.overdraft.clamped).toBe(false);
+    expect(epView.coveragePct).toBeCloseTo((9_000_000 / epView.cfTotalNanos) * 100, 2);
+  });
 });
