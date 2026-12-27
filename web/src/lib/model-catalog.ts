@@ -1,4 +1,5 @@
 import type { CatalogModel, ModelCatalog, Protocol } from '../types';
+import { hostMatchesQuery } from './host-catalog';
 
 /**
  * 模型目录的纯逻辑：两片合一、筛选、分组、分面、模态键。
@@ -216,7 +217,7 @@ export function filterCatalog(
       serving.some(
         (provider) =>
           (provider.label ?? '').toLowerCase().includes(needle) ||
-          provider.host.toLowerCase().includes(needle),
+          hostMatchesQuery(provider.host, needle),
       )
     );
   });

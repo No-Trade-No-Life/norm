@@ -27,6 +27,7 @@ import {
 import { useI18n } from '../i18n';
 import { perMillion, shortHash, usd } from '../lib/format';
 import { applyRateBps, buildPublicHighlights, formatBpsPercent, formatDiscount } from '../lib/market';
+import { hostDisplayName } from '../lib/host-catalog';
 import { vendorLabel } from '../lib/labels';
 import { cn } from '../lib/utils';
 import { useAttestation, usePricing, usePublicMarket, usePublicStats } from '../queries';
@@ -723,7 +724,7 @@ function LiveMarketBand() {
                               <div className="truncate font-mono text-[15px] font-medium">{item.model.id}</div>
                               <div className="mt-0.5 text-[13px] text-muted-foreground">
                                 {vendorLabel(item.model.vendor, lang)}
-                                {item.hosts.length > 0 ? ` · ${item.hosts.slice(0, 2).join(', ')}` : ''}
+                                {item.hosts.length > 0 ? ` · ${item.hosts.slice(0, 2).map((h) => hostDisplayName(h, lang)).join(', ')}` : ''}
                               </div>
                             </div>
                           </div>

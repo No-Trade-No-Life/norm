@@ -9,6 +9,7 @@ import {
   YAxis,
 } from 'recharts';
 
+import { HostIdentity } from '../host-identity';
 import { Empty, ErrorNote, SkeletonRows } from '../page';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
@@ -88,9 +89,7 @@ export default function ModelHostSlaPanel({ model }: { model: string }) {
             return (
               <li key={row.host} className="flex flex-col gap-1.5 px-3 py-2">
                 <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="truncate font-mono font-medium" title={row.host}>
-                    {row.host}
-                  </span>
+                  <HostIdentity host={row.host} compact />
                   <div className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] tabular-nums">
                     <span className={cn(row.success_rate < 0.95 && 'text-destructive')}>
                       {formatPct(row.success_rate)}

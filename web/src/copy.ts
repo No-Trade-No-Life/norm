@@ -3115,6 +3115,47 @@ export const COPY = {
     zh: '每次成功或失败的推理响应都会在 HTTP 头中返回 X-Norm-Request-Id，并可在「用量与账本」页查看逐笔 Gas 与 Token 费用明细。',
     en: 'Every inference response includes an X-Norm-Request-Id header, and per-request Gas and Token billing appears immediately on Usage & Ledger.',
   },
+  'host.badge_official': { zh: '官方直连', en: 'Official' },
+  'host.badge_relay': { zh: '认证路由', en: 'Verified' },
+  'host.badge_unregistered': { zh: '未登记主机', en: 'Unregistered' },
+  'host.card_hostname': { zh: '实际域名', en: 'Hostname' },
+  'host.card_endpoints': { zh: '线上接入地址', en: 'Active endpoints' },
+  'host.card_website': { zh: '官网', en: 'Website' },
+  'host.card_docs': { zh: '文档', en: 'Docs' },
+  'host.card_copied': { zh: '已复制', en: 'Copied' },
+  'host.card_copy_host': { zh: '复制域名', en: 'Copy hostname' },
+  'host.card_unregistered_desc': {
+    zh: '该主机尚未在 Norm 主机名片目录（catalog/hosts.json）登记介绍。加入白名单前请自行核实域名归属与服务口碑。',
+    en: 'This host is not listed in Norm’s supervised host directory (catalog/hosts.json). Verify its domain and reputation before whitelisting.',
+  },
+  'host.card_register_pr': { zh: '提交 PR 登记名片', en: 'Register via PR' },
+  'host.card_verified_note': {
+    zh: '名片仅用于核对主机身份；是否允许路由仍由你的个人白名单决定。',
+    en: 'Verification confirms host identity only; routing still requires your personal whitelist.',
+  },
+  'pv.cat_all': { zh: '全部类型', en: 'All types' },
+  'pv.cat_official': { zh: '官方直连', en: 'Official' },
+  'pv.cat_relay': { zh: '认证路由', en: 'Verified routers' },
+  'pv.cat_unregistered': { zh: '未登记', en: 'Unregistered' },
+  'pv.search_placeholder': { zh: '搜品牌名或域名…', en: 'Search brand or host…' },
+  'pv.card_endpoints_count': { zh: '{count} 个接入路径', en: '{count} endpoints' },
+  'pv.card_unregistered_hint': {
+    zh: '尚未登记站点介绍，悬停可核对域名或提交 PR 申请认证名片。',
+    en: 'Not yet listed in the host directory. Hover to inspect domain or submit a PR.',
+  },
+  'pv.card_providers_stat': { zh: '{providers} 上游 · {listed} 已上架', en: '{providers} providers · {listed} listed' },
+  'pv.catalog_title': { zh: '全站活跃主机', en: 'Active network hosts' },
+  'pv.catalog_desc': {
+    zh: '按精确主机名聚合全站活跃上游。悬停任意名片即可核对真实域名、站点介绍与官网，一键切换个人白名单。',
+    en: 'Active upstreams grouped by exact hostname. Hover any card to inspect its real domain, profile, and links, then toggle trust in one click.',
+  },
+  'pv.pr_banner_title': { zh: '中转站 / 路由平台申请认证名片', en: 'List your router or relay in Norm' },
+  'pv.pr_banner_desc': {
+    zh: '如果你正在运营中转站或聚合路由并接入了 Norm，只需向官方仓库的 catalog/hosts.json 提交一条 PR 自我介绍。审核合并后，全站可信主机、市场盘口与模型目录都将展示你的专属名片与认证徽章。',
+    en: 'Operating an API router or relay on Norm? Submit a Pull Request to catalog/hosts.json with your site profile. Once reviewed and merged, your verified card and badge appear across Trusted Hosts, Market, and Models.',
+  },
+  'pv.pr_banner_cta': { zh: '去 catalog/hosts.json 提 PR', en: 'Submit PR to hosts.json' },
+  'pv.pr_banner_guide': { zh: '查看接入规范', en: 'Submission guide' },
 } as const;
 
 export type CopyParams = Record<string, string | number>;

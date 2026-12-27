@@ -1,0 +1,604 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-27",
+  "hosts": [
+    {
+      "host": "api-direct.derouter.ai",
+      "name": "DeRouter.AI",
+      "category": "relay",
+      "tagline": {
+        "zh": "Claude / GPT 原生协议直连路由站",
+        "en": "Direct multi-protocol Claude & GPT API router"
+      },
+      "description": {
+        "zh": "面向 Claude 与 GPT 的聚合推理路由站，按模型族分流至 Anthropic Messages（/proxy/v1/messages）与 OpenAI Responses（/openai/v1/responses）原生端点，原样透传请求并保留提示词缓存。",
+        "en": "API router serving Claude and GPT models over native Anthropic Messages (/proxy/v1/messages) and OpenAI Responses (/openai/v1/responses) endpoints without prompt rewriting, preserving prompt caching."
+      },
+      "website": "https://derouter.ai",
+      "docs_url": "https://derouter.ai/docs/api",
+      "tags": ["Claude", "GPT", "Prompt Cache"],
+      "checked_at": "2026-12-27"
+    },
+    {
+      "host": "api.anthropic.com",
+      "name": "Anthropic",
+      "category": "official",
+      "vendor": "anthropic",
+      "tagline": {
+        "zh": "Anthropic Claude 官方 API 端点",
+        "en": "Official Anthropic Claude API endpoint"
+      },
+      "description": {
+        "zh": "Anthropic 官方推理平台接口，直连 Claude 全系列基座模型，原生支持 Anthropic Messages 协议、扩展思考与提示词缓存。",
+        "en": "Official Anthropic API serving the Claude model family directly via native Anthropic Messages with extended thinking and prompt caching."
+      },
+      "website": "https://www.anthropic.com",
+      "docs_url": "https://docs.anthropic.com",
+      "tags": ["Official", "Claude"],
+      "checked_at": "2026-12-27"
+    },
+    {
+      "host": "api.deepseek.com",
+      "name": "DeepSeek",
+      "category": "official",
+      "vendor": "deepseek",
+      "tagline": {
+        "zh": "深度求索 DeepSeek 官方 API 端点",
+        "en": "Official DeepSeek API endpoint"
+      },
+      "description": {
+        "zh": "DeepSeek（深度求索）官方开放平台，直连 DeepSeek 全系对话、推理、联网搜索与语音合成能力，支持高命中率自动上下文缓存。",
+        "en": "Official DeepSeek API platform providing direct access to DeepSeek chat, reasoning, web search, and TTS capabilities with automatic context caching."
+      },
+      "website": "https://www.deepseek.com",
+      "docs_url": "https://api-docs.deepseek.com",
+      "tags": ["Official", "Reasoning", "Search"],
+      "checked_at": "2026-12-27"
+    },
+    {
+      "host": "api.derouter.ai",
+      "name": "DeRouter.AI",
+      "category": "relay",
+      "tagline": {
+        "zh": "Claude / GPT 聚合路由标准接入域名",
+        "en": "Standard Claude & GPT API router endpoint"
+      },
+      "description": {
+        "zh": "DeRouter.AI 的标准推理接入域名，支持 Claude 与 GPT 原生方言转发与提示词缓存，与 api-direct.derouter.ai 隶属同一服务方。",
+        "en": "Standard inference endpoint operated by DeRouter.AI, supporting native Claude and GPT forwarding with prompt caching alongside api-direct.derouter.ai."
+      },
+      "website": "https://derouter.ai",
+      "docs_url": "https://derouter.ai/docs/api",
+      "tags": ["Claude", "GPT", "Prompt Cache"],
+      "checked_at": "2026-12-27"
+    },
+    {
+      "host": "api.elevenlabs.io",
+      "name": "ElevenLabs",
+      "category": "official",
+      "vendor": "elevenlabs",
+      "tagline": {
+        "zh": "ElevenLabs 官方语音合成与转写 API",
+        "en": "Official ElevenLabs Speech & STT API"
+      },
+      "description": {
+        "zh": "ElevenLabs 官方音频推理端点，提供高自然度多语种语音合成（TTS）与 Scribe 语音转写（STT）服务。",
+        "en": "Official ElevenLabs audio API endpoint delivering multilingual neural text-to-speech and Scribe speech-to-text transcription."
+      },
+      "website": "https://elevenlabs.io",
+      "docs_url": "https://elevenlabs.io/docs/api-reference",
+      "tags": ["Official", "TTS", "STT"],
+      "checked_at": "2026-12-27"
+    },
+    {
+      "host": "api.githubcopilot.com",
+      "name": "GitHub Copilot",
+      "category": "official",
+      "vendor": "microsoft",
+      "tagline": {
+        "zh": "GitHub Copilot 官方模型推理端点",
+        "en": "Official GitHub Copilot inference endpoint"
+      },
+      "description": {
+        "zh": "GitHub / Microsoft 官方 Copilot API 网关，经由 GitHub 设备码 OAuth 授权访问多厂商编程与通用模型。",
+        "en": "Official GitHub Copilot API gateway operated by GitHub / Microsoft, accessed via GitHub OAuth device flow for coding and general models."
+      },
+      "website": "https://github.com/features/copilot",
+      "docs_url": "https://docs.github.com/en/copilot",
+      "tags": ["Official", "OAuth", "Coding"],
+      "checked_at": "2026-12-27"
+    },
+    {
+      "host": "api.groq.com",
+      "name": "Groq",
+      "category": "official",
+      "tagline": {
+        "zh": "GroqCloud 官方低延迟 LPU 推理端点",
+        "en": "Official GroqCloud LPU inference endpoint"
+      },
+      "description": {
+        "zh": "Groq 官方云端推理接口，基于自研 LPU 硬件提供超高速开源模型对话与 Whisper 语音转写服务。",
+        "en": "Official GroqCloud API running on custom LPU hardware for ultra-low-latency open-weight LLM inference and Whisper transcription."
+      },
+      "website": "https://groq.com",
+      "docs_url": "https://console.groq.com/docs",
+      "tags": ["Official", "Low Latency"],
+      "checked_at": "2026-12-27"
+    },
+    {
+      "host": "api.hunyuan.cloud.tencent.com",
+      "name": "Tencent Hunyuan",
+      "name_zh": "腾讯混元",
+      "category": "official",
+      "vendor": "tencent",
+      "tagline": {
+        "zh": "腾讯云混元大模型官方 API 端点",
+        "en": "Official Tencent Cloud Hunyuan API endpoint"
+      },
+      "description": {
+        "zh": "腾讯云官方混元大模型 OpenAI 兼容接口，直连混元对话、推理与多模态模型。",
+        "en": "Official Tencent Cloud OpenAI-compatible API endpoint serving Hunyuan chat, reasoning, and multimodal models."
+      },
+      "website": "https://hunyuan.tencent.com",
+      "docs_url": "https://cloud.tencent.com/document/product/1729",
+      "tags": ["Official", "Hunyuan"],
+      "checked_at": "2026-12-27"
+    },
+    {
+      "host": "api.minimax.chat",
+      "name": "MiniMax",
+      "category": "official",
+      "vendor": "minimax",
+      "tagline": {
+        "zh": "MiniMax 官方海外开放平台端点",
+        "en": "Official MiniMax international API endpoint"
+      },
+      "description": {
+        "zh": "MiniMax（稀宇科技）官方开放平台接口，直连 MiniMax 文本对话、推理与多模态基座模型。",
+        "en": "Official MiniMax international API platform providing direct access to MiniMax chat, reasoning, and multimodal models."
+      },
+      "website": "https://www.minimax.io",
+      "docs_url": "https://platform.minimax.io/docs",
+      "tags": ["Official", "MiniMax"],
+      "checked_at": "2026-12-27"
+    },
+    {
+      "host": "api.minimaxi.com",
+      "name": "MiniMax",
+      "name_zh": "MiniMax（国内站）",
+      "category": "official",
+      "vendor": "minimax",
+      "tagline": {
+        "zh": "MiniMax 官方国内开放平台端点",
+        "en": "Official MiniMax China API endpoint"
+      },
+      "description": {
+        "zh": "MiniMax（稀宇科技）中国区官方开放平台接口，直连 MiniMax 全系列基座模型。",
+        "en": "Official MiniMax China API platform providing direct access to the MiniMax foundation model family."
+      },
+      "website": "https://platform.minimaxi.com",
+      "docs_url": "https://platform.minimaxi.com/document",
+      "tags": ["Official", "MiniMax"],
+      "checked_at": "2026-12-27"
+    },
+    {
+      "host": "api.mistral.ai",
+      "name": "Mistral AI",
+      "category": "official",
+      "vendor": "mistral",
+      "tagline": {
+        "zh": "Mistral AI 官方 La Plateforme 端点",
+        "en": "Official Mistral AI La Plateforme endpoint"
+      },
+      "description": {
+        "zh": "Mistral AI 官方推理接口，直连 Mistral、Codestral、Pixtral 与 Devstral 系列模型。",
+        "en": "Official Mistral AI API endpoint providing direct access to Mistral, Codestral, Pixtral, and Devstral models."
+      },
+      "website": "https://mistral.ai",
+      "docs_url": "https://docs.mistral.ai",
+      "tags": ["Official", "Mistral"],
+      "checked_at": "2026-12-27"
+    },
+    {
+      "host": "api.moonshot.ai",
+      "name": "Moonshot AI",
+      "name_zh": "月之暗面 Kimi（国际站）",
+      "category": "official",
+      "vendor": "moonshot",
+      "tagline": {
+        "zh": "月之暗面 Kimi 官方国际 API 端点",
+        "en": "Official Moonshot AI Kimi global endpoint"
+      },
+      "description": {
+        "zh": "月之暗面（Moonshot AI）官方国际站接口，直连 Kimi 系列长上下文对话与编程推理模型。",
+        "en": "Official Moonshot AI global API endpoint serving Kimi long-context chat and agentic coding models."
+      },
+      "website": "https://platform.moonshot.ai",
+      "docs_url": "https://platform.moonshot.ai/docs",
+      "tags": ["Official", "Kimi"],
+      "checked_at": "2026-12-27"
+    },
+    {
+      "host": "api.moonshot.cn",
+      "name": "Moonshot AI",
+      "name_zh": "月之暗面 Kimi",
+      "category": "official",
+      "vendor": "moonshot",
+      "tagline": {
+        "zh": "月之暗面 Kimi 官方国内 API 端点",
+        "en": "Official Moonshot AI Kimi China endpoint"
+      },
+      "description": {
+        "zh": "月之暗面（Moonshot AI）官方国内开放平台接口，直连 Kimi 全系列基座模型。",
+        "en": "Official Moonshot AI China API endpoint serving the Kimi foundation model family."
+      },
+      "website": "https://platform.moonshot.cn",
+      "docs_url": "https://platform.moonshot.cn/docs",
+      "tags": ["Official", "Kimi"],
+      "checked_at": "2026-12-27"
+    },
+    {
+      "host": "api.naive.ai",
+      "name": "NaiveAI",
+      "category": "relay",
+      "tagline": {
+        "zh": "NaiveAI 统一多模型 API 接入端点",
+        "en": "NaiveAI unified multi-model API endpoint"
+      },
+      "description": {
+        "zh": "NaiveAI 提供的统一多模型推理接入点，支持 OpenAI Chat Completions 与 Anthropic Messages 协议，Norm 内置其专属安全转发协议。",
+        "en": "Unified multi-model inference endpoint by NaiveAI supporting OpenAI Chat Completions and Anthropic Messages with dedicated protocol support in Norm."
+      },
+      "website": "https://naive.ai",
+      "tags": ["Multi-Model", "OpenAI Compat"],
+      "checked_at": "2026-12-27"
+    },
+    {
+      "host": "api.openai.com",
+      "name": "OpenAI",
+      "category": "official",
+      "vendor": "openai",
+      "tagline": {
+        "zh": "OpenAI 官方 API 平台端点",
+        "en": "Official OpenAI API platform endpoint"
+      },
+      "description": {
+        "zh": "OpenAI 官方开放平台推理接口，直连 GPT、o 系列推理模型、向量嵌入、图像生成与语音转写/合成服务。",
+        "en": "Official OpenAI API endpoint providing direct access to GPT, o-series reasoning, embeddings, image generation, and audio models."
+      },
+      "website": "https://openai.com",
+      "docs_url": "https://platform.openai.com/docs",
+      "tags": ["Official", "GPT", "Multimodal"],
+      "checked_at": "2026-12-27"
+    },
+    {
+      "host": "api.perplexity.ai",
+      "name": "Perplexity",
+      "category": "official",
+      "vendor": "perplexity",
+      "tagline": {
+        "zh": "Perplexity 官方 Sonar 联网搜索模型端点",
+        "en": "Official Perplexity Sonar API endpoint"
+      },
+      "description": {
+        "zh": "Perplexity 官方推理平台，提供内置实时联网检索与引用溯源的 Sonar 系列模型。",
+        "en": "Official Perplexity API platform serving Sonar models with built-in live web search and grounded citations."
+      },
+      "website": "https://www.perplexity.ai",
+      "docs_url": "https://docs.perplexity.ai",
+      "tags": ["Official", "Web Search"],
+      "checked_at": "2026-12-27"
+    },
+    {
+      "host": "api.stepfun.com",
+      "name": "StepFun",
+      "name_zh": "阶跃星辰",
+      "category": "official",
+      "vendor": "stepfun",
+      "tagline": {
+        "zh": "阶跃星辰 StepFun 官方 API 端点",
+        "en": "Official StepFun API endpoint"
+      },
+      "description": {
+        "zh": "阶跃星辰官方开放平台，直连 Step 系列多模态理解、推理与生成模型。",
+        "en": "Official StepFun API platform providing direct access to the Step series of multimodal and reasoning models."
+      },
+      "website": "https://platform.stepfun.com",
+      "docs_url": "https://platform.stepfun.com/docs",
+      "tags": ["Official", "Multimodal"],
+      "checked_at": "2026-12-27"
+    },
+    {
+      "host": "api.x.ai",
+      "name": "xAI",
+      "category": "official",
+      "vendor": "xai",
+      "tagline": {
+        "zh": "xAI Grok 官方 API 端点",
+        "en": "Official xAI Grok API endpoint"
+      },
+      "description": {
+        "zh": "xAI 官方推理接口，直连 Grok 全系列对话、推理与视觉理解模型。",
+        "en": "Official xAI API endpoint providing direct access to the Grok family of chat, reasoning, and vision models."
+      },
+      "website": "https://x.ai",
+      "docs_url": "https://docs.x.ai",
+      "tags": ["Official", "Grok"],
+      "checked_at": "2026-12-27"
+    },
+    {
+      "host": "api.xiaomimimo.com",
+      "name": "Xiaomi MiMo",
+      "name_zh": "小米 MiMo",
+      "category": "official",
+      "vendor": "xiaomi",
+      "tagline": {
+        "zh": "小米 MiMo 大模型官方 API 端点",
+        "en": "Official Xiaomi MiMo API endpoint"
+      },
+      "description": {
+        "zh": "小米大模型开放平台官方推理接口，直连 MiMo 系列高效推理与对话模型。",
+        "en": "Official Xiaomi MiMo API platform providing direct access to the MiMo reasoning and chat model series."
+      },
+      "website": "https://platform.xiaomimimo.com",
+      "tags": ["Official", "MiMo"],
+      "checked_at": "2026-12-27"
+    },
+    {
+      "host": "api.z.ai",
+      "name": "Z.ai (Zhipu)",
+      "name_zh": "智谱开放平台（国际站）",
+      "category": "official",
+      "vendor": "zhipu",
+      "tagline": {
+        "zh": "智谱 AI GLM 官方国际 API 端点",
+        "en": "Official Zhipu AI / Z.ai global endpoint"
+      },
+      "description": {
+        "zh": "智谱 AI 面向海外开发者的官方推理接口，直连 GLM 系列多模态、编程与推理模型。",
+        "en": "Official Zhipu AI international API endpoint providing direct access to GLM multimodal, coding, and reasoning models."
+      },
+      "website": "https://z.ai",
+      "docs_url": "https://docs.z.ai",
+      "tags": ["Official", "GLM"],
+      "checked_at": "2026-12-27"
+    },
+    {
+      "host": "app-api.pixverse.ai",
+      "name": "PixVerse",
+      "name_zh": "爱诗科技 PixVerse",
+      "category": "official",
+      "vendor": "pixverse",
+      "tagline": {
+        "zh": "PixVerse 官方视频生成 API 端点",
+        "en": "Official PixVerse video generation API"
+      },
+      "description": {
+        "zh": "爱诗科技 PixVerse 官方异步视频生成接口，直连 PixVerse 文生视频、图生视频、首尾帧与多参考视频生成能力。",
+        "en": "Official PixVerse asynchronous video generation API supporting text-to-video, image-to-video, and multi-reference fusion."
+      },
+      "website": "https://pixverse.ai",
+      "docs_url": "https://docs.platform.pixverse.ai",
+      "tags": ["Official", "Video"],
+      "checked_at": "2026-12-27"
+    },
+    {
+      "host": "ark.cn-beijing.volces.com",
+      "name": "Volcano Ark",
+      "name_zh": "字节跳动 · 火山方舟",
+      "category": "official",
+      "vendor": "bytedance",
+      "tagline": {
+        "zh": "字节跳动火山引擎豆包官方 API 端点",
+        "en": "Official ByteDance Volcano Engine Ark endpoint"
+      },
+      "description": {
+        "zh": "字节跳动火山方舟官方推理平台，直连豆包（Doubao）、Seedream 图像与 Seedance 视频模型。",
+        "en": "Official ByteDance Volcano Ark platform serving Doubao chat, Seedream image, and Seedance video models."
+      },
+      "website": "https://www.volcengine.com/product/ark",
+      "docs_url": "https://www.volcengine.com/docs/82379",
+      "tags": ["Official", "Doubao"],
+      "checked_at": "2026-12-27"
+    },
+    {
+      "host": "chatgpt.com",
+      "name": "ChatGPT Codex",
+      "category": "official",
+      "vendor": "openai",
+      "tagline": {
+        "zh": "OpenAI ChatGPT 订阅官方 Codex 后端",
+        "en": "Official OpenAI ChatGPT subscription backend"
+      },
+      "description": {
+        "zh": "OpenAI 官方 ChatGPT 个人订阅推理后端（OAuth PKCE 授权），支持 Responses 流式推理、提示词缓存、联网搜索、生图与语音转写。",
+        "en": "Official OpenAI ChatGPT subscription backend (via OAuth PKCE) supporting streaming Responses, prompt caching, web search, image generation, and transcription."
+      },
+      "website": "https://chatgpt.com",
+      "tags": ["Official", "OAuth", "Codex"],
+      "checked_at": "2026-12-27"
+    },
+    {
+      "host": "dashscope-intl.aliyuncs.com",
+      "name": "Alibaba Bailian",
+      "name_zh": "阿里云百炼（国际站）",
+      "category": "official",
+      "vendor": "alibaba",
+      "tagline": {
+        "zh": "阿里云百炼通义千问官方国际端点",
+        "en": "Official Alibaba Cloud Model Studio (Intl)"
+      },
+      "description": {
+        "zh": "阿里云百炼国际站（新加坡节点）官方推理接口，直连通义千问 Qwen 全系列多模态、嵌入与语音模型。",
+        "en": "Official Alibaba Cloud Model Studio international endpoint serving Qwen multimodal, embedding, and audio models."
+      },
+      "website": "https://www.alibabacloud.com/product/modelstudio",
+      "docs_url": "https://www.alibabacloud.com/help/en/model-studio",
+      "tags": ["Official", "Qwen"],
+      "checked_at": "2026-12-27"
+    },
+    {
+      "host": "dashscope.aliyuncs.com",
+      "name": "Alibaba Bailian",
+      "name_zh": "阿里云百炼",
+      "category": "official",
+      "vendor": "alibaba",
+      "tagline": {
+        "zh": "阿里云百炼通义千问官方 API 端点",
+        "en": "Official Alibaba Cloud Bailian (DashScope) API"
+      },
+      "description": {
+        "zh": "阿里云百炼官方大模型服务平台，直连通义千问 Qwen 对话、视觉、向量嵌入与原生音频转写/合成服务。",
+        "en": "Official Alibaba Cloud DashScope platform providing direct access to Qwen chat, vision, embeddings, and native speech APIs."
+      },
+      "website": "https://bailian.console.aliyun.com",
+      "docs_url": "https://help.aliyun.com/zh/model-studio",
+      "tags": ["Official", "Qwen", "Audio"],
+      "checked_at": "2026-12-27"
+    },
+    {
+      "host": "generativelanguage.googleapis.com",
+      "name": "Google Gemini",
+      "category": "official",
+      "vendor": "google",
+      "tagline": {
+        "zh": "Google AI Studio / Gemini 官方 API 端点",
+        "en": "Official Google Gemini API endpoint"
+      },
+      "description": {
+        "zh": "Google 官方 Gemini 开发者接口，直连 Gemini 多模态理解、超长上下文对话、生图与向量嵌入模型。",
+        "en": "Official Google Gemini API serving Gemini multimodal models, long-context reasoning, image generation, and embeddings."
+      },
+      "website": "https://ai.google.dev",
+      "docs_url": "https://ai.google.dev/gemini-api/docs",
+      "tags": ["Official", "Gemini", "Multimodal"],
+      "checked_at": "2026-12-27"
+    },
+    {
+      "host": "open.bigmodel.cn",
+      "name": "Zhipu AI",
+      "name_zh": "智谱开放平台",
+      "category": "official",
+      "vendor": "zhipu",
+      "tagline": {
+        "zh": "智谱 AI GLM 官方国内开放平台端点",
+        "en": "Official Zhipu AI GLM China API endpoint"
+      },
+      "description": {
+        "zh": "智谱 AI 官方开放平台，直连 GLM 系列大语言模型、代码模型与 CogView / CogVideo 多模态模型。",
+        "en": "Official Zhipu AI China API platform serving the GLM language family alongside CogView and CogVideo multimodal models."
+      },
+      "website": "https://open.bigmodel.cn",
+      "docs_url": "https://open.bigmodel.cn/dev/welcome",
+      "tags": ["Official", "GLM"],
+      "checked_at": "2026-12-27"
+    },
+    {
+      "host": "opencode.ai",
+      "name": "OpenCode Go",
+      "category": "relay",
+      "tagline": {
+        "zh": "OpenCode Go 编码模型托管订阅路由",
+        "en": "OpenCode Go hosted coding model router"
+      },
+      "description": {
+        "zh": "OpenCode 官方推出的低成本订阅制模型托管网关（节点覆盖美/欧/新加坡），汇聚主流开源与前沿编程模型，支持会话级路由与额度查询。",
+        "en": "Hosted subscription inference gateway by OpenCode (US/EU/SG) providing unified access to leading open and frontier coding models with session routing."
+      },
+      "website": "https://opencode.ai",
+      "docs_url": "https://opencode.ai/docs/console/go/",
+      "tags": ["Coding", "Subscription", "Multi-Model"],
+      "checked_at": "2026-12-27"
+    },
+    {
+      "host": "openrouter.ai",
+      "name": "OpenRouter",
+      "category": "relay",
+      "tagline": {
+        "zh": "全球多厂商模型统一聚合路由平台",
+        "en": "Unified multi-provider AI model router"
+      },
+      "description": {
+        "zh": "海外知名多模型统一聚合网关，通过单一 OpenAI 兼容接口路由数百款基座模型并支持按供应商选择与故障回退。",
+        "en": "Unified AI model marketplace and router providing OpenAI-compatible access to hundreds of models across providers with automatic failover."
+      },
+      "website": "https://openrouter.ai",
+      "docs_url": "https://openrouter.ai/docs",
+      "tags": ["Aggregator", "Multi-Model", "Failover"],
+      "checked_at": "2026-12-27"
+    },
+    {
+      "host": "qianfan.baidubce.com",
+      "name": "Baidu Qianfan",
+      "name_zh": "百度千帆",
+      "category": "official",
+      "vendor": "baidu",
+      "tagline": {
+        "zh": "百度智能云千帆文心官方 API 端点",
+        "en": "Official Baidu Cloud Qianfan ERNIE API"
+      },
+      "description": {
+        "zh": "百度智能云千帆大模型平台官方接口，直连文心 ERNIE 系列对话、推理与多模态模型。",
+        "en": "Official Baidu Cloud Qianfan API endpoint providing direct access to ERNIE chat, reasoning, and multimodal models."
+      },
+      "website": "https://cloud.baidu.com/product/wenxinworkshop",
+      "docs_url": "https://cloud.baidu.com/doc/WENXINWORKSHOP",
+      "tags": ["Official", "ERNIE"],
+      "checked_at": "2026-12-27"
+    },
+    {
+      "host": "speech.platform.bing.com",
+      "name": "Microsoft Edge TTS",
+      "name_zh": "微软 Edge 神经语音",
+      "category": "official",
+      "vendor": "microsoft",
+      "tagline": {
+        "zh": "微软 Edge 在线神经语音官方合成端点",
+        "en": "Official Microsoft Edge neural TTS endpoint"
+      },
+      "description": {
+        "zh": "微软官方 Bing / Edge Read Aloud 在线神经语音服务，免 API Key 提供 300+ 多语种神经音色合成。",
+        "en": "Official Microsoft Edge Read Aloud online neural speech service offering 300+ multilingual voices without an API key."
+      },
+      "website": "https://azure.microsoft.com/en-us/products/ai-services/text-to-speech",
+      "tags": ["Official", "TTS", "Keyless"],
+      "checked_at": "2026-12-27"
+    },
+    {
+      "host": "token-plan.cn-beijing.maas.aliyuncs.com",
+      "name": "Alibaba Bailian",
+      "name_zh": "阿里云百炼（Token Plan）",
+      "category": "official",
+      "vendor": "alibaba",
+      "tagline": {
+        "zh": "阿里云百炼北京区 MaaS 资源包官方端点",
+        "en": "Official Alibaba Cloud Bailian Token Plan endpoint"
+      },
+      "description": {
+        "zh": "阿里云百炼华北2（北京）MaaS Token Plan 专属官方推理端点，面向资源包用户提供 OpenAI 兼容直连调用。",
+        "en": "Official Alibaba Cloud Bailian Beijing MaaS endpoint for Token Plan subscribers with OpenAI-compatible inference."
+      },
+      "website": "https://bailian.console.aliyun.com",
+      "docs_url": "https://help.aliyun.com/zh/model-studio",
+      "tags": ["Official", "Qwen", "Token Plan"],
+      "checked_at": "2026-12-27"
+    },
+    {
+      "host": "zenmux.ai",
+      "name": "ZenMux",
+      "category": "relay",
+      "tagline": {
+        "zh": "多协议故障转移与智能模型路由网关",
+        "en": "Multi-protocol failover AI model router"
+      },
+      "description": {
+        "zh": "面向开发者的多模型聚合路由网关（新加坡节点），兼容 OpenAI、Anthropic 与 Gemini 协议，支持按延迟与供应商自动故障转移。",
+        "en": "Developer-focused multi-model routing gateway (Singapore) supporting OpenAI, Anthropic, and Gemini APIs with latency-aware provider failover."
+      },
+      "website": "https://zenmux.ai",
+      "docs_url": "https://zenmux.ai/docs",
+      "tags": ["Aggregator", "Failover", "Multi-Protocol"],
+      "checked_at": "2026-12-27"
+    }
+  ]
+}

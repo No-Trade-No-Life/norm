@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { Empty, ErrorNote, PageHeader, Section, SkeletonRows } from '../components/page';
+import { HostIdentity } from '../components/host-identity';
 import { VendorLogo } from '../components/vendor-logo';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -14,6 +15,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { useI18n } from '../i18n';
 import type { CopyKey, Lang } from '../copy';
 import { perMillion, when } from '../lib/format';
+import { hostDisplayName } from '../lib/host-catalog';
 import { MODEL_KIND_ROUTES, billingLabel, modalityLabel, modalitySetLabel, modelKindLabel, protocolLabel, trustLabel, vendorLabel } from '../lib/labels';
 import {
   ALL,
@@ -266,7 +268,7 @@ export function ModelsPage() {
             allLabel={t('md.filter_all_providers')}
             options={providers.map((provider) => ({
               value: provider.id,
-              label: provider.mine && provider.label ? provider.label : provider.host,
+              label: provider.mine && provider.label ? provider.label : hostDisplayName(provider.host, lang),
             }))}
             onChange={(provider) => set({ provider })}
           />
@@ -816,7 +818,6 @@ function ModelDetailDialog({
                     <TableHeader>
                       <TableRow>
                         <TableHead>{t('md.col_providers')}</TableHead>
-                        <TableHead className="hidden sm:table-cell">{t('md.up_host')}</TableHead>
                         <TableHead>{t('md.up_protocol')}</TableHead>
                         <TableHead>{t('md.up_trust')}</TableHead>
                         <TableHead>{t('md.up_scope')}</TableHead>
@@ -826,14 +827,29 @@ function ModelDetailDialog({
                     <TableBody>
                       {serving.map((provider) => (
                         <TableRow key={provider.id}>
-                          <TableCell
-                            className="max-w-40 truncate text-xs font-medium"
-                            title={provider.mine ? (provider.label ?? provider.host) : provider.host}
-                          >
-                            {provider.mine && provider.label ? provider.label : provider.host}
-                          </TableCell>
-                          <TableCell className="hidden font-mono text-[11px] text-muted-foreground sm:table-cell">
-                            {provider.host}
+                          <TableCell className="max-w-48">
+                            {provider.mine && provider.label ? (
+                              <div className="flex flex-col gap-0.5">
+                                <span className="truncate text-xs font-medium" title={provider.label}>
+                                  {provider.label}
+                                </span>
+                                <HostIdentity
+                                  host={provider.host}
+                                  own
+                                  compact
+                                  className="text-[11px] text-muted-foreground"
+                                />
+                              </div>
+                            ) : (
+                              <HostIdentity
+                                host={provider.host}
+                                trusted={provider.trusted}
+                                own={provider.mine}
+                                mutatingTrust={mutatingTrust}
+                                onToggleTrust={setTrust}
+                                compact
+                              />
+                            )}
                           </TableCell>
                           <TableCell>
                             <Badge variant="outline" className="font-normal">
