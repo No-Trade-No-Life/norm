@@ -12,6 +12,12 @@
 import { audioCodecFor } from './audio';
 import { imageCodecFor } from './images';
 import { isPixVerseBalanceOk } from './pixverse';
+import {
+  DEROUTER_MODELS_PATH,
+  DEROUTER_OPENAI_MODELS_PATH,
+  derouterAnthropicHeaders,
+  derouterBearerHeaders,
+} from './derouter';
 import { videoCodecFor } from './videos';
 import { dialectCodecFor, type Modalities, type ModelInfo } from './codecs';
 import type { Env } from './env';
@@ -82,60 +88,25 @@ export async function probeProviderModels({
     return { ok: false, kind: 'local', message: `上游凭据用不了：${(error as Error).message}` };
   }
 
+  if (provider.protocol === 'derouter') {
+    return probeDeRouterModels({ env, address, provider, upstreamKey, timeoutMs });
+  }
+
   const profile = protocolFor(provider.protocol);
   const codec = dialectCodecFor(profile.dialect);
   const baseUrl = provider.base_url.replace(/\/+$/, '');
   const startedAt = Date.now();
 
-  let upstream: Response;
-  try {
-    upstream = await sendUpstream({
-      env,
-      address,
-      provider,
-      url: `${baseUrl}${profile.modelsPath()}`,
-      init: { method: 'GET', headers: { Accept: 'application/json', ...profile.headers(upstreamKey) } },
-    });
-  } catch (error) {
-    if (isProxyTunnelError(error)) {
-      return {
-        ok: false,
-        kind: 'proxy',
-        stage: error.stage,
-        status_code: error.statusCode,
-        message: error.message,
-      };
-    }
-    const timedOut = (error as Error).name === 'TimeoutError';
-    const baseMessage = timedOut
-      ? `上游在那 ${Math.round(timeoutMs / 1000)} 秒里没有回清单`
-      : `上游不可达：${(error as Error).message}`;
-    // 配了代理却在内层遇到模糊网络错误时，额外复核一次代理连通性，避免把代理坏当成上游坏。
-    if (provider.sealed_proxy !== '') {
-      const check = await probeProviderProxy({ env, address, provider, timeoutMs: PROXY_DIAG_TIMEOUT_MS });
-      if (!check.ok) {
-        return {
-          ok: false,
-          kind: 'proxy',
-          stage: check.stage,
-          status_code: check.status_code,
-          message: check.error ?? '代理不可达',
-        };
-      }
-      return {
-        ok: false,
-        kind: 'unreachable',
-        proxy_ok: true,
-        proxy_latency_ms: check.latency_ms,
-        message: `代理连通正常（${check.latency_ms} ms），但${baseMessage}`,
-      };
-    }
-    return {
-      ok: false,
-      kind: 'unreachable',
-      message: baseMessage,
-    };
-  }
+  const fetched = await fetchModelsResponse({
+    env,
+    address,
+    provider,
+    url: `${baseUrl}${profile.modelsPath()}`,
+    headers: { Accept: 'application/json', ...profile.headers(upstreamKey) },
+    timeoutMs,
+  });
+  if (!fetched.ok) return fetched.probe;
+  const upstream = fetched.response;
 
   if (!upstream.ok) {
     return {
@@ -195,6 +166,164 @@ export async function probeProviderModels({
         ? decodeElevenModels
         : codec.decodeModels;
   return { ok: true, items: [...read(parsed), ...declaredModelsFor(provider.protocol)], latency_ms: Date.now() - startedAt };
+}
+
+async function fetchModelsResponse({
+  env,
+  address,
+  provider,
+  url,
+  headers,
+  timeoutMs,
+}: {
+  env: Env;
+  address: string;
+  provider: ProbeTarget;
+  url: string;
+  headers: Record<string, string>;
+  timeoutMs: number;
+}): Promise<{ ok: true; response: Response } | { ok: false; probe: ModelProbe }> {
+  try {
+    const response = await sendUpstream({
+      env,
+      address,
+      provider,
+      url,
+      init: { method: 'GET', headers },
+    });
+    return { ok: true, response };
+  } catch (error) {
+    if (isProxyTunnelError(error)) {
+      return {
+        ok: false,
+        probe: {
+          ok: false,
+          kind: 'proxy',
+          stage: error.stage,
+          status_code: error.statusCode,
+          message: error.message,
+        },
+      };
+    }
+    const timedOut = (error as Error).name === 'TimeoutError';
+    const baseMessage = timedOut
+      ? `上游在那 ${Math.round(timeoutMs / 1000)} 秒里没有回清单`
+      : `上游不可达：${(error as Error).message}`;
+    // 配了代理却在内层遇到模糊网络错误时，额外复核一次代理连通性，避免把代理坏当成上游坏。
+    if (provider.sealed_proxy !== '') {
+      const check = await probeProviderProxy({ env, address, provider, timeoutMs: PROXY_DIAG_TIMEOUT_MS });
+      if (!check.ok) {
+        return {
+          ok: false,
+          probe: {
+            ok: false,
+            kind: 'proxy',
+            stage: check.stage,
+            status_code: check.status_code,
+            message: check.error ?? '代理不可达',
+          },
+        };
+      }
+      return {
+        ok: false,
+        probe: {
+          ok: false,
+          kind: 'unreachable',
+          proxy_ok: true,
+          proxy_latency_ms: check.latency_ms,
+          message: `代理连通正常（${check.latency_ms} ms），但${baseMessage}`,
+        },
+      };
+    }
+    return {
+      ok: false,
+      probe: {
+        ok: false,
+        kind: 'unreachable',
+        message: baseMessage,
+      },
+    };
+  }
+}
+
+/**
+ * DeRouter 模型探针：先打 `GET /openai/v1/models` 真实校验密钥真伪（`/proxy/v1/models` 不验密），
+ * 通过后再拉 `GET /proxy/v1/models` 获取全量 Claude + GPT 清单并与 OpenAI 侧合并去重。
+ */
+async function probeDeRouterModels({
+  env,
+  address,
+  provider,
+  upstreamKey,
+  timeoutMs,
+}: {
+  env: Env;
+  address: string;
+  provider: ProbeTarget;
+  upstreamKey: string;
+  timeoutMs: number;
+}): Promise<ModelProbe> {
+  const baseUrl = provider.base_url.replace(/\/+$/, '');
+  const startedAt = Date.now();
+
+  const authFetch = await fetchModelsResponse({
+    env,
+    address,
+    provider,
+    url: `${baseUrl}${DEROUTER_OPENAI_MODELS_PATH}`,
+    headers: { Accept: 'application/json', ...derouterBearerHeaders(upstreamKey) },
+    timeoutMs,
+  });
+  if (!authFetch.ok) return authFetch.probe;
+  if (!authFetch.response.ok) {
+    return {
+      ok: false,
+      kind: 'upstream',
+      status: authFetch.response.status,
+      content_type: authFetch.response.headers.get('Content-Type') ?? 'application/json',
+      body: await authFetch.response.text(),
+    };
+  }
+
+  const catalogFetch = await fetchModelsResponse({
+    env,
+    address,
+    provider,
+    url: `${baseUrl}${DEROUTER_MODELS_PATH}`,
+    headers: { Accept: 'application/json', ...derouterAnthropicHeaders(upstreamKey) },
+    timeoutMs,
+  });
+  if (!catalogFetch.ok) return catalogFetch.probe;
+  if (!catalogFetch.response.ok) {
+    return {
+      ok: false,
+      kind: 'upstream',
+      status: catalogFetch.response.status,
+      content_type: catalogFetch.response.headers.get('Content-Type') ?? 'application/json',
+      body: await catalogFetch.response.text(),
+    };
+  }
+
+  let openaiJson: unknown;
+  try {
+    openaiJson = await authFetch.response.json();
+  } catch {
+    openaiJson = {};
+  }
+  let anthropicJson: unknown;
+  try {
+    anthropicJson = await catalogFetch.response.json();
+  } catch {
+    anthropicJson = {};
+  }
+
+  const anthropicItems = dialectCodecFor('anthropic-messages').decodeModels(anthropicJson);
+  const openaiItems = dialectCodecFor('openai-responses').decodeModels(openaiJson);
+  return {
+    ok: true,
+    items: unionModels([...anthropicItems, ...openaiItems, ...declaredModelsFor('derouter')]),
+    latency_ms: Date.now() - startedAt,
+  };
 }
 
 /**

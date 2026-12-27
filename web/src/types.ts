@@ -824,6 +824,7 @@ export const PROTOCOLS = [
   'edge-tts',
   'github-copilot',
   'pixverse',
+  'derouter',
 ] as const;
 export type Protocol = (typeof PROTOCOLS)[number];
 

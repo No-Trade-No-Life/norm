@@ -37,6 +37,13 @@ import type { EmbeddingDialect } from './embeddings';
 import type { VideoDialect } from './videos';
 import { EDGE_TTS_BASE_URL, edgeHttpHeaders, edgeVoicesPath } from './edge-tts';
 import { PIXVERSE_BALANCE_PATH, PIXVERSE_BASE_URL, pixverseHeaders } from './pixverse';
+import {
+  DEROUTER_BASE_URL,
+  DEROUTER_MODELS_PATH,
+  derouterDialectFor,
+  derouterHeaders,
+  derouterPathFor,
+} from './derouter';
 import { DEEPSEEK_HOLIDAYS, DEEPSEEK_PEAK_WEEKDAYS, DEEPSEEK_PEAK_WINDOWS_UTC, DEEPSEEK_TARIFFS } from './deepseek';
 import { OAUTH_CLIENT_VERSION, openaiHeaders } from './oauth';
 import { copilotHeaders } from './copilot';
@@ -73,7 +80,8 @@ export type Protocol =
   | 'elevenlabs'
   | 'edge-tts'
   | 'pixverse'
-  | 'github-copilot';
+  | 'github-copilot'
+  | 'derouter';
 
 export const PROTOCOLS: Protocol[] = [
   ...DIALECTS,
@@ -88,6 +96,7 @@ export const PROTOCOLS: Protocol[] = [
   'edge-tts',
   'pixverse',
   'github-copilot',
+  'derouter',
 ];
 
 export function isProtocol(value: string): value is Protocol {
@@ -176,16 +185,18 @@ export type ProtocolSchema = {
  * 刻意不接受任何编解码回调——翻译逻辑只能活在 `src/codecs.ts` 与 `src/dialects.ts`。
  */
 export type ProtocolProfile = {
-  /** 这条上游说的线缆方言。直通判定、编解码、用量嗅探全部按它分发。 */
+  /** 这条上游的默认线缆方言。直通判定、编解码、用量嗅探默认按它分发。 */
   dialect: Dialect;
+  /** 可选：按模型动态决定本次转发的线缆方言（如 `derouter` 在协议内按模型族路由方言）。 */
+  dialectFor?: (model: string) => Dialect;
   /** 协议钉死的上游基址；不写 = 由用户填（四条通用方言）。 */
   base_url?: string;
   /** 覆写推理路径（缺省沿用方言默认路径）。 */
   path?: (model: string) => string;
   /** 覆写流式推理路径（缺省优先沿用 `path`，否则沿用方言默认流式路径）。 */
   streamPath?: (model: string) => string;
-  /** 覆写鉴权头（缺省沿用方言默认鉴权头）。 */
-  headers?: (apiKey: string) => Record<string, string>;
+  /** 覆写鉴权头（缺省沿用方言默认鉴权头；按模型路由方言时接收 model 以匹配目标端点）。 */
+  headers?: (apiKey: string, model?: string) => Record<string, string>;
   /** 覆写模型清单路径（缺省沿用方言默认清单路径）。 */
   modelsPath?: () => string;
   /** 覆写向量嵌入路径（缺省 `/embeddings`）。 */
@@ -300,10 +311,11 @@ export type ProtocolProfile = {
 export type ResolvedProtocol = {
   protocol: Protocol;
   dialect: Dialect;
+  dialectFor: (model: string) => Dialect;
   base_url?: string;
   path: (model: string) => string;
   streamPath: (model: string) => string;
-  headers: (apiKey: string) => Record<string, string>;
+  headers: (apiKey: string, model?: string) => Record<string, string>;
   modelsPath: () => string;
   embeddingsPath: () => string;
   decisionsPath: () => string;
@@ -578,18 +590,39 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
     decision: 'openai-decisions',
     balance: 'github-copilot',
   },
+
+  /**
+   * derouter：DeRouter.AI 专属协议。推理基址钉死为 `https://api-direct.derouter.ai`，协议内部按模型族
+   * 自动路由线缆方言（零新增翻译代码）：
+   *   1. Claude 模型族（`claude` / `claude-*`）走 `anthropic-messages` 方言、`POST /proxy/v1/messages` 与 `x-api-key`；
+   *   2. 其余模型（GPT 等）走 `openai-responses` 方言、`POST /openai/v1/responses` 与 `Authorization: Bearer`；
+   *   3. 余额查询走独立管理域名 `https://cf-api.derouter.ai`（自动兼容 Account Key 与 Client Key）。
+   */
+  derouter: {
+    dialect: 'openai-responses',
+    dialectFor: derouterDialectFor,
+    base_url: DEROUTER_BASE_URL,
+    path: derouterPathFor,
+    headers: derouterHeaders,
+    modelsPath: () => DEROUTER_MODELS_PATH,
+    balance: 'derouter',
+  },
 };
 
 function resolveProtocol(protocol: Protocol): ResolvedProtocol {
   const profile = PROTOCOL_PROFILES[protocol];
   const codec = dialectCodecFor(profile.dialect);
+  const dialectFor = profile.dialectFor ?? (() => profile.dialect);
+  const defaultHeaders = (apiKey: string, model?: string): Record<string, string> =>
+    model === undefined ? codec.defaultHeaders(apiKey) : dialectCodecFor(dialectFor(model)).defaultHeaders(apiKey);
   return {
     protocol,
     dialect: profile.dialect,
+    dialectFor,
     ...(profile.base_url === undefined ? {} : { base_url: profile.base_url }),
     path: profile.path ?? codec.defaultPath,
     streamPath: profile.streamPath ?? profile.path ?? codec.streamPath,
-    headers: profile.headers ?? codec.defaultHeaders,
+    headers: profile.headers ?? defaultHeaders,
     modelsPath: profile.modelsPath ?? codec.defaultModelsPath,
     embeddingsPath: profile.embeddingsPath ?? (() => '/embeddings'),
     decisionsPath: profile.decisionsPath ?? (() => '/decisions'),
@@ -632,6 +665,7 @@ const RESOLVED_PROTOCOLS: Record<Protocol, ResolvedProtocol> = {
   'edge-tts': resolveProtocol('edge-tts'),
   pixverse: resolveProtocol('pixverse'),
   'github-copilot': resolveProtocol('github-copilot'),
+  derouter: resolveProtocol('derouter'),
 };
 
 /** 取一条上游协议的传输与计价契约（编解码请按 `.dialect` 调 `dialectCodecFor`）。 */

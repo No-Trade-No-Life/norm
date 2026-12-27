@@ -420,6 +420,7 @@ export const COPY = {
   'pr.window_premium_interactions': { zh: '高级请求', en: 'Premium interactions' },
   'pr.window_chat': { zh: '对话', en: 'Chat' },
   'pr.window_completions': { zh: '补全', en: 'Completions' },
+  'pr.window_budget': { zh: '预算额度（USD）', en: 'Budget (USD)' },
   'pr.models_count': { zh: '{count} 个模型', en: '{count} models' },
   'pr.trust_host': { zh: '信任主机', en: 'Trust host' },
   'pr.untrust_host': { zh: '移出白名单', en: 'Untrust host' },
@@ -608,6 +609,7 @@ export const COPY = {
   'proto.edge-tts': { zh: 'Microsoft Edge TTS（免费神经语音）', en: 'Microsoft Edge TTS (free neural speech)' },
   'proto.pixverse': { zh: 'PixVerse（异步视频生成 V7 / V6）', en: 'PixVerse (async video V7 / V6)' },
   'proto.github-copilot': { zh: 'GitHub Copilot（订阅）', en: 'GitHub Copilot (plan)' },
+  'proto.derouter': { zh: 'DeRouter（Claude / GPT 协议内路由）', en: 'DeRouter (in-protocol Claude / GPT routing)' },
   'proto.openai-audio': { zh: 'OpenAI 兼容音频', en: 'OpenAI-compatible Audio' },
   'pr.oauth_start': { zh: '连接 ChatGPT', en: 'Connect ChatGPT' },
   'pr.copilot_connect': { zh: '连接 GitHub', en: 'Connect GitHub' },
@@ -2526,6 +2528,10 @@ export const COPY = {
   'pr.protocol_hint_openai-audio': {
     zh: '兼容 OpenAI 音频规范的上游地址，用于语音转写或合成。',
     en: 'OpenAI-compatible audio endpoint for transcription or speech synthesis.',
+  },
+  'pr.protocol_hint_derouter': {
+    zh: '直连 DeRouter.AI 官方推理面（基址固定 api-direct.derouter.ai），只需填写 Account Key 或 Client Key：协议内自动按模型路由方言（Claude 走 Anthropic Messages，GPT 走 OpenAI Responses），并支持通过 cf-api.derouter.ai 实时查询余额。',
+    en: 'Direct DeRouter.AI endpoint (pinned to api-direct.derouter.ai). Enter your Account Key or Client Key only: routes dialects per model automatically (Anthropic Messages for Claude, OpenAI Responses for GPT) and supports live balance queries via cf-api.derouter.ai.',
   },
   'ld.proof_source': { zh: '源码哈希', en: 'Source hash' },
   'ld.proof_assets': { zh: '前端哈希', en: 'Assets hash' },
