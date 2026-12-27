@@ -522,6 +522,7 @@ describe('GET /api/v1/providers/:id/balance 路由', () => {
       proxy_status: null,
       proxy_error: null,
       proxy_checked_at: null,
+      proxy_exit_ip: null,
     });
     const res = await request('/providers/prv_naive/balance');
     expect(res.status).toBe(200);
@@ -574,6 +575,7 @@ describe('GET /api/v1/providers/:id/balance 路由', () => {
       proxy_status: null,
       proxy_error: null,
       proxy_checked_at: null,
+      proxy_exit_ip: null,
     });
     const res = await request('/providers/prv_ds_route/balance');
     expect(res.status).toBe(200);

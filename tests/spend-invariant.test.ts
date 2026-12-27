@@ -57,6 +57,8 @@ function schemaForCurrentRoutes(db: DatabaseSync): void {
       status TEXT,
       error TEXT,
       checked_at INTEGER,
+      exit_ip TEXT,
+      exit_meta TEXT,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
     )`,

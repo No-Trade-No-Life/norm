@@ -29,6 +29,7 @@ import { CA_ROOTS } from './ca-roots';
 import type { Env } from './env';
 import { unsealProviderKey } from './seal';
 import { connectTargetOf, indexOfHeadEnd, parseProxyUrl, readResponse, type ProxyTarget } from './proxy';
+import { inspectProxyExit, type ProxyExitIntel } from './proxy-intel';
 import { isChunkedBody, toFetchInit, type ChunkedBody } from './json-blob-splice';
 
 const encoder = new TextEncoder();
@@ -94,6 +95,7 @@ export type ProxyProbeResult =
       latency_ms: number;
       target: string;
       error: null;
+      exit: ProxyExitIntel | null;
     }
   | {
       ok: false;
@@ -102,6 +104,7 @@ export type ProxyProbeResult =
       latency_ms: number;
       target: string;
       error: string;
+      exit: null;
     };
 
 let cachedRootCerts: Promise<RootCertsDatabase> | null = null;
@@ -678,22 +681,45 @@ export async function fetchViaProxy({
  * 独立代理状态检查：测试「连接代理（含外层 TLS）→ 认证 → CONNECT 到目标上游主机端口」。
  * 成功后立即关闭隧道，不向上游发任何 API 请求、不消耗上游配额。
  */
+export type ProxyExitInspector = (proxy: ProxyTarget) => Promise<ProxyExitIntel | null>;
+
 export async function probeProxyTarget({
   proxy,
   target,
   timeoutMs = PROXY_PROBE_TIMEOUT_MS,
   dial = connect,
+  inspectExit = false,
+  inspectExitFn,
 }: {
   proxy: ProxyTarget;
   target: { host: string; port: number };
   timeoutMs?: number;
   dial?: ProxyDialer;
+  /** 仅管理面显式检测时传 true，额外经代理探测出口 IP 与多维度纯净度画像；失败不影响连通性结论。 */
+  inspectExit?: boolean;
+  inspectExitFn?: ProxyExitInspector;
 }): Promise<ProxyProbeResult> {
   const startedAt = Date.now();
   const targetText = formatAuthority(target.host, target.port);
   try {
     const tunnel = await openProxyConnectTunnel({ proxy, target, timeoutMs, dial });
     tunnel.socket.close().catch(() => {});
+    let exit: ProxyExitIntel | null = null;
+    if (inspectExit) {
+      const runInspect: ProxyExitInspector =
+        inspectExitFn ??
+        ((p) =>
+          inspectProxyExit({
+            proxy: p,
+            fetchViaProxyFn: ({ proxy: px, url, init }) => fetchViaProxy({ proxy: px, url, init, dial }),
+          }));
+      try {
+        exit = await runInspect(proxy);
+      } catch {
+        // 出口 IP / 画像源异常不反噬连通性判定
+        exit = null;
+      }
+    }
     return {
       ok: true,
       stage: 'ok',
@@ -701,6 +727,7 @@ export async function probeProxyTarget({
       latency_ms: tunnel.latencyMs,
       target: targetText,
       error: null,
+      exit,
     };
   } catch (error) {
     const latencyMs = Math.max(0, Date.now() - startedAt);
@@ -712,6 +739,7 @@ export async function probeProxyTarget({
         latency_ms: latencyMs,
         target: targetText,
         error: error.message,
+        exit: null,
       };
     }
     return {
@@ -721,6 +749,7 @@ export async function probeProxyTarget({
       latency_ms: latencyMs,
       target: targetText,
       error: `代理探测异常：${errorMessageOf(error)}`,
+      exit: null,
     };
   }
 }
@@ -734,6 +763,8 @@ export async function probeSavedProxy({
   targetUrl,
   timeoutMs = PROXY_PROBE_TIMEOUT_MS,
   dial = connect,
+  inspectExit = false,
+  inspectExitFn,
 }: {
   env: Env;
   address: string;
@@ -742,6 +773,8 @@ export async function probeSavedProxy({
   targetUrl: string;
   timeoutMs?: number;
   dial?: ProxyDialer;
+  inspectExit?: boolean;
+  inspectExitFn?: ProxyExitInspector;
 }): Promise<ProxyProbeResult> {
   const connectTarget = connectTargetOf(targetUrl);
   const targetText = connectTarget ? formatAuthority(connectTarget.host, connectTarget.port) : targetUrl;
@@ -756,6 +789,7 @@ export async function probeSavedProxy({
       latency_ms: 0,
       target: targetText,
       error: `这条代理节点的密文解不开：${errorMessageOf(error)}`,
+      exit: null,
     };
   }
   const proxy = parseProxyUrl(raw);
@@ -767,6 +801,7 @@ export async function probeSavedProxy({
       latency_ms: 0,
       target: targetText,
       error: '这条代理节点的地址格式无效',
+      exit: null,
     };
   }
   if (connectTarget === null) {
@@ -777,9 +812,10 @@ export async function probeSavedProxy({
       latency_ms: 0,
       target: targetText,
       error: `无法解析目标地址：${targetUrl}`,
+      exit: null,
     };
   }
-  return probeProxyTarget({ proxy, target: connectTarget, timeoutMs, dial });
+  return probeProxyTarget({ proxy, target: connectTarget, timeoutMs, dial, inspectExit, inspectExitFn });
 }
 
 /** 检查一条已保存上游提供商所链接代理节点的连通性。 */
@@ -789,12 +825,16 @@ export async function probeProviderProxy({
   provider,
   timeoutMs = PROXY_PROBE_TIMEOUT_MS,
   dial = connect,
+  inspectExit = false,
+  inspectExitFn,
 }: {
   env: Env;
   address: string;
   provider: { id: string; proxy_id?: string | null; base_url: string; sealed_proxy: string };
   timeoutMs?: number;
   dial?: ProxyDialer;
+  inspectExit?: boolean;
+  inspectExitFn?: ProxyExitInspector;
 }): Promise<ProxyProbeResult & { configured: boolean }> {
   const connectTarget = connectTargetOf(provider.base_url);
   const targetText = connectTarget ? formatAuthority(connectTarget.host, connectTarget.port) : provider.base_url;
@@ -807,6 +847,7 @@ export async function probeProviderProxy({
       latency_ms: 0,
       target: targetText,
       error: '这条上游未配置代理',
+      exit: null,
     };
   }
   let raw: string;
@@ -826,6 +867,7 @@ export async function probeProviderProxy({
       latency_ms: 0,
       target: targetText,
       error: `这条上游的代理密文解不开：${errorMessageOf(error)}`,
+      exit: null,
     };
   }
   const proxy = parseProxyUrl(raw);
@@ -838,6 +880,7 @@ export async function probeProviderProxy({
       latency_ms: 0,
       target: targetText,
       error: '这条上游的代理地址格式无效',
+      exit: null,
     };
   }
   if (connectTarget === null) {
@@ -849,9 +892,10 @@ export async function probeProviderProxy({
       latency_ms: 0,
       target: targetText,
       error: `无法解析上游目标地址：${provider.base_url}`,
+      exit: null,
     };
   }
-  const probe = await probeProxyTarget({ proxy, target: connectTarget, timeoutMs, dial });
+  const probe = await probeProxyTarget({ proxy, target: connectTarget, timeoutMs, dial, inspectExit, inspectExitFn });
   return { configured: true, ...probe };
 }
 

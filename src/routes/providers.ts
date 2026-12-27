@@ -156,7 +156,7 @@ providerRoutes.post('/:id/proxy/probe', async (c) => {
   const provider = await findProvider(c.env, address, c.req.param('id'));
   if (!provider) fail(404, 'provider_not_found', '上游提供商不存在或已撤销');
   const checkedAt = nowSeconds();
-  const probe = await probeProviderProxy({ env: c.env, address, provider });
+  const probe = await probeProviderProxy({ env: c.env, address, provider, inspectExit: true });
   if (probe.configured) {
     await recordProviderProxyStatus(
       c.env,
@@ -164,7 +164,10 @@ providerRoutes.post('/:id/proxy/probe', async (c) => {
       probe.ok ? 'ok' : 'error',
       probe.ok ? null : summarizeProxyError(probe.error ?? '代理不可达'),
       checkedAt,
-      { clearProxyCooldown: probe.ok },
+      {
+        clearProxyCooldown: probe.ok,
+        ...(probe.ok && probe.exit ? { exit: probe.exit } : {}),
+      },
     );
   }
   return c.json(

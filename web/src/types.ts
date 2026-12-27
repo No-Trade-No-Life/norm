@@ -121,7 +121,35 @@ export type PublicMarket = {
 export type ProviderProxyStatus = 'ok' | 'error';
 export type ProxyFailureStage = 'config' | 'connect' | 'auth' | 'handshake' | 'refused' | 'timeout';
 
-/** 独立上游代理节点（`GET /api/v1/proxies`）。不含密文，附带未撤销的关联上游数。 */
+export type ProxyExitFlags = {
+  is_datacenter: boolean;
+  is_proxy: boolean;
+  is_vpn: boolean;
+  is_tor: boolean;
+  is_mobile: boolean;
+  is_relay: boolean;
+};
+
+export type ProxyExitSource = 'ipure' | 'ipquery' | 'cloudflare';
+
+export type ProxyExitIntel = {
+  ip: string;
+  country_code: string | null;
+  country: string | null;
+  region: string | null;
+  city: string | null;
+  asn: string | null;
+  org: string | null;
+  usage_type: string | null;
+  native_type: string | null;
+  purity_score: number | null;
+  ai_score: number | null;
+  flags: ProxyExitFlags | null;
+  source: ProxyExitSource;
+  report_url: string | null;
+};
+
+/** 独立上游代理节点（`GET /api/v1/proxies`）。不含密文，附带出口画像与未撤销的关联上游数。 */
 export type UpstreamProxy = {
   id: string;
   label: string | null;
@@ -129,6 +157,8 @@ export type UpstreamProxy = {
   status: ProviderProxyStatus | null;
   error: string | null;
   checked_at: number | null;
+  exit_ip: string | null;
+  exit_intel: ProxyExitIntel | null;
   providers_count: number;
   created_at: number;
   updated_at: number;
@@ -156,6 +186,10 @@ export type Provider = {
   proxy_error: string | null;
   /** 最近一次代理检测时刻（unix 秒）；null = 尚未观测。 */
   proxy_checked_at: number | null;
+  /** 最近一次代理检测观测到的出口 IP；直连或未检测为 null。 */
+  proxy_exit_ip: string | null;
+  /** 最近一次代理检测观测到的出口多维度画像；非自有上游严格为 null。 */
+  proxy_exit_intel?: ProxyExitIntel | null;
   kdf: string;
   protocol: Protocol;
   /** true = 本账户名下的上游。 */
@@ -335,6 +369,7 @@ export type ProviderProxyProbe = {
   latency_ms: number;
   checked_at: number;
   error: string | null;
+  exit: ProxyExitIntel | null;
 };
 
 export type ProviderModelApply = ProviderModelList & {

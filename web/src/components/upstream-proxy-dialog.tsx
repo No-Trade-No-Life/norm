@@ -6,6 +6,7 @@ import { latency, when } from '../lib/format';
 import { useCreateUpstreamProxy, useProbeUpstreamProxy, useUpdateUpstreamProxy } from '../queries';
 import type { UpstreamProxy } from '../types';
 import { ErrorNote, SkeletonRows } from './page';
+import { ProxyExitIntelCard } from './proxy-exit-intel';
 import { ProxyTestControl, STAGE_LABEL_KEY } from './provider-proxy-dialog';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
@@ -209,9 +210,12 @@ export function UpstreamProxyProbeDialog({
               </div>
 
               {data.ok ? (
-                <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-foreground">
-                  {t('pr.proxy_repaired_hint')}
-                </p>
+                <>
+                  <ProxyExitIntelCard exit={data.exit} />
+                  <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-foreground">
+                    {t('pr.proxy_repaired_hint')}
+                  </p>
+                </>
               ) : (
                 <ErrorNote
                   title={t('pr.proxy_error_title')}

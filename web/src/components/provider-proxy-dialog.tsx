@@ -8,6 +8,7 @@ import { protocolLabel } from '../lib/labels';
 import { useProbeProviderProxy, useTestProxy } from '../queries';
 import type { Provider, ProviderProxyProbe, ProxyFailureStage } from '../types';
 import { Empty, ErrorNote, SkeletonRows } from './page';
+import { ProxyExitIntelCard } from './proxy-exit-intel';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import {
@@ -107,9 +108,12 @@ export function ProviderProxyDialog({
               </div>
 
               {data.ok ? (
-                <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-foreground">
-                  {t('pr.proxy_repaired_hint')}
-                </p>
+                <>
+                  <ProxyExitIntelCard exit={data.exit} />
+                  <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-foreground">
+                    {t('pr.proxy_repaired_hint')}
+                  </p>
+                </>
               ) : (
                 <ErrorNote
                   title={t('pr.proxy_error_title')}
@@ -221,6 +225,7 @@ export function ProxyTestControl({
           </span>
         ) : null}
       </div>
+      {result?.ok && result.exit ? <ProxyExitIntelCard exit={result.exit} compact /> : null}
       {requestError ? <ErrorNote title={t('pr.proxy_error_title')} message={requestError} /> : null}
       {result && !result.ok ? (
         <ErrorNote

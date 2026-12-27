@@ -1,4 +1,5 @@
 import { writeRequestPoint, type RequestTelemetry } from './analytics';
+import { parseExitIntelJson, type ProxyExitIntel } from './proxy-intel';
 import type { Env } from './env';
 import { audioCodecFor, type AudioAsk } from './audio';
 import { imageCodecFor, type ImageAsk } from './images';
@@ -106,12 +107,15 @@ export type UpstreamProxyRow = {
   status: ProviderProxyStatus | null;
   error: string | null;
   checked_at: number | null;
+  exit_ip: string | null;
+  exit_meta: string | null;
   created_at: number;
   updated_at: number;
 };
 
-/** 面向管理面的代理节点视图：隐去密文与归属地址，附带当前未撤销的引用上游数。 */
-export type UpstreamProxyView = Omit<UpstreamProxyRow, 'address' | 'sealed_url'> & {
+/** 面向管理面的代理节点视图：隐去密文、归属地址与原始 JSON，返回解析后的出口画像与引用上游数。 */
+export type UpstreamProxyView = Omit<UpstreamProxyRow, 'address' | 'sealed_url' | 'exit_meta'> & {
+  exit_intel: ProxyExitIntel | null;
   providers_count: number;
 };
 
@@ -121,7 +125,9 @@ const PROVIDER_PROXY_SELECT = `COALESCE(up.sealed_url, '') AS sealed_proxy,
             up.label AS proxy_label,
             up.status AS proxy_status,
             up.error AS proxy_error,
-            up.checked_at AS proxy_checked_at`;
+            up.checked_at AS proxy_checked_at,
+            up.exit_ip AS proxy_exit_ip,
+            up.exit_meta AS proxy_exit_meta`;
 
 export type ProviderRow = {
   id: string;
@@ -145,6 +151,12 @@ export type ProviderRow = {
   proxy_error: string | null;
   /** 最近一次代理检查或观测的 unix 秒；null = 尚未观测。 */
   proxy_checked_at: number | null;
+  /** 最近一次代理检测观测到的出口 IP；未检测或直连为 null。 */
+  proxy_exit_ip: string | null;
+  /** 内部持久化 JSON（listProviders/listOwnedProviders 会解析为 proxy_exit_intel）。 */
+  proxy_exit_meta?: string | null;
+  /** 最近一次代理检测观测到的出口多维度画像；非自有上游严格隐藏为 null。 */
+  proxy_exit_intel?: ProxyExitIntel | null;
   /** 上一次抓到上游清单的时刻；0 = 从没抓到过（清单未知，不是「它什么都没有」）。 */
   models_fetched_at: number;
   kdf: string;
@@ -360,8 +372,11 @@ export async function listProviders(
   // 自有上游默认受信任；公开市场上的他人上游仅在主机名命中当前用户白名单时才视为受信任。
   return results.map((row) => {
     const mine = row.address === address;
+    const { proxy_exit_meta, ...rest } = row;
     return {
-      ...row,
+      ...rest,
+      proxy_exit_ip: mine ? row.proxy_exit_ip : null,
+      proxy_exit_intel: mine ? parseExitIntelJson(proxy_exit_meta) : null,
       trusted: mine || (trustedHosts?.has(hostOf(row.base_url)) ?? false),
       mine,
       ...(mine
@@ -404,7 +419,15 @@ export async function listOwnedProviders(env: Env, address: string): Promise<Pro
     .bind(address)
     .all<ProviderRow & { models_count: number; public_models: number }>();
   // 自有上游默认受信任：白名单管的是别人的主机，管不到自己名下。
-  return results.map((row) => ({ ...row, trusted: true, mine: true }));
+  return results.map((row) => {
+    const { proxy_exit_meta, ...rest } = row;
+    return {
+      ...rest,
+      proxy_exit_intel: parseExitIntelJson(proxy_exit_meta),
+      trusted: true,
+      mine: true,
+    };
+  });
 }
 
 /**
@@ -451,6 +474,8 @@ export async function listUpstreamProxies(env: Env, address: string): Promise<Up
             up.status,
             up.error,
             up.checked_at,
+            up.exit_ip,
+            up.exit_meta,
             up.created_at,
             up.updated_at,
             (SELECT COUNT(*) FROM providers p
@@ -460,8 +485,11 @@ export async function listUpstreamProxies(env: Env, address: string): Promise<Up
       ORDER BY up.created_at DESC, up.rowid DESC`,
   )
     .bind(address)
-    .all<UpstreamProxyView>();
-  return results;
+    .all<Omit<UpstreamProxyRow, 'address' | 'sealed_url'> & { providers_count: number }>();
+  return results.map(({ exit_meta, ...row }) => ({
+    ...row,
+    exit_intel: parseExitIntelJson(exit_meta),
+  }));
 }
 
 /** 按归属地址和主键读取单条上游代理节点（含密文，供探测或编辑使用）。 */
@@ -523,6 +551,8 @@ export async function updateUpstreamProxy(
                 status = NULL,
                 error = NULL,
                 checked_at = NULL,
+                exit_ip = NULL,
+                exit_meta = NULL,
                 updated_at = ?
           WHERE id = ? AND address = ?`,
       ).bind(input.label, input.sealedUrl, input.proxyHint, input.updatedAt, input.id, input.address),
@@ -1137,17 +1167,32 @@ export async function recordUpstreamProxyStatus(
   status: ProviderProxyStatus,
   error: string | null,
   checkedAt: number,
-  options?: { clearProxyCooldown?: boolean },
+  options?: { clearProxyCooldown?: boolean; exit?: ProxyExitIntel | null },
 ): Promise<number> {
-  if (status === 'ok' && options?.clearProxyCooldown === true) {
-    const [proxyUpdate, providersUpdate] = await env.DB.batch([
-      env.DB.prepare(
+  const hasExit = options?.exit !== undefined;
+  const exitIp = options?.exit?.ip ?? null;
+  const exitMeta = options?.exit ? JSON.stringify(options.exit) : null;
+  const proxyStmt = hasExit
+    ? env.DB.prepare(
         `UPDATE upstream_proxies
-            SET status = 'ok',
-                error = NULL,
+            SET status = ?,
+                error = ?,
+                checked_at = ?,
+                exit_ip = ?,
+                exit_meta = ?
+          WHERE id = ?`,
+      ).bind(status, status === 'ok' ? null : error, checkedAt, exitIp, exitMeta, proxyId)
+    : env.DB.prepare(
+        `UPDATE upstream_proxies
+            SET status = ?,
+                error = ?,
                 checked_at = ?
           WHERE id = ?`,
-      ).bind(checkedAt, proxyId),
+      ).bind(status, status === 'ok' ? null : error, checkedAt, proxyId);
+
+  if (status === 'ok' && options?.clearProxyCooldown === true) {
+    const [proxyUpdate, providersUpdate] = await env.DB.batch([
+      proxyStmt,
       env.DB.prepare(
         `UPDATE providers
             SET cooldown_until = NULL,
@@ -1157,15 +1202,7 @@ export async function recordUpstreamProxyStatus(
     ]);
     return (proxyUpdate.meta?.rows_written ?? 0) + (providersUpdate.meta?.rows_written ?? 0);
   }
-  const result = await env.DB.prepare(
-    `UPDATE upstream_proxies
-        SET status = ?,
-            error = ?,
-            checked_at = ?
-      WHERE id = ?`,
-  )
-    .bind(status, status === 'ok' ? null : error, checkedAt, proxyId)
-    .run();
+  const result = await proxyStmt.run();
   return result.meta?.rows_written ?? 0;
 }
 
@@ -1179,7 +1216,7 @@ export async function recordProviderProxyStatus(
   status: ProviderProxyStatus,
   error: string | null,
   checkedAt: number,
-  options?: { clearProxyCooldown?: boolean },
+  options?: { clearProxyCooldown?: boolean; exit?: ProxyExitIntel | null },
 ): Promise<number> {
   const row = await env.DB.prepare(
     'SELECT proxy_id FROM providers WHERE id = ? AND revoked_at IS NULL',
