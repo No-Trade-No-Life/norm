@@ -42,7 +42,7 @@ import {
  *
  * 与聊天 / 向量嵌入 / 图像 / 音频 / 视频 / 搜索共用同一把消费者密钥、同一套选址、同一份 Gas 与 Token 账本：
  *   - 下游入口统一说 System One / OpenRouter Decisions v1 字典键控方言（`{ model, state, questions, user? }`）；
- *   - 上游按协议自动分流：`opencode-go` 直通原生 `systemone`（`/systemone/v1/systemone`），`google-gemini`
+ *   - 上游按协议自动分流：`typesafe`（`/v1/systemone`）与 `opencode-go`（`/systemone/v1/systemone`）直通原生 System One，`google-gemini`
  *     桥接到 `/v1beta/decisions`，`openai-chat` / `openai-responses` / `github-copilot` 桥接到 OpenAI Decisions；
  *   - 计价仅按输入 token（含缓存命中折扣，`output = 0`），命中 `catalog/models.json` 官方指导价 × 挂牌倍率；
  *   - 已鉴权后的客户端 400 坏请求统一按全站口径结算 Gas，绝不污染上游主机统计。
@@ -176,7 +176,7 @@ decisionRoutes.post('/decisions', async (c: DecisionContext) => {
         fail(404, 'decision_not_served', `${provider.protocol} 不支持决策模型转发`);
       }
       const codec = decisionCodecFor(profile.decision);
-      const bridged = profile.decision !== 'systemone';
+      const bridged = profile.decision !== 'systemone' && profile.decision !== 'typesafe-native';
 
       // 先编码校验媒体/方言兼容性（如向 openai-decisions 传音频/视频会直接 400），
       // 避免发不出请求时白扣转发基础 Gas 与 touch 写库。

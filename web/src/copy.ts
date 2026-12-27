@@ -704,6 +704,7 @@ export const COPY = {
   'proto.pixverse': { zh: 'PixVerse（异步视频生成 V7 / V6）', en: 'PixVerse (async video V7 / V6)' },
   'proto.github-copilot': { zh: 'GitHub Copilot（订阅）', en: 'GitHub Copilot (plan)' },
   'proto.derouter': { zh: 'DeRouter（Claude / GPT 协议内路由）', en: 'DeRouter (in-protocol Claude / GPT routing)' },
+  'proto.typesafe': { zh: 'TypeSafe（Jev 原生决策模型）', en: 'TypeSafe (Jev native decision)' },
   'proto.openai-audio': { zh: 'OpenAI 兼容音频', en: 'OpenAI-compatible Audio' },
   'pr.oauth_start': { zh: '连接 ChatGPT', en: 'Connect ChatGPT' },
   'pr.copilot_connect': { zh: '连接 GitHub', en: 'Connect GitHub' },
@@ -2626,6 +2627,10 @@ export const COPY = {
   'pr.protocol_hint_derouter': {
     zh: '直连 DeRouter.AI 官方推理面（基址固定 api-direct.derouter.ai），只需填写 Account Key 或 Client Key：协议内自动按模型路由方言（Claude 走 Anthropic Messages，GPT 走 OpenAI Responses），并支持通过 cf-api.derouter.ai 实时查询余额。',
     en: 'Direct DeRouter.AI endpoint (pinned to api-direct.derouter.ai). Enter your Account Key or Client Key only: routes dialects per model automatically (Anthropic Messages for Claude, OpenAI Responses for GPT) and supports live balance queries via cf-api.derouter.ai.',
+  },
+  'pr.protocol_hint_typesafe': {
+    zh: '直连 TypeSafe AI 官方 System One 接口（基址固定 api.typesafe.ai），只需填写 TypeSafe API Key，原生支持 jev-1.16.0 / jev-1.14.0 / jev-1.13.0 及 jev-latest / jev-preview 决策模型。',
+    en: 'Direct TypeSafe AI official System One endpoint (pinned to api.typesafe.ai). Enter your TypeSafe API Key only for native jev-1.16.0 / jev-1.14.0 / jev-1.13.0 and jev-latest / jev-preview decision models.',
   },
   'ld.proof_source': { zh: '源码哈希', en: 'Source hash' },
   'ld.proof_assets': { zh: '前端哈希', en: 'Assets hash' },

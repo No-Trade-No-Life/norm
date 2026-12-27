@@ -1,5 +1,5 @@
 {
-  "version": 13,
+  "version": 14,
   "updated_at": "2026-12-27",
   "models": [
     {
@@ -4113,6 +4113,24 @@
       "note": "TypeSafe AI Jev 1.13 System One 决策模型，仅按输入 token 计费（$0.042/1M），输出免费。"
     },
     {
+      "match": "jev-1.13.0",
+      "kind": "decision",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [],
+      "price": {
+        "input": "0.042",
+        "cached": "0.042",
+        "output": "0"
+      },
+      "source": "https://docs.typesafe.ai/models",
+      "checked_at": "2026-12-27",
+      "note": "TypeSafe AI 原生 API 版本号 jev-1.13.0（System One 决策模型），仅按输入 token 计费（$0.042/1M），输出免费。"
+    },
+    {
       "match": "jev-1.14",
       "kind": "decision",
       "billing": "token",
@@ -4131,6 +4149,24 @@
       "note": "TypeSafe AI Jev 1.14 System One 决策模型，仅按输入 token 计费（$0.042/1M），输出免费。"
     },
     {
+      "match": "jev-1.14.0",
+      "kind": "decision",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [],
+      "price": {
+        "input": "0.042",
+        "cached": "0.042",
+        "output": "0"
+      },
+      "source": "https://docs.typesafe.ai/models",
+      "checked_at": "2026-12-27",
+      "note": "TypeSafe AI 原生 API 版本号 jev-1.14.0（System One 决策模型），仅按输入 token 计费（$0.042/1M），输出免费。"
+    },
+    {
       "match": "jev-1.16",
       "kind": "decision",
       "billing": "token",
@@ -4147,6 +4183,60 @@
       "source": "https://opencode.ai/docs/console/go",
       "checked_at": "2026-12-20",
       "note": "TypeSafe AI Jev 1.16 System One 决策模型，官方标准价 $0.042/1M 输入（2026-12-31 前五折 $0.021），输出免费。"
+    },
+    {
+      "match": "jev-1.16.0",
+      "kind": "decision",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [],
+      "price": {
+        "input": "0.042",
+        "cached": "0.042",
+        "output": "0"
+      },
+      "source": "https://docs.typesafe.ai/models",
+      "checked_at": "2026-12-27",
+      "note": "TypeSafe AI 原生 API 首个 LTSafe 版本 jev-1.16.0（System One 决策模型，24 个月长支持），官方标准价 $0.042/1M 输入（2026-12-31 前五折 $0.021），输出免费。"
+    },
+    {
+      "match": "jev-latest",
+      "kind": "decision",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [],
+      "price": {
+        "input": "0.042",
+        "cached": "0.042",
+        "output": "0"
+      },
+      "source": "https://docs.typesafe.ai/models",
+      "checked_at": "2026-12-27",
+      "note": "TypeSafe AI 原生 API 稳定版别名 jev-latest（当前指向 jev-1.14.0），仅按输入 token 计费（$0.042/1M），输出免费。"
+    },
+    {
+      "match": "jev-preview",
+      "kind": "decision",
+      "billing": "token",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [],
+      "price": {
+        "input": "0.042",
+        "cached": "0.042",
+        "output": "0"
+      },
+      "source": "https://docs.typesafe.ai/models",
+      "checked_at": "2026-12-27",
+      "note": "TypeSafe AI 原生 API 预览版别名 jev-preview（当前指向 jev-1.16.0），官方标准价 $0.042/1M 输入，输出免费。"
     },
     {
       "match": "kimi-k2",

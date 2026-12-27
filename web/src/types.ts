@@ -879,6 +879,7 @@ export const PROTOCOLS = [
   'github-copilot',
   'pixverse',
   'derouter',
+  'typesafe',
 ] as const;
 export type Protocol = (typeof PROTOCOLS)[number];
 

@@ -44,6 +44,7 @@ import {
   derouterHeaders,
   derouterPathFor,
 } from './derouter';
+import { TYPESAFE_BASE_URL, TYPESAFE_DECISIONS_PATH, TYPESAFE_MODELS_PATH } from './typesafe';
 import { DEEPSEEK_HOLIDAYS, DEEPSEEK_PEAK_WEEKDAYS, DEEPSEEK_PEAK_WINDOWS_UTC, DEEPSEEK_TARIFFS } from './deepseek';
 import { OAUTH_CLIENT_VERSION, openaiHeaders } from './oauth';
 import { copilotHeaders } from './copilot';
@@ -81,7 +82,8 @@ export type Protocol =
   | 'edge-tts'
   | 'pixverse'
   | 'github-copilot'
-  | 'derouter';
+  | 'derouter'
+  | 'typesafe';
 
 export const PROTOCOLS: Protocol[] = [
   ...DIALECTS,
@@ -97,6 +99,7 @@ export const PROTOCOLS: Protocol[] = [
   'pixverse',
   'github-copilot',
   'derouter',
+  'typesafe',
 ];
 
 export function isProtocol(value: string): value is Protocol {
@@ -607,6 +610,21 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
     modelsPath: () => DEROUTER_MODELS_PATH,
     balance: 'derouter',
   },
+
+  /**
+   * typesafe：TypeSafe AI（`api.typesafe.ai`）原生 System One 决策模型上游（Jev 系列）。
+   * 它**没有聊天端点**，只有决策推理与模型清单：
+   *   1. 基址钉死为 `https://api.typesafe.ai`，鉴权头复用标准 `Authorization: Bearer <API_KEY>`；
+   *   2. 决策推理走 `POST /v1/systemone`（`decision: 'typesafe-native'`，剥离 `user` 等上游拒绝的字段）；
+   *   3. 清单探活走 `GET /v1/models`（解码 `{ models: [{ name, release_date }] }` 并合并固定版本 `jev-1.16.0` / `jev-1.14.0` / `jev-1.13.0`）。
+   */
+  typesafe: {
+    dialect: 'openai-chat',
+    base_url: TYPESAFE_BASE_URL,
+    modelsPath: () => TYPESAFE_MODELS_PATH,
+    decisionsPath: () => TYPESAFE_DECISIONS_PATH,
+    decision: 'typesafe-native',
+  },
 };
 
 function resolveProtocol(protocol: Protocol): ResolvedProtocol {
@@ -666,6 +684,7 @@ const RESOLVED_PROTOCOLS: Record<Protocol, ResolvedProtocol> = {
   pixverse: resolveProtocol('pixverse'),
   'github-copilot': resolveProtocol('github-copilot'),
   derouter: resolveProtocol('derouter'),
+  typesafe: resolveProtocol('typesafe'),
 };
 
 /** 取一条上游协议的传输与计价契约（编解码请按 `.dialect` 调 `dialectCodecFor`）。 */
