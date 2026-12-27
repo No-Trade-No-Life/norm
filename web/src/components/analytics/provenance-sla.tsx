@@ -14,6 +14,7 @@ import {
 import { Empty, Section } from '../page';
 import { useI18n } from '../../i18n';
 import { latency, tps } from '../../lib/format';
+import { hostDisplayName, hostProfileOf } from '../../lib/host-catalog';
 import type { PublicAnalyticsWindow, PublicHostSlaItem } from '../../types';
 import { CHART_COLORS, PublicWindowPicker, TOOLTIP_CONTENT_STYLE } from './chart-primitives';
 
@@ -27,7 +28,7 @@ export default function ProvenanceSlaChart({
   window: PublicAnalyticsWindow;
   onWindowChange: (next: PublicAnalyticsWindow) => void;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const data = useMemo(
     () =>
       hosts.map((item) => ({
@@ -73,7 +74,8 @@ export default function ProvenanceSlaChart({
                   const row = payload[0].payload as (typeof data)[number];
                   return (
                     <div style={TOOLTIP_CONTENT_STYLE} className="border p-2.5 text-xs">
-                      <p className="font-mono font-medium">{row.host}</p>
+                      <p className="font-medium">{hostDisplayName(row.host, lang)}</p>
+                      {hostProfileOf(row.host) ? <p className="font-mono text-[11px] text-muted-foreground">{row.host}</p> : null}
                       <p className="mt-1 tabular-nums text-muted-foreground">
                         {t('an.col_requests')}: {row.requests.toLocaleString('en-US')} · {t('an.col_success')}:{' '}
                         {row.yPct}%

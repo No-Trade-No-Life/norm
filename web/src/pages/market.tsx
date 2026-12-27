@@ -22,6 +22,7 @@ import { Empty, ErrorNote, PageHeader, Section, SkeletonRows } from '../componen
 
 const MarketPulsePanel = lazy(() => import('../components/analytics/market-pulse'));
 const ModelHostSlaPanel = lazy(() => import('../components/analytics/model-host-sla'));
+import { HostIdentity } from '../components/host-identity';
 import { VendorLogo } from '../components/vendor-logo';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -32,6 +33,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import type { CopyKey, Lang } from '../copy';
 import { useI18n } from '../i18n';
 import { perMillion, providerName, usd, when } from '../lib/format';
+import { hostMatchesQuery } from '../lib/host-catalog';
 import { billingLabel, modalityLabel, modelKindLabel, protocolLabel, trustLabel, vendorLabel } from '../lib/labels';
 import {
   applyRateBps,
@@ -104,7 +106,7 @@ export function MarketPage() {
         row.model.id.toLowerCase().includes(needle) ||
         row.asks.some(
           (ask) =>
-            ask.provider.host.toLowerCase().includes(needle) ||
+            hostMatchesQuery(ask.provider.host, needle) ||
             (ask.provider.label ?? '').toLowerCase().includes(needle),
         )
       );
@@ -950,9 +952,20 @@ function AskDepthRow({
             <span className="mono text-[10px] text-muted-foreground tabular-nums">
               #{String(rank).padStart(2, '0')}
             </span>
-            <span className="truncate text-xs font-medium">
-              {entry.provider.mine ? providerName(entry.provider.label, entry.provider.host) : entry.provider.host}
-            </span>
+            {entry.provider.mine && entry.provider.label ? (
+              <span className="truncate text-xs font-medium">
+                {providerName(entry.provider.label, entry.provider.host)}
+              </span>
+            ) : (
+              <HostIdentity
+                host={entry.provider.host}
+                trusted={entry.provider.trusted}
+                own={entry.provider.mine}
+                mutatingTrust={mutatingTrust}
+                onToggleTrust={onToggleTrust}
+                compact
+              />
+            )}
             <Badge
               variant={entry.provider.mine ? 'secondary' : 'default'}
               className="h-4 px-1.5 text-[10px] font-normal"
@@ -962,7 +975,10 @@ function AskDepthRow({
           </div>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
             {entry.provider.mine && entry.provider.label ? (
-              <span className="font-mono">{entry.provider.host} ·</span>
+              <>
+                <HostIdentity host={entry.provider.host} own compact className="text-[11px] text-muted-foreground" />
+                <span>·</span>
+              </>
             ) : null}
             <span>{protocolLabel(entry.provider.protocol, lang)}</span>
           </div>

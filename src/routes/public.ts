@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { CATALOG, CATALOG_SHA256, isUnitPrice, priceNanos, unitPriceNanos } from '../catalog';
+import { HOST_CATALOG, HOST_CATALOG_SHA256 } from '../host-catalog';
 import type { Env } from '../env';
 import { GAS_CONTROLLER_PARAMS, listGasEpochs, loadActiveGasRates } from '../gas-controller';
 import { CF_OFFICIAL_RATES, loadLiveGasTelemetry24h } from '../gas-telemetry';
@@ -38,6 +39,29 @@ publicRoutes.get('/model-catalog', (c) => {
       sha256: CATALOG_SHA256,
       count: CATALOG.models.length,
       models,
+    },
+    200,
+    { ETag: etag, 'Cache-Control': 'public, max-age=300' },
+  );
+});
+
+/**
+ * 公开的主机名片目录：`GET /api/v1/host-catalog`。
+ *
+ * 与 `GET /api/v1/model-catalog` 同口径：公开随代码评审、随构建发布的 `catalog/hosts.json`，
+ * 带 `version`、`sha256` 与 ETag（304 协商缓存）。只提供主机身份认证名片与自我介绍，
+ * 不替代每个用户自己的信任白名单（`/api/v1/trusted-hosts`）。
+ */
+publicRoutes.get('/host-catalog', (c) => {
+  const etag = `"${HOST_CATALOG_SHA256}"`;
+  if (c.req.header('If-None-Match') === etag) return c.body(null, 304);
+  return c.json(
+    {
+      version: HOST_CATALOG.version,
+      updated_at: HOST_CATALOG.updated_at,
+      sha256: HOST_CATALOG_SHA256,
+      count: HOST_CATALOG.hosts.length,
+      hosts: HOST_CATALOG.hosts,
     },
     200,
     { ETag: etag, 'Cache-Control': 'public, max-age=300' },

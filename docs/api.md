@@ -156,6 +156,7 @@ tps = Σoutput_tokens / Σlatency_ms   // 含首字，算上全部真正产出�
 |---|---|---|
 | GET | `/api/v1/pricing` | 公开价目表：`{unit, default, models, protocols, gas_fee}`，单位是**纳美元 / 每百万 token** |
 | GET | `/api/v1/model-catalog` | 公开的模型资料（模态 + 官方价）：`{version, updated_at, sha256, count, models:[{match, billing, input, output, price?, nanos?, source, checked_at, note?}]}`；`billing` 是 `token` / `duration` / `other`（价目按计费方式分两种形态：按 token 的 `{input, cached, output}` 只挂在 `token` 上，按单位的 `{unit, amount}` 只挂在 `duration`（`second`）/ `other`（`character`）上）；`nanos` 是同一价目的账本单位（纳美元 / 1M token 或纳美元 / 单位）；带 `ETag`，内容没变回 `304` |
+| GET | `/api/v1/host-catalog` | 公开的主机名片目录（`catalog/hosts.json`）：`{version, updated_at, sha256, count, hosts:[{host, name, name_zh?, category, vendor?, tagline, description, website, docs_url?, tags?, checked_at}]}`；`category` 为 `official`（官方直连）或 `relay`（认证路由/中转站），带 `ETag`，内容未变回 `304`；提交指引见 [`docs/hosts.md`](hosts.md) |
 | GET | `/api/v1/protocols` | 协议契约：`{items:[{protocol, dialect, base_url, fields, oauth, oauth_flow, stream_only, audio, image, search, balance}]}`，前端据此「先选协议、再渲染字段与能力入口」 |
 
 `models` 是通用平表（一个型号一个价）；`protocols` 是协议自带的定价模式——目前只有

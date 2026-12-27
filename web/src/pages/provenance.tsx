@@ -1,4 +1,10 @@
-import { ActivityIcon, PlusIcon, ShieldCheckIcon, XIcon } from 'lucide-react';
+import {
+  ActivityIcon,
+  ExternalLinkIcon,
+  GitPullRequestIcon,
+  PlusIcon,
+  XIcon,
+} from 'lucide-react';
 import { Suspense, lazy, useMemo, useState, type FormEvent } from 'react';
 
 import {
@@ -6,13 +12,22 @@ import {
   MiniSparkline,
   formatPct,
 } from '../components/analytics/chart-primitives';
+import { HostIdentity } from '../components/host-identity';
 import { Empty, ErrorNote, PageHeader, Section, SkeletonRows } from '../components/page';
 import { Badge } from '../components/ui/badge';
-import { Button } from '../components/ui/button';
+import { Button, buttonVariants } from '../components/ui/button';
 import { Input } from '../components/ui/input';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
+import { Switch } from '../components/ui/switch';
 import { useI18n } from '../i18n';
 import { latency, tps, when } from '../lib/format';
+import {
+  HOST_DIRECTORY_GUIDE_URL,
+  HOST_DIRECTORY_PR_URL,
+  groupBaseUrlsByHost,
+  hostMatchesQuery,
+  type HostCategory,
+  type HostGroup,
+} from '../lib/host-catalog';
 import { protocolLabel, trustLabel } from '../lib/labels';
 import { cn } from '../lib/utils';
 import {
@@ -22,17 +37,19 @@ import {
   useRemoveTrustedHost,
   useTrustedHosts,
 } from '../queries';
-import type { BaseUrlGroup, PublicAnalyticsWindow, PublicHostSlaItem } from '../types';
+import type { PublicAnalyticsWindow, PublicHostSlaItem } from '../types';
 
 const ProvenanceSlaChart = lazy(() => import('../components/analytics/provenance-sla'));
 
-type Filter = 'all' | 'trusted' | 'untrusted';
+type TrustFilter = 'all' | 'trusted' | 'untrusted';
+type CategoryFilter = 'all' | HostCategory | 'unregistered';
 
 /**
- * 来源与信任白名单页：
+ * 可信主机页：
  *   1. 管理当前账户的「信任主机白名单」（仅影响公共池中的他人上游；自有上游默认受信任）；
- *   2. 展示全站按 base_url 聚合的客观视图，并支持一键将任意主机加入或移出白名单；
- *   3. 按需加载基于 Analytics Engine 的全站主机实时 SLA 口碑（成功率 / 429 / TTFT / TPS / 火花线）。
+ *   2. 按精确主机名聚合全站活跃上游，以名片卡片呈现官方基模厂商与认证路由站；
+ *      悬停任意名片即可核对真实域名、接入路径、站点介绍与官网，并一键开关信任；
+ *   3. 引导第三方中转站 / 路由平台通过向 `catalog/hosts.json` 提交 PR 登记自我介绍名片。
  */
 export function ProvenancePage() {
   const { t, lang } = useI18n();
@@ -41,7 +58,8 @@ export function ProvenancePage() {
   const addHost = useAddTrustedHost();
   const removeHost = useRemoveTrustedHost();
   const [hostInput, setHostInput] = useState('');
-  const [filter, setFilter] = useState<Filter>('all');
+  const [trustFilter, setTrustFilter] = useState<TrustFilter>('all');
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
   const [query, setQuery] = useState('');
   const [slaOpen, setSlaOpen] = useState(false);
   const [slaWindow, setSlaWindow] = useState<PublicAnalyticsWindow>('7d');
@@ -51,30 +69,43 @@ export function ProvenancePage() {
   const slaByHost = useMemo(() => {
     const map = new Map<string, PublicHostSlaItem>();
     for (const item of hostSla.data?.hosts ?? []) {
-      map.set(item.host, item);
+      map.set(item.host.toLowerCase(), item);
     }
     return map;
   }, [hostSla.data]);
 
   const whitelist = trustedHosts.data ?? [];
-  const trustedSet = useMemo(() => new Set(whitelist.map((item) => item.host)), [whitelist]);
+  const trustedSet = useMemo(() => new Set(whitelist.map((item) => item.host.toLowerCase())), [whitelist]);
 
-  const items = baseUrls.data ?? [];
+  const hostGroups = useMemo(() => groupBaseUrlsByHost(baseUrls.data ?? []), [baseUrls.data]);
+
   const filtered = useMemo(
     () =>
-      items.filter((item) => {
-        const isTrusted = trustedSet.has(item.host);
-        if (filter === 'trusted' && !isTrusted) return false;
-        if (filter === 'untrusted' && isTrusted) return false;
-        if (!query.trim()) return true;
-        const needle = query.trim().toLowerCase();
-        return item.base_url.toLowerCase().includes(needle) || item.host.includes(needle);
+      hostGroups.filter((group) => {
+        const isTrusted = trustedSet.has(group.host);
+        if (trustFilter === 'trusted' && !isTrusted) return false;
+        if (trustFilter === 'untrusted' && isTrusted) return false;
+
+        const category: HostCategory | 'unregistered' = group.profile?.category ?? 'unregistered';
+        if (categoryFilter !== 'all' && category !== categoryFilter) return false;
+
+        return hostMatchesQuery(group.host, query, group.base_urls);
       }),
-    [items, trustedSet, query, filter],
+    [hostGroups, trustedSet, trustFilter, categoryFilter, query],
   );
 
-  const untrusted = items.filter((item) => !trustedSet.has(item.host)).length;
+  const untrustedCount = useMemo(
+    () => hostGroups.filter((group) => !trustedSet.has(group.host)).length,
+    [hostGroups, trustedSet],
+  );
+
   const mutating = addHost.isPending || removeHost.isPending;
+
+  const toggleTrust = (host: string, nextTrusted: boolean) => {
+    if (mutating) return;
+    if (nextTrusted) addHost.mutate(host);
+    else removeHost.mutate(host);
+  };
 
   const submitHost = (event: FormEvent) => {
     event.preventDefault();
@@ -89,6 +120,7 @@ export function ProvenancePage() {
     <div className="flex flex-col gap-4">
       <PageHeader title={t('pv.title')} description={t('pv.desc')} />
 
+      {/* 我的信任主机白名单 */}
       <Section
         title={t('pv.whitelist_title')}
         description={t('pv.whitelist_desc')}
@@ -136,10 +168,16 @@ export function ProvenancePage() {
             {whitelist.map((item) => (
               <span
                 key={item.host}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-muted/50 px-2.5 py-1 font-mono text-xs"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-muted/50 py-1 pr-1.5 pl-2.5 text-xs"
               >
-                <ShieldCheckIcon className="size-3.5 text-foreground/70" />
-                <span>{item.host}</span>
+                <HostIdentity
+                  host={item.host}
+                  trusted
+                  compact
+                  side="bottom"
+                  mutatingTrust={mutating}
+                  onToggleTrust={toggleTrust}
+                />
                 <button
                   type="button"
                   onClick={() => removeHost.mutate(item.host)}
@@ -176,7 +214,10 @@ export function ProvenancePage() {
 
       {baseUrls.isError ? <ErrorNote title={t('pv.load_failed')} message={(baseUrls.error as Error).message} /> : null}
 
+      {/* 全站活跃主机名片墙 */}
       <Section
+        title={t('pv.catalog_title')}
+        description={t('pv.catalog_desc')}
         bodyClassName="p-0"
         actions={
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
@@ -191,84 +232,118 @@ export function ProvenancePage() {
             <Input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder={t('pv.col_base_url')}
-              className="h-7 w-full text-xs sm:w-40"
+              placeholder={t('pv.search_placeholder')}
+              className="h-7 w-full text-xs sm:w-44"
             />
-            <div className="flex items-center gap-1 rounded-lg border border-border p-0.5">
-              {(['all', 'trusted', 'untrusted'] as const).map((value) => (
-                <Button
-                  key={value}
-                  size="xs"
-                  variant={filter === value ? 'default' : 'ghost'}
-                  onClick={() => setFilter(value)}
-                >
-                  {value === 'all' ? t('pv.filter_all') : trustLabel(value === 'trusted', lang)}
-                </Button>
-              ))}
-            </div>
-            {untrusted > 0 ? (
-              <Badge variant="outline">
-                {untrusted} {t('trust.untrusted')}
+            {untrustedCount > 0 ? (
+              <Badge variant="outline" className="tabular-nums">
+                {untrustedCount} {t('trust.untrusted')}
               </Badge>
             ) : null}
           </div>
         }
       >
+        {/* 分类与信任状态双筛选条 */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
+          <div className="flex flex-wrap items-center gap-1 rounded-lg border border-border p-0.5">
+            {(
+              [
+                ['all', t('pv.cat_all')],
+                ['official', t('pv.cat_official')],
+                ['relay', t('pv.cat_relay')],
+                ['unregistered', t('pv.cat_unregistered')],
+              ] as const
+            ).map(([value, label]) => (
+              <Button
+                key={value}
+                size="xs"
+                variant={categoryFilter === value ? 'default' : 'ghost'}
+                onClick={() => setCategoryFilter(value)}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1 rounded-lg border border-border p-0.5">
+            {(['all', 'trusted', 'untrusted'] as const).map((value) => (
+              <Button
+                key={value}
+                size="xs"
+                variant={trustFilter === value ? 'default' : 'ghost'}
+                onClick={() => setTrustFilter(value)}
+              >
+                {value === 'all' ? t('pv.filter_all') : trustLabel(value === 'trusted', lang)}
+              </Button>
+            ))}
+          </div>
+        </div>
+
         {baseUrls.isPending ? (
-          <SkeletonRows rows={5} cols={6} />
+          <SkeletonRows rows={4} cols={3} />
         ) : filtered.length === 0 ? (
           <Empty className="border-0">{t('pv.empty')}</Empty>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t('pv.col_trust')}</TableHead>
-                <TableHead className="min-w-32">{t('pv.col_base_url')}</TableHead>
-                <TableHead className="hidden w-20 sm:table-cell">{t('pv.col_providers')}</TableHead>
-                <TableHead className="hidden w-20 sm:table-cell">{t('pv.col_listed')}</TableHead>
-                <TableHead className="hidden min-w-40 md:table-cell">{t('pv.col_protocols')}</TableHead>
-                {slaOpen ? (
-                  <>
-                    <TableHead className="text-right">{t('an.pv_col_sla')}</TableHead>
-                    <TableHead className="hidden text-right lg:table-cell">{t('an.pv_col_ttft')}</TableHead>
-                    <TableHead className="hidden text-right xl:table-cell">{t('an.pv_col_tps')}</TableHead>
-                    <TableHead className="hidden text-right xl:table-cell">{t('an.pv_col_trend')}</TableHead>
-                  </>
-                ) : (
-                  <TableHead className="hidden w-36 lg:table-cell">{t('pv.col_last_seen')}</TableHead>
-                )}
-                <TableHead className="text-right">{t('pv.col_actions')}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filtered.map((item) => {
-                const isTrusted = trustedSet.has(item.host);
-                return (
-                  <BaseUrlRow
-                    key={item.base_url}
-                    item={item}
-                    trusted={isTrusted}
-                    disabled={mutating || !item.host}
-                    slaOpen={slaOpen}
-                    sla={slaByHost.get(item.host)}
-                    onToggleTrust={() => {
-                      if (isTrusted) removeHost.mutate(item.host);
-                      else addHost.mutate(item.host);
-                    }}
-                    lang={lang}
-                  />
-                );
-              })}
-            </TableBody>
-          </Table>
+          <div className="grid grid-cols-1 gap-3 p-3 md:grid-cols-2 xl:grid-cols-3">
+            {filtered.map((group) => (
+              <HostDirectoryCard
+                key={group.host}
+                group={group}
+                trusted={trustedSet.has(group.host)}
+                disabled={mutating}
+                slaOpen={slaOpen}
+                sla={slaByHost.get(group.host)}
+                onToggleTrust={toggleTrust}
+                lang={lang}
+              />
+            ))}
+          </div>
         )}
       </Section>
+
+      {/* 外部中转站 / 路由平台提 PR 登记名片引导 */}
+      <div className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-muted/25 p-4 sm:flex-row sm:items-center">
+        <div className="flex items-start gap-3">
+          <span
+            aria-hidden="true"
+            className="mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-foreground"
+          >
+            <GitPullRequestIcon className="size-4" />
+          </span>
+          <div className="min-w-0">
+            <h3 className="text-xs font-semibold text-foreground">{t('pv.pr_banner_title')}</h3>
+            <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">
+              {t('pv.pr_banner_desc')}
+            </p>
+          </div>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <a
+            href={HOST_DIRECTORY_GUIDE_URL}
+            target="_blank"
+            rel="noreferrer"
+            className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }))}
+          >
+            {t('pv.pr_banner_guide')}
+            <ExternalLinkIcon className="size-3.5" />
+          </a>
+          <a
+            href={HOST_DIRECTORY_PR_URL}
+            target="_blank"
+            rel="noreferrer"
+            className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}
+          >
+            <GitPullRequestIcon className="size-3.5" />
+            {t('pv.pr_banner_cta')}
+          </a>
+        </div>
+      </div>
     </div>
   );
 }
 
-function BaseUrlRow({
-  item,
+function HostDirectoryCard({
+  group,
   trusted,
   disabled,
   slaOpen,
@@ -276,78 +351,112 @@ function BaseUrlRow({
   onToggleTrust,
   lang,
 }: {
-  item: BaseUrlGroup;
+  group: HostGroup;
   trusted: boolean;
   disabled: boolean;
   slaOpen: boolean;
   sla?: PublicHostSlaItem;
-  onToggleTrust: () => void;
+  onToggleTrust: (host: string, nextTrusted: boolean) => void;
   lang: 'zh' | 'en';
 }) {
   const { t } = useI18n();
+  const profile = group.profile;
+
   return (
-    <TableRow className={trusted ? undefined : 'bg-muted/40'}>
-      <TableCell>
-        <Badge variant={trusted ? 'secondary' : 'outline'}>{trustLabel(trusted, lang)}</Badge>
-      </TableCell>
-      <TableCell>
-        <span className="block max-w-72 truncate font-mono text-xs" title={item.base_url}>
-          {item.base_url}
-        </span>
-        <span className="block text-[11px] text-muted-foreground">{item.host}</span>
-        <span className="block text-[11px] text-muted-foreground sm:hidden">
-          {item.providers} {t('pv.col_providers')} · {item.listed} {t('pv.col_listed')}
-        </span>
-      </TableCell>
-      <TableCell className="hidden tabular-nums sm:table-cell">{item.providers}</TableCell>
-      <TableCell className="hidden tabular-nums sm:table-cell">{item.listed}</TableCell>
-      <TableCell className="hidden md:table-cell">
-        <div className="flex flex-wrap gap-1">
-          {item.protocols.map((protocol) => (
-            <Badge key={protocol} variant="outline" className="font-normal">
-              {protocolLabel(protocol, lang)}
-            </Badge>
-          ))}
+    <article
+      className={cn(
+        'flex flex-col justify-between gap-3 rounded-xl border p-3.5 transition-colors',
+        trusted ? 'border-foreground/30 bg-card' : 'border-border bg-muted/20 hover:bg-muted/35',
+      )}
+    >
+      <div className="flex flex-col gap-2">
+        {/* 顶行：名片触发器（品牌名 + 认证徽章，hover 看真实域名与详细介绍） + 一键信任开关 */}
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <HostIdentity
+              host={group.host}
+              baseUrls={group.base_urls}
+              trusted={trusted}
+              mutatingTrust={disabled}
+              onToggleTrust={onToggleTrust}
+              side="bottom"
+              className="text-sm"
+            />
+          </div>
+          <label className="flex shrink-0 cursor-pointer items-center gap-1.5 select-none">
+            <span className="text-[11px] text-muted-foreground">{trustLabel(trusted, lang)}</span>
+            <Switch
+              checked={trusted}
+              disabled={disabled}
+              onCheckedChange={(checked) => onToggleTrust(group.host, checked)}
+              aria-label={`${trusted ? t('pv.action_untrust') : t('pv.action_trust')} ${group.host}`}
+            />
+          </label>
         </div>
-      </TableCell>
-      {slaOpen ? (
-        <>
-          <TableCell className="text-right font-mono text-xs tabular-nums">
+
+        {/* 一句话定位 / 未登记提示 */}
+        <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+          {profile ? profile.tagline[lang] : t('pv.card_unregistered_hint')}
+        </p>
+
+        {/* 按需展开的实测 SLA 指标条 */}
+        {slaOpen ? (
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-border/80 bg-muted/30 px-2.5 py-1.5 font-mono text-[11px] tabular-nums">
             {sla ? (
-              <div className="flex flex-col items-end">
-                <span className={cn(sla.success_rate < 0.95 && 'text-destructive')}>
-                  {formatPct(sla.success_rate)}
-                </span>
-                <span className="text-[10px] text-muted-foreground">
-                  {sla.requests.toLocaleString('en-US')} req{sla.err_429 > 0 ? ` · 429×${sla.err_429}` : ''}
-                </span>
-              </div>
+              <>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <span className={cn('font-medium', sla.success_rate < 0.95 && 'text-destructive')}>
+                    {formatPct(sla.success_rate)}
+                  </span>
+                  <span className="text-muted-foreground">
+                    {latency(sla.p50_ttft_ms ?? sla.p50_latency_ms)}/{latency(sla.p95_ttft_ms ?? sla.p95_latency_ms)}
+                  </span>
+                  <span className="text-muted-foreground">{tps(sla.tps)}</span>
+                </div>
+                <MiniSparkline points={sla.sparkline} width={54} height={16} />
+              </>
             ) : (
               <span className="text-muted-foreground">—</span>
             )}
-          </TableCell>
-          <TableCell className="hidden text-right font-mono text-xs tabular-nums lg:table-cell">
-            {sla ? `${latency(sla.p50_ttft_ms ?? sla.p50_latency_ms)} / ${latency(sla.p95_ttft_ms ?? sla.p95_latency_ms)}` : '—'}
-          </TableCell>
-          <TableCell className="hidden text-right font-mono text-xs tabular-nums xl:table-cell">
-            {sla ? tps(sla.tps) : '—'}
-          </TableCell>
-          <TableCell className="hidden text-right xl:table-cell">
-            <div className="inline-flex justify-end">
-              <MiniSparkline points={sla?.sparkline ?? []} width={64} height={18} />
-            </div>
-          </TableCell>
-        </>
-      ) : (
-        <TableCell className="hidden text-xs text-muted-foreground tabular-nums lg:table-cell">
-          {when(item.last_seen_at)}
-        </TableCell>
-      )}
-      <TableCell className="text-right">
-        <Button size="xs" variant={trusted ? 'ghost' : 'outline'} disabled={disabled} onClick={onToggleTrust}>
-          {trusted ? t('pv.action_untrust') : t('pv.action_trust')}
-        </Button>
-      </TableCell>
-    </TableRow>
+          </div>
+        ) : null}
+      </div>
+
+      {/* 底行：类型与协议徽章 + 固定对齐的统计底栏 */}
+      <div className="flex flex-col gap-2 border-t border-border/70 pt-2.5">
+        <div className="flex flex-wrap items-center gap-1">
+          <Badge
+            variant={profile?.category === 'official' ? 'default' : profile ? 'secondary' : 'outline'}
+            className="h-4.5 px-1.5 text-[10px] font-normal"
+          >
+            {profile?.category === 'official'
+              ? t('host.badge_official')
+              : profile
+                ? t('host.badge_relay')
+                : t('host.badge_unregistered')}
+          </Badge>
+          {group.protocols.slice(0, 2).map((protocol) => (
+            <Badge key={protocol} variant="outline" className="h-4.5 max-w-44 truncate px-1.5 text-[10px] font-normal">
+              {protocolLabel(protocol, lang)}
+            </Badge>
+          ))}
+          {group.protocols.length > 2 ? (
+            <Badge variant="outline" className="h-4.5 px-1.5 text-[10px] font-normal tabular-nums">
+              +{group.protocols.length - 2}
+            </Badge>
+          ) : null}
+        </div>
+
+        <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground tabular-nums">
+          <span>
+            {t('pv.card_providers_stat', { providers: group.providers, listed: group.listed })}
+            {group.base_urls.length > 1
+              ? ` · ${t('pv.card_endpoints_count', { count: group.base_urls.length })}`
+              : ''}
+          </span>
+          <span className="shrink-0 text-[10px]">{when(group.last_seen_at)}</span>
+        </div>
+      </div>
+    </article>
   );
 }
