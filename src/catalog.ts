@@ -101,7 +101,7 @@ export type Catalog = { version: number; updated_at: string; models: CatalogEntr
 export class CatalogError extends Error {}
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const MATCH = /^[a-z0-9][a-z0-9._/-]{0,63}$/;
+const MATCH = /^[a-z0-9][a-z0-9._/:-]{0,63}$/;
 const USD = /^(0|[1-9]\d{0,8})(\.\d{1,6})?$/;
 
 const fail = (where: string, message: string): never => {

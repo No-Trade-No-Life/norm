@@ -57,7 +57,9 @@ describe('hasOfficialPriceAnchor', () => {
     expect(hasOfficialPriceAnchor('pixverse-v7')).toBe(true);
     expect(hasOfficialPriceAnchor('deepseek-v4-pro')).toBe(true);
     expect(hasOfficialPriceAnchor('brand-new-unpriced-model')).toBe(false);
-    expect(hasOfficialPriceAnchor('glm-5')).toBe(false);
+    expect(hasOfficialPriceAnchor('glm-5')).toBe(true);
+    expect(hasOfficialPriceAnchor('qwen3.5-plus')).toBe(true);
+    expect(hasOfficialPriceAnchor('gpt-6')).toBe(false);
   });
 });
 
@@ -71,10 +73,22 @@ describe('collectModelGaps', () => {
         protocols: ['anthropic-messages'],
       },
       {
-        model: 'glm-5',
+        model: 'gpt-6',
         provider_count: 1,
         public_count: 0,
         protocols: ['openai-chat'],
+      },
+      {
+        model: 'deepseek/deepseek-v3.2',
+        provider_count: 1,
+        public_count: 0,
+        protocols: ['openai-responses'],
+      },
+      {
+        model: 'z-ai/glm-4.6v-flash-free',
+        provider_count: 1,
+        public_count: 1,
+        protocols: ['openai-responses'],
       },
       {
         model: 'acme-unpriced-1',
@@ -87,10 +101,18 @@ describe('collectModelGaps', () => {
     // 完整收录且有官价的 claude-opus-5.6 不应产生任何模型缺口
     expect(items.filter((i) => i.target === 'claude-opus-5.6')).toEqual([]);
 
-    // glm-5 在目录中有条目但无官价：只报 missing_official_price，不报 missing_catalog_entry
-    expect(items.filter((i) => i.target === 'glm-5').map((i) => i.code)).toEqual([
+    // gpt-6 在目录中有条目但既无官价也无 note：只报 missing_official_price，不报 missing_catalog_entry
+    expect(items.filter((i) => i.target === 'gpt-6').map((i) => i.code)).toEqual([
       'missing_official_price',
     ]);
+
+    // 已在目录写明无价原因（note）且未公开上架（public_count=0）的模型不再误报 error
+    expect(items.filter((i) => i.target === 'deepseek/deepseek-v3.2')).toEqual([]);
+
+    // 即使目录写了 note，只要违规公开上架（public_count>0）仍硬报 missing_official_price
+    expect(
+      items.filter((i) => i.target === 'z-ai/glm-4.6v-flash-free').map((i) => i.code),
+    ).toEqual(['missing_official_price']);
 
     // acme-unpriced-1 同时缺目录、缺官价且厂商未知
     const acme = items.filter((i) => i.target === 'acme-unpriced-1');
@@ -118,12 +140,10 @@ describe('collectModelGaps', () => {
       ),
     ).toEqual([]);
 
-    // 硬编码在 pricing.ts 但未收录 catalog/models.json 的图像模型被准确捕获
-    const gptImage2 = items.find(
-      (i) => i.target === 'gpt-image-2' && i.code === 'missing_catalog_entry',
-    );
-    expect(gptImage2).toBeDefined();
-    expect(gptImage2?.details.has_official_price).toBe(true);
+    // 已收录 catalog/models.json 且在 IMAGE_RATES 具备锚点价的图像模型不再产生 error
+    expect(
+      items.filter((i) => i.target === 'gpt-image-2' && i.severity === 'error'),
+    ).toEqual([]);
   });
 });
 
@@ -132,8 +152,11 @@ describe('collectCatalogGaps', () => {
     const items = collectCatalogGaps();
     const targets = new Set(items.map((i) => i.target));
 
-    expect(targets.has('glm-5')).toBe(true);
-    expect(targets.has('qwen3.5-plus')).toBe(true);
+    expect(targets.has('gpt-6')).toBe(true);
+    expect(targets.has('doubao-seed')).toBe(true);
+    // 已补官方价的条目不再报缺价
+    expect(targets.has('glm-5')).toBe(false);
+    expect(targets.has('qwen3.5-plus')).toBe(false);
 
     // 有官方价的条目不报
     expect(targets.has('claude-opus-5.6')).toBe(false);

@@ -156,7 +156,7 @@ describe('catalog/models.json', () => {
     expect(asr?.output).toEqual(['text']);
     expect(asr === null || asr.price === undefined || !isUnitPrice(asr.price) ? null : unitPriceNanos(asr.price)).toBe(30_000);
     // 未精确收录的型号不回退到更短的 `qwen-audio`。
-    expect(catalogFor('qwen-audio-3.1-tts-flash')).toBeNull();
+    expect(catalogFor('qwen-audio-3.0-asr-unlisted')).toBeNull();
   });
 
   it('价格写法与「缓存比输入贵」都拒绝', () => {
@@ -179,6 +179,15 @@ describe('catalogFor / 账本同源', () => {
     expect(catalogFor('gpt-5.4-mini-2026-03-17')).toBeNull();
     expect(catalogFor('gpt-5.4')?.match).toBe('gpt-5.4');
     expect(catalogFor('某种没收录的名字')).toBeNull();
+    // 支持带上游路由后缀（含冒号）与保留命名空间的精确收录，依然不做前缀近似。
+    expect(catalogFor('deepseek/deepseek-v4.1-flash:deepseek')?.match).toBe('deepseek-v4.1-flash:deepseek');
+    expect(catalogFor('deepseek/deepseek-v4.1-flash:tencent-cloud')?.price).toEqual({
+      input: '0.30',
+      cached: '0.006',
+      output: '1.20',
+    });
+    expect(catalogFor('pixverse/v6')?.match).toBe('pixverse/v6');
+    expect(catalogFor('v6')).toBeNull();
   });
 
   it('非 token 计费的型号只收模态与计费方式，不会被塞进账本', () => {
