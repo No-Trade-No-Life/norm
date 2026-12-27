@@ -19,7 +19,7 @@ import {
   DialogTitle,
 } from './ui/dialog';
 
-const STAGE_LABEL_KEY: Record<'ok' | ProxyFailureStage, CopyKey> = {
+export const STAGE_LABEL_KEY: Record<'ok' | ProxyFailureStage, CopyKey> = {
   ok: 'pr.proxy_stage_ok',
   connect: 'pr.proxy_stage_connect',
   timeout: 'pr.proxy_stage_timeout',
@@ -30,9 +30,9 @@ const STAGE_LABEL_KEY: Record<'ok' | ProxyFailureStage, CopyKey> = {
 };
 
 /**
- * 实时检查一条上游提供商的代理连通状态（`POST /api/v1/providers/:id/proxy/probe`）。
+ * 实时检查一条上游提供商所链接代理节点的连通状态（`POST /api/v1/providers/:id/proxy/probe`）。
  *
- * 与余额弹窗同口径：打开即实时测一次（`gcTime: 0`），并在探测后自动刷新列表缓存，
+ * 与余额弹窗同口径：打开即实时测一次（`gcTime: 0`），并在探测后自动刷新代理与上游列表缓存，
  * 让「代理异常」与「代理正常」徽章立即可见。
  */
 export function ProviderProxyDialog({
@@ -48,6 +48,7 @@ export function ProviderProxyDialog({
   const query = useProbeProviderProxy(provider.id);
   const data = query.data;
   const title = providerName(provider.label, safeHost(provider.base_url));
+  const nodeName = data?.proxy_label ?? provider.proxy_label;
 
   return (
     <Dialog
@@ -89,6 +90,12 @@ export function ProviderProxyDialog({
                     {typeof data.status_code === 'number' ? ` (HTTP ${data.status_code})` : ''}
                   </Badge>
                 </div>
+                {nodeName ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-muted-foreground">{t('pr.proxy_field_node')}</span>
+                    <span className="font-medium text-foreground">{nodeName}</span>
+                  </div>
+                ) : null}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-muted-foreground">{t('pr.proxy_field_address')}</span>
                   <code className="font-mono text-[11px] break-all">{data.proxy_hint || provider.proxy_hint}</code>
@@ -144,19 +151,22 @@ export function ProviderProxyDialog({
 }
 
 /**
- * 新建 / 编辑上游弹窗内嵌的即时「测试代理」控件：
- * - 若输入框里填了新代理地址，则保存前直接测试新地址；
- * - 若在编辑弹窗中留空但已有已保存代理，则测试已保存的那条代理。
+ * 表单内嵌的即时「测试代理」控件：
+ * - 若传入 `proxyUrl`（非空），保存前直接测试该连接地址；
+ * - 若传入已保存代理节点 `proxyId`，测试该节点到当前 `baseUrl` / `protocol` 的 CONNECT 隧道；
+ * - 若传入 `providerId` 且 `hasSavedProxy`，测试该上游已绑定的代理。
  */
 export function ProxyTestControl({
-  proxyUrl,
+  proxyUrl = '',
+  proxyId,
   providerId,
   hasSavedProxy = false,
   baseUrl,
   protocol,
   disabled = false,
 }: {
-  proxyUrl: string;
+  proxyUrl?: string;
+  proxyId?: string | null;
   providerId?: string;
   hasSavedProxy?: boolean;
   baseUrl?: string;
@@ -168,14 +178,21 @@ export function ProxyTestControl({
   const [result, setResult] = useState<ProviderProxyProbe | null>(null);
   const [requestError, setRequestError] = useState<string | null>(null);
 
-  const canTest = !disabled && (proxyUrl.trim() !== '' || (Boolean(providerId) && hasSavedProxy));
+  const trimmedUrl = proxyUrl.trim();
+  const trimmedProxyId = (proxyId ?? '').trim();
+  const canTest =
+    !disabled && (trimmedUrl !== '' || trimmedProxyId !== '' || (Boolean(providerId) && hasSavedProxy));
 
   const run = async () => {
     setResult(null);
     setRequestError(null);
     try {
       const data = await testProxy.mutateAsync({
-        ...(proxyUrl.trim() !== '' ? { proxyUrl: proxyUrl.trim() } : { providerId }),
+        ...(trimmedUrl !== ''
+          ? { proxyUrl: trimmedUrl }
+          : trimmedProxyId !== ''
+            ? { proxyId: trimmedProxyId }
+            : { providerId }),
         baseUrl,
         protocol,
       });
@@ -187,7 +204,7 @@ export function ProxyTestControl({
 
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           type="button"
           variant="outline"

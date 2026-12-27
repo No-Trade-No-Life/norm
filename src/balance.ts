@@ -89,6 +89,8 @@ export type BalanceTarget = {
   base_url: string;
   protocol: Protocol;
   sealed_key: string;
+  /** 链接到的上游代理节点 ID（可选，用于解封代理密文的 AAD）。 */
+  proxy_id?: string | null;
   /** 代理密文：查余额和转发必须走同一条出口，否则配了代理的上游会被 CF 边缘 403 挡住。 */
   sealed_proxy: string;
 };

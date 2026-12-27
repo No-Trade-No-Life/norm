@@ -121,6 +121,19 @@ export type PublicMarket = {
 export type ProviderProxyStatus = 'ok' | 'error';
 export type ProxyFailureStage = 'config' | 'connect' | 'auth' | 'handshake' | 'refused' | 'timeout';
 
+/** 独立上游代理节点（`GET /api/v1/proxies`）。不含密文，附带未撤销的关联上游数。 */
+export type UpstreamProxy = {
+  id: string;
+  label: string | null;
+  proxy_hint: string;
+  status: ProviderProxyStatus | null;
+  error: string | null;
+  checked_at: number | null;
+  providers_count: number;
+  created_at: number;
+  updated_at: number;
+};
+
 export type Provider = {
   id: string;
   address: string;
@@ -129,6 +142,10 @@ export type Provider = {
   base_url: string;
   key_hint: string;
   sealed_key: string;
+  /** 链接到的上游代理节点 ID；null = 直连。别人的那条一律为 null。 */
+  proxy_id: string | null;
+  /** 链接到的代理节点标签；直连或未命名时为 null。 */
+  proxy_label: string | null;
   /** 代理地址的密文；空串 = 直连。别人的那条这两列一律是空串。 */
   sealed_proxy: string;
   /** 展示用提示：`http://***@host:port`。空串 = 没配代理。 */
@@ -304,9 +321,11 @@ export type ProviderBalance = {
   proxy_stage?: ProxyFailureStage;
 };
 
-/** 问一次上游代理连通状态的答复（`POST /api/v1/providers/:id/proxy/probe` 或 `/proxy/probe`）。 */
+/** 问一次上游代理连通状态的答复（`POST /api/v1/proxies/probe`、`/proxies/:id/probe` 或 `/providers/:id/proxy/probe`）。 */
 export type ProviderProxyProbe = {
   id?: string;
+  proxy_id?: string | null;
+  proxy_label?: string | null;
   configured: boolean;
   ok: boolean;
   stage: 'ok' | ProxyFailureStage;

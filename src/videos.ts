@@ -76,6 +76,7 @@ export type VideoAsk = {
 
 export type VideoUpstreamTarget = {
   id: string;
+  proxy_id?: string | null;
   base_url: string;
   sealed_proxy: string;
 };
