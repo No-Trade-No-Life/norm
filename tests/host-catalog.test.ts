@@ -63,6 +63,10 @@ describe('catalog/hosts.json', () => {
     expect(derouter?.category).toBe('relay');
     expect(derouter?.name).toBe('DeRouter.AI');
 
+    const typesafe = hostCatalogFor('api.typesafe.ai');
+    expect(typesafe?.category).toBe('official');
+    expect(typesafe?.vendor).toBe('typesafe');
+
     expect(hostCatalogFor('unknown-relay.example.invalid')).toBeNull();
   });
 

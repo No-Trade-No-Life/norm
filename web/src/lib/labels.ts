@@ -17,6 +17,7 @@ const PROTOCOL_KEYS: Record<string, CopyKey> = {
   'github-copilot': 'proto.github-copilot',
   pixverse: 'proto.pixverse',
   derouter: 'proto.derouter',
+  typesafe: 'proto.typesafe',
 };
 
 /** 枚举值原样兜底，避免后端新增取值被前端吞掉。 */

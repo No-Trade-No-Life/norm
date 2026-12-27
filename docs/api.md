@@ -208,7 +208,7 @@ tps = Σoutput_tokens / Σlatency_ms   // 含首字，算上全部真正产出�
   "label": "OpenAI 个人",                     // 可选，人看的名字。不填 / 空串 / null 都是
                                             // 「没有标签」，库里存 NULL，页面改用主机名认它
   "base_url": "https://api.openai.com/v1",    // 通用方言必填；创建后只有本人能改。
-                                            // deepseek / opencode-go / naive / github-copilot / derouter
+                                            // deepseek / opencode-go / naive / github-copilot / derouter / typesafe
                                             // 的基址由协议给定，不能也不用填
   "provider_key": "sk-…",                     // 明文，只在这一次请求里；服务端立刻 AES-256-GCM 封装
 
@@ -228,6 +228,9 @@ tps = Σoutput_tokens / Σlatency_ms   // 含首字，算上全部真正产出�
                                      // | derouter（基址是 api-direct.derouter.ai，协议内按模型族
                                      //    路由方言：Claude 走 Anthropic Messages，GPT 走 OpenAI Responses，
                                      //    余额查 cf-api.derouter.ai 并兼容 Account Key / Client Key）
+                                     // | typesafe（基址是 api.typesafe.ai，直连 TypeSafe AI 原生 System One
+                                     //    决策模型接口 POST /v1/systemone，仅需 API Key，支持 jev-1.16.0 /
+                                     //    jev-1.14.0 / jev-1.13.0 及 jev-latest / jev-preview）
                                      // | qwen / openai-oauth / openai-search / openai-audio
   "enabled": true,                  // 禁用后不参与选址
 
@@ -833,7 +836,7 @@ curl https://norm.ntnl.io/v1/requests/query \
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/v1/decisions` | 决策模型统一转发入口（System One / OpenRouter Decisions v1 字典键控方言）：入参 `{ model, state, questions: { [key]: { type: "noul" \| "predicate" \| "choice" \| "score", instructions, criteria? } }, user? }`；回 `{ object: "decision", model, answers: { [key]: Answer }, usage: { input_tokens, cached_tokens, output_tokens: 0, total_tokens }, cost_usd_nanos, norm }`。`opencode-go` 直通 `/systemone/v1/systemone`，`google-gemini` 自动桥接到 `/v1beta/decisions`，`openai-chat` / `openai-responses` / `github-copilot` 自动桥接到 OpenAI Decisions 数组格式；仅按输入 token（含缓存读折扣，`output = 0`）计费。聊天入口误调 `kind = "decision"` 模型返回 `400 model_is_decision`，`/v1/decisions` 调非决策模型（除双模 `gpt-6-luna`）返回 `400 model_not_decision`，`stream: true` 返回 `400 unsupported_stream`；发现可用决策模型走 `GET /v1/models?kind=decision` |
+| POST | `/v1/decisions` | 决策模型统一转发入口（System One / OpenRouter Decisions v1 字典键控方言）：入参 `{ model, state, questions: { [key]: { type: "noul" \| "predicate" \| "choice" \| "score", instructions, criteria? } }, user? }`；回 `{ object: "decision", model, answers: { [key]: Answer }, usage: { input_tokens, cached_tokens, output_tokens: 0, total_tokens }, cost_usd_nanos, norm }`。`typesafe`（`/v1/systemone`）与 `opencode-go`（`/systemone/v1/systemone`）直通原生 System One，`google-gemini` 自动桥接到 `/v1beta/decisions`，`openai-chat` / `openai-responses` / `github-copilot` 自动桥接到 OpenAI Decisions 数组格式；仅按输入 token（含缓存读折扣，`output = 0`）计费。聊天入口误调 `kind = "decision"` 模型返回 `400 model_is_decision`，`/v1/decisions` 调非决策模型（除双模 `gpt-6-luna`）返回 `400 model_not_decision`，`stream: true` 返回 `400 unsupported_stream`；发现可用决策模型走 `GET /v1/models?kind=decision` |
 
 ```bash
 curl -sS https://norm.ntnl.io/v1/decisions \
@@ -996,6 +999,7 @@ Gas），不记 0——与文本、音频同一口径。
 | `anthropic-messages` | `{base}/v1/models` | `data[].id` + `created_at`（ISO 字符串 → unix 秒），没有 `owned_by` |
 | `google-gemini` | `{base}/v1beta/models` | `models[].name`，`models/` 前缀被剥掉 |
 | `derouter` | 先 `{base}/openai/v1/models`（Bearer 验密），再 `{base}/proxy/v1/models`（`x-api-key` 全量清单） | 合并去重后的全量 Claude + GPT 型号与 `created_at` |
+| `typesafe` | `{base}/v1/models`（Bearer 验密） | `models[].name` + `release_date`（实时别名 `jev-latest` / `jev-preview`），并与协议声明的固定版本（`jev-1.16.0` / `jev-1.14.0` / `jev-1.13.0`）合并去重 |
 
 ### 模态是上游的原话，不是 Norm 的判断
 

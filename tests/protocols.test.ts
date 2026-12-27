@@ -93,6 +93,7 @@ describe('协议契约（protocol schema）', () => {
       'pixverse',
       'github-copilot',
       'derouter',
+      'typesafe',
     ]);
   });
 
@@ -137,13 +138,14 @@ describe('协议契约（protocol schema）', () => {
     ]);
   });
 
-  it('决策能力落在五条协议上：openai-chat / openai-responses / google-gemini / opencode-go / github-copilot', () => {
+  it('决策能力落在六条协议上：openai-chat / openai-responses / google-gemini / opencode-go / github-copilot / typesafe', () => {
     expect(PROTOCOL_SCHEMAS.filter((schema) => schema.decision).map((schema) => schema.protocol)).toEqual([
       'openai-chat',
       'openai-responses',
       'google-gemini',
       'opencode-go',
       'github-copilot',
+      'typesafe',
     ]);
     expect(protocolFor('opencode-go').decision).toBe('systemone');
     expect(protocolFor('opencode-go').decisionsPath()).toBe('/systemone/v1/systemone');
@@ -153,6 +155,8 @@ describe('协议契约（protocol schema）', () => {
     expect(protocolFor('openai-responses').decision).toBe('openai-decisions');
     expect(protocolFor('github-copilot').decision).toBe('openai-decisions');
     expect(protocolFor('github-copilot').decisionsPath()).toBe('/v1/decisions');
+    expect(protocolFor('typesafe').decision).toBe('typesafe-native');
+    expect(protocolFor('typesafe').decisionsPath()).toBe('/v1/systemone');
     expect(protocolFor('anthropic-messages').decision).toBeUndefined();
   });
 
@@ -655,5 +659,31 @@ describe('derouter 协议', () => {
     expect(profile.headers('sk-ant-dr', 'gpt-6-sol')).toEqual({
       Authorization: 'Bearer sk-ant-dr',
     });
+  });
+});
+
+describe('typesafe 协议', () => {
+  it('基址钉死为 api.typesafe.ai，只需填写 API Key，原生支持 /v1/systemone 决策推理与 /v1/models 探活', () => {
+    expect(schemaOf('typesafe')).toEqual({
+      protocol: 'typesafe',
+      dialect: 'openai-chat',
+      base_url: 'https://api.typesafe.ai',
+      fields: ['provider_key'],
+      oauth: false,
+      oauth_flow: null,
+      stream_only: false,
+      audio: [],
+      image: false,
+      video: false,
+      embedding: false,
+      decision: true,
+      search: false,
+      balance: false,
+    });
+    const profile = protocolFor('typesafe');
+    expect(profile.decision).toBe('typesafe-native');
+    expect(profile.decisionsPath()).toBe('/v1/systemone');
+    expect(profile.modelsPath()).toBe('/v1/models');
+    expect(profile.headers('apikey_demo')).toEqual({ Authorization: 'Bearer apikey_demo' });
   });
 });

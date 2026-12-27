@@ -53,6 +53,7 @@ const PROTOCOL_HINTS: Record<string, CopyKey> = {
   'openai-audio': 'pr.protocol_hint_openai-audio',
   pixverse: 'pr.protocol_hint_pixverse',
   derouter: 'pr.protocol_hint_derouter',
+  typesafe: 'pr.protocol_hint_typesafe',
 };
 
 function protocolHintKey(protocol: string): CopyKey {

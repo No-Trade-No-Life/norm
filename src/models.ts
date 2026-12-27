@@ -10,6 +10,7 @@
  * 它不扣费：列清单不是一次生成，没有 token，也没有人去改写它。
  */
 import { audioCodecFor } from './audio';
+import { decisionCodecFor } from './decisions';
 import { imageCodecFor } from './images';
 import { isPixVerseBalanceOk } from './pixverse';
 import {
@@ -23,6 +24,7 @@ import { dialectCodecFor, type Modalities, type ModelInfo } from './codecs';
 import type { Env } from './env';
 import { decodeOauthModels } from './oauth';
 import { decodeElevenModels } from './elevenlabs';
+import { decodeTypeSafeModels } from './typesafe';
 import { catalogFor, type Billing, type CatalogEntry as FactEntry, type ModelKind } from './catalog';
 import { isSearchModel } from './search';
 import { ratesFor, type Rates } from './pricing';
@@ -166,8 +168,10 @@ export async function probeProviderModels({
       ? decodeOauthModels
       : provider.protocol === 'elevenlabs'
         ? decodeElevenModels
-        : codec.decodeModels;
-  return { ok: true, items: [...read(parsed), ...declaredModelsFor(provider.protocol)], latency_ms: Date.now() - startedAt };
+        : provider.protocol === 'typesafe'
+          ? decodeTypeSafeModels
+          : codec.decodeModels;
+  return { ok: true, items: unionModels([...read(parsed), ...declaredModelsFor(provider.protocol)]), latency_ms: Date.now() - startedAt };
 }
 
 async function fetchModelsResponse({
@@ -340,7 +344,8 @@ export function declaredModelsFor(protocol: Protocol): ModelInfo[] {
   const audio = profile.audio === undefined ? [] : audioCodecFor(profile.audio).catalog();
   const image = profile.image === undefined ? [] : imageCodecFor(profile.image).catalog();
   const video = profile.video === undefined ? [] : videoCodecFor(profile.video).catalog();
-  return [...audio, ...image, ...video];
+  const decision = profile.decision === undefined ? [] : (decisionCodecFor(profile.decision).catalog?.() ?? []);
+  return [...audio, ...image, ...video, ...decision];
 }
 
 /**

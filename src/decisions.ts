@@ -20,17 +20,20 @@
  * 只声明上游说哪一条方言（`DecisionDialect`），路由层只负责鉴权、选址、发请求与记账。
  */
 import { catalogFor, type ModelKind } from './catalog';
+import type { ModelInfo } from './codecs';
 import { fail } from './http';
 import type { Usage } from './pricing';
 import { isSearchModel } from './search';
+import { bareTypeSafeModel, typeSafeCatalogModels } from './typesafe';
 
 /**
  * 上游决策方言：
- *   - `systemone`：原生 System One 形状（OpenCode Go `/systemone/v1/systemone`、TypeSafe Jev、OpenRouter、Clef）；
+ *   - `systemone`：原生 System One 形状（OpenCode Go `/systemone/v1/systemone`、OpenRouter、Clef）；
+ *   - `typesafe-native`：TypeSafe AI 官方原生 System One（`POST https://api.typesafe.ai/v1/systemone`，严格只收 `model` / `state` / `questions`、拒绝 `user` 等多余顶层字段，并声明固定版本 Jev 型号）；
  *   - `google-gemini`：Google Gemini Decisions API（`POST /v1beta/decisions`，`input` + 扁平媒体块 + `noul` 字典）；
  *   - `openai-decisions`：OpenAI Decisions API（`POST /v1/decisions`，`input` + 有序 `questions[]` / `answers[]`）。
  */
-export type DecisionDialect = 'systemone' | 'google-gemini' | 'openai-decisions';
+export type DecisionDialect = 'systemone' | 'typesafe-native' | 'google-gemini' | 'openai-decisions';
 
 /** 单次请求最多携带的独立问题数（覆盖 Gemini 1,000 题上限）。 */
 export const MAX_DECISION_QUESTIONS = 1000;
@@ -116,6 +119,8 @@ export type DecisionCodec = {
   dialect: DecisionDialect;
   encode: (ask: DecisionAsk, defaultPath: string) => DecisionCall;
   read: (response: Response, ask: DecisionAsk) => Promise<DecisionAnswer>;
+  /** 协议静态声明的决策型号表（如 TypeSafe 官方 `/v1/models` 仅列别名时补齐固定版本 ID）。 */
+  catalog?: () => ModelInfo[];
 };
 
 /** `true` = 模型资料明确标注它属于 `decision` 类型（聊天入口据此拦下误调）。 */
@@ -412,7 +417,37 @@ function readUsage(raw: Record<string, unknown>, ask: DecisionAsk): Usage {
   return { input, cached, output: 0 };
 }
 
-/* ── 方言 1：systemone（原生 System One / OpenCode Go / Jev / OpenRouter / Clef） ── */
+/* ── 方言 1：systemone（原生 System One / OpenCode Go / OpenRouter / Clef）与 typesafe-native ── */
+
+async function readSystemOneResponse(response: Response, ask: DecisionAsk): Promise<DecisionAnswer> {
+  let parsed: unknown;
+  try {
+    parsed = await response.json();
+  } catch {
+    fail(502, 'decision_data_missing', '上游返回的决策响应不是合法 JSON');
+  }
+  const root = asRecord(parsed);
+  // Cloudflare Workers AI REST 响应包了一层 `{ success: true, result: { ... } }`，自动解包。
+  const body =
+    root.answers === undefined && isRecord(root.result) && isRecord(root.result.answers)
+      ? root.result
+      : root;
+  if (!isRecord(body.answers)) {
+    fail(502, 'decision_data_missing', '上游返回的决策响应缺少 answers 对象');
+  }
+  const answers: Record<string, DecisionAnswerItem> = {};
+  for (const [key, question] of Object.entries(ask.questions)) {
+    if (!(key in body.answers)) {
+      fail(502, 'decision_data_missing', `上游返回的决策响应缺少问题 ${key} 的答案`);
+    }
+    answers[key] = normalizeKeyedAnswer(key, body.answers[key], question);
+  }
+  return {
+    model: typeof body.model === 'string' && body.model.length > 0 ? body.model : ask.model,
+    answers,
+    usage: readUsage(body, ask),
+  };
+}
 
 const systemoneCodec: DecisionCodec = {
   dialect: 'systemone',
@@ -425,35 +460,28 @@ const systemoneCodec: DecisionCodec = {
     };
     return { path: defaultPath, body: JSON.stringify(payload) };
   },
-  async read(response, ask) {
-    let parsed: unknown;
-    try {
-      parsed = await response.json();
-    } catch {
-      fail(502, 'decision_data_missing', '上游返回的决策响应不是合法 JSON');
-    }
-    const root = asRecord(parsed);
-    // Cloudflare Workers AI REST 响应包了一层 `{ success: true, result: { ... } }`，自动解包。
-    const body =
-      root.answers === undefined && isRecord(root.result) && isRecord(root.result.answers)
-        ? root.result
-        : root;
-    if (!isRecord(body.answers)) {
-      fail(502, 'decision_data_missing', '上游返回的决策响应缺少 answers 对象');
-    }
-    const answers: Record<string, DecisionAnswerItem> = {};
-    for (const [key, question] of Object.entries(ask.questions)) {
-      if (!(key in body.answers)) {
-        fail(502, 'decision_data_missing', `上游返回的决策响应缺少问题 ${key} 的答案`);
-      }
-      answers[key] = normalizeKeyedAnswer(key, body.answers[key], question);
-    }
+  read: readSystemOneResponse,
+};
+
+/**
+ * TypeSafe AI 官方原生 System One（`POST https://api.typesafe.ai/v1/systemone`）：
+ * 线缆主体与 `systemone` 完全一致，但官方接口严格拒绝 `user` 等未声明顶层字段（回 400 Invalid request），
+ * 且剥离可选 `typesafe/` 前缀；同时通过 `catalog()` 声明固定版本 Jev 型号（`jev-1.16.0` / `1.14.0` / `1.13.0`）。
+ */
+const typesafeNativeCodec: DecisionCodec = {
+  dialect: 'typesafe-native',
+  encode(ask, defaultPath) {
     return {
-      model: typeof body.model === 'string' && body.model.length > 0 ? body.model : ask.model,
-      answers,
-      usage: readUsage(body, ask),
+      path: defaultPath,
+      body: JSON.stringify({
+        model: bareTypeSafeModel(ask.model),
+        state: ask.state,
+        questions: ask.questions,
+      }),
     };
   },
+  read: readSystemOneResponse,
+  catalog: typeSafeCatalogModels,
 };
 
 /* ── 方言 2：google-gemini（POST /v1beta/decisions） ────────────────── */
@@ -775,6 +803,7 @@ const openaiDecisionsCodec: DecisionCodec = {
 
 const DECISION_CODECS: Record<DecisionDialect, DecisionCodec> = {
   systemone: systemoneCodec,
+  'typesafe-native': typesafeNativeCodec,
   'google-gemini': geminiDecisionsCodec,
   'openai-decisions': openaiDecisionsCodec,
 };
