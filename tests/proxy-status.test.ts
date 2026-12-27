@@ -380,14 +380,40 @@ describe('独立上游代理节点表、熔断联动、隐私隔离与管理面 
     expect(p2?.proxy_status).toBe('error');
 
     // 恢复正常且 clearProxyCooldown=true 时，清掉节点红标并一次性解除所有共享该节点的代理熔断
-    await recordProviderProxyStatus(env, 'prv_1', 'ok', null, now + 10, { clearProxyCooldown: true });
+    await recordProviderProxyStatus(env, 'prv_1', 'ok', null, now + 10, {
+      clearProxyCooldown: true,
+      exit: {
+        ip: '203.0.113.8',
+        country_code: 'SG',
+        country: 'Singapore',
+        region: null,
+        city: 'Singapore',
+        asn: 'AS13335',
+        org: 'Cloudflare',
+        usage_type: 'hosting',
+        native_type: 'broadcast',
+        purity_score: 72,
+        ai_score: 80,
+        flags: {
+          is_datacenter: true,
+          is_proxy: false,
+          is_vpn: false,
+          is_tor: false,
+          is_mobile: false,
+          is_relay: false,
+        },
+        source: 'ipure',
+        report_url: 'https://ipure.dev/ip/203.0.113.8',
+      },
+    });
     const proxyAfterOk = db
-      .prepare('SELECT status, error, checked_at FROM upstream_proxies WHERE id = ?')
-      .get('px_1') as { status: string; error: string | null; checked_at: number };
+      .prepare('SELECT status, error, checked_at, exit_ip FROM upstream_proxies WHERE id = ?')
+      .get('px_1') as { status: string; error: string | null; checked_at: number; exit_ip: string | null };
     expect(proxyAfterOk).toEqual({
       status: 'ok',
       error: null,
       checked_at: now + 10,
+      exit_ip: '203.0.113.8',
     });
     const cooldowns = db
       .prepare('SELECT id, cooldown_until, cooldown_reason FROM providers WHERE proxy_id = ? ORDER BY id')
@@ -424,9 +450,37 @@ describe('独立上游代理节点表、熔断联动、隐私隔离与管理面 
     const now = 1_765_000_000;
     db.prepare(
       `INSERT INTO upstream_proxies
-        (id, address, label, sealed_url, proxy_hint, status, error, checked_at, created_at, updated_at)
-       VALUES ('px_pool', ?, 'Secret Pool Proxy', 'sealed-proxy', 'http://***@secret-proxy:8888', 'error', 'proxy down', ?, ?, ?)`,
-    ).run(OTHER, now, now, now);
+        (id, address, label, sealed_url, proxy_hint, status, error, checked_at, exit_ip, exit_meta, created_at, updated_at)
+       VALUES ('px_pool', ?, 'Secret Pool Proxy', 'sealed-proxy', 'http://***@secret-proxy:8888', 'error', 'proxy down', ?, '198.51.100.77', ?, ?, ?)`,
+    ).run(
+      OTHER,
+      now,
+      JSON.stringify({
+        ip: '198.51.100.77',
+        country_code: 'JP',
+        country: 'Japan',
+        region: 'Tokyo',
+        city: 'Tokyo',
+        asn: 'AS38136',
+        org: 'Example ISP',
+        usage_type: 'residential',
+        native_type: 'native',
+        purity_score: 96,
+        ai_score: 94,
+        flags: {
+          is_datacenter: false,
+          is_proxy: false,
+          is_vpn: false,
+          is_tor: false,
+          is_mobile: false,
+          is_relay: false,
+        },
+        source: 'ipure',
+        report_url: 'https://ipure.dev/ip/198.51.100.77',
+      }),
+      now,
+      now,
+    );
     db.prepare(
       `INSERT INTO providers
         (id, address, label, base_url, key_hint, sealed_key, kdf, protocol, enabled, created_at, proxy_id)
@@ -443,6 +497,9 @@ describe('独立上游代理节点表、熔断联动、隐私隔离与管理面 
     expect(mineView[0].proxy_hint).toBe('http://***@secret-proxy:8888');
     expect(mineView[0].proxy_status).toBe('error');
     expect(mineView[0].proxy_error).toBe('proxy down');
+    expect(mineView[0].proxy_exit_ip).toBe('198.51.100.77');
+    expect(mineView[0].proxy_exit_intel?.country_code).toBe('JP');
+    expect(mineView[0].proxy_exit_intel?.purity_score).toBe(96);
 
     expect(await listProviders(env, ME)).toEqual([]);
     const outsiderView = await listProviders(env, ME, { includePublic: true });
@@ -453,6 +510,8 @@ describe('独立上游代理节点表、熔断联动、隐私隔离与管理面 
     expect(outsiderView[0].proxy_status).toBeNull();
     expect(outsiderView[0].proxy_error).toBeNull();
     expect(outsiderView[0].proxy_checked_at).toBeNull();
+    expect(outsiderView[0].proxy_exit_ip).toBeNull();
+    expect(outsiderView[0].proxy_exit_intel).toBeNull();
   });
 
   it('管理面 /api/v1/proxies CRUD、探测、跨用户隔离、上游 proxy_id 链接与删除自动解绑', async () => {
@@ -636,6 +695,11 @@ describe('独立上游代理节点表、熔断联动、隐私隔离与管理面 
 
     // 7. PATCH /proxies/:id 更换连接地址，自动清空节点旧状态并解除全部关联上游的熔断冷却
     const future = Math.floor(Date.now() / 1000) + 600;
+    db.prepare('UPDATE upstream_proxies SET exit_ip = ?, exit_meta = ? WHERE id = ?').run(
+      '198.51.100.9',
+      JSON.stringify({ ip: '198.51.100.9', country_code: 'JP', source: 'cloudflare' }),
+      createdProxy.id,
+    );
     db.prepare('UPDATE providers SET cooldown_until = ?, cooldown_reason = ? WHERE proxy_id = ?').run(
       future,
       '502 proxy_error: down',
@@ -655,7 +719,7 @@ describe('独立上游代理节点表、熔断联动、隐私隔离与管理面 
     );
     expect(patchProxy.status).toBe(200);
     const proxyAfterPatch = db
-      .prepare('SELECT label, proxy_hint, status, error, checked_at FROM upstream_proxies WHERE id = ?')
+      .prepare('SELECT label, proxy_hint, status, error, checked_at, exit_ip, exit_meta FROM upstream_proxies WHERE id = ?')
       .get(createdProxy.id) as Record<string, unknown>;
     expect(proxyAfterPatch).toEqual({
       label: '新加坡出口',
@@ -663,6 +727,8 @@ describe('独立上游代理节点表、熔断联动、隐私隔离与管理面 
       status: null,
       error: null,
       checked_at: null,
+      exit_ip: null,
+      exit_meta: null,
     });
     const bothCleared = db
       .prepare('SELECT cooldown_until, cooldown_reason FROM providers WHERE proxy_id = ?')
@@ -758,6 +824,11 @@ describe('独立上游代理节点表、熔断联动、隐私隔离与管理面 
     expect(cols).not.toContain('sealed_proxy');
     expect(cols).not.toContain('proxy_hint');
     expect(cols).not.toContain('proxy_status');
+
+    // 顺跑 0052 之后的迁移（例如 0053_proxy_exit_intel.sql），确保与最新读写路径完整对齐
+    for (const file of files.filter((f) => f > migration0052!)) {
+      db.exec(readFileSync(join(MIGRATIONS, file), 'utf8'));
+    }
 
     // 存量上游自动链接到迁移生成的代理节点，且原密文按 proxy_id AAD 逐字节无损解封
     const migrated = await findProvider(env, ME, 'prv_legacy');

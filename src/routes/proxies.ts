@@ -73,7 +73,7 @@ proxyRoutes.post('/probe', async (c) => {
   if (connectTarget === null) {
     fail(400, 'base_url_invalid', '目标地址必须是绝对 URL');
   }
-  const probe = await probeProxyTarget({ proxy, target: connectTarget });
+  const probe = await probeProxyTarget({ proxy, target: connectTarget, inspectExit: true });
   return c.json(
     {
       configured: true,
@@ -117,6 +117,8 @@ proxyRoutes.post('/', async (c) => {
       status: null,
       error: null,
       checked_at: null,
+      exit_ip: null,
+      exit_intel: null,
       providers_count: 0,
       created_at: now,
       updated_at: now,
@@ -155,6 +157,7 @@ proxyRoutes.post('/:id/probe', async (c) => {
     proxyId: proxy.id,
     sealedUrl: proxy.sealed_url,
     targetUrl,
+    inspectExit: true,
   });
   await recordUpstreamProxyStatus(
     c.env,
@@ -162,7 +165,10 @@ proxyRoutes.post('/:id/probe', async (c) => {
     probe.ok ? 'ok' : 'error',
     probe.ok ? null : summarizeProxyError(probe.error ?? '代理不可达'),
     checkedAt,
-    { clearProxyCooldown: probe.ok },
+    {
+      clearProxyCooldown: probe.ok,
+      ...(probe.ok && probe.exit ? { exit: probe.exit } : {}),
+    },
   );
 
   return c.json(

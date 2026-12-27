@@ -2,6 +2,7 @@ import { PlusIcon } from 'lucide-react';
 import { useState } from 'react';
 
 import { Empty, ErrorNote, PageHeader, Section, SkeletonRows } from '../components/page';
+import { ProxyExitSummaryCell } from '../components/proxy-exit-intel';
 import { UpstreamProxyFormDialog, UpstreamProxyProbeDialog } from '../components/upstream-proxy-dialog';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -40,7 +41,7 @@ export function ProxiesPage() {
 
       <Section bodyClassName="p-0">
         {proxies.isPending ? (
-          <SkeletonRows rows={4} cols={5} />
+          <SkeletonRows rows={4} cols={6} />
         ) : proxies.isError ? (
           <div className="p-3">
             <ErrorNote title={t('common.error')} message={(proxies.error as Error).message} />
@@ -54,6 +55,7 @@ export function ProxiesPage() {
                 <TableHead>{t('px.col_label')}</TableHead>
                 <TableHead>{t('px.col_address')}</TableHead>
                 <TableHead>{t('px.col_status')}</TableHead>
+                <TableHead className="hidden lg:table-cell">{t('px.col_exit')}</TableHead>
                 <TableHead className="hidden md:table-cell">{t('px.col_providers')}</TableHead>
                 <TableHead className="text-right">{t('px.col_actions')}</TableHead>
               </TableRow>
@@ -72,7 +74,7 @@ export function ProxiesPage() {
                       </span>
                     </TableCell>
                     <TableCell>
-                      <code className="block max-w-60 truncate font-mono text-xs text-muted-foreground" title={item.proxy_hint}>
+                      <code className="block max-w-44 truncate font-mono text-xs text-muted-foreground" title={item.proxy_hint}>
                         {item.proxy_hint}
                       </code>
                     </TableCell>
@@ -100,7 +102,7 @@ export function ProxiesPage() {
                         </div>
                         {item.status === 'error' && item.error ? (
                           <span
-                            className="max-w-56 cursor-pointer truncate text-[11px] text-destructive hover:underline"
+                            className="max-w-40 cursor-pointer truncate text-[11px] text-destructive hover:underline"
                             title={item.error}
                             onClick={() => setProbing(item)}
                           >
@@ -108,6 +110,13 @@ export function ProxiesPage() {
                           </span>
                         ) : null}
                       </div>
+                    </TableCell>
+                    <TableCell className="hidden lg:table-cell">
+                      <ProxyExitSummaryCell
+                        exitIp={item.exit_ip}
+                        exitIntel={item.exit_intel}
+                        onClick={() => setProbing(item)}
+                      />
                     </TableCell>
                     <TableCell className="hidden md:table-cell">
                       <Badge variant="outline" className="font-normal">

@@ -262,10 +262,22 @@ function ProviderRow({
   const proxyReason =
     item.proxy_error ??
     (cooling && (item.cooldown_reason ?? '').includes('proxy_error:') ? item.cooldown_reason : null);
+  const exitHint = item.proxy_exit_ip
+    ? [
+        item.proxy_exit_ip,
+        item.proxy_exit_intel?.country_code,
+        item.proxy_exit_intel?.purity_score !== null && item.proxy_exit_intel?.purity_score !== undefined
+          ? t('px.exit_purity_short', { score: item.proxy_exit_intel.purity_score })
+          : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : null;
   const proxyBadgeTitle = hasProxy
     ? [
         item.proxy_label,
         item.proxy_hint,
+        exitHint,
         item.proxy_checked_at ? when(item.proxy_checked_at) : null,
         proxyReason,
       ]
