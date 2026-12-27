@@ -56,6 +56,59 @@ function protocolHintKey(protocol: string): CopyKey {
   return PROTOCOL_HINTS[protocol] ?? 'pr.protocol_hint_generic';
 }
 
+const MIN_PRIORITY = -1000;
+const MAX_PRIORITY = 1000;
+
+const PRIORITY_PRESETS: ReadonlyArray<{ value: number; labelKey: CopyKey }> = [
+  { value: 10, labelKey: 'pr.priority_preset_high' },
+  { value: 0, labelKey: 'pr.priority_preset_default' },
+  { value: -10, labelKey: 'pr.priority_preset_fallback' },
+];
+
+/** 解析优先级输入：空白视作 0；仅接受合法整数（支持负数），否则返回 null。 */
+function parsePriorityInput(text: string): number | null {
+  const trimmed = text.trim();
+  if (trimmed === '') return 0;
+  if (!/^-?\d+$/.test(trimmed)) return null;
+  const value = Number(trimmed);
+  if (!Number.isInteger(value) || value < MIN_PRIORITY || value > MAX_PRIORITY) return null;
+  return value;
+}
+
+function PriorityField({ value, onChange }: { value: string; onChange: (next: string) => void }) {
+  const { t } = useI18n();
+  const parsed = parsePriorityInput(value);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label>{t('pr.field_priority')}</Label>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Input
+          className="w-24 font-mono tabular-nums"
+          type="text"
+          inputMode="numeric"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          placeholder="0"
+          spellCheck={false}
+          aria-label={t('pr.field_priority')}
+        />
+        {PRIORITY_PRESETS.map((preset) => (
+          <Button
+            key={preset.value}
+            type="button"
+            size="sm"
+            variant={parsed === preset.value ? 'default' : 'outline'}
+            onClick={() => onChange(String(preset.value))}
+          >
+            {t(preset.labelKey)}
+          </Button>
+        ))}
+      </div>
+      <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_priority_hint')}</p>
+    </div>
+  );
+}
+
 export function ProvidersPage() {
   const { t, lang } = useI18n();
   const providers = useProviders(true);
@@ -87,7 +140,7 @@ export function ProvidersPage() {
 
       <Section bodyClassName="p-0">
         {providers.isPending ? (
-          <SkeletonRows rows={4} cols={5} />
+          <SkeletonRows rows={4} cols={6} />
         ) : providers.isError ? (
           <div className="p-3">
             <ErrorNote title={t('common.error')} message={(providers.error as Error).message} />
@@ -102,6 +155,7 @@ export function ProvidersPage() {
                 <TableHead className="hidden xl:table-cell">{t('pr.col_base_url')}</TableHead>
                 <TableHead className="hidden md:table-cell">{t('pr.col_protocol')}</TableHead>
                 <TableHead className="hidden lg:table-cell">{t('pr.col_hint')}</TableHead>
+                <TableHead title={t('pr.priority_tooltip')}>{t('pr.col_priority')}</TableHead>
                 <TableHead>{t('pr.col_enabled')}</TableHead>
                 <TableHead className="text-right">{t('pr.col_actions')}</TableHead>
               </TableRow>
@@ -268,6 +322,21 @@ function ProviderRow({
       </TableCell>
       <TableCell className="hidden lg:table-cell">
         <code className="text-xs">{item.key_hint}</code>
+      </TableCell>
+      <TableCell>
+        {item.priority > 0 ? (
+          <Badge variant="secondary" className="font-mono font-normal tabular-nums" title={t('pr.priority_tooltip')}>
+            +{item.priority}
+          </Badge>
+        ) : item.priority < 0 ? (
+          <Badge variant="outline" className="font-mono font-normal tabular-nums text-muted-foreground" title={t('pr.priority_tooltip')}>
+            {item.priority}
+          </Badge>
+        ) : (
+          <span className="font-mono text-xs tabular-nums text-muted-foreground" title={t('pr.priority_tooltip')}>
+            0
+          </span>
+        )}
       </TableCell>
       <TableCell>
         <div className="flex items-center gap-2">
@@ -563,6 +632,7 @@ function NewProviderDialog({
   const [baseUrl, setBaseUrl] = useState('');
   const [label, setLabel] = useState('');
   const [enabled, setEnabled] = useState(true);
+  const [priorityText, setPriorityText] = useState('0');
   const [proxyUrl, setProxyUrl] = useState('');
   const [error, setError] = useState<string | null>(null);
 
@@ -576,6 +646,7 @@ function NewProviderDialog({
     setProviderKey('');
     setBaseUrl('');
     setEnabled(true);
+    setPriorityText('0');
     setProxyUrl('');
     setError(null);
   };
@@ -587,6 +658,11 @@ function NewProviderDialog({
       setError(t('pr.missing'));
       return;
     }
+    const priority = parsePriorityInput(priorityText);
+    if (priority === null) {
+      setError(t('pr.priority_invalid'));
+      return;
+    }
     try {
       // 明文密钥这一次经过请求体，服务端立刻用 Worker secret 封装，之后只剩提示。
       // base_url 只在协议要的时候才发：固定基址的协议不接受另一个地址。
@@ -596,6 +672,7 @@ function NewProviderDialog({
         ...(asksKey ? { provider_key: providerKey.trim() } : {}),
         protocol,
         enabled,
+        priority,
         ...(asksBaseUrl ? { base_url: baseUrl.trim() } : {}),
         ...(proxyUrl.trim() ? { proxy_url: proxyUrl.trim() } : {}),
       });
@@ -614,7 +691,7 @@ function NewProviderDialog({
           <DialogDescription>{t('pr.new_desc')}</DialogDescription>
         </DialogHeader>
 
-        <div className="grid gap-3">
+        <div className="grid max-h-[70vh] gap-3 overflow-y-auto pr-1">
           <div className="flex flex-col gap-1.5">
             <Label>{t('pr.field_protocol')}</Label>
             <Select
@@ -725,6 +802,8 @@ function NewProviderDialog({
             <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_label_hint')}</p>
           </div>
 
+          <PriorityField value={priorityText} onChange={setPriorityText} />
+
           <div className="flex items-center justify-between gap-3">
             <div className="flex flex-col gap-1">
               <Label>{t('pr.field_enabled')}</Label>
@@ -764,6 +843,7 @@ function EditProviderDialog({ provider, onClose }: { provider: Provider; onClose
   const [protocol, setProtocol] = useState<string>(provider.protocol);
   const [baseUrl, setBaseUrl] = useState(provider.base_url);
   const [enabled, setEnabled] = useState(provider.enabled === 1);
+  const [priorityText, setPriorityText] = useState(String(provider.priority ?? 0));
   const [providerKey, setProviderKey] = useState('');
   const [proxyUrl, setProxyUrl] = useState('');
   const [clearProxy, setClearProxy] = useState(false);
@@ -790,12 +870,18 @@ function EditProviderDialog({ provider, onClose }: { provider: Provider; onClose
       setError(t('pr.missing'));
       return;
     }
+    const priority = parsePriorityInput(priorityText);
+    if (priority === null) {
+      setError(t('pr.priority_invalid'));
+      return;
+    }
     try {
       const body: Record<string, unknown> = {
         // 清空标签是一个明确的动作：发 null，而不是把空串当名字存进去。
         label: label.trim() === '' ? null : label.trim(),
         protocol,
         enabled,
+        priority,
       };
       if (asksBaseUrl) body.base_url = baseUrl.trim();
       if (providerKey.trim()) body.provider_key = providerKey.trim();
@@ -822,7 +908,7 @@ function EditProviderDialog({ provider, onClose }: { provider: Provider; onClose
           <DialogDescription>{t('pr.edit_desc')}</DialogDescription>
         </DialogHeader>
 
-        <div className="grid gap-3">
+        <div className="grid max-h-[70vh] gap-3 overflow-y-auto pr-1">
           <div className="flex flex-col gap-1.5">
             <Label>{t('pr.field_protocol')}</Label>
             <Select
@@ -956,6 +1042,8 @@ function EditProviderDialog({ provider, onClose }: { provider: Provider; onClose
               </div>
             ) : null}
           </div>
+
+          <PriorityField value={priorityText} onChange={setPriorityText} />
 
           <div className="flex items-center justify-between gap-3">
             <div className="flex flex-col gap-1">

@@ -10,6 +10,7 @@ import {
   affinityFresh,
   affinityHash,
   affinityKeyOf,
+  narrowToHighestPriority,
   narrowToOwned,
   narrowToServingModel,
   pickByRendezvous,
@@ -158,5 +159,35 @@ describe('narrowToServingModel', () => {
 
   it('全都还没抓过清单时原样留下（新加的上游不该被一张空表判死刑）', () => {
     expect(narrowToServingModel([p1, p2], { known: ids(), serving: ids() })).toEqual([p1, p2]);
+  });
+});
+
+describe('narrowToHighestPriority', () => {
+  it('只保留 priority 最高的一档（数值越大越优先）', () => {
+    const high = { id: 'p-high', priority: 10 };
+    const normal = { id: 'p-normal', priority: 0 };
+    const fallback = { id: 'p-fallback', priority: -10 };
+    expect(narrowToHighestPriority([fallback, normal, high])).toEqual([high]);
+    expect(narrowToHighestPriority([fallback, normal])).toEqual([normal]);
+  });
+
+  it('支持负数比较：全为负数时较大者（如 -5）胜过更小者（如 -10）', () => {
+    const a = { id: 'p-a', priority: -5 };
+    const b = { id: 'p-b', priority: -10 };
+    const c = { id: 'p-c', priority: -100 };
+    expect(narrowToHighestPriority([c, b, a])).toEqual([a]);
+  });
+
+  it('同优先级多条全部保留，交给粘性与 rendezvous 分摊', () => {
+    const p1 = { id: 'p-1', priority: 10 };
+    const p2 = { id: 'p-2', priority: 10 };
+    const low = { id: 'p-low', priority: 0 };
+    expect(narrowToHighestPriority([low, p1, p2])).toEqual([p1, p2]);
+  });
+
+  it('空集或单条候选原样返回', () => {
+    const only = { id: 'p-only', priority: -10 };
+    expect(narrowToHighestPriority([])).toEqual([]);
+    expect(narrowToHighestPriority([only])).toEqual([only]);
   });
 });

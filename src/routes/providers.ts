@@ -16,6 +16,7 @@ import { DEEPSEEK_SEARCH_CALL_NANOS } from '../deepseek';
 import { keyHintOf, sealProviderKey } from '../seal';
 import { connectTargetOf, parseProxyUrl, proxyHintOf } from '../proxy';
 import { summarizeProxyError } from '../circuit';
+import { DEFAULT_PROVIDER_PRIORITY, MAX_PROVIDER_PRIORITY, MIN_PROVIDER_PRIORITY } from '../routing';
 import { probeProviderProxy, probeProxyTarget } from '../tunnel';
 import {
   applyProviderModels,
@@ -57,6 +58,8 @@ type Body = {
   protocol?: string;
   /** 可选，默认启用。禁用后不参与选址。 */
   enabled?: boolean;
+  /** 可选，自有上游选址优先级：整数，数值越大越优先，默认 0，支持负数。 */
+  priority?: unknown;
   /**
    * 这条上游专用的 HTTP 代理：`http://host:port`，可带 `user:pass`。
    * 不填 = 直连；更新时空串 = 拆掉原来那条。
@@ -221,6 +224,7 @@ providerRoutes.post('/', async (c) => {
 
   if (!isProtocol(protocol)) fail(400, 'protocol_invalid', `protocol 只能是 ${PROTOCOLS.join(' / ')}`);
   if (typeof enabled !== 'boolean') fail(400, 'enabled_invalid', 'enabled 必须是布尔值');
+  const priority = parsePriority(body.priority, DEFAULT_PROVIDER_PRIORITY);
 
   // 基址从哪来由协议决定：厂商协议（`deepseek` / `opencode-go`）的地址是协议自带的，用户不填；通用的
   // 四条方言才要用户填自己的上游。填了固定协议的地址且对不上，说明调用方以为它能选。
@@ -255,8 +259,8 @@ providerRoutes.post('/', async (c) => {
   await c.env.DB.prepare(
     `INSERT INTO providers
        (id, address, label, base_url, key_hint, sealed_key, kdf,
-        protocol, enabled, created_at, sealed_proxy, proxy_hint)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        protocol, enabled, priority, created_at, sealed_proxy, proxy_hint)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       id,
@@ -268,6 +272,7 @@ providerRoutes.post('/', async (c) => {
       KDF,
       protocol,
       enabled ? 1 : 0,
+      priority,
       now,
       sealedProxy,
       proxyHintOf(proxyUrl),
@@ -751,6 +756,7 @@ providerRoutes.patch('/:id', async (c) => {
 
   if (!isProtocol(protocol)) fail(400, 'protocol_invalid', `protocol 只能是 ${PROTOCOLS.join(' / ')}`);
   if (typeof enabled !== 'boolean') fail(400, 'enabled_invalid', 'enabled 必须是布尔值');
+  const priority = parsePriority(body.priority, existing.priority);
 
   const fixedBaseUrl = protocolFor(protocol).base_url;
   const givenBaseUrl = (body.base_url ?? '').trim().replace(/\/+$/, '');
@@ -803,6 +809,7 @@ providerRoutes.patch('/:id', async (c) => {
     'base_url = ?',
     'protocol = ?',
     'enabled = ?',
+    'priority = ?',
     'sealed_key = ?',
     'key_hint = ?',
     'kdf = ?',
@@ -820,7 +827,7 @@ providerRoutes.patch('/:id', async (c) => {
         SET ${setClauses.join(', ')}
       WHERE id = ? AND address = ? AND revoked_at IS NULL`,
   )
-    .bind(label, baseUrl, protocol, enabled ? 1 : 0, sealedKey, keyHint, KDF, sealedProxy, proxyHint, existing.id, address)
+    .bind(label, baseUrl, protocol, enabled ? 1 : 0, priority, sealedKey, keyHint, KDF, sealedProxy, proxyHint, existing.id, address)
     .run();
   if (updated.meta.changes === 0) fail(404, 'provider_not_found', '上游提供商不存在或已撤销');
 
@@ -846,6 +853,24 @@ providerRoutes.delete('/:id', async (c) => {
  * 标签归一：没填、空串、全空白 → `null`。库里只有一个「没有标签」的值，
  * 免得 `''` 与 `NULL` 两种空法各自被页面读成不同意思。
  */
+/** 优先级校验：缺省沿用 fallback；显式传入时必须是范围内的整数（支持负数，越大越优先）。 */
+function parsePriority(raw: unknown, fallback: number): number {
+  if (raw === undefined) return fallback;
+  if (
+    typeof raw !== 'number' ||
+    !Number.isInteger(raw) ||
+    raw < MIN_PROVIDER_PRIORITY ||
+    raw > MAX_PROVIDER_PRIORITY
+  ) {
+    fail(
+      400,
+      'priority_invalid',
+      `priority 必须是 ${MIN_PROVIDER_PRIORITY}..${MAX_PROVIDER_PRIORITY} 的整数（数值越大越优先，默认 0，支持负数）`,
+    );
+  }
+  return raw;
+}
+
 function labelOf(input: string | null | undefined): string | null {
   const text = (input ?? '').trim();
   return text === '' ? null : text;

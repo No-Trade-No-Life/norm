@@ -21,6 +21,7 @@ import { logError } from './log';
 import {
   affinityFresh,
   affinityHash,
+  narrowToHighestPriority,
   narrowToLowestPrice,
   narrowToOwned,
   narrowToServingModel,
@@ -121,6 +122,8 @@ export type ProviderRow = {
   protocol: Protocol;
   /** 1 = 参与选址；0 = 暂时不用。撤销（revoked_at）才是永久退场。 */
   enabled: number;
+  /** 自有上游选址优先级：整数，数值越大越优先，默认 0，支持负数。 */
+  priority: number;
   /** 熔断冷却截止时刻（unix 秒）；NULL 或 <= 当前时刻 = 健康可用。 */
   cooldown_until: number | null;
   /** 触发熔断的简短原因摘要（不含请求内容或密钥）；NULL = 未熔断。 */
@@ -314,7 +317,7 @@ export async function listProviders(
              OR (? = 1 AND EXISTS (
                    SELECT 1 FROM provider_models m
                     WHERE m.provider_id = p.id AND m.is_public = 1)))
-      ORDER BY p.created_at DESC, p.rowid DESC`,
+      ORDER BY p.priority DESC, p.created_at DESC, p.rowid DESC`,
   )
     .bind(address, options.includePublic === true ? 1 : 0)
     .all<ProviderRow & { models_count: number; public_models: number }>();
@@ -339,6 +342,7 @@ export async function listProviders(
             proxy_status: null,
             proxy_error: null,
             proxy_checked_at: null,
+            priority: 0,
           }),
     };
   });
@@ -358,7 +362,7 @@ export async function listOwnedProviders(env: Env, address: string): Promise<Pro
               WHERE m.provider_id = p.id AND m.is_public = 1) AS public_models
        FROM providers p
       WHERE p.address = ? AND p.revoked_at IS NULL
-      ORDER BY p.created_at DESC, p.rowid DESC`,
+      ORDER BY p.priority DESC, p.created_at DESC, p.rowid DESC`,
   )
     .bind(address)
     .all<ProviderRow & { models_count: number; public_models: number }>();
@@ -1218,7 +1222,20 @@ async function pinnedProvider(
   const { results, meta } = await env.DB.prepare(
     `SELECT p.*, m.model AS served_model,
             m.is_public AS listed, m.price_rate_bps AS listing_rate_bps,
-            EXISTS(SELECT 1 FROM provider_models x WHERE x.provider_id = p.id) AS has_models
+            EXISTS(SELECT 1 FROM provider_models x WHERE x.provider_id = p.id) AS has_models,
+            CASE WHEN p.address = ? THEN EXISTS(
+              SELECT 1 FROM providers o
+               WHERE o.address = p.address
+                 AND o.id <> p.id
+                 AND o.revoked_at IS NULL
+                 AND o.enabled = 1
+                 AND o.priority > p.priority
+                 AND (o.cooldown_until IS NULL OR o.cooldown_until <= ?)
+                 AND (? = ''
+                      OR EXISTS(SELECT 1 FROM provider_models om WHERE om.provider_id = o.id AND om.model = ?)
+                      OR (m.model IS NULL AND o.models_fetched_at = 0
+                          AND NOT EXISTS(SELECT 1 FROM provider_models ox WHERE ox.provider_id = o.id)))
+            ) ELSE 0 END AS has_higher_owned
        FROM providers p
        LEFT JOIN provider_models m ON m.provider_id = p.id AND m.model = ?
       WHERE p.id = ? AND p.revoked_at IS NULL AND p.enabled = 1
@@ -1227,12 +1244,13 @@ async function pinnedProvider(
                    SELECT 1 FROM provider_models x
                     WHERE x.provider_id = p.id AND x.model = ? AND x.is_public = 1)))`,
   )
-    .bind(model, providerId, address, model, model)
+    .bind(address, now, model, model, model, providerId, address, model, model)
     .all<{
       served_model: string | null;
       has_models: number;
       listed: number | null;
       listing_rate_bps: number | null;
+      has_higher_owned: number;
     } & ProviderRow>();
   request.gas?.report(meta);
   const row = results[0];
@@ -1242,6 +1260,7 @@ async function pinnedProvider(
     has_models: hasModels,
     listed,
     listing_rate_bps: listedBps,
+    has_higher_owned: hasHigherOwned,
     ...provider
   } = row;
   // 钉住的上游正在熔断冷却中：立即跳过快路径，落回完整选址切到健康 backup。
@@ -1260,6 +1279,9 @@ async function pinnedProvider(
   if (!allowMarket && external) return null;
   if (external && (model === '' || listed !== 1)) return null;
   if (!providerMatchesCapability(provider, request)) return null;
+  // 自有上游优先级回切：钉住的低优自有渠道背后若已有更高优先级且健康、能接该模型的自有上游，
+  // 主动打破低优粘性，回落完整选址切回高优档（与下方「自有恢复打破市场粘性」同一原则）。
+  if (!external && hasHigherOwned === 1) return null;
   // 公共池硬白名单 + 自有优先：钉住的是他人上游时，主机名必须仍在当前用户的信任白名单内，
   // 且自己名下没有启用中的自有上游，才直接沿用亲和快路径。
   if (provider.address !== address) {
@@ -1525,6 +1547,11 @@ export async function resolveProvider(
       'insufficient_balance',
       `余额不足：${model.length > 0 ? `型号 ${model} ` : '这次调用'}没有你自己名下的上游可走。余额低于安全阈值时只允许调用自己的上游（Gas 由站点垫付），先充值，或者给${model.length > 0 ? ` ${model} ` : '它'}加一条自己的上游`,
     );
+  }
+  // 自有上游优先级收窄：同一账户下有多条健康自有候选时，只留 priority 最高的一档；
+  // 同档多条全部保留，继续走会话粘性与 rendezvous 均摊。公开市场仍由下方最低价撮合决定。
+  if (candidates.length > 1 && candidates[0].address === address) {
+    candidates = narrowToHighestPriority(candidates);
   }
   // 市场撮合（仅在走他人/公共池上游且有明确型号时生效）：
   //   1. 读取买方为该型号设定的 BUY LIMIT（未设则接受任意 ≤100% 卖单）；
