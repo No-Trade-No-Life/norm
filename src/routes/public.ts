@@ -7,6 +7,8 @@ import { groupByBaseUrl } from '../base-urls';
 import { nowSeconds } from '../ids';
 import { PROTOCOL_SCHEMAS } from '../protocols';
 import { catalogMeta, siteCatalog, volumeCacheOptsFor } from './model-catalog';
+import { buildConfigGapsReport, parseConfigGapsFilter } from '../config-gaps';
+import { listActiveModelSummaries } from '../store';
 
 export const publicRoutes = new Hono<{ Bindings: Env }>();
 
@@ -159,6 +161,34 @@ publicRoutes.get('/gas/epochs', async (c) => {
     200,
     { 'Cache-Control': 'public, max-age=60' },
   );
+});
+
+/**
+ * 全站配置与信息缺失巡检：`GET /api/v1/config-gaps`（匿名只读，60 秒短缓存）。
+ *
+ * 集中列出线上启用上游模型、协议声明模型、受监督目录（`catalog/models.json`）与运行期配置
+ * 中的缺失项（例如未收录目录的模型、缺少官方指导价无法上架的模型、未知厂商前缀与半配置变量），
+ * 仅输出客观聚合事实与修复指引，绝不暴露任何用户地址、上游 ID、备注、基址或密钥。
+ *
+ * 支持按 `?category=model|catalog|runtime`、`?severity=error|warning`、`?code=...`（均支持逗号
+ * 分隔多值）过滤，`ok` 为过滤后 `summary.total === 0`，可直接供自动化巡检器（如 Cybion 终极机器）消费。
+ */
+publicRoutes.get('/config-gaps', async (c) => {
+  const filter = parseConfigGapsFilter({
+    category: c.req.query('category'),
+    severity: c.req.query('severity'),
+    code: c.req.query('code'),
+  });
+  const activeModels = await listActiveModelSummaries(c.env);
+  const report = buildConfigGapsReport({
+    env: c.env,
+    activeModels,
+    filter,
+    checkedAt: nowSeconds(),
+  });
+  return c.json(report, 200, {
+    'Cache-Control': 'public, max-age=60',
+  });
 });
 
 publicRoutes.get('/protocols', (c) =>

@@ -2133,3 +2133,46 @@ export async function claimVideoJobSettlement(
   gas?.report(res.meta);
   return (res.meta.changes ?? 0) === 1;
 }
+
+/** 全站启用上游的去重模型聚合摘要（零隐私字段：不含账户地址、上游 ID、备注或基址）。 */
+export type ActiveModelSummary = {
+  model: string;
+  provider_count: number;
+  public_count: number;
+  protocols: string[];
+};
+
+/**
+ * 汇总全站启用且未撤销上游中出现过的全部去重模型名。
+ *
+ * 供配置缺失巡检（`GET /api/v1/config-gaps`）识别「已被接入但尚缺目录资料或官方价而无法上架」
+ * 的模型：只返回按模型名聚合的计数与协议集合，绝不读取或暴露任何账户、上游 ID、备注或密钥。
+ */
+export async function listActiveModelSummaries(env: Env): Promise<ActiveModelSummary[]> {
+  const { results } = await env.DB.prepare(
+    `SELECT m.model AS model,
+            COUNT(DISTINCT m.provider_id) AS provider_count,
+            COALESCE(SUM(CASE WHEN m.is_public = 1 THEN 1 ELSE 0 END), 0) AS public_count,
+            GROUP_CONCAT(DISTINCT p.protocol) AS protocols
+       FROM provider_models m
+       JOIN providers p ON p.id = m.provider_id
+      WHERE p.revoked_at IS NULL AND p.enabled = 1
+      GROUP BY m.model
+      ORDER BY m.model ASC`,
+  ).all<{
+    model: string;
+    provider_count: number;
+    public_count: number;
+    protocols: string | null;
+  }>();
+  return results.map((row) => ({
+    model: row.model,
+    provider_count: Number(row.provider_count) || 0,
+    public_count: Number(row.public_count) || 0,
+    protocols: (row.protocols ?? "")
+      .split(",")
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0)
+      .sort(),
+  }));
+}

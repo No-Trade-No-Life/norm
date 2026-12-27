@@ -50,6 +50,7 @@ message = "norm-v1\n" + METHOD + "\n" + PATH + "\n" + timestamp + "\n" + sha256h
 | GET | `/api/v1/stats` | `{principals, providers, requests, gas_spend_nanos, token_spend_nanos, earn_nanos, spend_nanos, window_hours}`（`providers` 只计启用的） |
 | GET | `/api/v1/base-urls` | 按 base_url 聚合的全站上游客观视图（不含个人信任判断） |
 | GET | `/api/v1/attestation` | 构建证明 |
+| GET | `/api/v1/config-gaps` | 全站配置与信息缺失巡检报告（集中列出缺目录条目/缺官方价模型、未归属厂商、目录未填价条目与运行期配置缺口；不含任何用户或上游隐私字段；支持 `?category=` / `?severity=` / `?code=` 过滤） |
 
 `/api/v1/attestation` 的 `policy` 只给机器可读的编号，措辞由客户端自己决定（英文界面不该显示中文句子）：
 
@@ -60,6 +61,23 @@ message = "norm-v1\n" + METHOD + "\n" + PATH + "\n" + timestamp + "\n" + sha256h
 | `policy.keys` | `sealed-at-rest` | 上游提供商密钥仅在创建/更换时提交一次，服务端 AES-256-GCM 封装存库，库里只有密文 |
 
 不在表里的取值原样显示——后端新增一条策略不会让前端白屏或吞掉信息。
+
+### 配置缺失巡检（无需签名）
+
+`GET /api/v1/config-gaps` 面向自动化巡检工具（如 Cybion 终极机器）集中输出全站配置与信息缺失项，严格不返回任何账户地址、上游 ID、备注、基址或密钥值。
+
+可选查询参数（均支持逗号分隔多值，非法取值返回 `400 invalid_filter`）：
+
+- `category`：`model` / `catalog` / `runtime`
+- `severity`：`error` / `warning`
+- `code`：`missing_catalog_entry` / `missing_official_price` / `unknown_vendor` / `catalog_price_missing` / `runtime_config_missing`
+
+响应顶层含 `ok`（过滤后 `summary.total === 0`）、`checked_at`、`catalog`、`filters`、`summary` 与按严重程度排序的 `items[]`（每项含 `code` / `category` / `severity` / `target` / `message` / `action` / `files` / `details`）。
+
+```bash
+# 巡检阻断级配置缺失（例如活跃模型缺目录或官方价、半配置变量）；无缺口时退出 0
+curl -fsS "https://norm.ntnl.io/api/v1/config-gaps?severity=error" | jq -e '.ok == true'
+```
 
 ### 公开验资（无需签名）
 
