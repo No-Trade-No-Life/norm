@@ -94,6 +94,7 @@ export default function GasDashboardPage() {
   const readCurPct = active.read_subsidy_bps / 100;
   const readStepPct = Math.round((data?.params.read_subsidy.max_step_bps ?? 300) / 100);
   const ratioClamp = ((data?.params.read_subsidy.max_accountable_read_ratio_bps ?? 30_000) / 10_000).toFixed(1);
+  const overdraftCapPct = Math.round((data?.params.read_subsidy.max_accountable_overdraft_bps ?? 2_000) / 100);
 
   const cpuTrackPct = clampTrackPct(cpuCurPct, cpuMinPct, cpuMaxPct);
   const cpuBaseMarkPct = clampTrackPct(100, cpuMinPct, cpuMaxPct);
@@ -457,7 +458,7 @@ export default function GasDashboardPage() {
           />
           <ParamCell
             label={t('gas.param_read_gains')}
-            value={`${data?.params.read_subsidy.alpha_ff ?? 0.2} / ${data?.params.read_subsidy.k_pool ?? 0.6} / ${data?.params.read_subsidy.horizon_windows ?? 5}d`}
+            value={`${data?.params.read_subsidy.alpha_ff ?? 0.2} / ${data?.params.read_subsidy.k_pool ?? 0.6} / ${data?.params.read_subsidy.horizon_windows ?? 5}d (ΔD ≤ ${overdraftCapPct}%)`}
           />
           <ParamCell
             label={t('gas.param_unit_price')}

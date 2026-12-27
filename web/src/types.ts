@@ -676,6 +676,8 @@ export type LiveGasTelemetry24h = {
   actual_d1_storage_nanos: number;
   actual_ae_write_nanos: number;
   actual_total_nanos: number;
+  overdraft_deficit_nanos?: number | null;
+  overdraft_delta_nanos?: number | null;
   datasets: {
     workers: boolean;
     d1: boolean;
@@ -708,6 +710,12 @@ export type GasEpoch = {
   billed_d1_write_nanos?: number;
   billed_gas_total_nanos?: number;
   billed_ae_write_nanos?: number;
+  overdraft_deficit_nanos?: number | null;
+  overdraft_delta_nanos?: number;
+  accountable_overdraft_nanos?: number;
+  cash_direct_gas_nanos?: number;
+  cash_read_subsidy_nanos?: number;
+  overdraft_anomaly_clamped?: number;
   actual_cpu_nanos: number;
   actual_read_cost_nanos: number;
   accountable_read_cost_nanos: number;
@@ -757,6 +765,7 @@ export type GasEpochsResponse = {
       max_bps: number;
       max_step_bps?: number;
       max_accountable_read_ratio_bps: number;
+      max_accountable_overdraft_bps?: number;
       alpha_ff?: number;
       k_pool?: number;
       horizon_windows?: number;

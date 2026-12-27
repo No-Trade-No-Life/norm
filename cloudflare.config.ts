@@ -66,7 +66,7 @@ export default defineConfig({
       }),
       GAS_FRONT_LIMITER: bindings.rateLimit({
         namespace: '1002',
-        simple: { limit: 300, period: 60 },
+        simple: { limit: 30, period: 60 },
       }),
 
       // 主 D1 数据库 ID：供自动 Gas 控制器 Cron 在 GraphQL `d1AnalyticsAdaptiveGroups` 中精确过滤本库。

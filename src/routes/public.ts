@@ -145,7 +145,9 @@ publicRoutes.get('/gas/epochs', async (c) => {
   const limitRaw = Number(c.req.query('limit') ?? 30);
   const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(90, Math.floor(limitRaw))) : 30;
   const [active, epochs] = await Promise.all([loadActiveGasRates(c.env), listGasEpochs(c.env, limit)]);
-  const live_24h = await loadLiveGasTelemetry24h(c.env, active);
+  const live_24h = await loadLiveGasTelemetry24h(c.env, active, {
+    prevEpochOverdraftDeficitNanos: epochs[0]?.overdraft_deficit_nanos ?? null,
+  });
   return c.json(
     {
       params: GAS_CONTROLLER_PARAMS,

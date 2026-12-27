@@ -269,6 +269,41 @@ export function GasReconciliationPanel({
                     ) : null}
                   </TableCell>
                 </TableRow>
+                {view.overdraft.deficitNanos !== null ? (
+                  <TableRow className="bg-muted/15 text-xs">
+                    <TableCell colSpan={3} className="px-2.5 whitespace-normal">
+                      <div className="font-medium">{t('gas.rec_overdraft_label')}</div>
+                      <div className="mt-0.5 text-[11px] text-muted-foreground">
+                        {t('gas.rec_overdraft_note', {
+                          deficit: formatUsdFromNanos(view.overdraft.deficitNanos),
+                        })}
+                      </div>
+                    </TableCell>
+                    <TableCell className="px-2.5 text-right font-mono text-xs tabular-nums">
+                      <div>
+                        {view.overdraft.deltaNanos !== null
+                          ? formatSignedNanosCompact(view.overdraft.deltaNanos)
+                          : '—'}
+                      </div>
+                      <div className="text-[10px] text-muted-foreground">
+                        {view.overdraft.deltaNanos !== null
+                          ? formatUsdFromNanos(view.overdraft.deltaNanos)
+                          : t('gas.rec_overdraft_baseline')}
+                      </div>
+                    </TableCell>
+                    <TableCell className="px-2.5 text-right font-mono text-xs tabular-nums">
+                      <div className="font-medium">{view.overdraft.cashGasTotalNanos.toLocaleString('en-US')}</div>
+                      <div className="text-[10px] text-muted-foreground">
+                        {formatUsdFromNanos(view.overdraft.cashGasTotalNanos)}
+                      </div>
+                    </TableCell>
+                    <TableCell className="px-2.5 text-right">
+                      <Badge variant={view.overdraft.clamped ? 'destructive' : 'outline'} className="text-[10px] font-normal">
+                        {view.overdraft.clamped ? t('gas.rec_overdraft_clamped') : t('gas.rec_ch_b')}
+                      </Badge>
+                    </TableCell>
+                  </TableRow>
+                ) : null}
               </TableBody>
             </Table>
           </div>
