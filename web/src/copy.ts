@@ -35,6 +35,7 @@ export const COPY = {
   'nav.group_trust': { zh: '可信', en: 'Trust' },
   'nav.provenance': { zh: '可信主机', en: 'Trusted hosts' },
   'nav.gas': { zh: '自动 Gas 看板', en: 'Autonomous Gas' },
+  'nav.reserve': { zh: '公开验资', en: 'Reserve Audit' },
   'nav.users': { zh: '用户看板', en: 'User Dashboard' },
   'nav.attestation': { zh: '可信发布', en: 'Attestation' },
   'nav.about': { zh: '关于', en: 'About' },
@@ -2432,7 +2433,10 @@ export const COPY = {
     zh: '与用户提现共用同一条支票路径，上限由守恒式在数据库单句原子校验，并公开记账。当前可提上限：{max}。',
     en: 'Uses the exact same permissionless voucher path, atomically capped by the conservation equation and publicly logged. Available cap: {max}.',
   },
+  'fn.res_section_ledger': { zh: '账本守恒与链上储备', en: 'Ledger Conservation & On-Chain Reserves' },
+  'fn.res_section_contracts': { zh: '链上合约与公开元数据', en: 'On-Chain Contracts & Public Metadata' },
   'fn.gas_history_title': { zh: '公开站点 Gas 提取记录', en: 'Public Site Gas Withdrawals' },
+  'fn.gas_history_empty': { zh: '暂无站点实收 Gas 提取记录。', en: 'No site gas withdrawals recorded yet.' },
   'us.tab_analytics': { zh: '分析图表', en: 'Analytics' },
   'an.title': { zh: '分析图表', en: 'Analytics' },
   'an.desc': {

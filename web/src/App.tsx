@@ -14,6 +14,7 @@ import { AttestationPage } from './pages/attestation';
 import { ConnectPage } from './pages/connect';
 import { ConsumersPage } from './pages/consumers';
 import { FundsPage } from './pages/funds';
+import { ReservePage } from './pages/reserve';
 import { MarketPage } from './pages/market';
 import { ModelsPage } from './pages/models';
 import { ProviderModelsPage } from './pages/provider-models';
@@ -55,6 +56,7 @@ const ROUTE_TITLES: Record<string, CopyKey> = {
   '/usage': 'nav.usage',
   '/provenance': 'nav.provenance',
   '/gas': 'nav.gas',
+  '/reserve': 'nav.reserve',
   '/users': 'nav.users',
   '/attestation': 'nav.attestation',
   '/about': 'nav.about',
@@ -196,6 +198,7 @@ const ROUTES: Array<{ path: string; element: ReactNode }> = [
   // 旧链接（拆页前的「聚合」）不再是一个页面，直接落到其中一页上。
   { path: '/usage/breakdown', element: <Navigate replace to="/usage/by-provider" /> },
   { path: '/provenance', element: <ProvenancePage /> },
+  { path: '/reserve', element: <ReservePage /> },
   {
     path: '/gas',
     element: (
