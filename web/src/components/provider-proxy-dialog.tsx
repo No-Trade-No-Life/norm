@@ -13,6 +13,7 @@ import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -71,7 +72,7 @@ export function ProviderProxyDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex flex-col gap-3">
+        <DialogBody className="flex flex-col gap-3">
           {query.isPending ? (
             <div className="flex flex-col gap-2 py-2">
               <p className="text-xs text-muted-foreground">{t('pr.proxy_loading')}</p>
@@ -129,7 +130,7 @@ export function ProviderProxyDialog({
               </div>
             </>
           )}
-        </div>
+        </DialogBody>
 
         <DialogFooter>
           {onEdit ? (

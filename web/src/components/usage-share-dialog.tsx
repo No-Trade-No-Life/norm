@@ -15,7 +15,7 @@ import {
 import { cn } from '../lib/utils';
 import type { Me } from '../types';
 import { Button } from './ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './ui/dialog';
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './ui/dialog';
 import { Switch } from './ui/switch';
 
 const TEMPLATE_COPY: Record<
@@ -116,12 +116,13 @@ export function UsageShareDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-4xl max-h-[92svh] overflow-y-auto">
+      <DialogContent className="sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle>{t('us.share_title')}</DialogTitle>
           <DialogDescription>{t('us.share_desc')}</DialogDescription>
         </DialogHeader>
 
+        <DialogBody className="flex flex-col gap-4">
         {/* 隐藏的真实 QR 码 Canvas，供 2D Canvas 以最近邻采样无损绘制，确保任何扫码器一扫即开。 */}
         <div className="sr-only" aria-hidden="true">
           <QRCodeCanvas
@@ -223,6 +224,7 @@ export function UsageShareDialog({
             {copyError}
           </p>
         ) : null}
+        </DialogBody>
 
         <DialogFooter className="items-center justify-between sm:justify-between">
           <span className="font-mono text-[11px] text-muted-foreground">

@@ -241,7 +241,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <SidebarBody collapsed={collapsed} />
       </aside>
       <Dialog open={mobileOpen} onOpenChange={setMobileOpen}>
-        <DialogContent className="fixed top-0 left-0 h-full w-64 max-w-none translate-x-0 translate-y-0 gap-0 overflow-hidden rounded-none border-r p-0 sm:max-w-none">
+        <DialogContent className="fixed top-0 left-0 h-full max-h-none w-64 max-w-none translate-x-0 translate-y-0 gap-0 overflow-hidden rounded-none border-r p-0 sm:max-h-none sm:max-w-none">
           <DialogTitle className="sr-only">{t('nav.title')}</DialogTitle>
           <Brand collapsed={false} />
           <SidebarBody collapsed={false} onNavigate={() => setMobileOpen(false)} />

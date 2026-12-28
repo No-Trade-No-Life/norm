@@ -12,6 +12,7 @@ import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -94,7 +95,7 @@ export function UpstreamProxyFormDialog({
           <DialogDescription>{isEdit ? t('px.edit_desc') : t('px.new_desc')}</DialogDescription>
         </DialogHeader>
 
-        <div className="grid gap-3">
+        <DialogBody className="grid gap-3">
           <div className="flex flex-col gap-1.5">
             <Label>{t('px.field_label')}</Label>
             <Input
@@ -135,8 +136,13 @@ export function UpstreamProxyFormDialog({
             />
           </div>
 
-          {error ? <ErrorNote message={error} /> : null}
-        </div>
+        </DialogBody>
+
+        {error ? (
+          <div className="shrink-0">
+            <ErrorNote message={error} />
+          </div>
+        ) : null}
 
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
@@ -181,7 +187,7 @@ export function UpstreamProxyProbeDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex flex-col gap-3">
+        <DialogBody className="flex flex-col gap-3">
           {query.isPending ? (
             <div className="flex flex-col gap-2 py-2">
               <p className="text-xs text-muted-foreground">{t('pr.proxy_loading')}</p>
@@ -231,7 +237,7 @@ export function UpstreamProxyProbeDialog({
               </div>
             </>
           )}
-        </div>
+        </DialogBody>
 
         <DialogFooter>
           {onEdit ? (

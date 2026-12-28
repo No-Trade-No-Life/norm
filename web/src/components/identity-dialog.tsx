@@ -7,7 +7,7 @@ import { shortAddress, usd } from '../lib/format';
 import { useMe } from '../queries';
 import { encodeKeypairJson } from '../seed';
 import { Button } from './ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from './ui/dialog';
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from './ui/dialog';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
 import { Separator } from './ui/separator';
@@ -75,13 +75,13 @@ export function IdentityDialog() {
         <span className="hidden sm:inline">{shortAddress(identity.address)}</span>
       </DialogTrigger>
 
-      <DialogContent className="max-h-[calc(100svh-2rem)] overflow-y-auto">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>{t('identity.title')}</DialogTitle>
           <DialogDescription>{t('identity.desc')}</DialogDescription>
         </DialogHeader>
 
-        <div className="grid gap-3">
+        <DialogBody className="grid gap-3">
           <div className="rounded-lg border border-border bg-muted/40 px-3 py-2">
             <p className="text-[11px] uppercase tracking-[0.1em] text-muted-foreground">{t('identity.address')}</p>
             <div className="mt-1 flex items-start gap-2">
@@ -173,9 +173,9 @@ export function IdentityDialog() {
               {t('action.import_seed')}
             </Button>
           </div>
-        </div>
+        </DialogBody>
 
-        <div className="flex items-center gap-2 border-t border-border pt-3 text-[11px] text-muted-foreground">
+        <div className="flex shrink-0 items-center gap-2 border-t border-border pt-3 text-[11px] text-muted-foreground">
           <KeyRoundIcon className="size-3.5" />
           <span>{t('identity.new_identity')}</span>
         </div>
