@@ -694,7 +694,7 @@ export const COPY = {
   'proto.openai-responses': { zh: 'OpenAI Responses', en: 'OpenAI Responses' },
   'proto.anthropic-messages': { zh: 'Anthropic Messages', en: 'Anthropic Messages' },
   'proto.google-gemini': { zh: 'Google Gemini', en: 'Google Gemini' },
-  'proto.deepseek': { zh: 'DeepSeek', en: 'DeepSeek' },
+  'proto.deepseek': { zh: '深度求索 DeepSeek', en: 'DeepSeek' },
   'proto.opencode-go': { zh: 'OpenCode Go', en: 'OpenCode Go' },
   'proto.openai-oauth': { zh: 'OpenAI OAuth（ChatGPT 订阅）', en: 'OpenAI OAuth (ChatGPT plan)' },
   'proto.qwen': { zh: 'Qwen（百炼 · 文本 / 视觉 / 音频）', en: 'Qwen (DashScope: text / vision / audio)' },
@@ -1193,7 +1193,7 @@ export const COPY = {
   'vendor.openai': { zh: 'OpenAI', en: 'OpenAI' },
   'vendor.anthropic': { zh: 'Anthropic', en: 'Anthropic' },
   'vendor.google': { zh: 'Google', en: 'Google' },
-  'vendor.deepseek': { zh: 'DeepSeek', en: 'DeepSeek' },
+  'vendor.deepseek': { zh: '深度求索', en: 'DeepSeek' },
   'vendor.alibaba': { zh: '通义千问', en: 'Qwen' },
   'vendor.zhipu': { zh: '智谱', en: 'Zhipu' },
   'vendor.moonshot': { zh: '月之暗面', en: 'Moonshot' },
@@ -2595,7 +2595,7 @@ export const COPY = {
     en: 'Standard protocol: enter your upstream Base URL and key. Cross-protocol requests translate automatically.',
   },
   'pr.protocol_hint_deepseek': {
-    zh: '使用 DeepSeek 官方地址，只需填写 API Key，自动按官方峰谷时段计费。',
+    zh: '使用深度求索 DeepSeek 官方地址，只需填写 API Key，自动按官方峰谷时段计费。',
     en: 'Uses DeepSeek’s official endpoint. Enter your API key only; peak/off-peak pricing applies automatically.',
   },
   'pr.protocol_hint_opencode-go': {

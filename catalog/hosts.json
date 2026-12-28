@@ -76,7 +76,7 @@
         "en": "Official DeepSeek API endpoint"
       },
       "description": {
-        "zh": "DeepSeek（深度求索）官方开放平台，直连 DeepSeek 全系对话、推理、联网搜索与语音合成能力，支持高命中率自动上下文缓存。",
+        "zh": "深度求索（DeepSeek）官方开放平台，直连 DeepSeek 全系对话、推理、联网搜索与语音合成能力，支持高命中率自动上下文缓存。",
         "en": "Official DeepSeek API platform providing direct access to DeepSeek chat, reasoning, web search, and TTS capabilities with automatic context caching."
       },
       "website": "https://www.deepseek.com",
