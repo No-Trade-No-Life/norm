@@ -3379,6 +3379,148 @@ export const COPY = {
     zh: '24h +{d1} · 7d +{d7} · 30d +{d30}',
     en: '24h +{d1} · 7d +{d7} · 30d +{d30}',
   },
+
+  // ── 交互式新手引导（控制台内跨页面行动向导） ─────────────────────────────
+  'gd.trigger_label': { zh: '新手引导', en: 'Interactive guide' },
+  'gd.dock_title': { zh: '快速上手引导', en: 'Quick-start guide' },
+  'gd.picker_lead': {
+    zh: '选一条你想先跑通的闭环，我会直接在页面上标出下一步该点哪里。',
+    en: 'Pick one workflow to complete—I will highlight the next button directly in the console.',
+  },
+  'gd.path_byok_title': { zh: '托管自有订阅 / API Key', en: 'Host personal subscriptions / API keys' },
+  'gd.path_byok_desc': {
+    zh: '0 充值起步：接 ChatGPT / Copilot / 厂商 Key，统一发给 Claude Code 与 Codex',
+    en: 'Zero deposit: wire ChatGPT / Copilot / vendor keys into Claude Code & Codex',
+  },
+  'gd.path_buy_title': { zh: '公开市场买折扣算力', en: 'Buy discounted models on P2P market' },
+  'gd.path_buy_desc': {
+    zh: '备份私钥 → 选信任主机 → 充少量 USDC → 铸造密钥开用',
+    en: 'Back up key → trust a host → deposit USDC → mint a key & call',
+  },
+  'gd.path_sell_title': { zh: '上架闲置额度赚钱', en: 'List spare quota & earn USDC' },
+  'gd.path_sell_desc': {
+    zh: '备份私钥 → 接入上游 → 按型号挂牌定价 → 在市场确认挂单',
+    en: 'Back up key → add upstream → list models with rate → verify on market',
+  },
+  'gd.steps_count': { zh: '{count} 步', en: '{count} steps' },
+  'gd.progress': { zh: '{done}/{total}', en: '{done}/{total}' },
+  'gd.step_byok_provider_title': { zh: '接入第 1 条自有上游', en: 'Connect your first upstream' },
+  'gd.step_byok_provider_action': {
+    zh: '点右上角「添加上游提供商」，绑定 ChatGPT / Copilot 订阅或任意厂商 API Key（默认完全私有）。',
+    en: 'Click "New provider" to connect a ChatGPT/Copilot subscription or any vendor API key (private by default).',
+  },
+  'gd.step_byok_provider_nav': {
+    zh: '先点左侧「上游提供商」，去接入你的第一条订阅或 API Key。',
+    en: 'Open "Providers" in the sidebar to add your first subscription or API key.',
+  },
+  'gd.step_byok_consumer_title': { zh: '铸造 1 把消费密钥', en: 'Mint a consumer key' },
+  'gd.step_byok_consumer_action': {
+    zh: '点右上角「新建密钥」生成 sk-norm-…；需要给 Agent 上硬预算锁可在新建后点「配置」。',
+    en: 'Click "New key" to mint an sk-norm-… token; configure a hard budget cap anytime.',
+  },
+  'gd.step_byok_consumer_nav': {
+    zh: '再点左侧「API 密钥」，铸造一把程序专用的 sk-norm-… 消费密钥。',
+    en: 'Open "Consumers" in the sidebar to mint an sk-norm-… consumer key.',
+  },
+  'gd.step_byok_run_title': { zh: '接入 Agent 或在线发第 1 条', en: 'Connect an Agent or send first test' },
+  'gd.step_byok_run_action': {
+    zh: '选你的工具一键写入配置或复制代码，也可直接去「在线测试」发一条消息验证通畅。',
+    en: 'Pick your tool to auto-write or copy config, or send a quick message in Playground.',
+  },
+  'gd.step_byok_run_nav': {
+    zh: '最后点左侧「Agent 接入」一键配好 Claude Code / Codex，或直接去在线测试。',
+    en: 'Open "Connect" to configure Claude Code / Codex, or test directly in Playground.',
+  },
+  'gd.step_backup_title': { zh: '先备份 Ed25519 私钥', en: 'Back up your Ed25519 private key' },
+  'gd.step_backup_action': {
+    zh: 'Norm 无管理员、无法找回账号。点顶栏身份地址 → 导出并妥善保存私钥后再动资金。',
+    en: 'Norm has no admin recovery. Click your address in the top bar → export and save your key before funding.',
+  },
+  'gd.step_buy_trust_title': { zh: '信任至少 1 台公开主机', en: 'Trust at least 1 public host' },
+  'gd.step_buy_trust_action': {
+    zh: '打开任意一家你认可的主机右侧「信任」开关；否则调用公开市场会触发 403 白名单拦截。',
+    en: 'Toggle "Trust" on any host you recognize; otherwise market calls are blocked with 403.',
+  },
+  'gd.step_buy_trust_nav': {
+    zh: '点左侧「可信主机」，先勾选至少 1 台你信任的公开主机白名单。',
+    en: 'Open "Provenance" in the sidebar to whitelist at least 1 trusted host.',
+  },
+  'gd.step_buy_fund_title': { zh: '充入少量 USDC 到账', en: 'Deposit a small amount of USDC' },
+  'gd.step_buy_fund_action': {
+    zh: '复制专属充值地址从 Base / Arbitrum / OP / Polygon 转入少量 USDC，再点「同步入账」。',
+    en: 'Send a small USDC transfer on Base / Arbitrum / OP / Polygon to your deposit address, then sync.',
+  },
+  'gd.step_buy_fund_nav': {
+    zh: '点左侧「资金」，获取四链同址 USDC 充值地址并同步入账。',
+    en: 'Open "Funds" in the sidebar to get your unified USDC deposit address.',
+  },
+  'gd.step_buy_consumer_title': { zh: '铸造消费密钥', en: 'Mint a consumer key' },
+  'gd.step_buy_consumer_action': {
+    zh: '点右上角「新建密钥」生成 sk-norm-…，给程序或在线测试调用市场算力。',
+    en: 'Click "New key" to mint an sk-norm-… key for your apps or Playground.',
+  },
+  'gd.step_buy_consumer_nav': {
+    zh: '点左侧「API 密钥」，铸造一把 sk-norm-… 消费密钥。',
+    en: 'Open "Consumers" in the sidebar to mint an sk-norm-… consumer key.',
+  },
+  'gd.step_buy_run_title': { zh: '发第 1 条市场调用', en: 'Send your first market call' },
+  'gd.step_buy_run_action': {
+    zh: '选一个公开市场已上架的型号，点「发送」看真实回复与纳美元账单；也可去Agent 接入配 Agent。',
+    en: 'Pick a listed model and click Send to see the live reply and nano-USD bill, or configure an Agent.',
+  },
+  'gd.step_buy_run_nav': {
+    zh: '最后点左侧「在线测试」发起第一条公开市场调用，完成闭环。',
+    en: 'Open "Playground" to send your first market request and complete the loop.',
+  },
+  'gd.step_sell_provider_title': { zh: '接入你要上架的上游', en: 'Add the upstream to list' },
+  'gd.step_sell_provider_action': {
+    zh: '点右上角「添加上游提供商」接入自有 API Key、订阅或自建网关（初始默认私有）。',
+    en: 'Click "New provider" to connect your API key, subscription, or relay (private initially).',
+  },
+  'gd.step_sell_provider_nav': {
+    zh: '点左侧「上游提供商」，先接入准备对外供货的上游渠道。',
+    en: 'Open "Providers" in the sidebar to add the upstream you want to monetize.',
+  },
+  'gd.step_sell_list_title': { zh: '按型号开启公开上架', en: 'List at least 1 model publicly' },
+  'gd.step_sell_list_action': {
+    zh: '找到带有官方锚价的型号，点「公开上架」并设好官价倍率（0%–100%）。',
+    en: 'Find a model with official anchor pricing, click "List" and set your rate (0%–100%).',
+  },
+  'gd.step_sell_list_from_providers': {
+    zh: '点这条上游行尾的「管理型号」，进去勾选要公开上架的模型与折扣倍率。',
+    en: 'Click "Models" on your provider row to toggle public listing and set discount rates.',
+  },
+  'gd.step_sell_list_nav': {
+    zh: '点左侧「上游提供商」，进入刚建上游的「管理型号」页开启公开上架。',
+    en: 'Open "Providers" → "Models" to publish at least one model listing.',
+  },
+  'gd.step_sell_verify_title': { zh: '在市场盘口核对挂单', en: 'Verify your ask on Market' },
+  'gd.step_sell_verify_action': {
+    zh: '确认你的公开挂单与折扣价已出现在盘口中，买方即可自动撮合并按 100% Token 费结算给你。',
+    en: 'Confirm your public ask appears in the order book—buyers route automatically with 100% token fee to you.',
+  },
+  'gd.step_sell_verify_nav': {
+    zh: '最后点左侧「市场盘口」，确认你的公开挂单已实时出现在盘口。',
+    en: 'Open "Market" in the sidebar to verify your listing is live.',
+  },
+  'gd.action_go': { zh: '带我去', en: 'Take me there' },
+  'gd.action_playground': { zh: '去在线测试', en: 'Try in Playground' },
+  'gd.action_connect': { zh: '去Agent 接入', en: 'Open Connect' },
+  'gd.action_confirm_done': { zh: '我已完成这一步', en: 'Mark as done' },
+  'gd.action_switch_path': { zh: '切换路径', en: 'Switch path' },
+  'gd.action_collapse': { zh: '收起引导', en: 'Minimize guide' },
+  'gd.action_expand': { zh: '展开引导', en: 'Expand guide' },
+  'gd.action_dismiss': { zh: '暂不需要', en: 'Dismiss' },
+  'gd.here_hint': { zh: '已在本页 · 点击高亮处', en: 'On this page · click highlighted target' },
+  'gd.open_menu_hint': { zh: '先点左上角展开侧栏菜单', en: 'Tap top-left menu to open navigation' },
+  'gd.done_title': { zh: '这条闭环已跑通', en: 'Workflow complete' },
+  'gd.done_desc': {
+    zh: '你已经走完关键步骤。之后随时可以从顶栏指南针重新打开或体验其他路径。',
+    en: 'You finished the core steps. Reopen anytime from the compass icon in the top bar.',
+  },
+  'gd.done_close': { zh: '收起完成', en: 'Done' },
+  'gd.err_untrusted_cta': { zh: '去可信主机添加信任主机', en: 'Trust host in Provenance' },
+  'gd.err_balance_cta': { zh: '去资金页充入 USDC', en: 'Deposit USDC in Funds' },
 } as const;
 
 export type CopyParams = Record<string, string | number>;

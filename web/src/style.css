@@ -204,3 +204,25 @@ code, pre, .mono { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, 
     animation: none;
   }
 }
+
+/* ── 交互式新手引导（GuideSpotlight） ─────────────────────────────────
+ * 严格沿用黑白灰阶，不引入第二种色相；减少动效偏好下保持静止高亮边框。
+ */
+@keyframes guide-beacon-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--foreground) 30%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--foreground) 0%, transparent);
+  }
+}
+
+.guide-beacon-ring {
+  animation: guide-beacon-pulse 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .guide-beacon-ring {
+    animation: none;
+  }
+}

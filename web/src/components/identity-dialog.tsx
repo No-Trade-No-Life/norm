@@ -2,6 +2,7 @@ import { CheckIcon, CopyIcon, EyeIcon, EyeOffIcon, FingerprintIcon, KeyRoundIcon
 import { useState } from 'react';
 
 import { useI18n } from '../i18n';
+import { useGuideOptional } from '../guide-context';
 import { useIdentity } from '../identity-context';
 import { shortAddress, usd } from '../lib/format';
 import { useMe } from '../queries';
@@ -23,6 +24,7 @@ import { ErrorNote } from './page';
 export function IdentityDialog() {
   const { t } = useI18n();
   const { identity, exportSeed, importIdentity, migratedFromLegacy } = useIdentity();
+  const guide = useGuideOptional();
   const me = useMe(true);
   const [open, setOpen] = useState(false);
   const [revealed, setRevealed] = useState(false);
@@ -33,6 +35,7 @@ export function IdentityDialog() {
   const copy = async (value: string, kind: 'address' | 'seed' | 'json') => {
     try {
       await navigator.clipboard.writeText(value);
+      if (kind === 'seed' || kind === 'json') guide?.markKeyBackedUp();
       setCopied(kind);
       setTimeout(() => setCopied(null), 1500);
     } catch {
@@ -69,7 +72,7 @@ export function IdentityDialog() {
       }}
     >
       <DialogTrigger
-        render={<Button variant="outline" size="sm" className="gap-1.5 px-2 font-mono text-xs" aria-label={t('identity.title')} />}
+        render={<Button variant="outline" size="sm" data-guide="identity-trigger" className="gap-1.5 px-2 font-mono text-xs" aria-label={t('identity.title')} />}
       >
         <FingerprintIcon />
         <span className="hidden sm:inline">{shortAddress(identity.address)}</span>
@@ -140,7 +143,10 @@ export function IdentityDialog() {
               </>
             ) : null}
             <div className="flex flex-wrap items-center gap-2">
-              <Button variant="outline" size="sm" onClick={() => setRevealed((prev) => !prev)}>
+              <Button variant="outline" size="sm" onClick={() => {
+                if (!revealed) guide?.markKeyBackedUp();
+                setRevealed((prev) => !prev);
+              }}>
                 {revealed ? <EyeOffIcon /> : <EyeIcon />}
                 {revealed ? t('action.hide') : t('action.export_seed')}
               </Button>

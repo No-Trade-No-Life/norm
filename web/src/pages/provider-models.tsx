@@ -405,8 +405,11 @@ export function ProviderModelsPage() {
               <p className="px-3 py-8 text-center text-xs text-muted-foreground">{t('pm.empty')}</p>
             ) : (
               <ul className="divide-y divide-border">
-                {rows.map((row) => {
+                {(() => {
+                  const guideModel = rows.find((r) => r.can_list && !r.is_public)?.model ?? rows.find((r) => r.can_list)?.model ?? null;
+                  return rows.map((row) => {
                   const checked = picked.includes(row.model);
+                  const isGuideListTarget = row.model === guideModel;
                   return (
                     <li
                       key={row.model}
@@ -506,6 +509,7 @@ export function ProviderModelsPage() {
                             ) : null}
                             <Button
                               size="sm"
+                              data-guide={isGuideListTarget ? 'btn-list-model' : undefined}
                               variant={row.is_public ? 'default' : 'outline'}
                               disabled={busy}
                               onClick={() => void toggleListing(row)}
@@ -533,7 +537,7 @@ export function ProviderModelsPage() {
                       </button>
                     </li>
                   );
-                })}
+                }); })()}
               </ul>
             )}
 

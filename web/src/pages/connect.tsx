@@ -21,6 +21,7 @@ import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import type { CopyKey } from '../copy';
+import { useGuideOptional } from '../guide-context';
 import { useI18n } from '../i18n';
 import {
   isAbortError,
@@ -109,6 +110,7 @@ const AGENT_VERIFY_KEY: Record<AgentId, CopyKey> = {
  */
 export function ConnectPage() {
   const { t } = useI18n();
+  const guide = useGuideOptional();
   const [searchParams, setSearchParams] = useSearchParams();
   const agent = resolveAgentId(searchParams.get('agent'));
 
@@ -213,6 +215,7 @@ export function ConnectPage() {
         },
       });
       setWriteFeedback({ agent: targetAgent, result, minted: freshlyMinted });
+      guide?.markConnectConfigured();
     } catch (caught) {
       if (!isAbortError(caught)) setWriteError((caught as Error).message);
     } finally {
@@ -364,7 +367,7 @@ export function ConnectPage() {
         </div>
       </Section>
 
-      <Tabs value={agent} onValueChange={(value) => selectAgent(String(value))} className="flex flex-col gap-3">
+      <Tabs data-guide="connect-tabs" value={agent} onValueChange={(value) => selectAgent(String(value))} className="flex flex-col gap-3">
         <TabsList aria-label={t('cn.tabs_aria')} className="w-full justify-start">
           {AGENT_IDS.map((id) => (
             <TabsTrigger key={id} value={id}>
@@ -799,11 +802,13 @@ function CodeCard({
   badgeVariant?: 'default' | 'secondary' | 'outline';
 }) {
   const { t } = useI18n();
+  const guide = useGuideOptional();
   const [copied, setCopied] = useState(false);
 
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(code);
+      guide?.markConnectConfigured();
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1500);
     } catch {

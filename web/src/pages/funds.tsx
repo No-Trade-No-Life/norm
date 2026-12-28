@@ -457,6 +457,7 @@ export function FundsPage() {
       <div className="grid gap-4 lg:grid-cols-2">
         {/* 左栏：充值 */}
         <Section
+          dataGuide="funds-deposit"
           className="min-w-0"
           title={unifiedDepositEnabled ? t('fn.deposit_title_unified') : t('fn.deposit_title')}
           description={unifiedDepositEnabled ? t('fn.deposit_desc_unified') : t('fn.deposit_desc')}

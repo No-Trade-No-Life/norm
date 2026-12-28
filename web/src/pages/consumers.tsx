@@ -104,7 +104,7 @@ export function ConsumersPage() {
               <ShieldCheckIcon />
               {t('co.self_check')}
             </Button>
-            <Button onClick={() => void createNow()} disabled={create.isPending}>
+            <Button data-guide="btn-new-consumer" onClick={() => void createNow()} disabled={create.isPending}>
               <PlusIcon />
               {create.isPending ? t('co.creating') : t('co.new')}
             </Button>

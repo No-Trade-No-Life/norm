@@ -3,6 +3,8 @@ import { Suspense, lazy, useEffect, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 
 import { AppShell } from './components/app-shell';
+import { GuideOverlay } from './components/guide-overlay';
+import { GuideProvider } from './guide-context';
 import { ErrorBoundary } from './components/error-boundary';
 import { ErrorNote } from './components/page';
 import { useIdentity } from './identity-context';
@@ -140,20 +142,23 @@ function ConsoleApp() {
   }
 
   return (
-    <AppShell>
-      {/* 一页崩了不该把外壳一起带走：每条路由各自兜底，侧栏与导航还在，换个页面继续用。 */}
-      <Routes>
-        {ROUTES.map((route) => (
-          <Route
-            key={route.path}
-            path={route.path}
-            element={<ErrorBoundary>{route.element}</ErrorBoundary>}
-          />
-        ))}
-        {/* 认不出的地址落回控制台的默认页，而不是弹回「介绍页」——人在应用里，别把人送回门口。 */}
-        <Route path="*" element={<Navigate replace to="/market" />} />
-      </Routes>
-    </AppShell>
+    <GuideProvider>
+      <AppShell>
+        {/* 一页崩了不该把外壳一起带走：每条路由各自兜底，侧栏与导航还在，换个页面继续用。 */}
+        <Routes>
+          {ROUTES.map((route) => (
+            <Route
+              key={route.path}
+              path={route.path}
+              element={<ErrorBoundary>{route.element}</ErrorBoundary>}
+            />
+          ))}
+          {/* 认不出的地址落回控制台的默认页，而不是弹回「介绍页」——人在应用里，别把人送回门口。 */}
+          <Route path="*" element={<Navigate replace to="/market" />} />
+        </Routes>
+      </AppShell>
+      <GuideOverlay />
+    </GuideProvider>
   );
 }
 
