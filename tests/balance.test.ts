@@ -13,6 +13,7 @@ import {
   decodeDeRouterClientBalance,
   decodeMoonshotBalance,
   decodeXiaomiMimoBalance,
+  decodeAiHubMixBalance,
   decodePixVerseBalance,
   decodeOpenAIOAuthBalance,
   decodeOpenCodeGoBalance,
@@ -927,5 +928,42 @@ describe('Moonshot 与 Xiaomi MiMo 余额查询', () => {
         { currency: 'USD', total: '25.00', granted: '5.00', topped_up: '20.00' },
       ]);
     }
+  });
+});
+
+describe('AIHubMix 余额解码（decodeAiHubMixBalance）', () => {
+  it('解码有限额度 Key 的剩余 USD 金额', () => {
+    const res = decodeAiHubMixBalance({ object: 'list', total_usage: 42.75 });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.snapshot.available).toBe(true);
+    expect(res.snapshot.unlimited).toBe(false);
+    expect(res.snapshot.balances).toEqual([{ currency: 'USD', total: '42.75' }]);
+  });
+
+  it('零余额时标记 available=false', () => {
+    const res = decodeAiHubMixBalance({ object: 'list', total_usage: 0 });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.snapshot.available).toBe(false);
+    expect(res.snapshot.unlimited).toBe(false);
+    expect(res.snapshot.balances).toEqual([{ currency: 'USD', total: '0' }]);
+  });
+
+  it('将无上限 Key 的负值与 100000000 哨兵统一识别为 unlimited=true', () => {
+    for (const sentinel of [-0.000002, 100_000_000]) {
+      const res = decodeAiHubMixBalance({ object: 'list', total_usage: sentinel });
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+      expect(res.snapshot.available).toBe(true);
+      expect(res.snapshot.unlimited).toBe(true);
+      expect(res.snapshot.plan).toBe('unlimited');
+      expect(res.snapshot.balances).toEqual([]);
+    }
+  });
+
+  it('缺少 total_usage 时返回清晰错误', () => {
+    expect(decodeAiHubMixBalance({}).ok).toBe(false);
+    expect(decodeAiHubMixBalance(null).ok).toBe(false);
   });
 });

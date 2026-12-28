@@ -44,6 +44,15 @@ import {
   derouterHeaders,
   derouterPathFor,
 } from './derouter';
+import {
+  AIHUBMIX_BASE_URL,
+  AIHUBMIX_EMBEDDINGS_PATH,
+  AIHUBMIX_MODELS_PATH,
+  aihubmixDialectFor,
+  aihubmixHeaders,
+  aihubmixPathFor,
+  aihubmixStreamPathFor,
+} from './aihubmix';
 import { TYPESAFE_BASE_URL, TYPESAFE_DECISIONS_PATH, TYPESAFE_MODELS_PATH } from './typesafe';
 import { DEEPSEEK_HOLIDAYS, DEEPSEEK_PEAK_WEEKDAYS, DEEPSEEK_PEAK_WINDOWS_UTC, DEEPSEEK_TARIFFS } from './deepseek';
 import { OAUTH_CLIENT_VERSION, openaiHeaders } from './oauth';
@@ -83,6 +92,7 @@ export type Protocol =
   | 'pixverse'
   | 'github-copilot'
   | 'derouter'
+  | 'aihubmix'
   | 'typesafe'
   | 'minimax'
   | 'minimax-intl'
@@ -112,6 +122,7 @@ export const PROTOCOLS: Protocol[] = [
   'pixverse',
   'github-copilot',
   'derouter',
+  'aihubmix',
   'typesafe',
   'minimax',
   'minimax-intl',
@@ -638,6 +649,28 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
   },
 
   /**
+   * aihubmix：AIHubMix 统一聚合网关专属协议。基址钉死为 `https://aihubmix.com`，
+   * 协议内部按模型族自动路由四种线缆方言（零新增翻译代码）：
+   *   1. Claude 模型族走 `anthropic-messages`（`POST /v1/messages`，`x-api-key`）；
+   *   2. Gemini / Gemma 模型族走 `google-gemini`（`POST /gemini/v1beta/models/{model}:generateContent` / `:streamGenerateContent?alt=sse`，`x-goog-api-key`）；
+   *   3. 现代 OpenAI GPT / o / Codex 走 `openai-responses`（`POST /v1/responses`，`Authorization: Bearer`）；
+   *   4. 其余全系模型走 `openai-chat`（`POST /v1/chat/completions`，`Authorization: Bearer`）；
+   *   5. 向量嵌入走 `POST /v1/embeddings`，余额与验密走 `GET /dashboard/billing/remain`。
+   */
+  aihubmix: {
+    dialect: 'openai-chat',
+    dialectFor: aihubmixDialectFor,
+    base_url: AIHUBMIX_BASE_URL,
+    path: aihubmixPathFor,
+    streamPath: aihubmixStreamPathFor,
+    headers: aihubmixHeaders,
+    modelsPath: () => AIHUBMIX_MODELS_PATH,
+    embeddingsPath: () => AIHUBMIX_EMBEDDINGS_PATH,
+    embedding: 'openai-embeddings',
+    balance: 'aihubmix',
+  },
+
+  /**
    * typesafe：TypeSafe AI（`api.typesafe.ai`）原生 System One 决策模型上游（Jev 系列）。
    * 它**没有聊天端点**，只有决策推理与模型清单：
    *   1. 基址钉死为 `https://api.typesafe.ai`，鉴权头复用标准 `Authorization: Bearer <API_KEY>`；
@@ -835,6 +868,7 @@ const RESOLVED_PROTOCOLS: Record<Protocol, ResolvedProtocol> = {
   pixverse: resolveProtocol('pixverse'),
   'github-copilot': resolveProtocol('github-copilot'),
   derouter: resolveProtocol('derouter'),
+  aihubmix: resolveProtocol('aihubmix'),
   typesafe: resolveProtocol('typesafe'),
   minimax: resolveProtocol('minimax'),
   'minimax-intl': resolveProtocol('minimax-intl'),

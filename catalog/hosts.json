@@ -3,6 +3,27 @@
   "updated_at": "2026-12-28",
   "hosts": [
     {
+      "host": "aihubmix.com",
+      "name": "AIHubMix",
+      "category": "relay",
+      "tagline": {
+        "zh": "多协议大模型统一聚合推理网关",
+        "en": "Unified multi-protocol AI model API gateway"
+      },
+      "description": {
+        "zh": "AIHubMix 官方主推理网关，一把 API Key 覆盖 OpenAI、Anthropic Claude、Google Gemini 与国内外主流大模型，原生并存 OpenAI Chat / Responses、Anthropic Messages 与 Google Gemini 三套线缆协议。",
+        "en": "AIHubMix primary API gateway offering 500+ models from OpenAI, Anthropic, Google, and global labs under one key with native OpenAI Chat/Responses, Anthropic Messages, and Google Gemini endpoints."
+      },
+      "website": "https://aihubmix.com",
+      "docs_url": "https://docs.aihubmix.com",
+      "tags": [
+        "Aggregator",
+        "Multi-Protocol",
+        "Multi-Model"
+      ],
+      "checked_at": "2026-12-28"
+    },
+    {
       "host": "api-direct.derouter.ai",
       "name": "DeRouter.AI",
       "category": "relay",
@@ -22,6 +43,27 @@
         "Prompt Cache"
       ],
       "checked_at": "2026-12-27"
+    },
+    {
+      "host": "api.aihubmix.com",
+      "name": "AIHubMix",
+      "category": "relay",
+      "tagline": {
+        "zh": "AIHubMix 边缘节点加速推理网关",
+        "en": "AIHubMix edge-routed API gateway"
+      },
+      "description": {
+        "zh": "AIHubMix 官方边缘路由加速域名，自动就近分配接入节点，与主域名 aihubmix.com 共享同一把 API Key、模型目录与多协议端点契约。",
+        "en": "AIHubMix edge-routed endpoint assigning the nearest ingress node automatically, sharing the same API keys, model catalog, and multi-protocol contracts as aihubmix.com."
+      },
+      "website": "https://aihubmix.com",
+      "docs_url": "https://docs.aihubmix.com",
+      "tags": [
+        "Aggregator",
+        "Edge Routing",
+        "Multi-Protocol"
+      ],
+      "checked_at": "2026-12-28"
     },
     {
       "host": "api.ant-ling.com",
@@ -194,6 +236,27 @@
         "Hunyuan"
       ],
       "checked_at": "2026-12-27"
+    },
+    {
+      "host": "api.inferera.com",
+      "name": "AIHubMix (Inferera)",
+      "category": "relay",
+      "tagline": {
+        "zh": "AIHubMix 官方备用推理网关域名",
+        "en": "AIHubMix official backup API gateway"
+      },
+      "description": {
+        "zh": "AIHubMix 官方声明的备用接入域名，在主域名网络受限时无缝切换，共享同一把 API Key、计费账户与三套原生协议入口。",
+        "en": "Official AIHubMix backup gateway domain for failover when the primary domain is unreachable, sharing the same API keys, billing account, and native protocol endpoints."
+      },
+      "website": "https://aihubmix.com",
+      "docs_url": "https://docs.aihubmix.com",
+      "tags": [
+        "Aggregator",
+        "Backup",
+        "Multi-Protocol"
+      ],
+      "checked_at": "2026-12-28"
     },
     {
       "host": "api.longcat.chat",

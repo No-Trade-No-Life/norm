@@ -172,7 +172,7 @@ tps = Σoutput_tokens / Σlatency_ms   // 含首字，算上全部真正产出�
 | POST | `/api/v1/providers` | 新建，body 见下 |
 | PATCH | `/api/v1/providers/:id` | 编辑已保存的配置，body 同下（全部可选，密钥留空即不改） |
 | POST | `/api/v1/providers/:id/enabled` | `{enabled: bool}`，禁用/启用 |
-| GET | `/api/v1/providers/:id/balance` | 按协议实时查询上游余额 / 额度，**只答不写**（带 `Cache-Control: no-store`）：`{id, protocol, supported, ok, fetched_at, latency_ms, available, plan, unlimited, balances, windows, raw, error}`；当前支持 `deepseek`（`GET /user/balance`）、`opencode-go`（`GET /v1/usage`）、`openai-oauth`（`GET /backend-api/wham/usage`，自动刷新 OAuth 凭据并复用代理）、`github-copilot`（`GET https://api.github.com/copilot_internal/user`，直用长效 `github_token`）、`pixverse`（`GET /openapi/v2/account/balance`）、`derouter`（`GET https://cf-api.derouter.ai/balance`，401/403 时自动回退 `/sub-key/balance` 兼容 Client Key）；其余协议回 `supported: false` |
+| GET | `/api/v1/providers/:id/balance` | 按协议实时查询上游余额 / 额度，**只答不写**（带 `Cache-Control: no-store`）：`{id, protocol, supported, ok, fetched_at, latency_ms, available, plan, unlimited, balances, windows, raw, error}`；当前支持 `deepseek`（`GET /user/balance`）、`opencode-go`（`GET /v1/usage`）、`openai-oauth`（`GET /backend-api/wham/usage`，自动刷新 OAuth 凭据并复用代理）、`github-copilot`（`GET https://api.github.com/copilot_internal/user`，直用长效 `github_token`）、`pixverse`（`GET /openapi/v2/account/balance`）、`derouter`（`GET https://cf-api.derouter.ai/balance`，401/403 时自动回退 `/sub-key/balance` 兼容 Client Key）、`aihubmix`（`GET /dashboard/billing/remain`，自动识别无上限 Key 的负值与 `100000000` 哨兵）、`moonshot` / `moonshot-intl`（`GET /v1/users/me/balance`）、`xiaomi-mimo`（`GET /v1/platform/balance`）；其余协议回 `supported: false` |
 | GET | `/api/v1/providers/:id/models` | 这条上游的清单：`{id, models:[{model, modalities, fetched_at}], models_fetched_at}` |
 | POST | `/api/v1/providers/:id/models` | `{model: string}`，手动加一行（已在清单里 → `409 model_exists`） |
 | DELETE | `/api/v1/providers/:id/models/{model}` | 手动删一行（不在清单里 → `404 model_not_found`） |
@@ -211,7 +211,7 @@ tps = Σoutput_tokens / Σlatency_ms   // 含首字，算上全部真正产出�
                                             // 厂商协议（deepseek / qwen / minimax / minimax-intl / moonshot /
                                             // moonshot-intl / zhipu / z-ai / volcengine / qianfan / hunyuan /
                                             // stepfun / xiaomi-mimo / longcat / ant-ling / opencode-go / naive /
-                                            // github-copilot / derouter / typesafe / elevenlabs / edge-tts / pixverse）
+                                            // github-copilot / derouter / aihubmix / typesafe / elevenlabs / edge-tts / pixverse）
                                             // 的基址由协议给定，不能也不用填
   "provider_key": "sk-…",                     // 明文，只在这一次请求里；服务端立刻 AES-256-GCM 封装
 
@@ -231,6 +231,10 @@ tps = Σoutput_tokens / Σlatency_ms   // 含首字，算上全部真正产出�
                                      // | derouter（基址是 api-direct.derouter.ai，协议内按模型族
                                      //    路由方言：Claude 走 Anthropic Messages，GPT 走 OpenAI Responses，
                                      //    余额查 cf-api.derouter.ai 并兼容 Account Key / Client Key）
+                                     // | aihubmix（基址是 aihubmix.com，协议内按模型族路由四种原生方言：
+                                     //    Claude 走 /v1/messages、Gemini 走 /gemini/v1beta、现代 GPT/o/Codex
+                                     //    走 /v1/responses、其余走 /v1/chat/completions；支持 /v1/embeddings
+                                     //    与 /dashboard/billing/remain 实时验密和余额查询）
                                      // | typesafe（基址是 api.typesafe.ai，直连 TypeSafe AI 原生 System One
                                      //    决策模型接口 POST /v1/systemone，仅需 API Key，支持 jev-1.16.0 /
                                      //    jev-1.14.0 / jev-1.13.0 及 jev-latest / jev-preview）
@@ -1012,6 +1016,7 @@ Gas），不记 0——与文本、音频同一口径。
 | `anthropic-messages` | `{base}/v1/models` | `data[].id` + `created_at`（ISO 字符串 → unix 秒），没有 `owned_by` |
 | `google-gemini` | `{base}/v1beta/models` | `models[].name`，`models/` 前缀被剥掉 |
 | `derouter` | 先 `{base}/openai/v1/models`（Bearer 验密），再 `{base}/proxy/v1/models`（`x-api-key` 全量清单） | 合并去重后的全量 Claude + GPT 型号与 `created_at` |
+| `aihubmix` | 先 `{base}/dashboard/billing/remain`（Bearer 验密），再 `{base}/v1/models` | 标准 OpenAI `data[].id` + `created` + `owned_by` 全量模型清单 |
 | `typesafe` | `{base}/v1/models`（Bearer 验密） | `models[].name` + `release_date`（实时别名 `jev-latest` / `jev-preview`），并与协议声明的固定版本（`jev-1.16.0` / `jev-1.14.0` / `jev-1.13.0`）合并去重 |
 
 ### 模态是上游的原话，不是 Norm 的判断

@@ -19,6 +19,11 @@ import {
   derouterAnthropicHeaders,
   derouterBearerHeaders,
 } from './derouter';
+import {
+  AIHUBMIX_BALANCE_PATH,
+  AIHUBMIX_MODELS_PATH,
+  aihubmixBearerHeaders,
+} from './aihubmix';
 import { videoCodecFor } from './videos';
 import { dialectCodecFor, type Modalities, type ModelInfo } from './codecs';
 import type { Env } from './env';
@@ -94,6 +99,9 @@ export async function probeProviderModels({
 
   if (provider.protocol === 'derouter') {
     return probeDeRouterModels({ env, address, provider, upstreamKey, timeoutMs });
+  }
+  if (provider.protocol === 'aihubmix') {
+    return probeAiHubMixModels({ env, address, provider, upstreamKey, timeoutMs });
   }
 
   const profile = protocolFor(provider.protocol);
@@ -328,6 +336,79 @@ async function probeDeRouterModels({
   return {
     ok: true,
     items: unionModels([...anthropicItems, ...openaiItems, ...declaredModelsFor('derouter')]),
+    latency_ms: Date.now() - startedAt,
+  };
+}
+
+/**
+ * AIHubMix 的 `GET /v1/models` 不校验密钥真伪（无效密钥也会返 200 公开目录）。
+ * 探针先用 `GET /dashboard/billing/remain` 真实校验密钥，通过后再拉取 `/v1/models` 清单。
+ */
+async function probeAiHubMixModels({
+  env,
+  address,
+  provider,
+  upstreamKey,
+  timeoutMs,
+}: {
+  env: Env;
+  address: string;
+  provider: ProbeTarget;
+  upstreamKey: string;
+  timeoutMs: number;
+}): Promise<ModelProbe> {
+  const baseUrl = provider.base_url.replace(/\/+$/, '');
+  const startedAt = Date.now();
+  const headers = { Accept: 'application/json', ...aihubmixBearerHeaders(upstreamKey) };
+
+  const authFetch = await fetchModelsResponse({
+    env,
+    address,
+    provider,
+    url: `${baseUrl}${AIHUBMIX_BALANCE_PATH}`,
+    headers,
+    timeoutMs,
+  });
+  if (!authFetch.ok) return authFetch.probe;
+  if (!authFetch.response.ok) {
+    return {
+      ok: false,
+      kind: 'upstream',
+      status: authFetch.response.status,
+      content_type: authFetch.response.headers.get('Content-Type') ?? 'application/json',
+      body: await authFetch.response.text(),
+    };
+  }
+
+  const catalogFetch = await fetchModelsResponse({
+    env,
+    address,
+    provider,
+    url: `${baseUrl}${AIHUBMIX_MODELS_PATH}`,
+    headers,
+    timeoutMs,
+  });
+  if (!catalogFetch.ok) return catalogFetch.probe;
+  if (!catalogFetch.response.ok) {
+    return {
+      ok: false,
+      kind: 'upstream',
+      status: catalogFetch.response.status,
+      content_type: catalogFetch.response.headers.get('Content-Type') ?? 'application/json',
+      body: await catalogFetch.response.text(),
+    };
+  }
+
+  let modelsJson: unknown;
+  try {
+    modelsJson = await catalogFetch.response.json();
+  } catch {
+    modelsJson = {};
+  }
+  const items = dialectCodecFor('openai-chat').decodeModels(modelsJson);
+  return {
+    ok: true,
+    items: unionModels([...items, ...declaredModelsFor('aihubmix')]),
     latency_ms: Date.now() - startedAt,
   };
 }

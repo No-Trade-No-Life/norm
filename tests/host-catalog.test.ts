@@ -269,3 +269,13 @@ describe('web/src/lib/host-catalog', () => {
     expect(derouter.last_seen_at).toBe(200);
   });
 });
+
+describe('AIHubMix 认证渠道覆盖', () => {
+  it('主域名、边缘路由域名与备用域名均收录为 relay 认证主机', () => {
+    for (const host of ['aihubmix.com', 'api.aihubmix.com', 'api.inferera.com']) {
+      const entry = hostCatalogFor(host);
+      expect(entry, `expected ${host} in catalog/hosts.json`).not.toBeNull();
+      expect(entry?.category).toBe('relay');
+    }
+  });
+});
