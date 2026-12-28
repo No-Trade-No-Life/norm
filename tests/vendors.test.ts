@@ -29,6 +29,8 @@ describe('vendorOf', () => {
     expect(vendorOf('longcat-2.5')).toBe('meituan');
     expect(vendorOf('cosyvoice-v3')).toBe('alibaba');
     expect(vendorOf('codex-auto-review')).toBe('openai');
+    expect(vendorOf('ling-3.2-flash')).toBe('ant');
+    expect(vendorOf('llada2.1-flash')).toBe('ant');
   });
 
   it('剥掉命名空间再读：openai/gpt-4o 与 openai:gpt-4o 是同一家', () => {

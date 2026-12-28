@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-27",
+  "updated_at": "2026-12-28",
   "hosts": [
     {
       "host": "api-direct.derouter.ai",
@@ -22,6 +22,28 @@
         "Prompt Cache"
       ],
       "checked_at": "2026-12-27"
+    },
+    {
+      "host": "api.ant-ling.com",
+      "name": "Ant Ling",
+      "name_zh": "蚂蚁百灵",
+      "category": "official",
+      "vendor": "ant",
+      "tagline": {
+        "zh": "蚂蚁百灵 Ant Ling 官方 API 端点",
+        "en": "Official Ant Ling (InclusionAI) API endpoint"
+      },
+      "description": {
+        "zh": "蚂蚁集团 InclusionAI 百灵大模型官方开放平台接口，直连 Ling 与 Ring 系列对话、视觉理解与扩散语言模型。",
+        "en": "Official Ant Group InclusionAI platform serving the Ling and Ring families of chat, vision, and diffusion language models."
+      },
+      "website": "https://developer.ant-ling.com",
+      "docs_url": "https://developer.ant-ling.com/en/docs",
+      "tags": [
+        "Official",
+        "Ling"
+      ],
+      "checked_at": "2026-12-28"
     },
     {
       "host": "api.anthropic.com",
@@ -174,6 +196,28 @@
       "checked_at": "2026-12-27"
     },
     {
+      "host": "api.longcat.chat",
+      "name": "Meituan LongCat",
+      "name_zh": "美团 LongCat",
+      "category": "official",
+      "vendor": "meituan",
+      "tagline": {
+        "zh": "美团 LongCat 大模型官方 API 端点",
+        "en": "Official Meituan LongCat API endpoint"
+      },
+      "description": {
+        "zh": "美团 LongCat 官方开放平台接口，直连 LongCat 全系列长上下文推理与高效对话模型，兼容 OpenAI 与 Anthropic 协议。",
+        "en": "Official Meituan LongCat API platform providing direct access to LongCat reasoning and chat models via OpenAI and Anthropic compatible endpoints."
+      },
+      "website": "https://longcat.chat",
+      "docs_url": "https://longcat.chat/platform/docs",
+      "tags": [
+        "Official",
+        "LongCat"
+      ],
+      "checked_at": "2026-12-28"
+    },
+    {
       "host": "api.minimax.chat",
       "name": "MiniMax",
       "category": "official",
@@ -193,6 +237,50 @@
         "MiniMax"
       ],
       "checked_at": "2026-12-27"
+    },
+    {
+      "host": "api.minimax.cn",
+      "name": "MiniMax",
+      "name_zh": "MiniMax（国内站）",
+      "category": "official",
+      "vendor": "minimax",
+      "tagline": {
+        "zh": "MiniMax 官方国内开放平台主端点",
+        "en": "Official MiniMax China primary API endpoint"
+      },
+      "description": {
+        "zh": "MiniMax（稀宇科技）中国区官方开放平台主接口，直连 MiniMax M 系列文本对话、深度推理与多模态基座模型（与 api.minimaxi.com 同属国内站）。",
+        "en": "Official MiniMax China primary API platform serving the MiniMax M-series chat, reasoning, and multimodal foundation models."
+      },
+      "website": "https://platform.minimax.cn",
+      "docs_url": "https://platform.minimax.cn/docs",
+      "tags": [
+        "Official",
+        "MiniMax"
+      ],
+      "checked_at": "2026-12-28"
+    },
+    {
+      "host": "api.minimax.io",
+      "name": "MiniMax",
+      "name_zh": "MiniMax（国际站）",
+      "category": "official",
+      "vendor": "minimax",
+      "tagline": {
+        "zh": "MiniMax 官方国际开放平台端点",
+        "en": "Official MiniMax global API endpoint"
+      },
+      "description": {
+        "zh": "MiniMax（稀宇科技）官方国际开放平台接口，面向海外账号直连 MiniMax M 系列推理、对话与多模态基座模型。",
+        "en": "Official MiniMax global API platform providing direct access to the MiniMax M-series reasoning, chat, and multimodal models for international accounts."
+      },
+      "website": "https://platform.minimax.io",
+      "docs_url": "https://platform.minimax.io/docs",
+      "tags": [
+        "Official",
+        "MiniMax"
+      ],
+      "checked_at": "2026-12-28"
     },
     {
       "host": "api.minimaxi.com",
@@ -342,6 +430,28 @@
         "Web Search"
       ],
       "checked_at": "2026-12-27"
+    },
+    {
+      "host": "api.stepfun.ai",
+      "name": "StepFun",
+      "name_zh": "阶跃星辰（国际站）",
+      "category": "official",
+      "vendor": "stepfun",
+      "tagline": {
+        "zh": "阶跃星辰 StepFun 官方国际 API 端点",
+        "en": "Official StepFun global API endpoint"
+      },
+      "description": {
+        "zh": "阶跃星辰官方国际开放平台接口，面向海外开发者直连 Step 系列多模态理解与推理模型。",
+        "en": "Official StepFun international API platform providing direct access to the Step series of multimodal and reasoning models."
+      },
+      "website": "https://platform.stepfun.ai",
+      "docs_url": "https://platform.stepfun.ai/docs",
+      "tags": [
+        "Official",
+        "StepFun"
+      ],
+      "checked_at": "2026-12-28"
     },
     {
       "host": "api.stepfun.com",
@@ -735,6 +845,52 @@
         "Token Plan"
       ],
       "checked_at": "2026-12-27"
+    },
+    {
+      "host": "tokenhub-intl.tencentmaas.com",
+      "name": "Tencent TokenHub",
+      "name_zh": "腾讯云 TokenHub（国际站）",
+      "category": "official",
+      "vendor": "tencent",
+      "tagline": {
+        "zh": "腾讯云 TokenHub 混元官方国际端点（新加坡）",
+        "en": "Official Tencent Cloud TokenHub global endpoint (Singapore)"
+      },
+      "description": {
+        "zh": "腾讯云 TokenHub 国际站（新加坡节点）官方推理接口，直连腾讯混元 Hy4 / Hy3 系列大模型及向量嵌入服务。",
+        "en": "Official Tencent Cloud TokenHub international endpoint (Singapore) serving Tencent Hunyuan Hy4 / Hy3 models and embeddings."
+      },
+      "website": "https://www.tencentcloud.com",
+      "docs_url": "https://www.tencentcloud.com/document/product/1300/80632",
+      "tags": [
+        "Official",
+        "Hunyuan",
+        "TokenHub"
+      ],
+      "checked_at": "2026-12-28"
+    },
+    {
+      "host": "tokenhub.tencentmaas.com",
+      "name": "Tencent TokenHub",
+      "name_zh": "腾讯云 TokenHub（混元）",
+      "category": "official",
+      "vendor": "tencent",
+      "tagline": {
+        "zh": "腾讯云 TokenHub 混元官方推理端点",
+        "en": "Official Tencent Cloud TokenHub (Hunyuan) endpoint"
+      },
+      "description": {
+        "zh": "腾讯云官方大模型统一推理平台 TokenHub（广州节点），直连腾讯混元 Hy4 / Hy3 系列对话、视觉与向量嵌入模型。",
+        "en": "Official Tencent Cloud TokenHub inference platform serving Tencent Hunyuan Hy4 / Hy3 chat, vision, and embedding models."
+      },
+      "website": "https://console.cloud.tencent.com/tokenhub",
+      "docs_url": "https://cloud.tencent.com/document/product/1823/130050",
+      "tags": [
+        "Official",
+        "Hunyuan",
+        "TokenHub"
+      ],
+      "checked_at": "2026-12-28"
     },
     {
       "host": "zenmux.ai",

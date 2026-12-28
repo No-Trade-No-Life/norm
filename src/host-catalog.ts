@@ -20,6 +20,7 @@ export type HostCategory = (typeof HOST_CATEGORIES)[number];
 /** 与 `web/public/vendors/*.svg` 严格对应的单色品牌图标 slug。 */
 export const HOST_VENDOR_SLUGS = [
   'alibaba',
+  'ant',
   'anthropic',
   'baidu',
   'bytedance',

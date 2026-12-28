@@ -54,6 +54,19 @@ const PROTOCOL_HINTS: Record<string, CopyKey> = {
   pixverse: 'pr.protocol_hint_pixverse',
   derouter: 'pr.protocol_hint_derouter',
   typesafe: 'pr.protocol_hint_typesafe',
+  minimax: 'pr.protocol_hint_minimax',
+  'minimax-intl': 'pr.protocol_hint_minimax-intl',
+  moonshot: 'pr.protocol_hint_moonshot',
+  'moonshot-intl': 'pr.protocol_hint_moonshot-intl',
+  zhipu: 'pr.protocol_hint_zhipu',
+  'z-ai': 'pr.protocol_hint_z-ai',
+  volcengine: 'pr.protocol_hint_volcengine',
+  qianfan: 'pr.protocol_hint_qianfan',
+  hunyuan: 'pr.protocol_hint_hunyuan',
+  stepfun: 'pr.protocol_hint_stepfun',
+  'xiaomi-mimo': 'pr.protocol_hint_xiaomi-mimo',
+  longcat: 'pr.protocol_hint_longcat',
+  'ant-ling': 'pr.protocol_hint_ant-ling',
 };
 
 function protocolHintKey(protocol: string): CopyKey {

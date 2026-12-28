@@ -18,6 +18,19 @@ const PROTOCOL_KEYS: Record<string, CopyKey> = {
   pixverse: 'proto.pixverse',
   derouter: 'proto.derouter',
   typesafe: 'proto.typesafe',
+  minimax: 'proto.minimax',
+  'minimax-intl': 'proto.minimax-intl',
+  moonshot: 'proto.moonshot',
+  'moonshot-intl': 'proto.moonshot-intl',
+  zhipu: 'proto.zhipu',
+  'z-ai': 'proto.z-ai',
+  volcengine: 'proto.volcengine',
+  qianfan: 'proto.qianfan',
+  hunyuan: 'proto.hunyuan',
+  stepfun: 'proto.stepfun',
+  'xiaomi-mimo': 'proto.xiaomi-mimo',
+  longcat: 'proto.longcat',
+  'ant-ling': 'proto.ant-ling',
 };
 
 /** 枚举值原样兜底，避免后端新增取值被前端吞掉。 */
@@ -121,6 +134,7 @@ export const VENDOR_KEYS: Record<string, CopyKey> = {
   microsoft: 'vendor.microsoft',
   typesafe: 'vendor.typesafe',
   cloudflare: 'vendor.cloudflare',
+  ant: 'vendor.ant',
   unknown: 'vendor.unknown',
 };
 

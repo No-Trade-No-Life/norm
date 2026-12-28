@@ -83,7 +83,20 @@ export type Protocol =
   | 'pixverse'
   | 'github-copilot'
   | 'derouter'
-  | 'typesafe';
+  | 'typesafe'
+  | 'minimax'
+  | 'minimax-intl'
+  | 'moonshot'
+  | 'moonshot-intl'
+  | 'zhipu'
+  | 'z-ai'
+  | 'volcengine'
+  | 'qianfan'
+  | 'hunyuan'
+  | 'stepfun'
+  | 'xiaomi-mimo'
+  | 'longcat'
+  | 'ant-ling';
 
 export const PROTOCOLS: Protocol[] = [
   ...DIALECTS,
@@ -100,6 +113,19 @@ export const PROTOCOLS: Protocol[] = [
   'github-copilot',
   'derouter',
   'typesafe',
+  'minimax',
+  'minimax-intl',
+  'moonshot',
+  'moonshot-intl',
+  'zhipu',
+  'z-ai',
+  'volcengine',
+  'qianfan',
+  'hunyuan',
+  'stepfun',
+  'xiaomi-mimo',
+  'longcat',
+  'ant-ling',
 ];
 
 export function isProtocol(value: string): value is Protocol {
@@ -625,6 +651,131 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
     decisionsPath: () => TYPESAFE_DECISIONS_PATH,
     decision: 'typesafe-native',
   },
+
+  /**
+   * minimax：MiniMax（稀宇科技）官方国内站（`api.minimax.cn`）。
+   * 复用 `openai-chat` 方言，基址钉死为 `https://api.minimax.cn/v1`，只需填国内站 API Key。
+   */
+  minimax: {
+    dialect: 'openai-chat',
+    base_url: 'https://api.minimax.cn/v1',
+  },
+
+  /**
+   * minimax-intl：MiniMax（稀宇科技）官方国际站（`api.minimax.io`，与国内站密钥独立）。
+   * 复用 `openai-chat` 方言，基址钉死为 `https://api.minimax.io/v1`，只需填国际站 API Key。
+   */
+  'minimax-intl': {
+    dialect: 'openai-chat',
+    base_url: 'https://api.minimax.io/v1',
+  },
+
+  /**
+   * moonshot：月之暗面 Kimi 官方国内站（`api.moonshot.cn`）。
+   * 复用 `openai-chat` 方言，基址钉死为 `https://api.moonshot.cn/v1`，支持 `GET /v1/users/me/balance` 实时查询人民币余额。
+   */
+  moonshot: {
+    dialect: 'openai-chat',
+    base_url: 'https://api.moonshot.cn/v1',
+    balance: 'moonshot-cn',
+  },
+
+  /**
+   * moonshot-intl：月之暗面 Kimi 官方国际站（`api.moonshot.ai`，与国内站密钥独立）。
+   * 复用 `openai-chat` 方言，基址钉死为 `https://api.moonshot.ai/v1`，支持 `GET /v1/users/me/balance` 实时查询美元余额。
+   */
+  'moonshot-intl': {
+    dialect: 'openai-chat',
+    base_url: 'https://api.moonshot.ai/v1',
+    balance: 'moonshot-intl',
+  },
+
+  /**
+   * zhipu：智谱 AI（BigModel）官方国内开放平台（`open.bigmodel.cn`）。
+   * 复用 `openai-chat` 方言，基址钉死为 `https://open.bigmodel.cn/api/paas/v4`，同时支持 OpenAI 兼容文本向量嵌入（`/embeddings`）。
+   */
+  zhipu: {
+    dialect: 'openai-chat',
+    base_url: 'https://open.bigmodel.cn/api/paas/v4',
+    embedding: 'openai-embeddings',
+  },
+
+  /**
+   * z-ai：智谱 AI 官方国际站 Z.ai（`api.z.ai`，与国内站密钥独立）。
+   * 复用 `openai-chat` 方言，基址钉死为 `https://api.z.ai/api/paas/v4`，同时支持向量嵌入（`/embeddings`）。
+   */
+  'z-ai': {
+    dialect: 'openai-chat',
+    base_url: 'https://api.z.ai/api/paas/v4',
+    embedding: 'openai-embeddings',
+  },
+
+  /**
+   * volcengine：字节跳动 · 火山方舟（豆包 Doubao 官方推理平台，`ark.cn-beijing.volces.com`）。
+   * 复用 `openai-chat` 方言，基址钉死为 `https://ark.cn-beijing.volces.com/api/v3`，同时支持向量嵌入（`/embeddings`）。
+   */
+  volcengine: {
+    dialect: 'openai-chat',
+    base_url: 'https://ark.cn-beijing.volces.com/api/v3',
+    embedding: 'openai-embeddings',
+  },
+
+  /**
+   * qianfan：百度智能云 · 千帆大模型平台（文心 ERNIE 官方 V2 接口，`qianfan.baidubce.com`）。
+   * 复用 `openai-chat` 方言，基址钉死为 `https://qianfan.baidubce.com/v2`，同时支持向量嵌入（`/embeddings`）。
+   */
+  qianfan: {
+    dialect: 'openai-chat',
+    base_url: 'https://qianfan.baidubce.com/v2',
+    embedding: 'openai-embeddings',
+  },
+
+  /**
+   * hunyuan：腾讯云 TokenHub（腾讯混元 Hy4 / Hy3 官方统一推理平台，`tokenhub.tencentmaas.com`）。
+   * 复用 `openai-chat` 方言，基址钉死为 `https://tokenhub.tencentmaas.com/v1`，同时支持向量嵌入（`/embeddings`）。
+   */
+  hunyuan: {
+    dialect: 'openai-chat',
+    base_url: 'https://tokenhub.tencentmaas.com/v1',
+    embedding: 'openai-embeddings',
+  },
+
+  /**
+   * stepfun：阶跃星辰 StepFun 官方开放平台（`api.stepfun.com`）。
+   * 复用 `openai-chat` 方言，基址钉死为 `https://api.stepfun.com/v1`。
+   */
+  stepfun: {
+    dialect: 'openai-chat',
+    base_url: 'https://api.stepfun.com/v1',
+  },
+
+  /**
+   * xiaomi-mimo：小米 MiMo 大模型官方开放平台（`api.xiaomimimo.com`）。
+   * 复用 `openai-chat` 方言，基址钉死为 `https://api.xiaomimimo.com/v1`，支持 `GET /v1/platform/balance` 实时查询账户余额。
+   */
+  'xiaomi-mimo': {
+    dialect: 'openai-chat',
+    base_url: 'https://api.xiaomimimo.com/v1',
+    balance: 'xiaomi-mimo',
+  },
+
+  /**
+   * longcat：美团 LongCat 官方开放平台（`api.longcat.chat`）。
+   * 复用 `openai-chat` 方言，基址钉死为 `https://api.longcat.chat/openai/v1`。
+   */
+  longcat: {
+    dialect: 'openai-chat',
+    base_url: 'https://api.longcat.chat/openai/v1',
+  },
+
+  /**
+   * ant-ling：蚂蚁百灵 Ant Ling 官方开放平台（`api.ant-ling.com`）。
+   * 复用 `openai-chat` 方言，基址钉死为 `https://api.ant-ling.com/v1`。
+   */
+  'ant-ling': {
+    dialect: 'openai-chat',
+    base_url: 'https://api.ant-ling.com/v1',
+  },
 };
 
 function resolveProtocol(protocol: Protocol): ResolvedProtocol {
@@ -685,6 +836,19 @@ const RESOLVED_PROTOCOLS: Record<Protocol, ResolvedProtocol> = {
   'github-copilot': resolveProtocol('github-copilot'),
   derouter: resolveProtocol('derouter'),
   typesafe: resolveProtocol('typesafe'),
+  minimax: resolveProtocol('minimax'),
+  'minimax-intl': resolveProtocol('minimax-intl'),
+  moonshot: resolveProtocol('moonshot'),
+  'moonshot-intl': resolveProtocol('moonshot-intl'),
+  zhipu: resolveProtocol('zhipu'),
+  'z-ai': resolveProtocol('z-ai'),
+  volcengine: resolveProtocol('volcengine'),
+  qianfan: resolveProtocol('qianfan'),
+  hunyuan: resolveProtocol('hunyuan'),
+  stepfun: resolveProtocol('stepfun'),
+  'xiaomi-mimo': resolveProtocol('xiaomi-mimo'),
+  longcat: resolveProtocol('longcat'),
+  'ant-ling': resolveProtocol('ant-ling'),
 };
 
 /** 取一条上游协议的传输与计价契约（编解码请按 `.dialect` 调 `dialectCodecFor`）。 */

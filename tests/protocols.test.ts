@@ -94,6 +94,19 @@ describe('协议契约（protocol schema）', () => {
       'github-copilot',
       'derouter',
       'typesafe',
+      'minimax',
+      'minimax-intl',
+      'moonshot',
+      'moonshot-intl',
+      'zhipu',
+      'z-ai',
+      'volcengine',
+      'qianfan',
+      'hunyuan',
+      'stepfun',
+      'xiaomi-mimo',
+      'longcat',
+      'ant-ling',
     ]);
   });
 
@@ -135,6 +148,9 @@ describe('协议契约（protocol schema）', () => {
       'pixverse',
       'github-copilot',
       'derouter',
+      'moonshot',
+      'moonshot-intl',
+      'xiaomi-mimo',
     ]);
   });
 
@@ -168,6 +184,11 @@ describe('协议契约（protocol schema）', () => {
       'opencode-go',
       'qwen',
       'naive',
+      'zhipu',
+      'z-ai',
+      'volcengine',
+      'qianfan',
+      'hunyuan',
     ]);
     expect(protocolFor('google-gemini').embedding).toBe('google-gemini');
     expect(protocolFor('opencode-go').embeddingsPath()).toBe('/openai/v1/embeddings');
@@ -685,5 +706,129 @@ describe('typesafe 协议', () => {
     expect(profile.decisionsPath()).toBe('/v1/systemone');
     expect(profile.modelsPath()).toBe('/v1/models');
     expect(profile.headers('apikey_demo')).toEqual({ Authorization: 'Bearer apikey_demo' });
+  });
+});
+
+describe('国内基模厂商上游协议（MiniMax / 月之暗面 / 智谱及主流基模）', () => {
+  const cases = [
+    {
+      protocol: 'minimax',
+      baseUrl: 'https://api.minimax.cn/v1',
+      embedding: false,
+      balance: false,
+      model: 'MiniMax-M4',
+    },
+    {
+      protocol: 'minimax-intl',
+      baseUrl: 'https://api.minimax.io/v1',
+      embedding: false,
+      balance: false,
+      model: 'MiniMax-M4',
+    },
+    {
+      protocol: 'moonshot',
+      baseUrl: 'https://api.moonshot.cn/v1',
+      embedding: false,
+      balance: true,
+      model: 'kimi-k3.1-pro',
+    },
+    {
+      protocol: 'moonshot-intl',
+      baseUrl: 'https://api.moonshot.ai/v1',
+      embedding: false,
+      balance: true,
+      model: 'kimi-k3.1-pro',
+    },
+    {
+      protocol: 'zhipu',
+      baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+      embedding: true,
+      balance: false,
+      model: 'glm-5.3',
+    },
+    {
+      protocol: 'z-ai',
+      baseUrl: 'https://api.z.ai/api/paas/v4',
+      embedding: true,
+      balance: false,
+      model: 'glm-5.3',
+    },
+    {
+      protocol: 'volcengine',
+      baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+      embedding: true,
+      balance: false,
+      model: 'doubao-seed-2.1-pro',
+    },
+    {
+      protocol: 'qianfan',
+      baseUrl: 'https://qianfan.baidubce.com/v2',
+      embedding: true,
+      balance: false,
+      model: 'ernie-5.1',
+    },
+    {
+      protocol: 'hunyuan',
+      baseUrl: 'https://tokenhub.tencentmaas.com/v1',
+      embedding: true,
+      balance: false,
+      model: 'hy4',
+    },
+    {
+      protocol: 'stepfun',
+      baseUrl: 'https://api.stepfun.com/v1',
+      embedding: false,
+      balance: false,
+      model: 'step-5',
+    },
+    {
+      protocol: 'xiaomi-mimo',
+      baseUrl: 'https://api.xiaomimimo.com/v1',
+      embedding: false,
+      balance: true,
+      model: 'mimo-v2.6-pro',
+    },
+    {
+      protocol: 'longcat',
+      baseUrl: 'https://api.longcat.chat/openai/v1',
+      embedding: false,
+      balance: false,
+      model: 'LongCat-2.5',
+    },
+    {
+      protocol: 'ant-ling',
+      baseUrl: 'https://api.ant-ling.com/v1',
+      embedding: false,
+      balance: false,
+      model: 'ling-3.2-flash',
+    },
+  ] as const;
+
+  it.each(cases)('$protocol：固定官方基址、复用 openai-chat 方言与标准 Bearer 鉴权', (item) => {
+    expect(schemaOf(item.protocol)).toEqual({
+      protocol: item.protocol,
+      dialect: 'openai-chat',
+      base_url: item.baseUrl,
+      fields: ['provider_key'],
+      oauth: false,
+      oauth_flow: null,
+      stream_only: false,
+      audio: [],
+      image: false,
+      video: false,
+      embedding: item.embedding,
+      decision: false,
+      search: false,
+      balance: item.balance,
+    });
+    const profile = protocolFor(item.protocol);
+    expect(profile.modelsPath()).toBe('/models');
+    expect(protocolUrlFor(item.protocol, item.baseUrl, item.model, false)).toBe(`${item.baseUrl}/chat/completions`);
+    expect(protocolUrlFor(item.protocol, item.baseUrl, item.model, true)).toBe(`${item.baseUrl}/chat/completions`);
+    expect(profile.headers('sk-demo')).toEqual({ Authorization: 'Bearer sk-demo' });
+    if (item.embedding) {
+      expect(profile.embedding).toBe('openai-embeddings');
+      expect(profile.embeddingsPath()).toBe('/embeddings');
+    }
   });
 });

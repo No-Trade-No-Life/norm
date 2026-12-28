@@ -33,6 +33,7 @@ export const VENDOR_ICONS: Record<string, string> = {
   microsoft: 'microsoft',
   typesafe: 'typesafe',
   cloudflare: 'cloudflare',
+  ant: 'ant',
 };
 
 /** 厂商图标的 URL；没配图标就是 null（不猜、不放占位符）。 */
