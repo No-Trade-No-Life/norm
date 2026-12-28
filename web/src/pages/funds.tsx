@@ -21,6 +21,7 @@ import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -1290,11 +1291,11 @@ export function FundsPage() {
             <DialogDescription>{t('fn.voucher_dialog_desc')}</DialogDescription>
           </DialogHeader>
           {activeVoucher ? (
-            <div className="flex flex-col gap-3">
+            <DialogBody className="flex flex-col gap-3">
               <pre className="max-h-64 overflow-auto rounded-lg border border-border bg-muted/40 p-3 font-mono text-[11px] leading-relaxed break-all whitespace-pre-wrap">
                 {JSON.stringify(activeVoucher, null, 2)}
               </pre>
-            </div>
+            </DialogBody>
           ) : null}
           <DialogFooter>
             <Button
@@ -1329,8 +1330,8 @@ export function FundsPage() {
               {t('fn.gas_withdraw_desc', { max: usd(reserveData?.ledger.withdrawable_gas_nanos ?? 0) })}
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={submitGasWithdrawal} className="flex flex-col gap-3">
-            {gasError ? <ErrorNote message={gasError} /> : null}
+          <form onSubmit={submitGasWithdrawal} className="flex min-h-0 flex-1 flex-col gap-4">
+            <DialogBody className="flex flex-col gap-3">
             <div className="flex flex-col gap-1.5">
               <Label>{t('fn.mode_label')}</Label>
               <Select
@@ -1382,6 +1383,12 @@ export function FundsPage() {
                 className="font-mono text-xs tabular-nums"
               />
             </div>
+            </DialogBody>
+            {gasError ? (
+              <div className="shrink-0">
+                <ErrorNote message={gasError} />
+              </div>
+            ) : null}
             <DialogFooter>
               <Button type="submit" disabled={createGasWithdrawal.isPending}>
                 {createGasWithdrawal.isPending ? t('fn.submitting') : t('fn.submit_withdraw')}

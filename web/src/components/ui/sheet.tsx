@@ -35,15 +35,15 @@ function SheetContent({
           'fixed z-50 flex flex-col bg-popover text-sm text-popover-foreground shadow-lg transition duration-200 ease-in-out',
           side === 'left' && 'inset-y-0 left-0 h-full w-64 border-r',
           side === 'right' && 'inset-y-0 right-0 h-full w-72 border-l',
-          side === 'top' && 'inset-x-0 top-0 h-auto border-b',
-          side === 'bottom' && 'inset-x-0 bottom-0 h-auto border-t',
+          side === 'top' && 'inset-x-0 top-0 h-auto max-h-[85dvh] overflow-y-auto border-b',
+          side === 'bottom' && 'inset-x-0 bottom-0 h-auto max-h-[85dvh] overflow-y-auto border-t',
           className,
         )}
         {...props}
       >
         {children}
         {showCloseButton && (
-          <SheetPrimitive.Close render={<Button variant="ghost" className="absolute top-2 right-2" size="icon-sm" />}>
+          <SheetPrimitive.Close render={<Button variant="ghost" className="absolute top-2 right-2 z-10" size="icon-sm" />}>
             <XIcon />
             <span className="sr-only">Close</span>
           </SheetPrimitive.Close>

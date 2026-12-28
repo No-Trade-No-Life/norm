@@ -9,6 +9,7 @@ import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -812,7 +813,7 @@ function NewProviderDialog({
           <DialogDescription>{t('pr.new_desc')}</DialogDescription>
         </DialogHeader>
 
-        <div className="grid max-h-[70vh] gap-3 overflow-y-auto pr-1">
+        <DialogBody className="grid gap-3">
           <div className="flex flex-col gap-1.5">
             <Label>{t('pr.field_protocol')}</Label>
             <Select
@@ -923,8 +924,13 @@ function NewProviderDialog({
             <Switch checked={enabled} onCheckedChange={setEnabled} aria-label={t('pr.field_enabled')} />
           </div>
 
-          {error ? <ErrorNote message={error} /> : null}
-        </div>
+        </DialogBody>
+
+        {error ? (
+          <div className="shrink-0">
+            <ErrorNote message={error} />
+          </div>
+        ) : null}
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
@@ -1016,7 +1022,7 @@ function EditProviderDialog({ provider, onClose }: { provider: Provider; onClose
           <DialogDescription>{t('pr.edit_desc')}</DialogDescription>
         </DialogHeader>
 
-        <div className="grid max-h-[70vh] gap-3 overflow-y-auto pr-1">
+        <DialogBody className="grid gap-3">
           <div className="flex flex-col gap-1.5">
             <Label>{t('pr.field_protocol')}</Label>
             <Select
@@ -1130,8 +1136,13 @@ function EditProviderDialog({ provider, onClose }: { provider: Provider; onClose
             <Switch checked={enabled} onCheckedChange={setEnabled} aria-label={t('pr.field_enabled')} />
           </div>
 
-          {error ? <ErrorNote message={error} /> : null}
-        </div>
+        </DialogBody>
+
+        {error ? (
+          <div className="shrink-0">
+            <ErrorNote message={error} />
+          </div>
+        ) : null}
 
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
@@ -1195,7 +1206,7 @@ function ProviderBalanceDialog({ provider, onClose }: { provider: Provider; onCl
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex flex-col gap-3">
+        <DialogBody className="flex flex-col gap-3">
           {query.isPending ? (
             <div className="flex flex-col gap-2 py-2">
               <p className="text-xs text-muted-foreground">{t('pr.balance_loading')}</p>
@@ -1293,7 +1304,7 @@ function ProviderBalanceDialog({ provider, onClose }: { provider: Provider; onCl
               ) : null}
             </>
           )}
-        </div>
+        </DialogBody>
 
         <DialogFooter>
           <Button

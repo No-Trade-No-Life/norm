@@ -7,7 +7,7 @@ import { HostIdentity } from '../components/host-identity';
 import { VendorLogo } from '../components/vendor-logo';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../components/ui/dialog';
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../components/ui/dialog';
 import { Input } from '../components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 import { Switch } from '../components/ui/switch';
@@ -644,13 +644,13 @@ function ModelDetailDialog({
 
   return (
     <Dialog open={model !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-3xl">
+      <DialogContent className="sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle className="font-mono text-sm break-all">{model?.id ?? ''}</DialogTitle>
           <DialogDescription>{t('md.detail_desc')}</DialogDescription>
         </DialogHeader>
         {model === null ? null : (
-          <div className="flex flex-col gap-4">
+          <DialogBody className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center gap-1.5">
               <Badge variant={model.kind === 'embedding' || model.kind === 'decision' ? 'default' : 'secondary'}>
                 {modelKindLabel(model.kind, lang)}
@@ -911,7 +911,7 @@ function ModelDetailDialog({
               )}
               {trustError ? <ErrorNote title={t('md.up_trust_failed')} message={trustError} /> : null}
             </div>
-          </div>
+          </DialogBody>
         )}
       </DialogContent>
     </Dialog>

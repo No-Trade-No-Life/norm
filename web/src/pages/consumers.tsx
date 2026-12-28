@@ -6,7 +6,7 @@ import { consumerJson } from '../api';
 import { Empty, ErrorNote, PageHeader, Section, SkeletonRows } from '../components/page';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../components/ui/dialog';
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../components/ui/dialog';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
@@ -471,7 +471,7 @@ function ConfigureDialog({ consumer, onClose }: { consumer: Consumer; onClose: (
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid max-h-[68vh] gap-4 overflow-y-auto pr-1 sm:grid-cols-2">
+        <DialogBody className="grid gap-4 sm:grid-cols-2">
           {/* 备注名与启用：最常改的两项放最上面。 */}
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="co-name">{t('co.field_name')}</Label>
@@ -666,9 +666,13 @@ function ConfigureDialog({ consumer, onClose }: { consumer: Consumer; onClose: (
               </>
             ) : null}
           </div>
-        </div>
+        </DialogBody>
 
-        {error ? <ErrorNote message={error} /> : null}
+        {error ? (
+          <div className="shrink-0">
+            <ErrorNote message={error} />
+          </div>
+        ) : null}
 
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
@@ -723,6 +727,7 @@ function SelfCheckDialog({ onClose }: { onClose: () => void }) {
           <DialogDescription>{t('co.self_desc')}</DialogDescription>
         </DialogHeader>
 
+        <DialogBody className="flex flex-col gap-3">
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="co-self-key">{t('co.self_field_key')}</Label>
           <div className="flex items-center gap-1.5">
@@ -782,6 +787,7 @@ function SelfCheckDialog({ onClose }: { onClose: () => void }) {
             ) : null}
           </div>
         ) : null}
+        </DialogBody>
 
         <DialogFooter>
           <Button onClick={onClose}>{t('action.close')}</Button>
@@ -823,6 +829,7 @@ function KeyDialog({ value, onClose }: { value: string; onClose: () => void }) {
           <DialogDescription>{t('co.reveal_body')}</DialogDescription>
         </DialogHeader>
 
+        <DialogBody className="flex flex-col gap-3">
         <div className="flex items-start gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2">
           <code className="min-w-0 flex-1 font-mono text-xs leading-relaxed break-all">{value}</code>
           <Button variant="ghost" size="icon-xs" onClick={() => void copy()} aria-label={t('action.copy')}>
@@ -840,6 +847,7 @@ function KeyDialog({ value, onClose }: { value: string; onClose: () => void }) {
         <p className="text-[11px] leading-relaxed text-muted-foreground">{t('co.usage_hint')}</p>
         {/* 拿到钥匙的人自查额度、策略的那一条路：不依赖主账户登录。 */}
         <p className="text-[11px] leading-relaxed text-muted-foreground">{t('co.self_check_tip')}</p>
+        </DialogBody>
 
         <DialogFooter>
           <Button onClick={onClose}>{t('co.done')}</Button>
