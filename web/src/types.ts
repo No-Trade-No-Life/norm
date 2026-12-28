@@ -879,6 +879,7 @@ export const PROTOCOLS = [
   'github-copilot',
   'pixverse',
   'derouter',
+  'aihubmix',
   'typesafe',
   'minimax',
   'minimax-intl',

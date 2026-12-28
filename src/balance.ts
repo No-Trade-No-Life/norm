@@ -22,6 +22,11 @@ import {
   DEROUTER_CLIENT_BALANCE_PATH,
   derouterBearerHeaders,
 } from './derouter';
+import {
+  AIHUBMIX_BALANCE_PATH,
+  AIHUBMIX_UNLIMITED_SENTINEL,
+  aihubmixBearerHeaders,
+} from './aihubmix';
 import { protocolFor, type Protocol } from './protocols';
 import { unsealProviderKey } from './seal';
 import {
@@ -40,6 +45,7 @@ export type BalanceDialect =
   | 'github-copilot'
   | 'pixverse'
   | 'derouter'
+  | 'aihubmix'
   | 'moonshot-cn'
   | 'moonshot-intl'
   | 'xiaomi-mimo';
@@ -257,6 +263,19 @@ const xiaomiMimoAdapter: BalanceAdapter = {
   decode: decodeXiaomiMimoBalance,
 };
 
+const aihubmixAdapter: BalanceAdapter = {
+  dialect: 'aihubmix',
+  async request({ env, address, provider }) {
+    const key = await providerCredential({ env, address, provider });
+    const baseUrl = provider.base_url.replace(/\/+$/, '');
+    return {
+      url: `${baseUrl}${AIHUBMIX_BALANCE_PATH}`,
+      headers: { Accept: 'application/json', ...aihubmixBearerHeaders(key) },
+    };
+  },
+  decode: decodeAiHubMixBalance,
+};
+
 const BALANCE_ADAPTERS: Record<BalanceDialect, BalanceAdapter> = {
   deepseek: deepseekAdapter,
   'opencode-go': opencodeGoAdapter,
@@ -264,6 +283,7 @@ const BALANCE_ADAPTERS: Record<BalanceDialect, BalanceAdapter> = {
   'github-copilot': githubCopilotAdapter,
   pixverse: pixverseAdapter,
   derouter: derouterAdapter,
+  aihubmix: aihubmixAdapter,
   'moonshot-cn': moonshotCnAdapter,
   'moonshot-intl': moonshotIntlAdapter,
   'xiaomi-mimo': xiaomiMimoAdapter,
@@ -872,6 +892,46 @@ export function decodeXiaomiMimoBalance(json: unknown): DecodeResult {
   return {
     ok: true,
     snapshot: { available, plan: null, unlimited: false, balances, windows: [], raw: body },
+  };
+}
+
+/**
+ * AIHubMix：`GET https://aihubmix.com/dashboard/billing/remain`
+ * 形状：`{ object: "list", total_usage: number }`（`total_usage` 实为该 Key 剩余可用 USD 额度）。
+ * 无额度上限（unlimited_quota）的 API Key 会返回负值（如 `-0.000002`）或哨兵 `100000000`，
+ * 需识别为 `unlimited: true`，避免误展示为 1 亿美元余额。
+ */
+export function decodeAiHubMixBalance(json: unknown): DecodeResult {
+  const body = asRecord(json);
+  if (body === null) return { ok: false, message: 'AIHubMix 余额响应不是 JSON 对象' };
+  const remainStr = numericString(body.total_usage);
+  const remainNum = remainStr === null ? null : Number(remainStr);
+  if (remainStr === null || remainNum === null || !Number.isFinite(remainNum)) {
+    return { ok: false, message: 'AIHubMix 余额响应缺少 total_usage' };
+  }
+  if (remainNum < 0 || remainNum >= AIHUBMIX_UNLIMITED_SENTINEL) {
+    return {
+      ok: true,
+      snapshot: {
+        available: true,
+        plan: 'unlimited',
+        unlimited: true,
+        balances: [],
+        windows: [],
+        raw: body,
+      },
+    };
+  }
+  return {
+    ok: true,
+    snapshot: {
+      available: remainNum > 0,
+      plan: null,
+      unlimited: false,
+      balances: [{ currency: 'USD', total: remainStr }],
+      windows: [],
+      raw: body,
+    },
   };
 }
 

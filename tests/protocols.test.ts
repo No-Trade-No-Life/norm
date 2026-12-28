@@ -93,6 +93,7 @@ describe('协议契约（protocol schema）', () => {
       'pixverse',
       'github-copilot',
       'derouter',
+      'aihubmix',
       'typesafe',
       'minimax',
       'minimax-intl',
@@ -148,6 +149,7 @@ describe('协议契约（protocol schema）', () => {
       'pixverse',
       'github-copilot',
       'derouter',
+      'aihubmix',
       'moonshot',
       'moonshot-intl',
       'xiaomi-mimo',
@@ -184,6 +186,7 @@ describe('协议契约（protocol schema）', () => {
       'opencode-go',
       'qwen',
       'naive',
+      'aihubmix',
       'zhipu',
       'z-ai',
       'volcengine',
@@ -830,5 +833,51 @@ describe('国内基模厂商上游协议（MiniMax / 月之暗面 / 智谱及主
       expect(profile.embedding).toBe('openai-embeddings');
       expect(profile.embeddingsPath()).toBe('/embeddings');
     }
+  });
+});
+
+describe('aihubmix 协议契约与四方言路由', () => {
+  it('钉死基址 https://aihubmix.com，按模型族分流四种原生方言并开启向量与余额能力', () => {
+    const profile = protocolFor('aihubmix');
+    expect(profile.base_url).toBe('https://aihubmix.com');
+    expect(profile.modelsPath()).toBe('/v1/models');
+    expect(profile.embeddingsPath()).toBe('/v1/embeddings');
+    expect(profile.embedding).toBe('openai-embeddings');
+    expect(profile.balance).toBe('aihubmix');
+
+    expect(profile.dialectFor('claude-sonnet-4-6')).toBe('anthropic-messages');
+    expect(profile.dialectFor('cc-claude-opus')).toBe('anthropic-messages');
+    expect(protocolUrlFor('aihubmix', profile.base_url!, 'claude-sonnet-4-6', false)).toBe('https://aihubmix.com/v1/messages');
+    expect(profile.headers('sk-test', 'claude-sonnet-4-6')).toEqual({
+      'x-api-key': 'sk-test',
+      'anthropic-version': '2023-06-01',
+    });
+
+    expect(profile.dialectFor('gemini-2.5-pro')).toBe('google-gemini');
+    expect(profile.dialectFor('gemma-4-31b-it')).toBe('google-gemini');
+    expect(protocolUrlFor('aihubmix', profile.base_url!, 'gemini-2.5-pro', false)).toBe(
+      'https://aihubmix.com/gemini/v1beta/models/gemini-2.5-pro:generateContent',
+    );
+    expect(protocolUrlFor('aihubmix', profile.base_url!, 'gemini-2.5-pro', true)).toBe(
+      'https://aihubmix.com/gemini/v1beta/models/gemini-2.5-pro:streamGenerateContent?alt=sse',
+    );
+    expect(profile.headers('sk-test', 'gemini-2.5-pro')).toEqual({ 'x-goog-api-key': 'sk-test' });
+
+    expect(profile.dialectFor('gpt-5.4')).toBe('openai-responses');
+    expect(profile.dialectFor('o3-mini')).toBe('openai-responses');
+    expect(protocolUrlFor('aihubmix', profile.base_url!, 'gpt-5.4', true)).toBe('https://aihubmix.com/v1/responses');
+    expect(profile.headers('sk-test', 'gpt-5.4')).toEqual({ Authorization: 'Bearer sk-test' });
+
+    expect(profile.dialectFor('deepseek-chat')).toBe('openai-chat');
+    expect(profile.dialectFor('gpt-oss-120b')).toBe('openai-chat');
+    expect(protocolUrlFor('aihubmix', profile.base_url!, 'deepseek-chat', false)).toBe(
+      'https://aihubmix.com/v1/chat/completions',
+    );
+
+    const schema = schemaOf('aihubmix');
+    expect(schema.base_url).toBe('https://aihubmix.com');
+    expect(schema.fields).toEqual(['provider_key']);
+    expect(schema.embedding).toBe(true);
+    expect(schema.balance).toBe(true);
   });
 });
