@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { consumerError } from '../api';
 import { BillBar, type Bill } from '../components/call-bill';
 import { ModelPicker } from '../components/model-picker';
-import { Empty, ErrorNote, PageHeader } from '../components/page';
+import { Empty, ErrorNote, ToolIntro } from '../components/page';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
@@ -200,8 +200,7 @@ export function ImagesPage() {
 
   return (
     <div className="flex min-h-full flex-col gap-4">
-      <PageHeader
-        title={t('im.title')}
+      <ToolIntro
         description={t('im.desc')}
         actions={
           <code className="text-[11px] text-muted-foreground">

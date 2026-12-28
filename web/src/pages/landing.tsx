@@ -1376,9 +1376,9 @@ const FOOTER_LINKS: Array<{
     titleKey: 'ld.footer_console',
     items: [
       { labelKey: 'nav.market', to: '/market' },
-      { labelKey: 'nav.chat', to: '/chat' },
-      { labelKey: 'nav.images', to: '/images' },
-      { labelKey: 'nav.web_search', to: '/web-search' },
+      { labelKey: 'nav.playground', to: '/playground' },
+      { labelKey: 'nav.images', to: '/playground?tab=images' },
+      { labelKey: 'nav.web_search', to: '/playground?tab=web-search' },
       { labelKey: 'nav.provenance', to: '/provenance' },
       { labelKey: 'nav.models', to: '/models' },
       { labelKey: 'nav.usage', to: '/usage' },

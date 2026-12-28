@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { consumerError } from '../api';
 import { BillBar, type Bill } from '../components/call-bill';
 import { ModelPicker } from '../components/model-picker';
-import { Empty, ErrorNote, PageHeader } from '../components/page';
+import { Empty, ErrorNote, ToolIntro } from '../components/page';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -238,7 +238,10 @@ export function DecisionsPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader title={t('dec.title')} description={t('dec.desc')} />
+      <ToolIntro
+        description={t('dec.desc')}
+        actions={<code className="text-[11px] text-muted-foreground">POST /v1/decisions</code>}
+      />
 
       {error ? <ErrorNote title={t('dec.failed')} message={error} /> : null}
 

@@ -1,4 +1,5 @@
 import { translate, type CopyKey, type Lang } from '../copy';
+import { playgroundPath } from './playground';
 import type { Attestation } from '../types';
 
 const PROTOCOL_KEYS: Record<string, CopyKey> = {
@@ -77,13 +78,13 @@ export function modelKindLabel(kind: string | null | undefined, lang: Lang): str
 
 /** 每种模型类型对应的转发 API 端点与控制台工具页路径。 */
 export const MODEL_KIND_ROUTES: Record<string, { endpoint: string; toolPath: string | null }> = {
-  chat: { endpoint: 'POST /v1/chat/completions · /v1/responses · /v1/messages', toolPath: '/chat' },
-  decision: { endpoint: 'POST /v1/decisions', toolPath: '/decisions' },
-  embedding: { endpoint: 'POST /v1/embeddings', toolPath: '/embeddings' },
-  image: { endpoint: 'POST /v1/images/generations', toolPath: '/images' },
-  audio: { endpoint: 'POST /v1/audio/transcriptions · /v1/audio/speech', toolPath: '/transcriptions' },
-  video: { endpoint: 'POST /v1/videos · GET /v1/videos/:id', toolPath: '/videos' },
-  search: { endpoint: 'POST /v1/web-search', toolPath: '/web-search' },
+  chat: { endpoint: 'POST /v1/chat/completions · /v1/responses · /v1/messages', toolPath: playgroundPath('chat') },
+  decision: { endpoint: 'POST /v1/decisions', toolPath: playgroundPath('decisions') },
+  embedding: { endpoint: 'POST /v1/embeddings', toolPath: playgroundPath('embeddings') },
+  image: { endpoint: 'POST /v1/images/generations', toolPath: playgroundPath('images') },
+  audio: { endpoint: 'POST /v1/audio/transcriptions · /v1/audio/speech', toolPath: playgroundPath('transcriptions') },
+  video: { endpoint: 'POST /v1/videos · GET /v1/videos/:id', toolPath: playgroundPath('videos') },
+  search: { endpoint: 'POST /v1/web-search', toolPath: playgroundPath('web-search') },
 };
 
 /** 计费方式的短标签：按 token / 按时长 / 其他。认不得的原样显示。 */
