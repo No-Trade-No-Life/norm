@@ -21,6 +21,7 @@ import {
   StoreIcon,
   SunIcon,
   TerminalIcon,
+  UsersIcon,
   WalletIcon,
   ScaleIcon,
   WaypointsIcon,
@@ -123,6 +124,7 @@ function SidebarBody({ collapsed, onNavigate }: { collapsed: boolean; onNavigate
       labelKey: 'nav.group_trust',
       items: [
         { to: '/gas', labelKey: 'nav.gas', icon: <GaugeIcon /> },
+        { to: '/users', labelKey: 'nav.users', icon: <UsersIcon /> },
         { to: '/attestation', labelKey: 'nav.attestation', icon: <FileCheck2Icon /> },
         { to: '/about', labelKey: 'nav.about', icon: <InfoIcon /> },
       ],

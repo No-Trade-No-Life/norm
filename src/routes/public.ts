@@ -10,6 +10,14 @@ import { PROTOCOL_SCHEMAS } from '../protocols';
 import { catalogMeta, siteCatalog, volumeCacheOptsFor } from './model-catalog';
 import { buildConfigGapsReport, parseConfigGapsFilter } from '../config-gaps';
 import { listActiveModelSummaries } from '../store';
+import {
+  loadUserStatsSnapshot,
+  peekCachedUserStats,
+  primeCachedUserStats,
+  USER_STATS_CACHE_TTL_SECONDS,
+  USER_STATS_STALE_WHILE_REVALIDATE_SECONDS,
+  type UserStatsSnapshot,
+} from '../user-stats';
 
 export const publicRoutes = new Hono<{ Bindings: Env }>();
 
@@ -117,6 +125,64 @@ publicRoutes.get('/stats', async (c) => {
   });
   // 落缓存不占这次响应的延迟：访客先拿到这一版，写入交给 waitUntil。
   c.executionCtx.waitUntil(cache.put(cacheKey, response.clone()));
+  return response;
+});
+
+/**
+ * 公开用户看板聚合：`GET /api/v1/stats/users`（匿名只读，三层防打穿缓存）。
+ *
+ * 1. Isolate 内存缓存（10 分钟）：命中直接 0 D1 读、0 Cache API 调用；
+ * 2. Cloudflare Edge Cache（`caches.default`，10 分钟 + 5 分钟 SWR，规范 URL 忽略查询串）：跨实例共享；
+ * 3. 同实例 Single-Flight 合并：缓存到期瞬间并发请求只发 1 次 `DB.batch`，且绝不扫描 `requests` / `ledger` 大表。
+ */
+publicRoutes.get('/stats/users', async (c) => {
+  const memHit = peekCachedUserStats(c.env);
+  if (memHit) {
+    return c.json(memHit.snapshot, 200, {
+      'Cache-Control': `public, max-age=${memHit.remainingSeconds}, s-maxage=${memHit.remainingSeconds}, stale-while-revalidate=${USER_STATS_STALE_WHILE_REVALIDATE_SECONDS}`,
+      'X-Norm-Cache': 'HIT-MEM',
+    });
+  }
+
+  const cache = typeof caches !== 'undefined' ? caches.default : null;
+  const cacheKey = new Request(new URL('/api/v1/stats/users', c.req.url).toString());
+  if (cache) {
+    const edgeHit = await cache.match(cacheKey);
+    if (edgeHit) {
+      // 回填进程内内存缓存不阻塞响应，失败时静默忽略。
+      c.executionCtx.waitUntil(
+        edgeHit
+          .clone()
+          .json<UserStatsSnapshot>()
+          .then((snap) => {
+            if (snap && typeof snap.next_refresh_at === 'number') {
+              primeCachedUserStats(c.env, snap);
+            }
+          })
+          .catch(() => {}),
+      );
+      return edgeHit;
+    }
+  }
+
+  const { snapshot, fromMemory } = await loadUserStatsSnapshot(c.env);
+  const cacheControl = `public, max-age=${USER_STATS_CACHE_TTL_SECONDS}, s-maxage=${USER_STATS_CACHE_TTL_SECONDS}, stale-while-revalidate=${USER_STATS_STALE_WHILE_REVALIDATE_SECONDS}`;
+  const response = c.json(snapshot, 200, {
+    'Cache-Control': cacheControl,
+    'X-Norm-Cache': fromMemory ? 'HIT-MEM' : 'MISS',
+  });
+
+  if (cache && !fromMemory) {
+    const edgeCopy = new Response(response.clone().body, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json; charset=UTF-8',
+        'Cache-Control': cacheControl,
+        'X-Norm-Cache': 'HIT-EDGE',
+      },
+    });
+    c.executionCtx.waitUntil(cache.put(cacheKey, edgeCopy));
+  }
   return response;
 });
 

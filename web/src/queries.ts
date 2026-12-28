@@ -17,6 +17,7 @@ import type {
   LoginResponse,
   Me,
   GasEpochsResponse,
+  UserStatsResponse,
   Pricing,
   ProtocolSchema,
   Provider,
@@ -297,6 +298,16 @@ export function usePublicStats() {
     queryKey: ['public-stats'],
     staleTime: 60_000,
     queryFn: () => publicJson<PublicStats>('/api/v1/stats'),
+  });
+}
+
+/** 公开用户看板统计（匿名可读，服务端 10 分钟 Edge + 内存多层缓存，零 requests 表扫描）。 */
+export function usePublicUserStats() {
+  return useQuery({
+    queryKey: ['public-user-stats'],
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+    queryFn: () => publicJson<UserStatsResponse>('/api/v1/stats/users'),
   });
 }
 

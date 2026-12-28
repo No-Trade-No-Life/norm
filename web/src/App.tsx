@@ -35,6 +35,7 @@ import { UsagePage } from './pages/usage';
 // 分析图表页按需懒加载：独立拆包 Recharts，不访问分析页的用户零下载开销。
 const UsageAnalyticsPage = lazy(() => import('./pages/usage-analytics'));
 const GasDashboardPage = lazy(() => import('./pages/gas'));
+const UsersDashboardPage = lazy(() => import('./pages/users'));
 import { UsageByConsumerPage } from './pages/usage-by-consumer';
 import { UsageByProviderPage } from './pages/usage-by-provider';
 import { UsageEarningsPage } from './pages/usage-earnings';
@@ -67,6 +68,7 @@ const ROUTE_TITLES: Record<string, CopyKey> = {
   '/usage': 'nav.usage',
   '/provenance': 'nav.provenance',
   '/gas': 'nav.gas',
+  '/users': 'nav.users',
   '/attestation': 'nav.attestation',
   '/about': 'nav.about',
 };
@@ -209,6 +211,14 @@ const ROUTES: Array<{ path: string; element: ReactNode }> = [
     element: (
       <Suspense fallback={<ChartSuspenseFallback />}>
         <GasDashboardPage />
+      </Suspense>
+    ),
+  },
+  {
+    path: '/users',
+    element: (
+      <Suspense fallback={<ChartSuspenseFallback />}>
+        <UsersDashboardPage />
       </Suspense>
     ),
   },
