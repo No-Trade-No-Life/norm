@@ -27,6 +27,13 @@ import {
   AIHUBMIX_UNLIMITED_SENTINEL,
   aihubmixBearerHeaders,
 } from './aihubmix';
+import {
+  SUB2API_USAGE_PATH,
+  decodeSub2ApiBalance,
+  normalizeSub2ApiBaseUrl,
+  sub2apiBearerHeaders,
+} from './sub2api';
+import { probeNewApiBalance } from './new-api';
 import { protocolFor, type Protocol } from './protocols';
 import { unsealProviderKey } from './seal';
 import {
@@ -46,6 +53,8 @@ export type BalanceDialect =
   | 'pixverse'
   | 'derouter'
   | 'aihubmix'
+  | 'sub2api'
+  | 'new-api'
   | 'moonshot-cn'
   | 'moonshot-intl'
   | 'xiaomi-mimo';
@@ -276,7 +285,20 @@ const aihubmixAdapter: BalanceAdapter = {
   decode: decodeAiHubMixBalance,
 };
 
-const BALANCE_ADAPTERS: Record<BalanceDialect, BalanceAdapter> = {
+const sub2apiAdapter: BalanceAdapter = {
+  dialect: 'sub2api',
+  async request({ env, address, provider }) {
+    const key = await providerCredential({ env, address, provider });
+    const baseUrl = normalizeSub2ApiBaseUrl(provider.base_url);
+    return {
+      url: `${baseUrl}${SUB2API_USAGE_PATH}`,
+      headers: { Accept: 'application/json', ...sub2apiBearerHeaders(key) },
+    };
+  },
+  decode: decodeSub2ApiBalance,
+};
+
+const BALANCE_ADAPTERS: Record<Exclude<BalanceDialect, 'new-api'>, BalanceAdapter> = {
   deepseek: deepseekAdapter,
   'opencode-go': opencodeGoAdapter,
   'openai-oauth': openaiOAuthAdapter,
@@ -284,6 +306,7 @@ const BALANCE_ADAPTERS: Record<BalanceDialect, BalanceAdapter> = {
   pixverse: pixverseAdapter,
   derouter: derouterAdapter,
   aihubmix: aihubmixAdapter,
+  sub2api: sub2apiAdapter,
   'moonshot-cn': moonshotCnAdapter,
   'moonshot-intl': moonshotIntlAdapter,
   'xiaomi-mimo': xiaomiMimoAdapter,
@@ -308,6 +331,21 @@ export async function probeProviderBalance({
       kind: 'unsupported',
       message: `${provider.protocol} 协议不支持查询上游余额或额度`,
     };
+  }
+
+  if (dialect === 'new-api') {
+    let key: string;
+    try {
+      key = await providerCredential({ env, address, provider });
+    } catch (error) {
+      return { ok: false, supported: true, kind: 'local', message: `上游凭据用不了：${(error as Error).message}` };
+    }
+    return probeNewApiBalance({
+      baseUrl: provider.base_url,
+      apiKey: key,
+      nowSec,
+      sendGet: (url, headers) => fetchBalanceResponse({ env, address, provider, req: { url, headers } }),
+    });
   }
 
   const adapter = BALANCE_ADAPTERS[dialect];

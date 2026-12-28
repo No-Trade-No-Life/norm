@@ -53,6 +53,24 @@ import {
   aihubmixPathFor,
   aihubmixStreamPathFor,
 } from './aihubmix';
+import {
+  SUB2API_EMBEDDINGS_PATH,
+  SUB2API_MODELS_PATH,
+  normalizeSub2ApiBaseUrl,
+  sub2apiDialectFor,
+  sub2apiHeaders,
+  sub2apiPathFor,
+  sub2apiStreamPathFor,
+} from './sub2api';
+import {
+  NEW_API_EMBEDDINGS_PATH,
+  NEW_API_MODELS_PATH,
+  newApiDialectFor,
+  newApiHeaders,
+  newApiPathFor,
+  newApiStreamPathFor,
+  normalizeNewApiBaseUrl,
+} from './new-api';
 import { TYPESAFE_BASE_URL, TYPESAFE_DECISIONS_PATH, TYPESAFE_MODELS_PATH } from './typesafe';
 import { DEEPSEEK_HOLIDAYS, DEEPSEEK_PEAK_WEEKDAYS, DEEPSEEK_PEAK_WINDOWS_UTC, DEEPSEEK_TARIFFS } from './deepseek';
 import { OAUTH_CLIENT_VERSION, openaiHeaders } from './oauth';
@@ -93,6 +111,8 @@ export type Protocol =
   | 'github-copilot'
   | 'derouter'
   | 'aihubmix'
+  | 'sub2api'
+  | 'new-api'
   | 'typesafe'
   | 'minimax'
   | 'minimax-intl'
@@ -123,6 +143,8 @@ export const PROTOCOLS: Protocol[] = [
   'github-copilot',
   'derouter',
   'aihubmix',
+  'sub2api',
+  'new-api',
   'typesafe',
   'minimax',
   'minimax-intl',
@@ -229,8 +251,10 @@ export type ProtocolProfile = {
   dialect: Dialect;
   /** 可选：按模型动态决定本次转发的线缆方言（如 `derouter` 在协议内按模型族路由方言）。 */
   dialectFor?: (model: string) => Dialect;
-  /** 协议钉死的上游基址；不写 = 由用户填（四条通用方言）。 */
+  /** 协议钉死的上游基址；不写 = 由用户填（四条通用方言及通用开源自建中转协议）。 */
   base_url?: string;
+  /** 可选：归一化用户填写的基址（如自建多协议中转自动剥离末尾 /v1 或 /v1beta，保留部署子路径）。 */
+  normalizeBaseUrl?: (baseUrl: string) => string;
   /** 覆写推理路径（缺省沿用方言默认路径）。 */
   path?: (model: string) => string;
   /** 覆写流式推理路径（缺省优先沿用 `path`，否则沿用方言默认流式路径）。 */
@@ -353,6 +377,7 @@ export type ResolvedProtocol = {
   dialect: Dialect;
   dialectFor: (model: string) => Dialect;
   base_url?: string;
+  normalizeBaseUrl: (baseUrl: string) => string;
   path: (model: string) => string;
   streamPath: (model: string) => string;
   headers: (apiKey: string, model?: string) => Record<string, string>;
@@ -671,6 +696,51 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
   },
 
   /**
+   * sub2api：Sub2API（Wei-Shaw/sub2api）开源自建中转网关协议。基址由用户填写（自动剥离末尾
+   * /v1 或 /v1beta 保留部署子路径），协议内部按模型族自动路由四种原生方言（零新增翻译代码）：
+   *   1. Claude 模型族走 anthropic-messages（POST /v1/messages，x-api-key）；
+   *   2. Gemini / Gemma 模型族走 google-gemini（POST /v1beta/models/{model}:generateContent / :streamGenerateContent?alt=sse，x-goog-api-key）；
+   *   3. 现代 OpenAI GPT / o / Codex 走 openai-responses（POST /v1/responses，Authorization: Bearer）；
+   *   4. 其余全系模型走 openai-chat（POST /v1/chat/completions，Authorization: Bearer）；
+   *   5. 清单走 GET /v1/models、向量嵌入走 POST /v1/embeddings、余额与订阅窗口走 GET /v1/usage。
+   */
+  sub2api: {
+    dialect: 'openai-chat',
+    dialectFor: sub2apiDialectFor,
+    normalizeBaseUrl: normalizeSub2ApiBaseUrl,
+    path: sub2apiPathFor,
+    streamPath: sub2apiStreamPathFor,
+    headers: sub2apiHeaders,
+    modelsPath: () => SUB2API_MODELS_PATH,
+    embeddingsPath: () => SUB2API_EMBEDDINGS_PATH,
+    embedding: 'openai-embeddings',
+    balance: 'sub2api',
+  },
+
+  /**
+   * new-api：New API（QuantumNous/new-api，兼容 One API）开源自建中转网关协议。基址由用户填写
+   * （自动剥离末尾 /v1 或 /v1beta 保留部署子路径），协议内部按模型族自动路由四种原生方言：
+   *   1. Claude 模型族走 anthropic-messages（POST /v1/messages，x-api-key）；
+   *   2. Gemini / Gemma 模型族走 google-gemini（POST /v1beta/models/{model}:generateContent / :streamGenerateContent?alt=sse，x-goog-api-key）；
+   *   3. 现代 OpenAI GPT / o / Codex 走 openai-responses（POST /v1/responses，Authorization: Bearer）；
+   *   4. 其余全系模型走 openai-chat（POST /v1/chat/completions，Authorization: Bearer）；
+   *   5. 清单走 GET /v1/models、向量嵌入走 POST /v1/embeddings、余额优先走 GET /api/usage/token/
+   *      并按 /api/status 单位换算（旧站回退 /v1/dashboard/billing/subscription + usage）。
+   */
+  'new-api': {
+    dialect: 'openai-chat',
+    dialectFor: newApiDialectFor,
+    normalizeBaseUrl: normalizeNewApiBaseUrl,
+    path: newApiPathFor,
+    streamPath: newApiStreamPathFor,
+    headers: newApiHeaders,
+    modelsPath: () => NEW_API_MODELS_PATH,
+    embeddingsPath: () => NEW_API_EMBEDDINGS_PATH,
+    embedding: 'openai-embeddings',
+    balance: 'new-api',
+  },
+
+  /**
    * typesafe：TypeSafe AI（`api.typesafe.ai`）原生 System One 决策模型上游（Jev 系列）。
    * 它**没有聊天端点**，只有决策推理与模型清单：
    *   1. 基址钉死为 `https://api.typesafe.ai`，鉴权头复用标准 `Authorization: Bearer <API_KEY>`；
@@ -822,6 +892,7 @@ function resolveProtocol(protocol: Protocol): ResolvedProtocol {
     dialect: profile.dialect,
     dialectFor,
     ...(profile.base_url === undefined ? {} : { base_url: profile.base_url }),
+    normalizeBaseUrl: profile.normalizeBaseUrl ?? ((url: string) => url.trim().replace(/\/+$/, '')),
     path: profile.path ?? codec.defaultPath,
     streamPath: profile.streamPath ?? profile.path ?? codec.streamPath,
     headers: profile.headers ?? defaultHeaders,
@@ -869,6 +940,8 @@ const RESOLVED_PROTOCOLS: Record<Protocol, ResolvedProtocol> = {
   'github-copilot': resolveProtocol('github-copilot'),
   derouter: resolveProtocol('derouter'),
   aihubmix: resolveProtocol('aihubmix'),
+  sub2api: resolveProtocol('sub2api'),
+  'new-api': resolveProtocol('new-api'),
   typesafe: resolveProtocol('typesafe'),
   minimax: resolveProtocol('minimax'),
   'minimax-intl': resolveProtocol('minimax-intl'),
@@ -944,7 +1017,7 @@ export function streamPathFor(protocol: Protocol, model: string): string {
 }
 
 export function protocolUrlFor(protocol: Protocol, baseUrl: string, model: string, stream: boolean): string {
-  const base = baseUrl.replace(/\/+$/, '');
   const resolved = protocolFor(protocol);
+  const base = resolved.normalizeBaseUrl(baseUrl);
   return `${base}${stream ? resolved.streamPath(model) : resolved.path(model)}`;
 }

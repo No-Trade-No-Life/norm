@@ -18,6 +18,8 @@ const PROTOCOL_KEYS: Record<string, CopyKey> = {
   pixverse: 'proto.pixverse',
   derouter: 'proto.derouter',
   aihubmix: 'proto.aihubmix',
+  sub2api: 'proto.sub2api',
+  'new-api': 'proto.new-api',
   typesafe: 'proto.typesafe',
   minimax: 'proto.minimax',
   'minimax-intl': 'proto.minimax-intl',

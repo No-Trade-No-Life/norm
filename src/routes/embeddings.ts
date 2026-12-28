@@ -278,7 +278,7 @@ embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
           env: c.env,
           address: provider.address,
           provider,
-          url: `${provider.base_url.replace(/\/+$/, '')}${call.path}`,
+          url: `${profile.normalizeBaseUrl(provider.base_url)}${call.path}`,
           init: {
             method: 'POST',
             headers: {
