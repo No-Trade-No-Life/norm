@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { consumerError } from '../api';
 import { BillBar, type Bill } from '../components/call-bill';
 import { ModelPicker } from '../components/model-picker';
-import { Empty, ErrorNote, PageHeader } from '../components/page';
+import { Empty, ErrorNote, ToolIntro } from '../components/page';
 import { Button } from '../components/ui/button';
 import { Label } from '../components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
@@ -130,8 +130,7 @@ export function TranscriptionsPage() {
 
   return (
     <div className="flex min-h-full flex-col gap-4">
-      <PageHeader
-        title={t('tr.title')}
+      <ToolIntro
         description={t('tr.desc')}
         actions={<code className="text-[11px] text-muted-foreground">{t('tr.entry')}</code>}
       />

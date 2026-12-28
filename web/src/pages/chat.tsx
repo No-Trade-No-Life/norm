@@ -6,8 +6,7 @@ import { Link } from 'react-router-dom';
 import { consumerError } from '../api';
 import { BillBar, type Bill } from '../components/call-bill';
 import { ModelPicker } from '../components/model-picker';
-import { Empty, ErrorNote, PageHeader } from '../components/page';
-import { Badge } from '../components/ui/badge';
+import { Empty, ErrorNote, ToolIntro } from '../components/page';
 import { Button } from '../components/ui/button';
 import { Label } from '../components/ui/label';
 import { Switch } from '../components/ui/switch';
@@ -192,22 +191,13 @@ export function ChatPage() {
 
   return (
     <div className="flex min-h-full flex-col gap-4">
-      <PageHeader
-        title={t('pg.title')}
+      <ToolIntro
         description={t('pg.desc')}
         actions={
-          <div className="flex items-center gap-2">
-            <Link to="/consumers" className="text-[11px] text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
-              {t('pg.token_note')}
-            </Link>
-            <Badge variant="outline" className="font-mono text-[11px]">
-              {identity.address.slice(0, 6)}…{identity.address.slice(-4)}
-            </Badge>
-            <Button variant="outline" size="sm" onClick={reset} disabled={turns.length === 0 && !running}>
-              <MessageSquarePlusIcon />
-              {t('pg.new')}
-            </Button>
-          </div>
+          <Button variant="outline" size="sm" onClick={reset} disabled={turns.length === 0 && !running}>
+            <MessageSquarePlusIcon />
+            {t('pg.new')}
+          </Button>
         }
       />
 

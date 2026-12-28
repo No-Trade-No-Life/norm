@@ -1,30 +1,23 @@
 import {
-  AudioLinesIcon,
   BoxesIcon,
   ChevronLeftIcon,
-  FileAudioIcon,
   FileCheck2Icon,
-  FilmIcon,
+  FlaskConicalIcon,
   GaugeIcon,
   GlobeIcon,
-  ImageIcon,
   InfoIcon,
   KeyRoundIcon,
   LanguagesIcon,
-  MessagesSquareIcon,
-  PlugZapIcon,
   MenuIcon,
   MoonIcon,
+  PlugZapIcon,
   ReceiptTextIcon,
-  SearchIcon,
   ShieldCheckIcon,
   StoreIcon,
   SunIcon,
   TerminalIcon,
   UsersIcon,
   WalletIcon,
-  ScaleIcon,
-  WaypointsIcon,
 } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
@@ -59,7 +52,6 @@ function NavEntry({ item, collapsed }: { item: NavItem; collapsed: boolean }) {
   const link = (
     <NavLink
       to={item.to}
-      end={item.to === '/chat'}
       className={({ isActive }) =>
         cn(
           'flex h-8 items-center gap-2 rounded-lg px-2 text-sm whitespace-nowrap transition-colors',
@@ -86,7 +78,7 @@ function NavEntry({ item, collapsed }: { item: NavItem; collapsed: boolean }) {
 
 function SidebarBody({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
   const { t } = useI18n();
-  // 三组：工具是「拿 Norm 干一件事」，控制台是「配好 Norm」，可信是「核一遍 Norm」。
+  // 三组：模型市场（看盘口、查模型、核主机与在线测试）、控制台（配好 Norm）、可信（核一遍 Norm）。
   const nav: NavGroup[] = [
     {
       labelKey: 'nav.group_market',
@@ -94,19 +86,7 @@ function SidebarBody({ collapsed, onNavigate }: { collapsed: boolean; onNavigate
         { to: '/market', labelKey: 'nav.market', icon: <StoreIcon /> },
         { to: '/models', labelKey: 'nav.models', icon: <BoxesIcon /> },
         { to: '/provenance', labelKey: 'nav.provenance', icon: <ShieldCheckIcon /> },
-      ],
-    },
-    {
-      labelKey: 'nav.group_tools',
-      items: [
-        { to: '/chat', labelKey: 'nav.chat', icon: <MessagesSquareIcon /> },
-        { to: '/images', labelKey: 'nav.images', icon: <ImageIcon /> },
-        { to: '/videos', labelKey: 'nav.videos', icon: <FilmIcon /> },
-        { to: '/decisions', labelKey: 'nav.decisions', icon: <ScaleIcon /> },
-        { to: '/embeddings', labelKey: 'nav.embeddings', icon: <WaypointsIcon /> },
-        { to: '/web-search', labelKey: 'nav.web_search', icon: <SearchIcon /> },
-        { to: '/transcriptions', labelKey: 'nav.transcriptions', icon: <FileAudioIcon /> },
-        { to: '/speech', labelKey: 'nav.speech', icon: <AudioLinesIcon /> },
+        { to: '/playground', labelKey: 'nav.playground', icon: <FlaskConicalIcon /> },
       ],
     },
     {

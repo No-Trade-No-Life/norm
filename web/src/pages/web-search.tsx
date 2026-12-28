@@ -3,7 +3,7 @@ import { useState } from 'react';
 
 import { consumerError } from '../api';
 import { BillBar, type Bill } from '../components/call-bill';
-import { Empty, ErrorNote, PageHeader } from '../components/page';
+import { Empty, ErrorNote, ToolIntro } from '../components/page';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Label } from '../components/ui/label';
@@ -71,8 +71,7 @@ export function WebSearchPage() {
 
   return (
     <div className="flex min-h-full flex-col gap-4">
-      <PageHeader
-        title={t('ws.title')}
+      <ToolIntro
         description={t('ws.desc')}
         actions={<code className="text-[11px] text-muted-foreground">{t('ws.entry')}</code>}
       />

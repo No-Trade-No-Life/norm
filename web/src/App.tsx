@@ -19,15 +19,9 @@ import { ModelsPage } from './pages/models';
 import { ProviderModelsPage } from './pages/provider-models';
 import { ProvidersPage } from './pages/providers';
 import { ProxiesPage } from './pages/proxies';
-import { ChatPage } from './pages/chat';
-import { DecisionsPage } from './pages/decisions';
-import { EmbeddingsPage } from './pages/embeddings';
-import { ImagesPage } from './pages/images';
-import { VideosPage } from './pages/videos';
+import { PLAYGROUND_TABS, playgroundPath, playgroundTabLabelKey, resolvePlaygroundTab } from './lib/playground';
 import { LandingPage } from './pages/landing';
-import { SpeechPage } from './pages/speech';
-import { TranscriptionsPage } from './pages/transcriptions';
-import { WebSearchPage } from './pages/web-search';
+import { PlaygroundPage } from './pages/playground';
 import { ProvenancePage } from './pages/provenance';
 import { ChartSuspenseFallback } from './components/analytics/chart-primitives';
 import { UsagePage } from './pages/usage';
@@ -51,14 +45,7 @@ import { UsageRequestsPage } from './pages/usage-requests';
  */
 const ROUTE_TITLES: Record<string, CopyKey> = {
   '/market': 'nav.market',
-  '/chat': 'nav.chat',
-  '/images': 'nav.images',
-  '/videos': 'nav.videos',
-  '/decisions': 'nav.decisions',
-  '/embeddings': 'nav.embeddings',
-  '/web-search': 'nav.web_search',
-  '/transcriptions': 'nav.transcriptions',
-  '/speech': 'nav.speech',
+  '/playground': 'nav.playground',
   '/providers': 'nav.providers',
   '/proxies': 'nav.proxies',
   '/models': 'nav.models',
@@ -74,12 +61,17 @@ const ROUTE_TITLES: Record<string, CopyKey> = {
 };
 
 export function App() {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const { t } = useI18n();
 
   useEffect(() => {
     if (pathname === '/') {
       document.title = t('ld.doc_title');
+      return;
+    }
+    if (pathname === '/playground') {
+      const tab = resolvePlaygroundTab(new URLSearchParams(search).get('tab'));
+      document.title = `${t(playgroundTabLabelKey(tab))} · ${t('nav.playground')} · Norm`;
       return;
     }
     const base = pathname.startsWith('/usage/')
@@ -89,7 +81,7 @@ export function App() {
         : pathname;
     const key = ROUTE_TITLES[base];
     document.title = key ? `${t(key)} · Norm` : t('ld.doc_title');
-  }, [pathname, t]);
+  }, [pathname, search, t]);
 
   return (
     <Routes>
@@ -171,14 +163,12 @@ function ConsoleApp() {
  */
 const ROUTES: Array<{ path: string; element: ReactNode }> = [
   { path: '/market', element: <MarketPage /> },
-  { path: '/chat', element: <ChatPage /> },
-  { path: '/images', element: <ImagesPage /> },
-  { path: '/videos', element: <VideosPage /> },
-  { path: '/decisions', element: <DecisionsPage /> },
-  { path: '/embeddings', element: <EmbeddingsPage /> },
-  { path: '/web-search', element: <WebSearchPage /> },
-  { path: '/transcriptions', element: <TranscriptionsPage /> },
-  { path: '/speech', element: <SpeechPage /> },
+  // 全部在线测试工具收敛到单一导航页（URL state: ?tab=<tool>）；旧独立路径原地重定向保兼容。
+  { path: '/playground', element: <PlaygroundPage /> },
+  ...PLAYGROUND_TABS.map((tab) => ({
+    path: `/${tab.id}`,
+    element: <Navigate replace to={playgroundPath(tab.id)} />,
+  })),
   { path: '/providers', element: <ProvidersPage /> },
   // 一条上游的模型清单单独一页：拉取的勾选屏与清单本身都要地方摆。
   { path: '/providers/:id/models', element: <ProviderModelsPage /> },

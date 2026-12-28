@@ -28,6 +28,24 @@ export function PageHeader({
   );
 }
 
+/** 嵌入「在线测试」Tab 内的轻量子工具说明栏：左描述、右端点或操作，避免重复大标题。 */
+export function ToolIntro({
+  description,
+  actions,
+  className,
+}: {
+  description?: string;
+  actions?: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={cn('flex flex-wrap items-center justify-between gap-2', className)}>
+      {description ? <p className="max-w-3xl text-xs leading-relaxed text-muted-foreground">{description}</p> : <div />}
+      {actions ? <div className="flex min-w-0 flex-wrap items-center gap-2">{actions}</div> : null}
+    </div>
+  );
+}
+
 export function Section({
   title,
   description,
