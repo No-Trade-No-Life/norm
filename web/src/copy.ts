@@ -705,6 +705,8 @@ export const COPY = {
   'proto.github-copilot': { zh: 'GitHub Copilot（订阅）', en: 'GitHub Copilot (plan)' },
   'proto.derouter': { zh: 'DeRouter（Claude / GPT 协议内路由）', en: 'DeRouter (in-protocol Claude / GPT routing)' },
   'proto.aihubmix': { zh: 'AIHubMix（多协议聚合网关）', en: 'AIHubMix (multi-protocol gateway)' },
+  'proto.sub2api': { zh: 'Sub2API（自建多协议中转）', en: 'Sub2API (self-hosted multi-protocol relay)' },
+  'proto.new-api': { zh: 'New API（自建多协议中转）', en: 'New API (self-hosted multi-protocol relay)' },
   'proto.typesafe': { zh: 'TypeSafe（Jev 原生决策模型）', en: 'TypeSafe (Jev native decision)' },
   'proto.minimax': { zh: 'MiniMax（国内站）', en: 'MiniMax (China)' },
   'proto.minimax-intl': { zh: 'MiniMax（国际站）', en: 'MiniMax (Global)' },
@@ -2646,6 +2648,14 @@ export const COPY = {
   'pr.protocol_hint_aihubmix': {
     zh: '直连 AIHubMix 官方聚合网关（基址固定 aihubmix.com），只需填写 API Key：协议内按模型族自动分流至 Anthropic Messages、Google Gemini、OpenAI Responses 与 OpenAI Chat 原生端点，并支持向量嵌入与 /dashboard/billing/remain 实时余额查询。',
     en: 'Direct AIHubMix gateway (pinned to aihubmix.com). Enter your API key only: routes models automatically to native Anthropic Messages, Google Gemini, OpenAI Responses, or OpenAI Chat endpoints, with embeddings and live balance queries via /dashboard/billing/remain.',
+  },
+  'pr.protocol_hint_sub2api': {
+    zh: '接入基于 Sub2API（Wei-Shaw/sub2api）搭建的自建中转站：填写站点根地址（末尾带 /v1 或 /v1beta 会自动归一化）与平台签发的 API Key，协议内按模型族自动路由 Anthropic Messages（/v1/messages）、Google Gemini（/v1beta）、OpenAI Responses（/v1/responses）与 OpenAI Chat（/v1/chat/completions），并支持向量嵌入与 /v1/usage 实时余额及订阅窗口查询。',
+    en: 'Connect any self-hosted Sub2API (Wei-Shaw/sub2api) relay: enter the relay root URL (trailing /v1 or /v1beta is normalized automatically) and API key. Routes models automatically to native Anthropic Messages (/v1/messages), Google Gemini (/v1beta), OpenAI Responses (/v1/responses), or OpenAI Chat (/v1/chat/completions), with embeddings and live balance/quota queries via /v1/usage.',
+  },
+  'pr.protocol_hint_new-api': {
+    zh: '接入基于 New API（QuantumNous/new-api，兼容 One API）搭建的自建中转站：填写站点根地址（末尾带 /v1 或 /v1beta 会自动归一化）与 sk- API Key，协议内按模型族自动路由 Anthropic Messages（/v1/messages）、Google Gemini（/v1beta）、OpenAI Responses（/v1/responses）与 OpenAI Chat（/v1/chat/completions），并支持向量嵌入与 /api/usage/token/（兼容旧版 /v1/dashboard/billing/*）实时额度查询。',
+    en: 'Connect any self-hosted New API (QuantumNous/new-api, One API compatible) relay: enter the relay root URL (trailing /v1 or /v1beta is normalized automatically) and sk- API key. Routes models automatically to native Anthropic Messages (/v1/messages), Google Gemini (/v1beta), OpenAI Responses (/v1/responses), or OpenAI Chat (/v1/chat/completions), with embeddings and live quota queries via /api/usage/token/ (with legacy /v1/dashboard/billing/* fallback).',
   },
   'pr.protocol_hint_typesafe': {
     zh: '直连 TypeSafe AI 官方 System One 接口（基址固定 api.typesafe.ai），只需填写 TypeSafe API Key，原生支持 jev-1.16.0 / jev-1.14.0 / jev-1.13.0 及 jev-latest / jev-preview 决策模型。',

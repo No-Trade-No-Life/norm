@@ -106,7 +106,7 @@ export async function probeProviderModels({
 
   const profile = protocolFor(provider.protocol);
   const codec = dialectCodecFor(profile.dialect);
-  const baseUrl = provider.base_url.replace(/\/+$/, '');
+  const baseUrl = profile.normalizeBaseUrl(provider.base_url);
   const startedAt = Date.now();
 
   const fetched = await fetchModelsResponse({

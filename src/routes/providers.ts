@@ -204,7 +204,7 @@ providerRoutes.post('/', async (c) => {
   if (fixedBaseUrl !== undefined && givenBaseUrl && givenBaseUrl !== fixedBaseUrl) {
     fail(400, 'base_url_fixed', `${protocol} 协议的基址固定为 ${fixedBaseUrl}，不要另填 base_url`);
   }
-  const baseUrl = fixedBaseUrl ?? givenBaseUrl;
+  const baseUrl = fixedBaseUrl ?? profile.normalizeBaseUrl(givenBaseUrl);
   if (!baseUrl || !hostOf(baseUrl)) fail(400, 'base_url_invalid', 'base_url 必须是绝对 URL');
   const keyless = profile.keyless === true;
   if (!keyless && !body.provider_key?.trim()) fail(400, 'provider_key_missing', '缺少 provider_key');
@@ -722,7 +722,8 @@ providerRoutes.patch('/:id', async (c) => {
   if (typeof enabled !== 'boolean') fail(400, 'enabled_invalid', 'enabled 必须是布尔值');
   const priority = parsePriority(body.priority, existing.priority);
 
-  const fixedBaseUrl = protocolFor(protocol).base_url;
+  const nextProfile = protocolFor(protocol);
+  const fixedBaseUrl = nextProfile.base_url;
   const givenBaseUrl = (body.base_url ?? '').trim().replace(/\/+$/, '');
   let baseUrl: string;
   if (fixedBaseUrl !== undefined) {
@@ -731,11 +732,11 @@ providerRoutes.patch('/:id', async (c) => {
     }
     baseUrl = fixedBaseUrl;
   } else if (givenBaseUrl) {
-    baseUrl = givenBaseUrl;
+    baseUrl = nextProfile.normalizeBaseUrl(givenBaseUrl);
   } else if (protocol === existing.protocol || protocolFor(existing.protocol).base_url === undefined) {
-    // 通用方言之间换协议，地址还是用户自己那一个，沿用；只有从厂商给定的地址
+    // 通用方言之间换协议，地址还是用户自己那一个，沿用并按目标协议归一化；只有从厂商给定的地址
     // 换回通用方言时，才必须重新填一次。
-    baseUrl = existing.base_url;
+    baseUrl = nextProfile.normalizeBaseUrl(existing.base_url);
   } else {
     fail(400, 'base_url_invalid', '切换到这个协议要填 base_url');
   }

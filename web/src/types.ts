@@ -880,6 +880,8 @@ export const PROTOCOLS = [
   'pixverse',
   'derouter',
   'aihubmix',
+  'sub2api',
+  'new-api',
   'typesafe',
   'minimax',
   'minimax-intl',

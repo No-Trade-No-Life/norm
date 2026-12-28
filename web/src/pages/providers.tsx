@@ -54,6 +54,8 @@ const PROTOCOL_HINTS: Record<string, CopyKey> = {
   pixverse: 'pr.protocol_hint_pixverse',
   derouter: 'pr.protocol_hint_derouter',
   aihubmix: 'pr.protocol_hint_aihubmix',
+  sub2api: 'pr.protocol_hint_sub2api',
+  'new-api': 'pr.protocol_hint_new-api',
   typesafe: 'pr.protocol_hint_typesafe',
   minimax: 'pr.protocol_hint_minimax',
   'minimax-intl': 'pr.protocol_hint_minimax-intl',

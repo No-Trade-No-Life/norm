@@ -150,6 +150,8 @@ describe('协议契约（protocol schema）', () => {
       'github-copilot',
       'derouter',
       'aihubmix',
+      'sub2api',
+      'new-api',
       'moonshot',
       'moonshot-intl',
       'xiaomi-mimo',
@@ -187,6 +189,8 @@ describe('协议契约（protocol schema）', () => {
       'qwen',
       'naive',
       'aihubmix',
+      'sub2api',
+      'new-api',
       'zhipu',
       'z-ai',
       'volcengine',
@@ -877,6 +881,105 @@ describe('aihubmix 协议契约与四方言路由', () => {
     const schema = schemaOf('aihubmix');
     expect(schema.base_url).toBe('https://aihubmix.com');
     expect(schema.fields).toEqual(['provider_key']);
+    expect(schema.embedding).toBe(true);
+    expect(schema.balance).toBe(true);
+  });
+});
+
+describe('sub2api 与 new-api 自建多协议中转网关契约', () => {
+  it('sub2api 由用户填写基址，自动剥离末尾 /v1 或 /v1beta，按模型族分流四种原生方言', () => {
+    const profile = protocolFor('sub2api');
+    expect(profile.base_url).toBeUndefined();
+    expect(profile.modelsPath()).toBe('/v1/models');
+    expect(profile.embeddingsPath()).toBe('/v1/embeddings');
+    expect(profile.embedding).toBe('openai-embeddings');
+    expect(profile.balance).toBe('sub2api');
+
+    expect(profile.normalizeBaseUrl('https://sub.example.com/v1/')).toBe('https://sub.example.com');
+    expect(profile.normalizeBaseUrl('https://sub.example.com/v1beta')).toBe('https://sub.example.com');
+    expect(profile.normalizeBaseUrl('https://sub.example.com/gateway/v1')).toBe('https://sub.example.com/gateway');
+    expect(profile.normalizeBaseUrl('https://v1.example.com/v10')).toBe('https://v1.example.com/v10');
+
+    expect(profile.dialectFor('claude-sonnet-4-6')).toBe('anthropic-messages');
+    expect(protocolUrlFor('sub2api', 'https://sub.example.com/v1', 'claude-sonnet-4-6', false)).toBe(
+      'https://sub.example.com/v1/messages',
+    );
+    expect(profile.headers('sk-sub', 'claude-sonnet-4-6')).toEqual({
+      'x-api-key': 'sk-sub',
+      'anthropic-version': '2023-06-01',
+    });
+
+    expect(profile.dialectFor('gemini-2.5-pro')).toBe('google-gemini');
+    expect(protocolUrlFor('sub2api', 'https://sub.example.com/v1', 'gemini-2.5-pro', false)).toBe(
+      'https://sub.example.com/v1beta/models/gemini-2.5-pro:generateContent',
+    );
+    expect(protocolUrlFor('sub2api', 'https://sub.example.com/v1beta/', 'gemini-2.5-pro', true)).toBe(
+      'https://sub.example.com/v1beta/models/gemini-2.5-pro:streamGenerateContent?alt=sse',
+    );
+    expect(profile.headers('sk-sub', 'gemini-2.5-pro')).toEqual({ 'x-goog-api-key': 'sk-sub' });
+
+    expect(profile.dialectFor('gpt-5.4')).toBe('openai-responses');
+    expect(profile.dialectFor('codex-mini-latest')).toBe('openai-responses');
+    expect(protocolUrlFor('sub2api', 'https://sub.example.com/v1', 'gpt-5.4', true)).toBe(
+      'https://sub.example.com/v1/responses',
+    );
+    expect(profile.headers('sk-sub', 'gpt-5.4')).toEqual({ Authorization: 'Bearer sk-sub' });
+
+    expect(profile.dialectFor('deepseek-chat')).toBe('openai-chat');
+    expect(protocolUrlFor('sub2api', 'https://sub.example.com/v1', 'deepseek-chat', false)).toBe(
+      'https://sub.example.com/v1/chat/completions',
+    );
+
+    const schema = schemaOf('sub2api');
+    expect(schema.base_url).toBeNull();
+    expect(schema.fields).toEqual(['base_url', 'provider_key']);
+    expect(schema.embedding).toBe(true);
+    expect(schema.balance).toBe(true);
+  });
+
+  it('new-api 由用户填写基址，自动剥离末尾 /v1 或 /v1beta，按模型族分流四种原生方言', () => {
+    const profile = protocolFor('new-api');
+    expect(profile.base_url).toBeUndefined();
+    expect(profile.modelsPath()).toBe('/v1/models');
+    expect(profile.embeddingsPath()).toBe('/v1/embeddings');
+    expect(profile.embedding).toBe('openai-embeddings');
+    expect(profile.balance).toBe('new-api');
+
+    expect(profile.normalizeBaseUrl('https://newapi.example.com/v1/')).toBe('https://newapi.example.com');
+    expect(profile.normalizeBaseUrl('https://newapi.example.com/v1beta')).toBe('https://newapi.example.com');
+    expect(profile.normalizeBaseUrl('https://newapi.example.com/relay/v1')).toBe('https://newapi.example.com/relay');
+
+    expect(profile.dialectFor('claude-opus-4-6')).toBe('anthropic-messages');
+    expect(protocolUrlFor('new-api', 'https://newapi.example.com/v1', 'claude-opus-4-6', false)).toBe(
+      'https://newapi.example.com/v1/messages',
+    );
+    expect(profile.headers('sk-na', 'claude-opus-4-6')).toEqual({
+      'x-api-key': 'sk-na',
+      'anthropic-version': '2023-06-01',
+    });
+
+    expect(profile.dialectFor('gemini-2.5-flash')).toBe('google-gemini');
+    expect(protocolUrlFor('new-api', 'https://newapi.example.com/v1', 'gemini-2.5-flash', false)).toBe(
+      'https://newapi.example.com/v1beta/models/gemini-2.5-flash:generateContent',
+    );
+    expect(protocolUrlFor('new-api', 'https://newapi.example.com/v1', 'gemini-2.5-flash', true)).toBe(
+      'https://newapi.example.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse',
+    );
+    expect(profile.headers('sk-na', 'gemini-2.5-flash')).toEqual({ 'x-goog-api-key': 'sk-na' });
+
+    expect(profile.dialectFor('o3')).toBe('openai-responses');
+    expect(protocolUrlFor('new-api', 'https://newapi.example.com/v1', 'o3', false)).toBe(
+      'https://newapi.example.com/v1/responses',
+    );
+
+    expect(profile.dialectFor('qwen3-max')).toBe('openai-chat');
+    expect(protocolUrlFor('new-api', 'https://newapi.example.com/v1', 'qwen3-max', false)).toBe(
+      'https://newapi.example.com/v1/chat/completions',
+    );
+
+    const schema = schemaOf('new-api');
+    expect(schema.base_url).toBeNull();
+    expect(schema.fields).toEqual(['base_url', 'provider_key']);
     expect(schema.embedding).toBe(true);
     expect(schema.balance).toBe(true);
   });
