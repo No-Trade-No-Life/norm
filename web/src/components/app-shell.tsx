@@ -42,9 +42,10 @@ import {
 } from './ui/dropdown-menu';
 import type { CopyKey, Lang } from '../copy';
 import { Logo } from './logo';
+import { GuideTriggerButton } from './guide-overlay';
 import { IdentityDialog } from './identity-dialog';
 
-export type NavItem = { to: string; labelKey: CopyKey; icon: ReactNode };
+export type NavItem = { to: string; labelKey: CopyKey; icon: ReactNode; guideAnchor?: string };
 export type NavGroup = { labelKey: CopyKey; items: NavItem[] };
 
 function NavEntry({ item, collapsed }: { item: NavItem; collapsed: boolean }) {
@@ -53,6 +54,7 @@ function NavEntry({ item, collapsed }: { item: NavItem; collapsed: boolean }) {
   const link = (
     <NavLink
       to={item.to}
+      data-guide={item.guideAnchor}
       className={({ isActive }) =>
         cn(
           'flex h-8 items-center gap-2 rounded-lg px-2 text-sm whitespace-nowrap transition-colors',
@@ -84,20 +86,20 @@ function SidebarBody({ collapsed, onNavigate }: { collapsed: boolean; onNavigate
     {
       labelKey: 'nav.group_market',
       items: [
-        { to: '/market', labelKey: 'nav.market', icon: <StoreIcon /> },
+        { to: '/market', labelKey: 'nav.market', icon: <StoreIcon />, guideAnchor: 'nav-market' },
         { to: '/models', labelKey: 'nav.models', icon: <BoxesIcon /> },
-        { to: '/provenance', labelKey: 'nav.provenance', icon: <ShieldCheckIcon /> },
-        { to: '/playground', labelKey: 'nav.playground', icon: <FlaskConicalIcon /> },
+        { to: '/provenance', labelKey: 'nav.provenance', icon: <ShieldCheckIcon />, guideAnchor: 'nav-provenance' },
+        { to: '/playground', labelKey: 'nav.playground', icon: <FlaskConicalIcon />, guideAnchor: 'nav-playground' },
       ],
     },
     {
       labelKey: 'nav.group_main',
       items: [
-        { to: '/providers', labelKey: 'nav.providers', icon: <KeyRoundIcon /> },
+        { to: '/providers', labelKey: 'nav.providers', icon: <KeyRoundIcon />, guideAnchor: 'nav-providers' },
         { to: '/proxies', labelKey: 'nav.proxies', icon: <GlobeIcon /> },
-        { to: '/consumers', labelKey: 'nav.consumers', icon: <PlugZapIcon /> },
-        { to: '/connect', labelKey: 'nav.connect', icon: <TerminalIcon /> },
-        { to: '/funds', labelKey: 'nav.funds', icon: <WalletIcon /> },
+        { to: '/consumers', labelKey: 'nav.consumers', icon: <PlugZapIcon />, guideAnchor: 'nav-consumers' },
+        { to: '/connect', labelKey: 'nav.connect', icon: <TerminalIcon />, guideAnchor: 'nav-connect' },
+        { to: '/funds', labelKey: 'nav.funds', icon: <WalletIcon />, guideAnchor: 'nav-funds' },
         { to: '/usage', labelKey: 'nav.usage', icon: <ReceiptTextIcon /> },
       ],
     },
@@ -157,6 +159,7 @@ function TopBar() {
         variant="ghost"
         size="icon-sm"
         className="md:hidden"
+        data-guide="mobile-menu-toggle"
         onClick={() => setMobileOpen(!mobileOpen)}
         aria-label={t('action.toggle_sidebar')}
       >
@@ -166,6 +169,7 @@ function TopBar() {
         <ChevronLeftIcon className={cn('transition-transform duration-200', collapsed && 'rotate-180')} />
       </Button>
       <div className="min-w-0 flex-1" />
+      <GuideTriggerButton />
       <IdentityDialog />
       <DropdownMenu>
         <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={t('common.language')} />}>
@@ -223,7 +227,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <SidebarBody collapsed={collapsed} />
       </aside>
       <Dialog open={mobileOpen} onOpenChange={setMobileOpen}>
-        <DialogContent className="fixed top-0 left-0 h-full max-h-none w-64 max-w-none translate-x-0 translate-y-0 gap-0 overflow-hidden rounded-none border-r p-0 sm:max-h-none sm:max-w-none">
+        <DialogContent data-guide-drawer="true" className="fixed top-0 left-0 h-full max-h-none w-64 max-w-none translate-x-0 translate-y-0 gap-0 overflow-hidden rounded-none border-r p-0 sm:max-h-none sm:max-w-none">
           <DialogTitle className="sr-only">{t('nav.title')}</DialogTitle>
           <Brand collapsed={false} />
           <SidebarBody collapsed={false} onNavigate={() => setMobileOpen(false)} />

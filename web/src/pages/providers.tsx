@@ -156,7 +156,7 @@ export function ProvidersPage() {
             <Button variant="outline" render={<Link to="/proxies" />}>
               {t('pr.field_proxy_manage')}
             </Button>
-            <Button onClick={() => setDialogOpen(true)}>
+            <Button data-guide="btn-new-provider" onClick={() => setDialogOpen(true)}>
               <PlusIcon />
               {t('action.new_provider')}
             </Button>
@@ -187,10 +187,11 @@ export function ProvidersPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {items.map((item) => (
+              {items.map((item, idx) => (
                 <ProviderRow
                   key={item.id}
                   item={item}
+                  isGuideTarget={idx === 0}
                   confirming={confirmId === item.id}
                   onConfirm={(value) => setConfirmId(value ? item.id : null)}
                   canCheckBalance={balanceSupported.has(item.protocol)}
@@ -241,6 +242,7 @@ export function ProvidersPage() {
 
 function ProviderRow({
   item,
+  isGuideTarget,
   lang,
   confirming,
   canCheckBalance,
@@ -254,6 +256,7 @@ function ProviderRow({
   onRevoke,
 }: {
   item: Provider;
+  isGuideTarget?: boolean;
   lang: 'zh' | 'en';
   confirming: boolean;
   canCheckBalance: boolean;
@@ -423,6 +426,7 @@ function ProviderRow({
           <Button
             variant="ghost"
             size="sm"
+            data-guide={isGuideTarget ? 'btn-provider-models' : undefined}
             className="whitespace-nowrap"
             render={<Link to={`/providers/${item.id}/models`} />}
           >

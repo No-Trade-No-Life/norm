@@ -225,7 +225,7 @@ export function MarketPage() {
 
       {/* 主体：左 盘口行情表 / 右 选中模型的卖单深度与 BUY LIMIT 控制台 */}
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(340px,0.95fr)]">
-        <Section bodyClassName="p-0">
+        <Section dataGuide="market-listings" bodyClassName="p-0">
           {/* 顶部筛选与排序条：高度紧凑，错误信息紧贴此处，避免长表滚动找报错 */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
             <div className="flex flex-wrap items-center gap-1 rounded-lg border border-border p-0.5">

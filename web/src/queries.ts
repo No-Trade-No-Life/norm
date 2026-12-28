@@ -274,9 +274,10 @@ export function useRevokeConsumer() {
 }
 
 /** 公开 P2P 市场行情（匿名可读，缓存 60 秒）：首页行情条与盘口预览用。 */
-export function usePublicMarket() {
+export function usePublicMarket(enabled = true) {
   return useQuery({
     queryKey: ['public-market'],
+    enabled,
     staleTime: 60_000,
     queryFn: () => publicJson<PublicMarket>('/api/v1/market'),
   });

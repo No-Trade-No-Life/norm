@@ -285,10 +285,13 @@ export function ProvenancePage() {
           <Empty className="border-0">{t('pv.empty')}</Empty>
         ) : (
           <div className="grid grid-cols-1 gap-3 p-3 md:grid-cols-2 xl:grid-cols-3">
-            {filtered.map((group) => (
+            {(() => {
+              const guideHost = filtered.find((g) => !trustedSet.has(g.host))?.host ?? filtered[0]?.host ?? null;
+              return filtered.map((group) => (
               <HostDirectoryCard
                 key={group.host}
                 group={group}
+                isGuideTarget={group.host === guideHost}
                 trusted={trustedSet.has(group.host)}
                 disabled={mutating}
                 slaOpen={slaOpen}
@@ -296,7 +299,7 @@ export function ProvenancePage() {
                 onToggleTrust={toggleTrust}
                 lang={lang}
               />
-            ))}
+            )); })()}
           </div>
         )}
       </Section>
@@ -344,6 +347,7 @@ export function ProvenancePage() {
 
 function HostDirectoryCard({
   group,
+  isGuideTarget,
   trusted,
   disabled,
   slaOpen,
@@ -352,6 +356,7 @@ function HostDirectoryCard({
   lang,
 }: {
   group: HostGroup;
+  isGuideTarget?: boolean;
   trusted: boolean;
   disabled: boolean;
   slaOpen: boolean;
@@ -383,7 +388,7 @@ function HostDirectoryCard({
               className="text-sm"
             />
           </div>
-          <label className="flex shrink-0 cursor-pointer items-center gap-1.5 select-none">
+          <label data-guide={isGuideTarget ? 'provenance-trust' : undefined} className="flex shrink-0 cursor-pointer items-center gap-1.5 select-none">
             <span className="text-[11px] text-muted-foreground">{trustLabel(trusted, lang)}</span>
             <Switch
               checked={trusted}

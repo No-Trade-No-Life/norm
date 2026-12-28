@@ -7,7 +7,8 @@ import { consumerError } from '../api';
 import { BillBar, type Bill } from '../components/call-bill';
 import { ModelPicker } from '../components/model-picker';
 import { Empty, ErrorNote, ToolIntro } from '../components/page';
-import { Button } from '../components/ui/button';
+import { Button, buttonVariants } from '../components/ui/button';
+import { classifyActionableError } from '../lib/guide';
 import { Label } from '../components/ui/label';
 import { Switch } from '../components/ui/switch';
 import { Textarea } from '../components/ui/textarea';
@@ -304,7 +305,24 @@ export function ChatPage() {
             />
 
             {/* 错误放在输入框正上方，不塞到对话末尾：数据量大时用户永远看不到尾部。 */}
-            {error ? <ErrorNote title={t('pg.failed')} message={error} /> : null}
+            {error ? (
+              <div className="flex flex-col gap-2">
+                <ErrorNote title={t('pg.failed')} message={error} />
+                {classifyActionableError(error) === 'untrusted' ? (
+                  <div>
+                    <Link to="/provenance" className={buttonVariants({ variant: 'outline', size: 'xs' })}>
+                      {t('gd.err_untrusted_cta')}
+                    </Link>
+                  </div>
+                ) : classifyActionableError(error) === 'balance' ? (
+                  <div>
+                    <Link to="/funds" className={buttonVariants({ variant: 'outline', size: 'xs' })}>
+                      {t('gd.err_balance_cta')}
+                    </Link>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -317,7 +335,7 @@ export function ChatPage() {
                   {t('action.stop')}
                 </Button>
               ) : (
-                <Button onClick={() => void send()}>
+                <Button data-guide="btn-playground-send" onClick={() => void send()}>
                   <ArrowUpIcon />
                   {t('action.send')}
                 </Button>

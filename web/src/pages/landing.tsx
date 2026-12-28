@@ -538,7 +538,7 @@ const USE_CASES: Array<{
     bodyKey: 'ld.uc1_body',
     ctaKey: 'ld.uc1_cta',
     guideKey: 'ld.uc1_guide',
-    to: '/providers',
+    to: '/providers?guide=byok',
     guideHref: '/use-cases/claude-code-copilot/',
     snippet: `export ANTHROPIC_BASE_URL=https://norm.ntnl.io
 export ANTHROPIC_API_KEY=sk-norm-…
@@ -550,7 +550,7 @@ claude`,
     bodyKey: 'ld.uc2_body',
     ctaKey: 'ld.uc2_cta',
     guideKey: 'ld.uc2_guide',
-    to: '/consumers',
+    to: '/consumers?guide=byok',
     guideHref: '/use-cases/agent-spend-cap/',
     snippet: `curl https://norm.ntnl.io/v1/consumer \\
   -H "Authorization: Bearer sk-norm-…"
@@ -562,7 +562,7 @@ claude`,
     bodyKey: 'ld.uc3_body',
     ctaKey: 'ld.uc3_cta',
     guideKey: 'ld.uc3_guide',
-    to: '/market',
+    to: '/provenance?guide=buy',
     guideHref: '/use-cases/',
     snippet: `# Own upstream routes first (Gas fronted)
 # Overflow -> cheapest trusted ask <= BUY LIMIT
