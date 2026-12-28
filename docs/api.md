@@ -208,7 +208,10 @@ tps = Σoutput_tokens / Σlatency_ms   // 含首字，算上全部真正产出�
   "label": "OpenAI 个人",                     // 可选，人看的名字。不填 / 空串 / null 都是
                                             // 「没有标签」，库里存 NULL，页面改用主机名认它
   "base_url": "https://api.openai.com/v1",    // 通用方言必填；创建后只有本人能改。
-                                            // deepseek / opencode-go / naive / github-copilot / derouter / typesafe
+                                            // 厂商协议（deepseek / qwen / minimax / minimax-intl / moonshot /
+                                            // moonshot-intl / zhipu / z-ai / volcengine / qianfan / hunyuan /
+                                            // stepfun / xiaomi-mimo / longcat / ant-ling / opencode-go / naive /
+                                            // github-copilot / derouter / typesafe / elevenlabs / edge-tts / pixverse）
                                             // 的基址由协议给定，不能也不用填
   "provider_key": "sk-…",                     // 明文，只在这一次请求里；服务端立刻 AES-256-GCM 封装
 
@@ -231,6 +234,16 @@ tps = Σoutput_tokens / Σlatency_ms   // 含首字，算上全部真正产出�
                                      // | typesafe（基址是 api.typesafe.ai，直连 TypeSafe AI 原生 System One
                                      //    决策模型接口 POST /v1/systemone，仅需 API Key，支持 jev-1.16.0 /
                                      //    jev-1.14.0 / jev-1.13.0 及 jev-latest / jev-preview）
+                                     // | minimax / minimax-intl（MiniMax 国内站 api.minimax.cn/v1 与国际站 api.minimax.io/v1）
+                                     // | moonshot / moonshot-intl（月之暗面 Kimi 国内站 api.moonshot.cn/v1 与国际站 api.moonshot.ai/v1，含 /users/me/balance 实时余额查询）
+                                     // | zhipu / z-ai（智谱 AI 国内站 open.bigmodel.cn/api/paas/v4 与国际站 api.z.ai/api/paas/v4，含向量嵌入）
+                                     // | volcengine（字节火山方舟 ark.cn-beijing.volces.com/api/v3，含向量嵌入）
+                                     // | qianfan（百度千帆 qianfan.baidubce.com/v2，含向量嵌入）
+                                     // | hunyuan（腾讯云 TokenHub tokenhub.tencentmaas.com/v1，含向量嵌入）
+                                     // | stepfun（阶跃星辰 api.stepfun.com/v1）
+                                     // | xiaomi-mimo（小米 MiMo api.xiaomimimo.com/v1，含 /platform/balance 实时余额查询）
+                                     // | longcat（美团 LongCat api.longcat.chat/openai/v1）
+                                     // | ant-ling（蚂蚁百灵 api.ant-ling.com/v1）
                                      // | qwen / openai-oauth / openai-search / openai-audio
   "enabled": true,                  // 禁用后不参与选址
 

@@ -880,6 +880,19 @@ export const PROTOCOLS = [
   'pixverse',
   'derouter',
   'typesafe',
+  'minimax',
+  'minimax-intl',
+  'moonshot',
+  'moonshot-intl',
+  'zhipu',
+  'z-ai',
+  'volcengine',
+  'qianfan',
+  'hunyuan',
+  'stepfun',
+  'xiaomi-mimo',
+  'longcat',
+  'ant-ling',
 ] as const;
 export type Protocol = (typeof PROTOCOLS)[number];
 

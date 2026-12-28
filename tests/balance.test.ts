@@ -11,6 +11,8 @@ import {
   decodeDeepSeekBalance,
   decodeDeRouterAccountBalance,
   decodeDeRouterClientBalance,
+  decodeMoonshotBalance,
+  decodeXiaomiMimoBalance,
   decodePixVerseBalance,
   decodeOpenAIOAuthBalance,
   decodeOpenCodeGoBalance,
@@ -774,5 +776,156 @@ describe('DeRouter 余额解码与探针（Account Key / Client Key）', () => {
     expect(probe.ok).toBe(false);
     if (probe.ok || probe.kind !== 'upstream') return;
     expect(probe.status).toBe(401);
+  });
+});
+
+describe('Moonshot 与 Xiaomi MiMo 余额查询', () => {
+  it('decodeMoonshotBalance：解码人民币/美元可用余额、代金券与现金余额', () => {
+    const res = decodeMoonshotBalance(
+      {
+        code: 0,
+        status: true,
+        scode: '0x0',
+        data: {
+          available_balance: 49.58894,
+          voucher_balance: 46.58893,
+          cash_balance: 3.00001,
+        },
+      },
+      'CNY',
+    );
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.snapshot.available).toBe(true);
+    expect(res.snapshot.balances).toEqual([
+      { currency: 'CNY', total: '49.58894', granted: '46.58893', topped_up: '3.00001' },
+    ]);
+
+    const bad = decodeMoonshotBalance({ code: 401, status: false, message: 'Invalid auth' }, 'USD');
+    expect(bad.ok).toBe(false);
+  });
+
+  it('probeProviderBalance(moonshot / moonshot-intl)：分别命中国内 CNY 与国际 USD /users/me/balance', async () => {
+    const sealed = await sealProviderKey({
+      env: TEST_ENV,
+      address: TEST_ADDRESS,
+      providerId: 'prv_kimi',
+      providerKey: 'sk-kimi-secret',
+    });
+    const urls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        urls.push(String(input));
+        expect((init?.headers as Record<string, string>)?.Authorization).toBe('Bearer sk-kimi-secret');
+        return new Response(
+          JSON.stringify({
+            code: 0,
+            status: true,
+            data: { available_balance: 12.5, voucher_balance: 2.5, cash_balance: 10 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }),
+    );
+
+    const cn = await probeProviderBalance({
+      env: TEST_ENV,
+      address: TEST_ADDRESS,
+      provider: {
+        id: 'prv_kimi',
+        base_url: 'https://api.moonshot.cn/v1',
+        protocol: 'moonshot',
+        sealed_key: sealed,
+        sealed_proxy: '',
+      },
+    });
+    expect(cn.ok).toBe(true);
+    if (cn.ok) expect(cn.snapshot.balances[0]?.currency).toBe('CNY');
+
+    const intl = await probeProviderBalance({
+      env: TEST_ENV,
+      address: TEST_ADDRESS,
+      provider: {
+        id: 'prv_kimi',
+        base_url: 'https://api.moonshot.ai/v1',
+        protocol: 'moonshot-intl',
+        sealed_key: sealed,
+        sealed_proxy: '',
+      },
+    });
+    expect(intl.ok).toBe(true);
+    if (intl.ok) expect(intl.snapshot.balances[0]?.currency).toBe('USD');
+
+    expect(urls).toEqual([
+      'https://api.moonshot.cn/v1/users/me/balance',
+      'https://api.moonshot.ai/v1/users/me/balance',
+    ]);
+  });
+
+  it('decodeXiaomiMimoBalance 与 probeProviderBalance(xiaomi-mimo)：命中 /v1/platform/balance 并解码现金/赠金/总额', async () => {
+    const res = decodeXiaomiMimoBalance({
+      object: 'balance',
+      is_available: true,
+      balance_infos: [
+        {
+          currency: 'CNY',
+          cash_balance: '88.50',
+          gift_balance: '11.50',
+          frozen_balance: '0.00',
+          credit_limit: '0.00',
+          credit_available: '0.00',
+          total_available: '100.00',
+        },
+      ],
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.snapshot.available).toBe(true);
+    expect(res.snapshot.balances).toEqual([
+      { currency: 'CNY', total: '100.00', granted: '11.50', topped_up: '88.50' },
+    ]);
+
+    const sealed = await sealProviderKey({
+      env: TEST_ENV,
+      address: TEST_ADDRESS,
+      providerId: 'prv_mimo',
+      providerKey: 'sk-mimo-secret',
+    });
+    let calledUrl = '';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        calledUrl = String(input);
+        expect((init?.headers as Record<string, string>)?.Authorization).toBe('Bearer sk-mimo-secret');
+        return new Response(
+          JSON.stringify({
+            object: 'balance',
+            is_available: true,
+            balance_infos: [{ currency: 'USD', cash_balance: '20.00', gift_balance: '5.00', total_available: '25.00' }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }),
+    );
+
+    const probe = await probeProviderBalance({
+      env: TEST_ENV,
+      address: TEST_ADDRESS,
+      provider: {
+        id: 'prv_mimo',
+        base_url: 'https://api.xiaomimimo.com/v1',
+        protocol: 'xiaomi-mimo',
+        sealed_key: sealed,
+        sealed_proxy: '',
+      },
+    });
+    expect(calledUrl).toBe('https://api.xiaomimimo.com/v1/platform/balance');
+    expect(probe.ok).toBe(true);
+    if (probe.ok) {
+      expect(probe.snapshot.balances).toEqual([
+        { currency: 'USD', total: '25.00', granted: '5.00', topped_up: '20.00' },
+      ]);
+    }
   });
 });

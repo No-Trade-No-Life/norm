@@ -62,6 +62,8 @@ const VENDOR_PREFIXES: ReadonlyArray<readonly [string, readonly string[]]> = [
   ['typesafe', ['jev-']],
   // Cloudflare Workers AI 决策模型（clef / clef-flash / clef-omni / clef-2）。
   ['cloudflare', ['clef']],
+  // 蚂蚁百灵 Ant Ling（ling / ling-3.2-flash / ring-* / llada）。
+  ['ant', ['ling', 'ring-', 'llada']],
 ];
 
 /**

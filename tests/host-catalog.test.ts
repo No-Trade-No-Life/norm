@@ -11,6 +11,8 @@ import {
   parseHostCatalog,
 } from '../src/host-catalog';
 import { publicRoutes } from '../src/routes/public';
+import { hostOf } from '../src/base-urls';
+import { PROTOCOL_SCHEMAS } from '../src/protocols';
 import type { Env } from '../src/env';
 import {
   groupBaseUrlsByHost,
@@ -67,7 +69,37 @@ describe('catalog/hosts.json', () => {
     expect(typesafe?.category).toBe('official');
     expect(typesafe?.vendor).toBe('typesafe');
 
+    for (const [host, vendor] of [
+      ['api.minimax.cn', 'minimax'],
+      ['api.minimax.io', 'minimax'],
+      ['api.moonshot.cn', 'moonshot'],
+      ['api.moonshot.ai', 'moonshot'],
+      ['open.bigmodel.cn', 'zhipu'],
+      ['api.z.ai', 'zhipu'],
+      ['ark.cn-beijing.volces.com', 'bytedance'],
+      ['qianfan.baidubce.com', 'baidu'],
+      ['tokenhub.tencentmaas.com', 'tencent'],
+      ['tokenhub-intl.tencentmaas.com', 'tencent'],
+      ['api.stepfun.com', 'stepfun'],
+      ['api.stepfun.ai', 'stepfun'],
+      ['api.xiaomimimo.com', 'xiaomi'],
+      ['api.longcat.chat', 'meituan'],
+      ['api.ant-ling.com', 'ant'],
+    ] as const) {
+      const entry = hostCatalogFor(host);
+      expect(entry?.category, `${host} should be official`).toBe('official');
+      expect(entry?.vendor, `${host} vendor`).toBe(vendor);
+    }
+
     expect(hostCatalogFor('unknown-relay.example.invalid')).toBeNull();
+  });
+
+  it('所有固定基址的上游厂商协议域名均须登记在 catalog/hosts.json 认证渠道目录中', () => {
+    for (const schema of PROTOCOL_SCHEMAS) {
+      if (schema.base_url === null) continue;
+      const host = hostOf(schema.base_url);
+      expect(hostCatalogFor(host), `protocol ${schema.protocol} host ${host} missing from catalog/hosts.json`).not.toBeNull();
+    }
   });
 
   it('每个声明的 vendor 图标 slug 在 web/public/vendors 中都存在对应 SVG', () => {

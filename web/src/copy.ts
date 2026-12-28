@@ -705,6 +705,19 @@ export const COPY = {
   'proto.github-copilot': { zh: 'GitHub Copilot（订阅）', en: 'GitHub Copilot (plan)' },
   'proto.derouter': { zh: 'DeRouter（Claude / GPT 协议内路由）', en: 'DeRouter (in-protocol Claude / GPT routing)' },
   'proto.typesafe': { zh: 'TypeSafe（Jev 原生决策模型）', en: 'TypeSafe (Jev native decision)' },
+  'proto.minimax': { zh: 'MiniMax（国内站）', en: 'MiniMax (China)' },
+  'proto.minimax-intl': { zh: 'MiniMax（国际站）', en: 'MiniMax (Global)' },
+  'proto.moonshot': { zh: '月之暗面 Kimi（国内站）', en: 'Moonshot Kimi (China)' },
+  'proto.moonshot-intl': { zh: '月之暗面 Kimi（国际站）', en: 'Moonshot Kimi (Global)' },
+  'proto.zhipu': { zh: '智谱 AI（BigModel 国内站）', en: 'Zhipu AI (BigModel China)' },
+  'proto.z-ai': { zh: '智谱 Z.ai（国际站）', en: 'Z.ai (Zhipu Global)' },
+  'proto.volcengine': { zh: '字节火山方舟（豆包）', en: 'Volcano Ark (ByteDance Doubao)' },
+  'proto.qianfan': { zh: '百度千帆（文心）', en: 'Baidu Qianfan (ERNIE)' },
+  'proto.hunyuan': { zh: '腾讯混元（TokenHub）', en: 'Tencent Hunyuan (TokenHub)' },
+  'proto.stepfun': { zh: '阶跃星辰 StepFun', en: 'StepFun' },
+  'proto.xiaomi-mimo': { zh: '小米 MiMo', en: 'Xiaomi MiMo' },
+  'proto.longcat': { zh: '美团 LongCat', en: 'Meituan LongCat' },
+  'proto.ant-ling': { zh: '蚂蚁百灵 Ant Ling', en: 'Ant Ling (InclusionAI)' },
   'proto.openai-audio': { zh: 'OpenAI 兼容音频', en: 'OpenAI-compatible Audio' },
   'pr.oauth_start': { zh: '连接 ChatGPT', en: 'Connect ChatGPT' },
   'pr.copilot_connect': { zh: '连接 GitHub', en: 'Connect GitHub' },
@@ -1200,6 +1213,7 @@ export const COPY = {
   'vendor.microsoft': { zh: 'Microsoft', en: 'Microsoft' },
   'vendor.typesafe': { zh: 'TypeSafe', en: 'TypeSafe' },
   'vendor.cloudflare': { zh: 'Cloudflare', en: 'Cloudflare' },
+  'vendor.ant': { zh: '蚂蚁百灵', en: 'Ant Ling' },
   'vendor.unknown': { zh: '未知', en: 'Unknown' },
   'pv.title': { zh: '可信主机', en: 'Trusted hosts' },
   'pv.desc': {
@@ -2631,6 +2645,58 @@ export const COPY = {
   'pr.protocol_hint_typesafe': {
     zh: '直连 TypeSafe AI 官方 System One 接口（基址固定 api.typesafe.ai），只需填写 TypeSafe API Key，原生支持 jev-1.16.0 / jev-1.14.0 / jev-1.13.0 及 jev-latest / jev-preview 决策模型。',
     en: 'Direct TypeSafe AI official System One endpoint (pinned to api.typesafe.ai). Enter your TypeSafe API Key only for native jev-1.16.0 / jev-1.14.0 / jev-1.13.0 and jev-latest / jev-preview decision models.',
+  },
+  'pr.protocol_hint_minimax': {
+    zh: '直连 MiniMax 官方国内站（基址固定 api.minimax.cn/v1），只需填写国内开放平台 API Key。',
+    en: 'Direct MiniMax China official endpoint (pinned to api.minimax.cn/v1). Enter your China platform API key only.',
+  },
+  'pr.protocol_hint_minimax-intl': {
+    zh: '直连 MiniMax 官方国际站（基址固定 api.minimax.io/v1，与国内站密钥独立），只需填写国际站 API Key。',
+    en: 'Direct MiniMax global official endpoint (pinned to api.minimax.io/v1; separate from China keys). Enter your global API key only.',
+  },
+  'pr.protocol_hint_moonshot': {
+    zh: '直连月之暗面 Kimi 官方国内站（基址固定 api.moonshot.cn/v1），只需填写国内站 API Key，支持实时查询人民币余额。',
+    en: 'Direct Moonshot Kimi China official endpoint (pinned to api.moonshot.cn/v1). Enter your China API key only; supports live CNY balance queries.',
+  },
+  'pr.protocol_hint_moonshot-intl': {
+    zh: '直连月之暗面 Kimi 官方国际站（基址固定 api.moonshot.ai/v1，与国内站密钥独立），只需填写国际站 API Key，支持实时查询美元余额。',
+    en: 'Direct Moonshot Kimi global official endpoint (pinned to api.moonshot.ai/v1; separate from China keys). Enter your global API key only; supports live USD balance queries.',
+  },
+  'pr.protocol_hint_zhipu': {
+    zh: '直连智谱 AI 官方国内站（基址固定 open.bigmodel.cn/api/paas/v4），只需填写 BigModel API Key，支持对话与向量嵌入。',
+    en: 'Direct Zhipu AI China official endpoint (pinned to open.bigmodel.cn/api/paas/v4). Enter your BigModel API key only; supports chat and embeddings.',
+  },
+  'pr.protocol_hint_z-ai': {
+    zh: '直连智谱 Z.ai 官方国际站（基址固定 api.z.ai/api/paas/v4，与国内站密钥独立），只需填写 Z.ai API Key，支持对话与向量嵌入。',
+    en: 'Direct Z.ai (Zhipu global) official endpoint (pinned to api.z.ai/api/paas/v4; separate from China keys). Enter your Z.ai API key only; supports chat and embeddings.',
+  },
+  'pr.protocol_hint_volcengine': {
+    zh: '直连字节跳动火山方舟官方端点（基址固定 ark.cn-beijing.volces.com/api/v3），只需填写火山方舟 API Key，支持豆包对话与向量嵌入。',
+    en: 'Direct ByteDance Volcano Ark official endpoint (pinned to ark.cn-beijing.volces.com/api/v3). Enter your Ark API key only; supports Doubao chat and embeddings.',
+  },
+  'pr.protocol_hint_qianfan': {
+    zh: '直连百度智能云千帆 V2 官方端点（基址固定 qianfan.baidubce.com/v2），只需填写千帆 API Key，支持文心对话与向量嵌入。',
+    en: 'Direct Baidu Cloud Qianfan V2 official endpoint (pinned to qianfan.baidubce.com/v2). Enter your Qianfan API key only; supports ERNIE chat and embeddings.',
+  },
+  'pr.protocol_hint_hunyuan': {
+    zh: '直连腾讯云 TokenHub 官方端点（基址固定 tokenhub.tencentmaas.com/v1），只需填写 TokenHub API Key，支持腾讯混元 Hy4 / Hy3 对话与向量嵌入。',
+    en: 'Direct Tencent Cloud TokenHub official endpoint (pinned to tokenhub.tencentmaas.com/v1). Enter your TokenHub API key only; supports Hunyuan Hy4 / Hy3 chat and embeddings.',
+  },
+  'pr.protocol_hint_stepfun': {
+    zh: '直连阶跃星辰官方端点（基址固定 api.stepfun.com/v1），只需填写阶跃星辰 API Key。',
+    en: 'Direct StepFun official endpoint (pinned to api.stepfun.com/v1). Enter your StepFun API key only.',
+  },
+  'pr.protocol_hint_xiaomi-mimo': {
+    zh: '直连小米 MiMo 官方开放平台（基址固定 api.xiaomimimo.com/v1），只需填写 MiMo API Key，支持实时查询账户余额。',
+    en: 'Direct Xiaomi MiMo official endpoint (pinned to api.xiaomimimo.com/v1). Enter your MiMo API key only; supports live balance queries.',
+  },
+  'pr.protocol_hint_longcat': {
+    zh: '直连美团 LongCat 官方开放平台（基址固定 api.longcat.chat/openai/v1），只需填写 LongCat API Key。',
+    en: 'Direct Meituan LongCat official endpoint (pinned to api.longcat.chat/openai/v1). Enter your LongCat API key only.',
+  },
+  'pr.protocol_hint_ant-ling': {
+    zh: '直连蚂蚁百灵官方开放平台（基址固定 api.ant-ling.com/v1），只需填写蚂蚁百灵 API Key。',
+    en: 'Direct Ant Ling official endpoint (pinned to api.ant-ling.com/v1). Enter your Ant Ling API key only.',
   },
   'ld.proof_source': { zh: '源码哈希', en: 'Source hash' },
   'ld.proof_assets': { zh: '前端哈希', en: 'Assets hash' },

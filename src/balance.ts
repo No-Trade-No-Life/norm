@@ -33,7 +33,16 @@ import {
 } from './tunnel';
 
 /** 支持查询上游余额 / 额度的协议方言。 */
-export type BalanceDialect = 'deepseek' | 'opencode-go' | 'openai-oauth' | 'github-copilot' | 'pixverse' | 'derouter';
+export type BalanceDialect =
+  | 'deepseek'
+  | 'opencode-go'
+  | 'openai-oauth'
+  | 'github-copilot'
+  | 'pixverse'
+  | 'derouter'
+  | 'moonshot-cn'
+  | 'moonshot-intl'
+  | 'xiaomi-mimo';
 
 /** 金额余额（保留字符串精度，避免浮点误差）。 */
 export type BalanceAmount = {
@@ -216,6 +225,38 @@ const derouterAdapter: BalanceAdapter = {
   },
 };
 
+function moonshotAdapter(dialect: 'moonshot-cn' | 'moonshot-intl', currency: 'CNY' | 'USD'): BalanceAdapter {
+  const protocol = dialect === 'moonshot-cn' ? 'moonshot' : 'moonshot-intl';
+  return {
+    dialect,
+    async request({ env, address, provider }) {
+      const key = await providerCredential({ env, address, provider });
+      const baseUrl = provider.base_url.replace(/\/+$/, '');
+      return {
+        url: `${baseUrl}/users/me/balance`,
+        headers: { Accept: 'application/json', ...protocolFor(protocol).headers(key) },
+      };
+    },
+    decode: (json) => decodeMoonshotBalance(json, currency),
+  };
+}
+
+const moonshotCnAdapter: BalanceAdapter = moonshotAdapter('moonshot-cn', 'CNY');
+const moonshotIntlAdapter: BalanceAdapter = moonshotAdapter('moonshot-intl', 'USD');
+
+const xiaomiMimoAdapter: BalanceAdapter = {
+  dialect: 'xiaomi-mimo',
+  async request({ env, address, provider }) {
+    const key = await providerCredential({ env, address, provider });
+    const baseUrl = provider.base_url.replace(/\/+$/, '');
+    return {
+      url: `${baseUrl}/platform/balance`,
+      headers: { Accept: 'application/json', ...protocolFor('xiaomi-mimo').headers(key) },
+    };
+  },
+  decode: decodeXiaomiMimoBalance,
+};
+
 const BALANCE_ADAPTERS: Record<BalanceDialect, BalanceAdapter> = {
   deepseek: deepseekAdapter,
   'opencode-go': opencodeGoAdapter,
@@ -223,6 +264,9 @@ const BALANCE_ADAPTERS: Record<BalanceDialect, BalanceAdapter> = {
   'github-copilot': githubCopilotAdapter,
   pixverse: pixverseAdapter,
   derouter: derouterAdapter,
+  'moonshot-cn': moonshotCnAdapter,
+  'moonshot-intl': moonshotIntlAdapter,
+  'xiaomi-mimo': xiaomiMimoAdapter,
 };
 
 export async function probeProviderBalance({
@@ -756,6 +800,78 @@ export function decodeDeRouterClientBalance(json: unknown): DecodeResult {
       windows,
       raw: body,
     },
+  };
+}
+
+/**
+ * 月之暗面 Kimi：`GET https://api.moonshot.cn/v1/users/me/balance`（CNY）或
+ * `GET https://api.moonshot.ai/v1/users/me/balance`（USD）。
+ * 形状：`{ code: 0, status: true, scode: "0x0", data: { available_balance, voucher_balance, cash_balance } }`
+ */
+export function decodeMoonshotBalance(json: unknown, currency: 'CNY' | 'USD' = 'CNY'): DecodeResult {
+  const body = asRecord(json);
+  if (body === null) return { ok: false, message: 'Moonshot 余额响应不是 JSON 对象' };
+  if (body.status === false || (typeof body.code === 'number' && body.code !== 0)) {
+    const msg = nonEmptyString(body.message) ?? `code=${String(body.code ?? 'error')}`;
+    return { ok: false, message: `Moonshot 余额接口报错：${msg}` };
+  }
+  const data = asRecord(body.data);
+  if (data === null) return { ok: false, message: 'Moonshot 余额响应缺少 data 字段' };
+  const total = numericString(data.available_balance);
+  if (total === null) return { ok: false, message: 'Moonshot 余额响应缺少 available_balance' };
+  const voucher = numericString(data.voucher_balance);
+  const cash = numericString(data.cash_balance);
+  return {
+    ok: true,
+    snapshot: {
+      available: Number(total) > 0,
+      plan: null,
+      unlimited: false,
+      balances: [
+        {
+          currency,
+          total,
+          ...(voucher === null ? {} : { granted: voucher }),
+          ...(cash === null ? {} : { topped_up: cash }),
+        },
+      ],
+      windows: [],
+      raw: body,
+    },
+  };
+}
+
+/**
+ * 小米 MiMo：`GET https://api.xiaomimimo.com/v1/platform/balance`
+ * 形状：`{ object: "balance", is_available: boolean, balance_infos: [{ currency, cash_balance, gift_balance, frozen_balance, credit_limit, credit_available, total_available }] }`
+ */
+export function decodeXiaomiMimoBalance(json: unknown): DecodeResult {
+  const body = asRecord(json);
+  if (body === null) return { ok: false, message: 'Xiaomi MiMo 余额响应不是 JSON 对象' };
+  const available = typeof body.is_available === 'boolean' ? body.is_available : null;
+  if (available === null && !Array.isArray(body.balance_infos)) {
+    return { ok: false, message: 'Xiaomi MiMo 余额响应缺少 is_available 与 balance_infos' };
+  }
+  const infos = Array.isArray(body.balance_infos) ? body.balance_infos : [];
+  const balances: BalanceAmount[] = [];
+  for (const entry of infos) {
+    const row = asRecord(entry);
+    if (row === null) continue;
+    const currency = nonEmptyString(row.currency);
+    const total = numericString(row.total_available);
+    if (currency === null || total === null) continue;
+    const granted = numericString(row.gift_balance);
+    const toppedUp = numericString(row.cash_balance);
+    balances.push({
+      currency,
+      total,
+      ...(granted === null ? {} : { granted }),
+      ...(toppedUp === null ? {} : { topped_up: toppedUp }),
+    });
+  }
+  return {
+    ok: true,
+    snapshot: { available, plan: null, unlimited: false, balances, windows: [], raw: body },
   };
 }
 
