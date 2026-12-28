@@ -170,7 +170,7 @@ const VENDOR_LABELS: Record<string, { en: string; zh: string }> = {
   openai: { en: 'OpenAI', zh: 'OpenAI' },
   anthropic: { en: 'Anthropic', zh: 'Anthropic' },
   google: { en: 'Google', zh: 'Google' },
-  deepseek: { en: 'DeepSeek', zh: 'DeepSeek' },
+  deepseek: { en: 'DeepSeek', zh: '深度求索（DeepSeek）' },
   alibaba: { en: 'Alibaba (Qwen)', zh: '阿里（Qwen）' },
   zhipu: { en: 'Zhipu AI (GLM)', zh: '智谱（GLM）' },
   moonshot: { en: 'Moonshot (Kimi)', zh: '月之暗面（Kimi）' },
@@ -185,6 +185,7 @@ const VENDOR_LABELS: Record<string, { en: string; zh: string }> = {
   xiaomi: { en: 'Xiaomi (MiMo)', zh: '小米（MiMo）' },
   stepfun: { en: 'StepFun', zh: '阶跃星辰' },
   meituan: { en: 'Meituan (LongCat)', zh: '美团（LongCat）' },
+  ant: { en: 'Ant Ling (InclusionAI)', zh: '蚂蚁百灵（Ant Ling）' },
   unknown: { en: 'Other / General', zh: '其他 / 通用' },
 };
 
