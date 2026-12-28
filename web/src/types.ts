@@ -1563,3 +1563,54 @@ export type PublicModelAnalyticsResponse = {
 
 /** 一个可选音色：`id` 是发给上游的 `voice` 值，`name` / `note` 给人看（`GET /v1/audio/voices` 的 `data[]`）。 */
 export type AudioVoice = { id: string; name: string; note: string | null };
+
+/** `/api/v1/stats/users`：公开用户规模、激活漏斗与 30 日新开户看板快照（10 分钟多层缓存）。 */
+export type UserStatsDailyPoint = {
+  day_utc: string;
+  new_accounts: number;
+};
+
+export type UserStatsResponse = {
+  generated_at: number;
+  cache_ttl_seconds: number;
+  next_refresh_at: number;
+  summary: {
+    total_principals: number;
+    non_empty_principals: number;
+    empty_principals: number;
+    with_requests: number;
+    with_10plus_requests: number;
+    total_requests: number;
+    with_recharge: number;
+    with_withdraw: number;
+    with_earn: number;
+    with_spend: number;
+    positive_balance: number;
+    first_created_at: number | null;
+    last_created_at: number | null;
+  };
+  activity: {
+    new_24h: number;
+    new_7d: number;
+    new_30d: number;
+    active_users_24h: number;
+    active_users_7d: number;
+    active_users_30d: number;
+  };
+  consumers: {
+    total_consumers: number;
+    users_with_consumer: number;
+    users_with_active_consumer: number;
+    users_ever_used_consumer: number;
+  };
+  roles: {
+    total_providers: number;
+    active_providers: number;
+    users_with_any_provider: number;
+    users_with_active_provider: number;
+    users_with_public_listing: number;
+    users_with_trusted_hosts: number;
+    users_with_buy_limits: number;
+  };
+  daily_new_accounts_30d: UserStatsDailyPoint[];
+};
