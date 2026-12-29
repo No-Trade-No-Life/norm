@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-28",
+  "updated_at": "2026-12-29",
   "hosts": [
     {
       "host": "aihubmix.com",
@@ -645,6 +645,27 @@
         "GLM"
       ],
       "checked_at": "2026-12-27"
+    },
+    {
+      "host": "api.zerouter.ai",
+      "name": "ZeRouter",
+      "category": "relay",
+      "tagline": {
+        "zh": "多协议旗舰大模型统一推理网关",
+        "en": "Unified multi-protocol frontier AI API gateway"
+      },
+      "description": {
+        "zh": "ZeRouter 官方推理网关，一把 API Key 覆盖 Claude、GPT、Gemini、Grok、Kimi 及第三方托管渠道，原生并存 Anthropic Messages、OpenAI Responses / Chat 与 Google Gemini 四套线缆端点。",
+        "en": "Official ZeRouter inference gateway covering Claude, GPT, Gemini, Grok, Kimi, and third-party hosted models under one key with native Anthropic Messages, OpenAI Responses/Chat, and Google Gemini endpoints."
+      },
+      "website": "https://www.zerouter.ai",
+      "docs_url": "https://www.zerouter.ai/docs/quickstart",
+      "tags": [
+        "Aggregator",
+        "Multi-Protocol",
+        "Multi-Model"
+      ],
+      "checked_at": "2026-12-29"
     },
     {
       "host": "app-api.pixverse.ai",

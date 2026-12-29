@@ -10,14 +10,14 @@ Verifiable P2P AI model exchange & private BYOK gateway — single Cloudflare Wo
 [![CI](https://github.com/zccz14/norm/actions/workflows/pr-check.yml/badge.svg)](https://github.com/zccz14/norm/actions/workflows/pr-check.yml)
 [![Release](https://github.com/zccz14/norm/actions/workflows/release.yml/badge.svg)](https://github.com/zccz14/norm/actions/workflows/release.yml)
 [![Live](https://img.shields.io/badge/Live-norm.ntnl.io-000000)](https://norm.ntnl.io/)
-[![Protocols](https://img.shields.io/badge/Dialects%20%E2%86%92%20Protocols-4%20%E2%86%92%2033-2563EB)](src/protocols.ts)
+[![Protocols](https://img.shields.io/badge/Dialects%20%E2%86%92%20Protocols-4%20%E2%86%92%2034-2563EB)](src/protocols.ts)
 [![Markup](https://img.shields.io/badge/Token%20Markup-0%25-16A34A)](src/gas.ts)
 
 [**立即体验 · norm.ntnl.io**](https://norm.ntnl.io/) · [**60 秒上手场景**](https://norm.ntnl.io/use-cases/) · [**横向对比**](https://norm.ntnl.io/compare/) · [**模型目录 (378)**](https://norm.ntnl.io/models/) · [**动态 Gas 价目**](https://norm.ntnl.io/pricing/) · [**API 文档**](https://norm.ntnl.io/docs/) · [**安全与金库**](https://norm.ntnl.io/security/)
 
 </div>
 
-> **English TL;DR** — Open [**norm.ntnl.io**](https://norm.ntnl.io/) (zero signup, browser-local Ed25519 identity) to: **(1)** wire personal ChatGPT / GitHub Copilot subscriptions & 33 upstream protocols into Claude Code, Codex, or any OpenAI/Anthropic/Gemini SDK privately; **(2)** put hard nano-USD spend caps (`budget_nanos`) & model allowlists on autonomous Agent keys; or **(3)** trade spare quota on an open `0%`-markup P2P order book with `BUY LIMIT` caps and trusted-host whitelists. Runs on one Cloudflare Worker + D1 with zero data retention (ZDR) and reproducible builds. See [**Use Cases**](https://norm.ntnl.io/use-cases/) and [**Comparison**](https://norm.ntnl.io/compare/).
+> **English TL;DR** — Open [**norm.ntnl.io**](https://norm.ntnl.io/) (zero signup, browser-local Ed25519 identity) to: **(1)** wire personal ChatGPT / GitHub Copilot subscriptions & 34 upstream protocols into Claude Code, Codex, or any OpenAI/Anthropic/Gemini SDK privately; **(2)** put hard nano-USD spend caps (`budget_nanos`) & model allowlists on autonomous Agent keys; or **(3)** trade spare quota on an open `0%`-markup P2P order book with `BUY LIMIT` caps and trusted-host whitelists. Runs on one Cloudflare Worker + D1 with zero data retention (ZDR) and reproducible builds. See [**Use Cases**](https://norm.ntnl.io/use-cases/) and [**Comparison**](https://norm.ntnl.io/compare/).
 
 ---
 
@@ -27,7 +27,7 @@ Verifiable P2P AI model exchange & private BYOK gateway — single Cloudflare Wo
 
 | 痛点场景 | Norm 怎么解决 | 为什么零摩擦 |
 |---|---|---|
-| **1. 个人订阅与多厂商 Key 割裂**<br/>买了 ChatGPT / GitHub Copilot 订阅和多家 API Key，想在 Claude Code、Codex、多台设备间统一复用，又不想维护本地代理脚本 | 接入个人订阅（OAuth PKCE / 设备码自动续期）与 33 种上游协议，统一成 1 把 `sk-norm-…` 密钥，支持 **4 种原生方言互通**、提示词缓存亲和、整数优先级/负数兜底与 7 类故障自动熔断 | 默认完全私有不上架；控制台 [`/connect`](https://norm.ntnl.io/#/connect) 支持对 Claude Code / Codex / OpenCode / OpenClaw / DSH **一键无损写入本地配置**；自有上游自用 Gas 由站点垫付 |
+| **1. 个人订阅与多厂商 Key 割裂**<br/>买了 ChatGPT / GitHub Copilot 订阅和多家 API Key，想在 Claude Code、Codex、多台设备间统一复用，又不想维护本地代理脚本 | 接入个人订阅（OAuth PKCE / 设备码自动续期）与 34 种上游协议，统一成 1 把 `sk-norm-…` 密钥，支持 **4 种原生方言互通**、提示词缓存亲和、整数优先级/负数兜底与 7 类故障自动熔断 | 默认完全私有不上架；控制台 [`/connect`](https://norm.ntnl.io/#/connect) 支持对 Claude Code / Codex / OpenCode / OpenClaw / DSH **一键无损写入本地配置**；自有上游自用 Gas 由站点垫付 |
 | **2. 自主 Agent 失控烧钱**<br/>把主账号 Key 直接给编程 Agent、CI 任务或外部协作，死循环一夜就能刷穿余额 | 每把 `sk-norm-…` 消费密钥独立绑定 **6 道硬守卫**：整数纳美元硬预算帽（`budget_nanos`）、过期时间、单键暂停、型号白名单、上游范围（仅自有/仅市场）与最高倍率封顶 | 触顶前在入口 `402` 熔断（0 写库、0 上游调用）；程序可调 `GET /v1/consumer` **0 Gas 自查剩余预算**，绝不泄露主账户余额 |
 | **3. 官价贵、灰色中转站黑盒掺假、闲置额度浪费**<br/>买便宜算力怕被偷换弱模型，手头用不完的订阅与额度又只能过期作废 | 公开 P2P 算力盘口：卖方按 `catalog/models.json` 官方锚价的 **`0%–100%`** 逐型号挂牌；买方设 **信任主机白名单 + `BUY LIMIT` 最高倍率**，自动撮合最低价可信卖单，超价 `409` 拒单 | **Norm `0%` Token 抽成**（100% 直达卖方）；多链原生 USDC 出入金，随时可提现，全站实时公开验资 |
 
@@ -84,11 +84,11 @@ flowchart LR
     Worker --> D1
   end
 
-  Worker -->|"内存现解现用 · 零留存<br/>（可选独立代理 + 出口 IP 纯净度画像）"| Upstream["33 种上游协议<br/>自有私有 / P2P 公开卖方"]
+  Worker -->|"内存现解现用 · 零留存<br/>（可选独立代理 + 出口 IP 纯净度画像）"| Upstream["34 种上游协议<br/>自有私有 / P2P 公开卖方"]
   Worker -.->|"多链 USDC 充提与公开验资"| BV["独立 BaseVault<br/>norm-vault.ntnl.io"]
 ```
 
-- **4 种线缆方言 → 33 种上游协议（[`src/protocols.ts`](src/protocols.ts)）**：OpenAI Responses / Chat、Anthropic Messages、Google Gemini 同方言原始字节直通、跨方言 $4+4$ 互译（支持流式与 Tool Calling），并覆盖 `openai-oauth`、`github-copilot`、`derouter`、`aihubmix`、`sub2api`、`new-api`、`deepseek`、`qwen`、`minimax*`、`moonshot*`、`zhipu`、`volcengine`、`qianfan`、`hunyuan`、`stepfun`、`xiaomi-mimo`、`longcat`、`ant-ling`、`typesafe`、`pixverse`、`elevenlabs` 与免密钥 `$0` 模型费的 `edge-tts`。
+- **4 种线缆方言 → 34 种上游协议（[`src/protocols.ts`](src/protocols.ts)）**：OpenAI Responses / Chat、Anthropic Messages、Google Gemini 同方言原始字节直通、跨方言 $4+4$ 互译（支持流式与 Tool Calling），并覆盖 `openai-oauth`、`github-copilot`、`derouter`、`zerouter`、`aihubmix`、`sub2api`、`new-api`、`deepseek`、`qwen`、`minimax*`、`moonshot*`、`zhipu`、`volcengine`、`qianfan`、`hunyuan`、`stepfun`、`xiaomi-mimo`、`longcat`、`ant-ling`、`typesafe`、`pixverse`、`elevenlabs` 与免密钥 `$0` 模型费的 `edge-tts`。
 - **全模态统一入口**：同一把 `sk-norm-…` 覆盖对话、向量嵌入（`/v1/embeddings`）、决策模型（`/v1/decisions`）、图像生成/编辑（`/v1/images/generations`）、异步视频（`/v1/videos`）、语音转写与合成（`/v1/audio/*`）、联网搜索（`/v1/web-search`）与批量费用对账（`POST /v1/requests/query`）。
 - **两份公开评审目录**：[`catalog/models.json`](catalog/models.json)（**378 个型号**官方指导价）与 [`catalog/hosts.json`](catalog/hosts.json)（**45 个认证主机名片**：36 官方直连 + 9 中转站，与个人信任白名单解耦，见 [`docs/hosts.md`](docs/hosts.md)）。
 - **透明经济学**：整数纳美元分账（`1 USD = 10⁹ nUSD`），`0%` Token 抽成 + `1.0×` Cloudflare 成本动态 Gas（每日 UTC 00:00 由双通道水库 PI 控制器自动对账校准，公开于 [`/gas`](https://norm.ntnl.io/#/gas)）；Base / Arbitrum / OP / Polygon 四链同址零扫链充值与 Circle CCTP v2 跨链提现由独立开源 **[BaseVault](https://github.com/zccz14/BaseVault)** 承接。

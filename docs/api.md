@@ -211,7 +211,7 @@ tps = Σoutput_tokens / Σlatency_ms   // 含首字，算上全部真正产出�
                                             // 厂商协议（deepseek / qwen / minimax / minimax-intl / moonshot /
                                             // moonshot-intl / zhipu / z-ai / volcengine / qianfan / hunyuan /
                                             // stepfun / xiaomi-mimo / longcat / ant-ling / opencode-go / naive /
-                                            // github-copilot / derouter / aihubmix / typesafe / elevenlabs / edge-tts / pixverse）
+                                            // github-copilot / derouter / zerouter / aihubmix / typesafe / elevenlabs / edge-tts / pixverse）
                                             // 的基址由协议给定，不能也不用填
   "provider_key": "sk-…",                     // 明文，只在这一次请求里；服务端立刻 AES-256-GCM 封装
 
@@ -231,6 +231,10 @@ tps = Σoutput_tokens / Σlatency_ms   // 含首字，算上全部真正产出�
                                      // | derouter（基址是 api-direct.derouter.ai，协议内按模型族
                                      //    路由方言：Claude 走 Anthropic Messages，GPT 走 OpenAI Responses，
                                      //    余额查 cf-api.derouter.ai 并兼容 Account Key / Client Key）
+                                     // | zerouter（基址是 api.zerouter.ai，协议内按模型族路由四种原生方言：
+                                     //    Claude / Kimi 走 /v1/messages、Gemini / Gemma 走 /v1beta、
+                                     //    现代 GPT / o / Codex / Grok 走 /v1/responses、third-party/* 与其余
+                                     //    模型走 /v1/chat/completions；清单与验密走 GET /v1/models）
                                      // | aihubmix（基址是 aihubmix.com，协议内按模型族路由四种原生方言：
                                      //    Claude 走 /v1/messages、Gemini 走 /gemini/v1beta、现代 GPT/o/Codex
                                      //    走 /v1/responses、其余走 /v1/chat/completions；支持 /v1/embeddings
@@ -1029,6 +1033,7 @@ Gas），不记 0——与文本、音频同一口径。
 | `anthropic-messages` | `{base}/v1/models` | `data[].id` + `created_at`（ISO 字符串 → unix 秒），没有 `owned_by` |
 | `google-gemini` | `{base}/v1beta/models` | `models[].name`，`models/` 前缀被剥掉 |
 | `derouter` | 先 `{base}/openai/v1/models`（Bearer 验密），再 `{base}/proxy/v1/models`（`x-api-key` 全量清单） | 合并去重后的全量 Claude + GPT 型号与 `created_at` |
+| `zerouter` | `{base}/v1/models`（Bearer 验密） | 标准 OpenAI `data[].id` + `owned_by` 全量模型清单 |
 | `aihubmix` | 先 `{base}/dashboard/billing/remain`（Bearer 验密），再 `{base}/v1/models` | 标准 OpenAI `data[].id` + `created` + `owned_by` 全量模型清单 |
 | `sub2api` / `new-api` | `{root}/v1/models`（自动剥离基址末尾 `/v1` 或 `/v1beta`，Bearer 验密） | 标准 OpenAI `data[].id` + `created` + `owned_by` 全量模型清单 |
 | `typesafe` | `{base}/v1/models`（Bearer 验密） | `models[].name` + `release_date`（实时别名 `jev-latest` / `jev-preview`），并与协议声明的固定版本（`jev-1.16.0` / `jev-1.14.0` / `jev-1.13.0`）合并去重 |

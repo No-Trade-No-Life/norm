@@ -93,6 +93,7 @@ describe('协议契约（protocol schema）', () => {
       'pixverse',
       'github-copilot',
       'derouter',
+      'zerouter',
       'aihubmix',
       'typesafe',
       'minimax',
@@ -982,5 +983,62 @@ describe('sub2api 与 new-api 自建多协议中转网关契约', () => {
     expect(schema.fields).toEqual(['base_url', 'provider_key']);
     expect(schema.embedding).toBe(true);
     expect(schema.balance).toBe(true);
+  });
+});
+
+describe('ZeRouter 多协议网关契约', () => {
+  it('钉死 api.zerouter.ai 基址并按模型族路由四种原生线缆方言', () => {
+    const profile = protocolFor('zerouter');
+    expect(profile.base_url).toBe('https://api.zerouter.ai');
+    expect(profile.modelsPath()).toBe('/v1/models');
+    expect(profile.embedding).toBeUndefined();
+    expect(profile.balance).toBeUndefined();
+
+    expect(profile.dialectFor('claude-fable-5-2')).toBe('anthropic-messages');
+    expect(profile.dialectFor('agy/claude-sonnet-5-5')).toBe('anthropic-messages');
+    expect(profile.dialectFor('kimi-k3')).toBe('anthropic-messages');
+    expect(protocolUrlFor('zerouter', profile.base_url!, 'claude-fable-5-2', false)).toBe(
+      'https://api.zerouter.ai/v1/messages',
+    );
+    expect(profile.headers('sk-zr', 'claude-fable-5-2')).toEqual({
+      'x-api-key': 'sk-zr',
+      'anthropic-version': '2023-06-01',
+    });
+
+    expect(profile.dialectFor('gemini-4-neon')).toBe('google-gemini');
+    expect(profile.dialectFor('gemini-3.8-flash-low')).toBe('google-gemini');
+    expect(protocolUrlFor('zerouter', profile.base_url!, 'gemini-4-neon', false)).toBe(
+      'https://api.zerouter.ai/v1beta/models/gemini-4-neon:generateContent',
+    );
+    expect(protocolUrlFor('zerouter', profile.base_url!, 'gemini-4-neon', true)).toBe(
+      'https://api.zerouter.ai/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse',
+    );
+    expect(profile.headers('sk-zr', 'gemini-4-neon')).toEqual({ 'x-goog-api-key': 'sk-zr' });
+
+    expect(profile.dialectFor('gpt-6.3-astra')).toBe('openai-responses');
+    expect(profile.dialectFor('gpt-6-luna')).toBe('openai-responses');
+    expect(profile.dialectFor('grok-4.7')).toBe('openai-responses');
+    expect(protocolUrlFor('zerouter', profile.base_url!, 'gpt-6-luna', true)).toBe(
+      'https://api.zerouter.ai/v1/responses',
+    );
+    expect(protocolUrlFor('zerouter', profile.base_url!, 'grok-4.7', false)).toBe(
+      'https://api.zerouter.ai/v1/responses',
+    );
+    expect(profile.headers('sk-zr', 'gpt-6-luna')).toEqual({ Authorization: 'Bearer sk-zr' });
+
+    expect(profile.dialectFor('third-party/kimi-k3')).toBe('openai-chat');
+    expect(profile.dialectFor('third-party/glm-5.3-flash')).toBe('openai-chat');
+    expect(profile.dialectFor('third-party/deepseek-v4.1-flash-1214')).toBe('openai-chat');
+    expect(profile.dialectFor('gpt-oss-120b')).toBe('openai-chat');
+    expect(protocolUrlFor('zerouter', profile.base_url!, 'third-party/kimi-k3', false)).toBe(
+      'https://api.zerouter.ai/v1/chat/completions',
+    );
+    expect(profile.headers('sk-zr')).toEqual({ Authorization: 'Bearer sk-zr' });
+
+    const schema = schemaOf('zerouter');
+    expect(schema.base_url).toBe('https://api.zerouter.ai');
+    expect(schema.fields).toEqual(['provider_key']);
+    expect(schema.embedding).toBe(false);
+    expect(schema.balance).toBe(false);
   });
 });

@@ -279,3 +279,12 @@ describe('AIHubMix 认证渠道覆盖', () => {
     }
   });
 });
+
+describe('ZeRouter 认证渠道覆盖', () => {
+  it('官方推理域名 api.zerouter.ai 收录为 relay 认证主机', () => {
+    const entry = hostCatalogFor('api.zerouter.ai');
+    expect(entry).not.toBeNull();
+    expect(entry?.category).toBe('relay');
+    expect(entry?.name).toBe('ZeRouter');
+  });
+});
