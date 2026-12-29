@@ -513,7 +513,15 @@ const extractChat = (json: Raw): AnswerCore => {
 const extractResponses = (json: Raw): AnswerCore => {
   const output = list(json.output);
   return {
-    text: output.map((item) => flatten(obj(item).content)).filter(Boolean).join('\n'),
+    // 只从 message 条目（及缺省 type 的极简条目）取正文，绝不把 reasoning.content[] 等非正文条目拼进 AnswerCore.text。
+    text: output
+      .filter((entry) => {
+        const type = text(obj(entry).type);
+        return type === 'message' || type === '';
+      })
+      .map((item) => flatten(obj(item).content))
+      .filter(Boolean)
+      .join('\n'),
     // reasoning 条目有两种写法：`summary[]`（OpenAI 的摘要）与 `content[]`（原样思考文本）。
     reasoning: output
       .filter((entry) => text(obj(entry).type) === 'reasoning')
@@ -546,7 +554,13 @@ const extractResponses = (json: Raw): AnswerCore => {
 const extractAnthropic = (json: Raw): AnswerCore => {
   const blocks = list(json.content);
   return {
-    text: blocks.map((block) => text(obj(block).text)).join(''),
+    text: blocks
+      .filter((entry) => {
+        const type = text(obj(entry).type);
+        return type === 'text' || type === '';
+      })
+      .map((block) => text(obj(block).text))
+      .join(''),
     reasoning: blocks
       .filter((entry) => text(obj(entry).type) === 'thinking')
       .map((entry) => text(obj(entry).thinking))
@@ -1207,7 +1221,7 @@ export function carriesOutput(dialect: Dialect, data: string): boolean {
   if (dialect === 'openai-chat') {
     const delta = (Array.isArray(json.choices) ? json.choices[0] : undefined) as { delta?: Raw } | undefined;
     const body = obj(delta?.delta);
-    return nonEmpty(body.content) || nonEmpty(body.reasoning_content) || list(body.tool_calls).length > 0;
+    return nonEmpty(body.content) || nonEmpty(body.reasoning_content) || nonEmpty(body.reasoning) || list(body.tool_calls).length > 0;
   }
 
   if (dialect === 'openai-responses') {
@@ -1216,6 +1230,7 @@ export function carriesOutput(dialect: Dialect, data: string): boolean {
     return (
       (type === 'response.output_text.delta' ||
         type === 'response.reasoning_summary_text.delta' ||
+        type === 'response.reasoning_text.delta' ||
         type === 'response.function_call_arguments.delta') &&
       nonEmpty(json.delta)
     );
