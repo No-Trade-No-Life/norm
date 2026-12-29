@@ -18,6 +18,7 @@ const PROTOCOL_KEYS: Record<string, CopyKey> = {
   'github-copilot': 'proto.github-copilot',
   pixverse: 'proto.pixverse',
   derouter: 'proto.derouter',
+  zerouter: 'proto.zerouter',
   aihubmix: 'proto.aihubmix',
   sub2api: 'proto.sub2api',
   'new-api': 'proto.new-api',

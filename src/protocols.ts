@@ -54,6 +54,14 @@ import {
   aihubmixStreamPathFor,
 } from './aihubmix';
 import {
+  ZEROUTER_BASE_URL,
+  ZEROUTER_MODELS_PATH,
+  zerouterDialectFor,
+  zerouterHeaders,
+  zerouterPathFor,
+  zerouterStreamPathFor,
+} from './zerouter';
+import {
   SUB2API_EMBEDDINGS_PATH,
   SUB2API_MODELS_PATH,
   normalizeSub2ApiBaseUrl,
@@ -110,6 +118,7 @@ export type Protocol =
   | 'pixverse'
   | 'github-copilot'
   | 'derouter'
+  | 'zerouter'
   | 'aihubmix'
   | 'sub2api'
   | 'new-api'
@@ -142,6 +151,7 @@ export const PROTOCOLS: Protocol[] = [
   'pixverse',
   'github-copilot',
   'derouter',
+  'zerouter',
   'aihubmix',
   'sub2api',
   'new-api',
@@ -674,6 +684,25 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
   },
 
   /**
+   * zerouter：ZeRouter 统一聚合网关专属协议。基址钉死为 `https://api.zerouter.ai`，
+   * 协议内部按模型族自动路由四种原生线缆方言（零新增翻译代码）：
+   *   1. `third-party/*` 第三方托管渠道模型走 `openai-chat`（`POST /v1/chat/completions`，`Authorization: Bearer`）；
+   *   2. Claude 与官方 Kimi 模型族走 `anthropic-messages`（`POST /v1/messages`，`x-api-key`）；
+   *   3. Gemini / Gemma 模型族走 `google-gemini`（`POST /v1beta/models/{model}:generateContent` / `:streamGenerateContent?alt=sse`，`x-goog-api-key`）；
+   *   4. OpenAI 现代 GPT / o / Codex 与 xAI Grok 走 `openai-responses`（`POST /v1/responses`，`Authorization: Bearer`）；
+   *   5. 其余兼容模型走 `openai-chat`（`POST /v1/chat/completions`，`Authorization: Bearer`），清单与验密走 `GET /v1/models`。
+   */
+  zerouter: {
+    dialect: 'openai-chat',
+    dialectFor: zerouterDialectFor,
+    base_url: ZEROUTER_BASE_URL,
+    path: zerouterPathFor,
+    streamPath: zerouterStreamPathFor,
+    headers: zerouterHeaders,
+    modelsPath: () => ZEROUTER_MODELS_PATH,
+  },
+
+  /**
    * aihubmix：AIHubMix 统一聚合网关专属协议。基址钉死为 `https://aihubmix.com`，
    * 协议内部按模型族自动路由四种线缆方言（零新增翻译代码）：
    *   1. Claude 模型族走 `anthropic-messages`（`POST /v1/messages`，`x-api-key`）；
@@ -939,6 +968,7 @@ const RESOLVED_PROTOCOLS: Record<Protocol, ResolvedProtocol> = {
   pixverse: resolveProtocol('pixverse'),
   'github-copilot': resolveProtocol('github-copilot'),
   derouter: resolveProtocol('derouter'),
+  zerouter: resolveProtocol('zerouter'),
   aihubmix: resolveProtocol('aihubmix'),
   sub2api: resolveProtocol('sub2api'),
   'new-api': resolveProtocol('new-api'),
