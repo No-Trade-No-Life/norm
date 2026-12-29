@@ -1410,6 +1410,13 @@ export type ResolveRequest = {
    * 与他人/公共池上游的有效限价取严：`min(BUY LIMIT, consumerMaxRateBps)`。
    */
   consumerMaxRateBps?: number | null;
+  /**
+   * 精确锁定某一条上游的 ID（来自请求头 `X-Norm-Provider-Id`）。
+   * 未传或空白时走默认选址（自有优先 / 优先级 / 最低价撮合 / 会话亲和）；
+   * 传入时只考察该上游，跳过自有优先与比价竞争且不读写亲和表，但仍严格校验归属可见性、
+   * 消费者策略、信任白名单、能力方言、型号覆盖、熔断冷却与 BUY LIMIT 限价。
+   */
+  providerId?: string | null;
 };
 
 /**
@@ -1547,11 +1554,14 @@ export async function resolveProvider(
   request: ResolveRequest = {},
 ): Promise<ProviderChoice> {
   const now = nowSeconds();
+  const requestedProviderId = (request.providerId ?? '').trim();
+  const explicitPin = requestedProviderId.length > 0;
   // 顺序固定（created_at, id）：rendezvous 的落点必须是候选的确定函数，
   // 否则两个 Worker 上同一个会话会落到不同上游。
   // 亲和命中是转发面最热的路径：钉住的那条还在，就直接按主键取那一行发过去，
   // 不扫 providers 全表、也不联 provider_models。命中不了再走下面的完整选址。
-  const hash = affinityKey ? affinityHash(address, affinityKey.value) : null;
+  // 显式点名上游（X-Norm-Provider-Id）时跳过亲和快路径，也不读写亲和表。
+  const hash = !explicitPin && affinityKey ? affinityHash(address, affinityKey.value) : null;
   let pinned: { provider_id: string; expires_at: number } | null = null;
   if (hash !== null) {
     const fastExcluded = new Set(request.exclude ?? []);
@@ -1580,22 +1590,44 @@ export async function resolveProvider(
   // 有型号的请求才把「别家公开上架了它」的私有上游拉进候选：没有型号可问的请求
   // （列清单、搜索）不该因为某家上架过一个型号就落到别人的上游上。
   const model = (request.model ?? '').trim();
-  const { results, meta } = await env.DB.prepare(
-    `SELECT p.*, ${PROVIDER_PROXY_SELECT}
-       FROM providers p
-       LEFT JOIN upstream_proxies up ON up.id = p.proxy_id
-      WHERE p.revoked_at IS NULL AND p.enabled = 1
-        AND (p.address = ?
-             OR (? <> '' AND EXISTS (
-                   SELECT 1 FROM provider_models m
-                    WHERE m.provider_id = p.id AND m.model = ? AND m.is_public = 1)))
-      ORDER BY p.created_at, p.id`,
-  )
-    .bind(address, model, model)
-    .all<ProviderRow>();
+  const { results, meta } = explicitPin
+    ? await env.DB.prepare(
+        `SELECT p.*, ${PROVIDER_PROXY_SELECT}
+           FROM providers p
+           LEFT JOIN upstream_proxies up ON up.id = p.proxy_id
+          WHERE p.id = ? AND p.revoked_at IS NULL AND p.enabled = 1
+            AND (p.address = ?
+                 OR (? <> '' AND EXISTS (
+                       SELECT 1 FROM provider_models m
+                        WHERE m.provider_id = p.id AND m.model = ? AND m.is_public = 1)))`,
+      )
+        .bind(requestedProviderId, address, model, model)
+        .all<ProviderRow>()
+    : await env.DB.prepare(
+        `SELECT p.*, ${PROVIDER_PROXY_SELECT}
+           FROM providers p
+           LEFT JOIN upstream_proxies up ON up.id = p.proxy_id
+          WHERE p.revoked_at IS NULL AND p.enabled = 1
+            AND (p.address = ?
+                 OR (? <> '' AND EXISTS (
+                       SELECT 1 FROM provider_models m
+                        WHERE m.provider_id = p.id AND m.model = ? AND m.is_public = 1)))
+          ORDER BY p.created_at, p.id`,
+      )
+        .bind(address, model, model)
+        .all<ProviderRow>();
   // 全表扫读到多少行就收多少（1 纳/行）：provider 变多时 Gas 会自己跟上，不用回来改常数。
   request.gas?.report(meta);
-  if (results.length === 0) return failNoCandidate(env, address, [], model, request.origin);
+  if (results.length === 0) {
+    if (explicitPin) {
+      fail(
+        404,
+        'provider_not_found',
+        `指定的上游 ${requestedProviderId} 不存在、未启用，或未对当前请求公开提供${model.length > 0 ? `型号 ${model}` : '服务'}`,
+      );
+    }
+    return failNoCandidate(env, address, [], model, request.origin);
+  }
 
   // 钥匙自身的上游范围（默认都放开）：禁自有就把自己名下那几条整批去掉，禁市场就把他人与
   // 公共池整批去掉。放在白名单/型号筛之前，纯内存过滤、0 额外 D1 读、0 写库。

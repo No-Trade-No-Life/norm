@@ -23,7 +23,7 @@ import { logError } from '../log';
 import { MAX_PRICE_RATE_BPS, ZERO_AUDIO_USAGE, quoteVideo } from '../pricing';
 import { protocolFor } from '../protocols';
 import { allowGasFronting } from '../rate-limit';
-import { affinityKeyOf } from '../routing';
+import { affinityKeyOf, pinnedProviderIdOf } from '../routing';
 import {
   claimVideoJobSettlement,
   createVideoJob,
@@ -42,6 +42,7 @@ import {
   recordClientError,
   recordFailure,
   settleBill,
+  upstreamOf,
   type Accounting,
 } from './billing';
 
@@ -136,6 +137,7 @@ videoRoutes.post('/videos', async (c: VideoContext) => {
       allowOwnProviders: principal.allowOwnProviders,
       allowMarket: principal.allowMarket,
       consumerMaxRateBps: principal.maxRateBps,
+      providerId: pinnedProviderIdOf(c.req.raw.headers),
     });
     const provider = choice.provider;
     providerId = provider.id;
@@ -274,7 +276,7 @@ videoRoutes.post('/videos', async (c: VideoContext) => {
           message: outcome.message,
         },
         outcome.status as 400,
-        failureHeaders(requestId, settled),
+        failureHeaders(requestId, settled, upstreamOf(accounting)),
       );
     }
 
@@ -562,7 +564,7 @@ videoRoutes.get('/videos/:id', async (c: VideoContext) => {
     return c.json(
       { error: poll.code, message: poll.message },
       poll.status as 400,
-      failureHeaders(requestId, settled),
+      failureHeaders(requestId, settled, upstreamOf(accounting)),
     );
   }
 

@@ -76,7 +76,11 @@ export type NormMeta = {
   unbilled_nanos: number;
   balance_nanos: number | null;
   latency_ms: number;
+  /** 实际命中的上游 ID（本地 400 未选址时为空）。 */
+  provider_id?: string | null;
   host: string;
+  /** 实际命中的上游协议（如 deepseek / opencode-go / derouter）。 */
+  protocol?: string;
   /** true = 这一单落到了公共池（他人上游），Token 费转给别人；false = 自有上游，Token 费自转自。 */
   pool: boolean;
 };

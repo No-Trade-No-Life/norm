@@ -60,9 +60,11 @@ import {
   recordClientError,
   recordFailure,
   settleBill,
+  upstreamHeaders,
+  upstreamOf,
   type Accounting,
 } from './billing';
-import { affinityHash, affinityKeyOf } from '../routing';
+import { affinityHash, affinityKeyOf, pinnedProviderIdOf } from '../routing';
 import { safetyIdentifierFor, sessionIdFor } from '../sessions';
 import { protocolFor, protocolUrlFor, rateAt } from '../protocols';
 
@@ -242,6 +244,8 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
 
   // 亲和键只取一次：选址用它，要会话 id 的协议（OpenCode Go）也用它。
   const affinity = affinityKeyOf(c.req.raw.headers);
+  const pinnedProviderId = pinnedProviderIdOf(c.req.raw.headers);
+  const maxAttempts = pinnedProviderId !== null ? 1 : MAX_ATTEMPTS;
 
   // 动态 Gas 计量器：从 300 纳（Worker 调用）起累加所有实际经过的付费点，
   // 余额快照来自鉴权阶段 consumers JOIN principals（零额外 D1 读）。
@@ -305,13 +309,13 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
           message: item.responseMessage,
         },
         502,
-        failureHeaders(requestId, settled),
+        failureHeaders(requestId, settled, upstreamOf(item.accounting)),
       );
     }
     return c.json({ error: 'provider_credential_unavailable', message: item.message }, 502);
   };
 
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     const pendingTouch = consumerTouched ? 0 : GAS_CONSUMER_TOUCH_NANOS;
     // 走哪条上游是 Norm 自己的决定，调用方一个头都不用带：模型跑得了是前提，自己的上游
     // 优先、公共池兜底，同一个 thread-id / session-id 粘在同一条上（见 store.resolveProvider）。
@@ -331,6 +335,7 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
         allowOwnProviders: principal.allowOwnProviders,
         allowMarket: principal.allowMarket,
         consumerMaxRateBps: principal.maxRateBps,
+        providerId: pinnedProviderId,
       });
     } catch (error) {
       // 换候选时发现没有下一条了：这不是新错误，把上一条上游的原话交回去。
@@ -420,7 +425,7 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
       const tripped = await tripProviderCooldown(c.env, provider.id, decision.cooldownUntil, decision.reason);
       if (tripped > 0) gas.chargeD1Writes(tripped);
       refused = { kind: 'credential', message };
-      if (attempt + 1 < MAX_ATTEMPTS) {
+      if (attempt + 1 < maxAttempts) {
         const retryEstimate =
           (affinity ? D1_ROW_WRITES.affinity_delete : 0) * GAS_SCHEDULE.d1_row_write +
           gas.forwardBaseNanos +
@@ -637,7 +642,7 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
         ...(transport.proxyStage ? { proxyStage: transport.proxyStage } : {}),
         accounting,
       };
-      if (attempt + 1 < MAX_ATTEMPTS) {
+      if (attempt + 1 < maxAttempts) {
         const retryEstimate =
           (affinity ? D1_ROW_WRITES.affinity_delete : 0) * GAS_SCHEDULE.d1_row_write +
           gas.forwardBaseNanos +
@@ -706,7 +711,7 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
     }
 
     const shouldFailover = circuit.trip || isModelNotServed(failure.status, failure.text, model);
-    if (attempt + 1 < MAX_ATTEMPTS && shouldFailover) {
+    if (attempt + 1 < maxAttempts && shouldFailover) {
       // 闸门 C（重试前预算熔断）：余额不够覆盖「清理粘性 + 下一次执行 + 结算」时放弃重试，
       // 直接结算本次失败并返回上游原话，替双方省掉清理 D1 写与下一次上游调用。
       const retryEstimate =
@@ -756,7 +761,7 @@ async function upstreamFailure(c: RelayContext, accounting: Accounting, failure:
   const settled = await recordFailure(accounting, 'provider_error', failure.status);
   return new Response(failure.text, {
     status: failure.status,
-    headers: { 'Content-Type': failure.contentType, ...failureHeaders(accounting.requestId, settled) },
+    headers: { 'Content-Type': failure.contentType, ...failureHeaders(accounting.requestId, settled, upstreamOf(accounting)) },
   });
 }
 
@@ -1017,6 +1022,7 @@ function passThroughStream(accounting: Accounting & { reply: Response; dialect: 
       'Content-Type': reply.headers.get('Content-Type') ?? 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-store',
       'X-Norm-Request-Id': requestId,
+      ...upstreamHeaders(upstreamOf(accounting)),
     },
   });
 }
@@ -1241,6 +1247,7 @@ function bridgeStream(accounting: Accounting & { reply: Response; entry: Dialect
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-store',
       'X-Norm-Request-Id': accounting.requestId,
+      ...upstreamHeaders(upstreamOf(accounting)),
     },
   });
 }
