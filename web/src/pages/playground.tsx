@@ -5,6 +5,7 @@ import {
   ImageIcon,
   MessagesSquareIcon,
   ScaleIcon,
+  ScanSearchIcon,
   SearchIcon,
   WaypointsIcon,
 } from 'lucide-react';
@@ -22,6 +23,7 @@ import { PLAYGROUND_TABS, resolvePlaygroundTab, type PlaygroundTab } from '../li
 import { ChatPage } from './chat';
 import { DecisionsPage } from './decisions';
 import { EmbeddingsPage } from './embeddings';
+import { FingerprintsPage } from './fingerprints';
 import { ImagesPage } from './images';
 import { SpeechPage } from './speech';
 import { TranscriptionsPage } from './transcriptions';
@@ -37,6 +39,7 @@ const TAB_ICONS: Record<PlaygroundTab, ReactNode> = {
   'web-search': <SearchIcon />,
   transcriptions: <FileAudioIcon />,
   speech: <AudioLinesIcon />,
+  fingerprints: <ScanSearchIcon />,
 };
 
 function renderPlaygroundPanel(tab: PlaygroundTab): ReactNode {
@@ -57,6 +60,8 @@ function renderPlaygroundPanel(tab: PlaygroundTab): ReactNode {
       return <TranscriptionsPage />;
     case 'speech':
       return <SpeechPage />;
+    case 'fingerprints':
+      return <FingerprintsPage />;
   }
 }
 

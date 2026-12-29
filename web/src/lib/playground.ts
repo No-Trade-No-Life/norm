@@ -15,6 +15,7 @@ export const PLAYGROUND_TABS = [
   { id: 'web-search', labelKey: 'nav.web_search' },
   { id: 'transcriptions', labelKey: 'nav.transcriptions' },
   { id: 'speech', labelKey: 'nav.speech' },
+  { id: 'fingerprints', labelKey: 'nav.fingerprints' },
 ] as const satisfies ReadonlyArray<{ id: string; labelKey: CopyKey }>;
 
 export type PlaygroundTab = (typeof PLAYGROUND_TABS)[number]['id'];

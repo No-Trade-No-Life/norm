@@ -11,7 +11,7 @@ import {
 } from '../web/src/lib/playground';
 
 describe('playground URL state', () => {
-  it('覆盖全部 8 个在线测试工具且 ID 唯一、文案键完整', () => {
+  it('覆盖全部 9 个在线测试工具且 ID 唯一、文案键完整', () => {
     const ids = PLAYGROUND_TABS.map((tab) => tab.id);
     expect(ids).toEqual([
       'chat',
@@ -22,6 +22,7 @@ describe('playground URL state', () => {
       'web-search',
       'transcriptions',
       'speech',
+      'fingerprints',
     ]);
     expect(new Set(ids).size).toBe(ids.length);
     for (const tab of PLAYGROUND_TABS) {
