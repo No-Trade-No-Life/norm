@@ -847,6 +847,15 @@ function OrderBookPanel({ row, lang }: { row: MarketTickerRow | null; lang: Lang
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-[11px] text-muted-foreground">
           <span>{t('mk.routing_rule')}</span>
           <div className="flex items-center gap-2">
+            {!row.model.kind || row.model.kind === 'chat' ? (
+              <Button
+                size="xs"
+                variant="outline"
+                render={<Link to={`/playground?tab=fingerprints&model=${encodeURIComponent(row.model.id)}`} />}
+              >
+                {t('mk.compare_fingerprints')}
+              </Button>
+            ) : null}
             <Button size="xs" variant="outline" render={<Link to="/chat" />}>
               {t('mk.try_in_chat')}
             </Button>

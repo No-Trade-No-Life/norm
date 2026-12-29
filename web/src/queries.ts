@@ -9,6 +9,8 @@ import type {
   BaseUrlGroup,
   BuyLimit,
   PublicMarket,
+  PublicFingerprintsResponse,
+  RunFingerprintResponse,
   Consumer,
   ConsumerPatch,
   ConsumerUsage,
@@ -1079,6 +1081,48 @@ export function useAudioVoices(enabled: boolean, model: string) {
       if (!response.ok) throw await consumerError(response);
       const payload = (await response.json()) as { data?: AudioVoice[] };
       return payload.data ?? [];
+    },
+  });
+}
+
+/** 全站公开缓存的模型指纹探针结果（匿名可读，可选按模型过滤）。 */
+export function usePublicFingerprints(model?: string, enabled = true) {
+  const trimmed = (model ?? "").trim();
+  const path = trimmed
+    ? `/api/v1/fingerprints?model=${encodeURIComponent(trimmed)}`
+    : "/api/v1/fingerprints";
+  return useQuery({
+    queryKey: ["fingerprints", trimmed || "__all__"],
+    enabled,
+    retry: false,
+    staleTime: 30_000,
+    queryFn: () => publicJson<PublicFingerprintsResponse>(path),
+  });
+}
+
+/** 触发一次真实模型指纹探针：费用记在发起者账上，公开卖单结果自动刷新全站缓存。 */
+export function useRunFingerprint() {
+  const { identity } = useIdentity();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { model: string; provider_id: string }): Promise<RunFingerprintResponse> => {
+      const response = await consumerResponse({
+        address: identity.address,
+        path: "/v1/fingerprints/run",
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      });
+      if (!response.ok) {
+        throw await consumerError(response);
+      }
+      return (await response.json()) as RunFingerprintResponse;
+    },
+    onSuccess: (data) => {
+      if (data.cached) {
+        void qc.invalidateQueries({ queryKey: ["fingerprints"] });
+      }
+      void qc.invalidateQueries({ queryKey: ["me"] });
     },
   });
 }

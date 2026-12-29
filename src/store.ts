@@ -1417,6 +1417,8 @@ export type ResolveRequest = {
    * 消费者策略、信任白名单、能力方言、型号覆盖、熔断冷却与 BUY LIMIT 限价。
    */
   providerId?: string | null;
+  /** 仅供服务端内部合成指纹探针使用：允许在将陌生公开卖单加入白名单前先跑零隐私探针验真。 */
+  skipTrustedHostCheck?: boolean;
 };
 
 /**
@@ -1657,9 +1659,10 @@ export async function resolveProvider(
   // 硬白名单：自有上游默认受信任；公共池里的他人上游必须主机名命中当前用户白名单才参与选址。
   // 全是自有上游时跳过白名单查询（0 额外 D1 读）。
   const hasPool = permitted.some((row) => row.address !== address);
-  const trustedResults = hasPool
-    ? [...narrowToTrusted(permitted, address, await trustedHostSet(env, address, request.gas))]
-    : permitted;
+  const trustedResults =
+    hasPool && !request.skipTrustedHostCheck
+      ? [...narrowToTrusted(permitted, address, await trustedHostSet(env, address, request.gas))]
+      : permitted;
   // 白名单外的那几条先留在手里：受信任的候选都跑不了这个型号时，它们决定这句话该说
   // 「去加白名单」还是「真的没有这个型号」。同时按能力方言收窄，只提示真正做得了本次
   // 调用的主机（例如一台不具备音频方言的未信任上游，绝不该出现在音频调用的加白提示里）。

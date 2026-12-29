@@ -22,6 +22,7 @@ import { imageRoutes } from './routes/images';
 import { videoRoutes } from './routes/videos';
 import { searchRoutes } from './routes/search';
 import { relayRoutes } from './routes/relay';
+import { fingerprintPublicRoutes, fingerprintRelayRoutes } from './routes/fingerprints';
 import { requestQueryRoutes } from './routes/requests';
 import { vaultPublicRoutes, vaultSignedRoutes } from './routes/vault';
 import { analyticsPublicRoutes, analyticsSignedRoutes } from './routes/analytics';
@@ -75,6 +76,8 @@ app.route('/api/v1/pricing', pricingRoutes);
 app.route('/api/v1/funds', vaultPublicRoutes);
 // 公开分析看板：基于 Analytics SQL 绑定按主机/模型/模式聚合，边缘缓存 180s。
 app.route('/api/v1/analytics/public', analyticsPublicRoutes);
+// 模型指纹探针全站共享缓存：匿名公开可读，含缓存时间与探针摘要。
+app.route('/api/v1/fingerprints', fingerprintPublicRoutes);
 
 /**
  * 登录只是「签名走通一次」：地址首次出现时由 authenticate 自动开户。
@@ -161,6 +164,7 @@ function relayOnly() {
   relay.route('/', videoRoutes);
   relay.route('/', searchRoutes);
   relay.route('/', relayRoutes);
+  relay.route('/', fingerprintRelayRoutes);
   // 请求费用查询：网关按它结账。与上面几条同一把 Token、同一个账户，只是读而不写。
   relay.route('/', requestQueryRoutes);
   return relay;

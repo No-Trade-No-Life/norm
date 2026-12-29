@@ -100,6 +100,28 @@ relayRoutes.post('/models/:target', (c: RelayContext) => {
 });
 
 type Entry = { dialect: Dialect; model?: string; stream?: boolean };
+type ProxyOverrides = {
+  /** 服务端内部调用（如指纹探针）直接传入序列化 JSON，不重复消费 c.req.arrayBuffer()。 */
+  bodyText?: string;
+  /** 显式锁定上游 ID（覆盖请求头 X-Norm-Provider-Id）。 */
+  pinnedProviderId?: string;
+  /** 仅允许服务端内部零隐私合成指纹探针跳过陌生主机的 trusted_hosts 拦截。 */
+  skipTrustedHostCheck?: boolean;
+};
+
+/**
+ * 供服务端内部合成指纹探针复用完整聊天转发与实时结算管线（Gas + Token 费全部记在发起者账上）。
+ */
+export function relayChatForFingerprint(
+  c: RelayContext,
+  options: { bodyText: string; providerId: string; skipTrustedHostCheck?: boolean },
+): Promise<Response> {
+  return proxy(c, { dialect: "openai-chat" }, {
+    bodyText: options.bodyText,
+    pinnedProviderId: options.providerId,
+    skipTrustedHostCheck: options.skipTrustedHostCheck === true,
+  });
+}
 
 const obj = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : {};
@@ -171,7 +193,7 @@ export function foldInstructions(protocol: string, body: string): string {
 
 
 
-async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
+async function proxy(c: RelayContext, entry: Entry, overrides?: ProxyOverrides): Promise<Response> {
   const principal = c.get('principal');
   const address = principal.address;
 
@@ -193,9 +215,15 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
   //   - 命中大字面量剥离（如多图 base64 或大段工具输出）：仅对几十 KB 骨架做 JSON.parse/stringify，
   //     原始 Uint8Array 保留唯一一份，出站通过 ChunkedBody / FixedLengthStream 零拷贝回填；
   //   - 普通小请求或无大字面量请求：解码后单次 JSON.parse，超 512 KiB 立刻释放 rawBody。
-  let rawBytes: Uint8Array | null = new Uint8Array(await c.req.arrayBuffer());
+  let rawBytes: Uint8Array | null =
+    overrides?.bodyText !== undefined
+      ? new TextEncoder().encode(overrides.bodyText)
+      : new Uint8Array(await c.req.arrayBuffer());
   // 入站体积：CPU 里与体量成正比的那一半（JSON 解析、跨方言重建、序列化）按它计。
-  const inboundBytes = Number(c.req.header('content-length') ?? 0) || rawBytes.byteLength;
+  const inboundBytes =
+    overrides?.bodyText !== undefined
+      ? rawBytes.byteLength
+      : Number(c.req.header('content-length') ?? 0) || rawBytes.byteLength;
   let blobCtx: JsonBlobContext | null = extractJsonBlobs(rawBytes);
   let rawBody: string | null = null;
   let parseSource: string | null;
@@ -243,8 +271,8 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
   const wantsUsage = obj(raw.stream_options).include_usage === true;
 
   // 亲和键只取一次：选址用它，要会话 id 的协议（OpenCode Go）也用它。
-  const affinity = affinityKeyOf(c.req.raw.headers);
-  const pinnedProviderId = pinnedProviderIdOf(c.req.raw.headers);
+  const affinity = overrides?.pinnedProviderId ? null : affinityKeyOf(c.req.raw.headers);
+  const pinnedProviderId = overrides?.pinnedProviderId ?? pinnedProviderIdOf(c.req.raw.headers);
   const maxAttempts = pinnedProviderId !== null ? 1 : MAX_ATTEMPTS;
 
   // 动态 Gas 计量器：从 300 纳（Worker 调用）起累加所有实际经过的付费点，
@@ -336,6 +364,7 @@ async function proxy(c: RelayContext, entry: Entry): Promise<Response> {
         allowMarket: principal.allowMarket,
         consumerMaxRateBps: principal.maxRateBps,
         providerId: pinnedProviderId,
+        skipTrustedHostCheck: overrides?.skipTrustedHostCheck === true,
       });
     } catch (error) {
       // 换候选时发现没有下一条了：这不是新错误，把上一条上游的原话交回去。

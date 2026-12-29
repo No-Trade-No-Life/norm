@@ -1615,3 +1615,90 @@ export type UserStatsResponse = {
   };
   daily_new_accounts_30d: UserStatsDailyPoint[];
 };
+
+export type FingerprintLogprobItem = {
+  token: string;
+  logprob: number;
+};
+
+export type FingerprintVerdict = "exact" | "loose" | "wrong" | "empty" | "error";
+
+export type FingerprintSysProbe = {
+  status_code: number;
+  latency_ms: number;
+  cost_nanos: number;
+  prompt_tokens: number | null;
+  completion_tokens: number | null;
+  hidden_system_prompt: "yes" | "no" | "other";
+  answer_excerpt: string;
+  logprobs_supported: boolean;
+  logprobs_top: FingerprintLogprobItem[];
+  has_reasoning: boolean;
+  error?: string;
+};
+
+export type FingerprintCntProbe = {
+  status_code: number;
+  latency_ms: number;
+  cost_nanos: number;
+  prompt_tokens: number | null;
+  completion_tokens: number | null;
+  word: string;
+  target_char: string;
+  expected: number;
+  parsed: number | null;
+  verdict: FingerprintVerdict;
+  answer_excerpt: string;
+  has_reasoning: boolean;
+  error?: string;
+};
+
+export type FingerprintCodeProbe = {
+  status_code: number;
+  latency_ms: number;
+  cost_nanos: number;
+  prompt_tokens: number | null;
+  completion_tokens: number | null;
+  expression: string;
+  expected: number;
+  parsed: number | null;
+  verdict: FingerprintVerdict;
+  answer_excerpt: string;
+  has_reasoning: boolean;
+  error?: string;
+};
+
+export type FingerprintSummary = {
+  suite_version: string;
+  sys_probe: FingerprintSysProbe;
+  cnt_probe: FingerprintCntProbe;
+  code_probe: FingerprintCodeProbe;
+};
+
+export type FingerprintStatus = "ok" | "partial" | "error";
+
+export type FingerprintRecord = {
+  model: string;
+  provider_id: string;
+  host: string;
+  protocol: string;
+  suite_version: string;
+  probed_at: number;
+  probed_by: string;
+  status: FingerprintStatus;
+  cost_nanos: number;
+  latency_ms: number;
+  summary: FingerprintSummary;
+  price_rate_bps: number | null;
+};
+
+export type PublicFingerprintsResponse = {
+  suite_version: string;
+  items: FingerprintRecord[];
+};
+
+export type RunFingerprintResponse = {
+  cached: boolean;
+  scope: "public" | "private";
+  item: FingerprintRecord;
+};
