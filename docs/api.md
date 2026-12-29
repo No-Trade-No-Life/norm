@@ -619,6 +619,7 @@ Anthropic 在 `message_start` + `message_delta`、Gemini 每帧累计、Response
 | `x-api-key: sk-norm-…` | 三选一（Anthropic SDK / Claude Code 的形状） |
 | `x-goog-api-key: sk-norm-…` | 三选一（Google SDK 的形状） |
 | `thread-id` / `session-id` | 可选：只影响「粘在哪条上游上」，不影响能不能调通 |
+| `X-Norm-Provider-Id` | 可选：精确锁定某一条合法可见的上游 ID（跳过自有优先与比价竞争，不读写亲和、不切 backup；不带则走常规比价路由） |
 | `X-Norm-Address` 等三个签名头 | 不收：本面没有签名入口 |
 
 上游提供商密钥始终由服务端解密，客户端不接触它。
@@ -723,8 +724,11 @@ curl https://norm.ntnl.io/v1/messages \
   -d '{"model":"claude-sonnet-4-20250514","max_tokens":64,"messages":[{"role":"user","content":"hi"}]}'
 ```
 
-请求头**不能**改写目的地：早期版本的 `X-Norm-Base-Url` 已删除，带上它也不会生效
-（e2e 里有专门一条断言盯着这件事）。
+请求头**不能**任意改写目标 URL：早期版本的 `X-Norm-Base-Url` 已删除，带上它也不会生效
+（e2e 里有专门一条断言盯着这件事）。若需要做模型指纹对照或点名排查，可传可选请求头
+`X-Norm-Provider-Id` 精确锁定某一条上游 ID：它只跳过「自有优先 / 优先级 / 最低价撮合」与亲和表，
+**仍严格校验归属可见性（不可访问他人私有上游）、消费者策略、信任白名单、能力与型号、熔断冷却及 BUY LIMIT**，
+且失败时绝不静默切换至其他上游；普通 harness 不填此头，自动回落常规比价路由。
 
 Non-stream 响应在标准 body 之外附带 `norm` 对象：
 
@@ -739,8 +743,8 @@ Non-stream 响应在标准 body 之外附带 `norm` 对象：
 ```
 
 **失败也收 Gas。** 上游提供商 4xx/5xx 或网络不可达时，响应体是上游的原话（一个字节都不改写，
-也不带 `norm`），账单挂在响应头上：`X-Norm-Request-Id` 与 `X-Norm-Gas-Fee-Nanos`（这一次真正扣掉的
-Gas）。此时 `token_nanos = 0`、`fee_nanos = gas_fee_nanos`——请求已经被执行过，只是没拿到答案。
+也不带 `norm`），账单与实际命中的上游身份挂在响应头上：`X-Norm-Request-Id`、`X-Norm-Gas-Fee-Nanos`（这一次真正扣掉的
+Gas），以及命中的 `X-Norm-Provider-Id`、`X-Norm-Host`、`X-Norm-Protocol`。此时 `token_nanos = 0`、`fee_nanos = gas_fee_nanos`——请求已经被执行过，只是没拿到答案。
 没打到上游的请求（体不是 JSON、余额不足、没配上游提供商）不记账也不扣。
 
 `/v1/chat/completions` 的流式在最后一个 SSE 事件之前插入一条 `data: {"norm":{...}}`；
@@ -801,7 +805,8 @@ curl 'https://norm.ntnl.io/v1/audio/voices?model=eleven_v4' \
 
 合成回的是字节，钱没法塞进音频里，所以挂在响应头上。**这四个头每一条非流式响应都带**，
 文本与音频同一套：`X-Norm-Fee-Nanos`（实扣总额）、`X-Norm-Request-Id`、
-`X-Norm-Gas-Billed-Nanos`、`X-Norm-Token-Billed-Nanos`。
+`X-Norm-Gas-Billed-Nanos`、`X-Norm-Token-Billed-Nanos`、`X-Norm-Token-Self-Nanos`，
+以及实际命中的上游观测头 `X-Norm-Provider-Id`、`X-Norm-Host`、`X-Norm-Protocol`（流式与失败响应同样附带）。
 
 文本的非流式应答另有顶层 `cost_usd_nanos`（与 `norm.fee_nanos` 同值），方便只读体的网关。
 

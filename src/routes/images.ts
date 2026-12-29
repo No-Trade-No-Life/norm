@@ -23,11 +23,11 @@ import { imageCodecFor, readImageAsk, type ImageAsk } from '../images';
 import { isModelNotServed } from '../models';
 import { MAX_PRICE_RATE_BPS, quoteImage, ZERO_AUDIO_USAGE } from '../pricing';
 import { protocolFor } from '../protocols';
-import { affinityKeyOf } from '../routing';
+import { affinityKeyOf, pinnedProviderIdOf } from '../routing';
 import { classifyUpstreamFailure, tripTransportDecision } from '../circuit';
 import { recordProviderProxyStatus, resolveProvider, tripProviderCooldown } from '../store';
 import { sendUpstream } from '../tunnel';
-import { failureHeaders, receiptHeaders, recordClientError, recordFailure, settleBill, type Accounting } from './billing';
+import { failureHeaders, receiptHeaders, recordClientError, recordFailure, settleBill, upstreamOf, type Accounting } from './billing';
 
 /**
  * 图像转发面：`POST /v1/images/generations`。
@@ -131,6 +131,7 @@ imageRoutes.post('/images/generations', async (c: ImageContext) => {
     allowOwnProviders: principal.allowOwnProviders,
     allowMarket: principal.allowMarket,
     consumerMaxRateBps: principal.maxRateBps,
+    providerId: pinnedProviderIdOf(c.req.raw.headers),
   });
   const provider = choice.provider;
   providerId = provider.id;
@@ -268,7 +269,7 @@ imageRoutes.post('/images/generations', async (c: ImageContext) => {
           message: transport.responseMessage,
         },
         502,
-        failureHeaders(requestId, settled),
+        failureHeaders(requestId, settled, upstreamOf(accounting)),
       );
     }
 
@@ -311,7 +312,7 @@ imageRoutes.post('/images/generations', async (c: ImageContext) => {
       status: failure?.status ?? 502,
       headers: {
         'Content-Type': failure?.contentType ?? 'application/json',
-        ...failureHeaders(requestId, settled),
+        ...failureHeaders(requestId, settled, upstreamOf(accounting)),
       },
     });
   }

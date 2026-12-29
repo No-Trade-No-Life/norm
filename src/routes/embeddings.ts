@@ -22,7 +22,7 @@ import { isModelNotServed } from '../models';
 import { listingAnchor, quote, ZERO_AUDIO_USAGE } from '../pricing';
 import { protocolFor } from '../protocols';
 import { allowGasFronting } from '../rate-limit';
-import { affinityHash, affinityKeyOf } from '../routing';
+import { affinityHash, affinityKeyOf, pinnedProviderIdOf } from '../routing';
 import { sessionIdFor } from '../sessions';
 import { classifyUpstreamFailure, tripCredentialDecision, tripTransportDecision } from '../circuit';
 import { dropProviderModel, forgetAffinity, recordProviderProxyStatus, resolveProvider, tripProviderCooldown, type ProviderChoice } from '../store';
@@ -33,6 +33,7 @@ import {
   recordClientError,
   recordFailure,
   settleBill,
+  upstreamOf,
   type Accounting,
 } from './billing';
 
@@ -70,6 +71,7 @@ embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
     model = ask.model;
 
     const affinity = affinityKeyOf(c.req.raw.headers);
+    const pinnedProviderId = pinnedProviderIdOf(c.req.raw.headers);
     const preMinBalance = minBalanceNanos(c.env);
     const allowSelfFronting = await allowGasFronting(c.env, principal.balanceNanos, preMinBalance);
     if (!ALLOW_OVERDRAFT && !allowSelfFronting && principal.balanceNanos < preMinBalance) {
@@ -107,7 +109,7 @@ embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
     let consumerTouched = !needsConsumerTouch(principal.consumerLastUsedAt, Math.floor(startedAt / 1000));
     const pendingTouch = consumerTouched ? 0 : GAS_CONSUMER_TOUCH_NANOS;
 
-    const MAX_ATTEMPTS = 3;
+    const MAX_ATTEMPTS = pinnedProviderId !== null ? 1 : 3;
     const excluded: string[] = [];
     type Refused =
       | { kind: 'upstream'; status: number; contentType: string; text: string; accounting: Accounting }
@@ -119,7 +121,7 @@ embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
         const settled = await recordFailure(item.accounting, 'provider_error', item.status);
         return new Response(item.text, {
           status: item.status,
-          headers: { 'Content-Type': item.contentType, ...failureHeaders(requestId, settled) },
+          headers: { 'Content-Type': item.contentType, ...failureHeaders(requestId, settled, upstreamOf(item.accounting)) },
         });
       }
       if (item.kind === 'network') {
@@ -131,7 +133,7 @@ embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
             message: item.responseMessage,
           },
           502,
-          failureHeaders(requestId, settled),
+          failureHeaders(requestId, settled, upstreamOf(item.accounting)),
         );
       }
       return c.json({ error: 'provider_credential_unavailable', message: item.message }, 502);
@@ -154,6 +156,7 @@ embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
           allowOwnProviders: principal.allowOwnProviders,
           allowMarket: principal.allowMarket,
           consumerMaxRateBps: principal.maxRateBps,
+          providerId: pinnedProviderId,
         });
       } catch (error) {
         if (attempt > 1 && refused && error instanceof HttpError) return returnRefused(refused);
@@ -376,7 +379,7 @@ embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
             message: readFailure?.message ?? '向量嵌入响应解析失败',
           },
           502,
-          failureHeaders(requestId, settled),
+          failureHeaders(requestId, settled, upstreamOf(accounting)),
         );
       }
 

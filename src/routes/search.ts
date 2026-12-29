@@ -23,11 +23,11 @@ import { logError } from '../log';
 import { isModelNotServed } from '../models';
 import { applyBps, ZERO_AUDIO_USAGE } from '../pricing';
 import { protocolFor } from '../protocols';
-import { affinityKeyOf } from '../routing';
+import { affinityKeyOf, pinnedProviderIdOf } from '../routing';
 import { readSearchAsk, searchCodecForProtocol, searchDialectForModel, validateSearchAsk, type SearchAnswer } from '../search';
 import { classifyUpstreamFailure, tripTransportDecision } from '../circuit';
 import { recordProviderProxyStatus, resolveProvider, tripProviderCooldown } from '../store';
-import { failureHeaders, receiptHeaders, recordClientError, recordFailure, settleBill, type Accounting } from './billing';
+import { failureHeaders, receiptHeaders, recordClientError, recordFailure, settleBill, upstreamOf, type Accounting } from './billing';
 
 /**
  * 联网搜索转发面：`POST /v1/web-search`。
@@ -137,6 +137,7 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
     allowOwnProviders: principal.allowOwnProviders,
     allowMarket: principal.allowMarket,
     consumerMaxRateBps: principal.maxRateBps,
+    providerId: pinnedProviderIdOf(c.req.raw.headers),
   });
   const provider = choice.provider;
   providerId = provider.id;
@@ -272,7 +273,7 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
           message: transport.responseMessage,
         },
         502,
-        failureHeaders(requestId, settled),
+        failureHeaders(requestId, settled, upstreamOf(accounting)),
       );
     }
 
@@ -302,7 +303,7 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
             message: readFailure?.message ?? '联网搜索失败',
           },
           502,
-          failureHeaders(requestId, settled),
+          failureHeaders(requestId, settled, upstreamOf(accounting)),
         );
       }
       break;
@@ -338,7 +339,7 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
       status: failure?.status ?? 502,
       headers: {
         'Content-Type': failure?.contentType ?? 'application/json',
-        ...failureHeaders(requestId, settled),
+        ...failureHeaders(requestId, settled, upstreamOf(accounting)),
       },
     });
   }

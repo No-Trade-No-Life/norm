@@ -112,7 +112,9 @@ export function normMeta(accounting: Accounting, receipt: Receipt, billed: Settl
     unbilled_nanos: billed.unbilledNanos,
     balance_nanos: billed.balanceNanos,
     latency_ms: Date.now() - accounting.startedAt,
+    provider_id: accounting.providerId,
     host: accounting.host,
+    protocol: accounting.telemetry?.protocol ?? '',
     pool: accounting.pool,
   };
 }
@@ -197,6 +199,33 @@ async function settleAndRecord(accounting: Accounting, row: RequestRecord): Prom
  * 文本与音频、成功与失败都挂同一套头，字节响应（合成）尤其靠它——音频里塞不进账目。
  * 名字与音频那侧原本就在用的四个保持一致，别让同一件事有两种头名。
  */
+export type UpstreamIdentity = {
+  providerId?: string | null;
+  host?: string | null;
+  protocol?: string | null;
+};
+
+/** 从记账上下文提取命中的上游身份（用于响应头观测与模型指纹归因）。 */
+export function upstreamOf(
+  accounting: Pick<Accounting, 'providerId' | 'host' | 'telemetry'>,
+): UpstreamIdentity {
+  return {
+    providerId: accounting.providerId,
+    host: accounting.host,
+    protocol: accounting.telemetry?.protocol ?? null,
+  };
+}
+
+/** 命中的上游身份头：不发往上游，只随响应交回下游，让每次调用都能精确归因到上游与主机。 */
+export function upstreamHeaders(upstream?: UpstreamIdentity): Record<string, string> {
+  if (!upstream) return {};
+  const headers: Record<string, string> = {};
+  if (upstream.providerId) headers['X-Norm-Provider-Id'] = upstream.providerId;
+  if (upstream.host) headers['X-Norm-Host'] = upstream.host;
+  if (upstream.protocol) headers['X-Norm-Protocol'] = upstream.protocol;
+  return headers;
+}
+
 export function receiptHeaders(meta: NormMeta): Record<string, string> {
   return {
     'X-Norm-Request-Id': meta.request_id,
@@ -204,14 +233,24 @@ export function receiptHeaders(meta: NormMeta): Record<string, string> {
     'X-Norm-Gas-Billed-Nanos': String(meta.gas_billed_nanos),
     'X-Norm-Token-Billed-Nanos': String(meta.token_billed_nanos),
     'X-Norm-Token-Self-Nanos': String(meta.token_self_nanos),
+    ...upstreamHeaders({
+      providerId: meta.provider_id,
+      host: meta.host,
+      protocol: meta.protocol,
+    }),
   };
 }
 
-/** 失败响应是上游的原话，账单只能挂在头上：这一次到底扣了多少 Gas。 */
-export function failureHeaders(requestId: string, settled: Settled): Record<string, string> {
+/** 失败响应是上游的原话，账单与命中的上游身份只能挂在头上。 */
+export function failureHeaders(
+  requestId: string,
+  settled: Settled,
+  upstream?: UpstreamIdentity,
+): Record<string, string> {
   return {
     'X-Norm-Request-Id': requestId,
     'X-Norm-Gas-Fee-Nanos': String(settled.gasBilledNanos),
+    ...upstreamHeaders(upstream),
   };
 }
 

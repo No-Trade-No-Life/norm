@@ -23,10 +23,10 @@ import { nowSeconds, uuidv7 } from '../ids';
 import { logError } from '../log';
 import { MAX_PRICE_RATE_BPS, audioRateFor, quoteAudio } from '../pricing';
 import { protocolFor } from '../protocols';
-import { affinityKeyOf, narrowToServingModel } from '../routing';
+import { affinityKeyOf, narrowToServingModel, pinnedProviderIdOf } from '../routing';
 import { classifyUpstreamFailure, summarizeProxyError, tripTransportDecision } from '../circuit';
 import { catalogProviders, modelCoverage, recordProviderProxyStatus, resolveProvider, tripProviderCooldown } from '../store';
-import { failureHeaders, receiptHeaders, recordClientError, recordFailure, settleBill, type Accounting } from './billing';
+import { failureHeaders, receiptHeaders, recordClientError, recordFailure, settleBill, upstreamOf, type Accounting } from './billing';
 
 /**
  * 音频转发面：`POST /v1/audio/transcriptions` 与 `POST /v1/audio/speech`。
@@ -280,6 +280,7 @@ async function proxyAudio(
     allowOwnProviders: principal.allowOwnProviders,
     allowMarket: principal.allowMarket,
     consumerMaxRateBps: principal.maxRateBps,
+    providerId: pinnedProviderIdOf(c.req.raw.headers),
   });
   const provider = choice.provider;
   state.providerId = provider.id;
@@ -402,7 +403,7 @@ async function proxyAudio(
           message: transport.responseMessage,
         },
         502,
-        failureHeaders(requestId, settled),
+        failureHeaders(requestId, settled, upstreamOf(accounting)),
       );
     }
     if (provider.sealed_proxy !== '' && provider.proxy_status === 'error') {
@@ -424,7 +425,7 @@ async function proxyAudio(
         status: executed.status,
         headers: {
           'Content-Type': executed.contentType ?? 'application/json',
-          ...failureHeaders(requestId, settled),
+          ...failureHeaders(requestId, settled, upstreamOf(accounting)),
         },
       });
     }
@@ -473,7 +474,7 @@ async function proxyAudio(
           message: transport.responseMessage,
         },
         502,
-        failureHeaders(requestId, settled),
+        failureHeaders(requestId, settled, upstreamOf(accounting)),
       );
     }
 
@@ -499,7 +500,7 @@ async function proxyAudio(
         status: reply.status,
         headers: {
           'Content-Type': reply.headers.get('Content-Type') ?? 'application/json',
-          ...failureHeaders(requestId, settled),
+          ...failureHeaders(requestId, settled, upstreamOf(accounting)),
         },
       });
     }

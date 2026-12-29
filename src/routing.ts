@@ -35,6 +35,14 @@ export function affinityKeyOf(headers: { get(name: string): string | null }): Af
   return null;
 }
 
+/** 精确锁定上游的请求头：未传或空白走常规选址（自有优先 / 最低价撮合 / 亲和）。 */
+export const PINNED_PROVIDER_HEADER = 'X-Norm-Provider-Id';
+
+export function pinnedProviderIdOf(headers: { get(name: string): string | null }): string | null {
+  const value = headers.get(PINNED_PROVIDER_HEADER)?.trim();
+  return value ? value : null;
+}
+
 /** 亲和表的键：先把账户拼进去再哈希，所以它是「这个账户的这个会话」，不是全站一把。 */
 export function affinityHash(address: string, key: string): string {
   return sha256Hex(utf8(`${address}|${key}`));
