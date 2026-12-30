@@ -1,5 +1,6 @@
 import { Hono, type Context } from 'hono';
 import type { Principal } from '../auth';
+import { ESTIMATED_NORM_META_BYTES, TrafficMeter, utf8ByteLength, type RequestTelemetry } from '../analytics';
 import { hostOf } from '../base-urls';
 import { assertConsumerModel, assertConsumerUsable, needsConsumerTouch, touchConsumer } from '../consumers';
 import { providerCredential } from '../credentials';
@@ -60,9 +61,12 @@ imageRoutes.post('/images/generations', async (c: ImageContext) => {
   let gas: GasMeter | undefined;
   let providerId: string | null = null;
   let providerUser: string | null = null;
+  const traffic = new TrafficMeter();
 
   try {
-  const ask = readImageAsk(await c.req.text());
+  const rawBody = await c.req.text();
+  traffic.addText(rawBody);
+  const ask = readImageAsk(rawBody);
   model = ask.model;
 
   // 图像没有兜底价：认不出的型号直接 400（由外层结算 Gas），不打上游。
@@ -185,8 +189,8 @@ imageRoutes.post('/images/generations', async (c: ImageContext) => {
     return c.json({ error: 'provider_credential_unavailable', message: (error as Error).message }, 502);
   }
 
-  const telemetry = {
-    kind: 'image' as const,
+  const telemetry: RequestTelemetry = {
+    kind: 'image',
     dialect: 'images-generations',
     protocol: provider.protocol,
     via: choice.via,
@@ -226,6 +230,7 @@ imageRoutes.post('/images/generations', async (c: ImageContext) => {
   for (let index = 0; index < hosts.length; index += 1) {
     telemetry.attempts = index + 1;
     const call = codec.encode(ask, hosts[index]);
+    traffic.addText(call.body);
     let reply: Response;
     try {
       // 图像与文本走同一条出口：配了代理就进隧道（见 `src/tunnel.ts`）。
@@ -261,16 +266,18 @@ imageRoutes.post('/images/generations', async (c: ImageContext) => {
         transport.proxyFailure,
       );
       if (tripped > 0) gas.chargeD1Writes(tripped);
+      const errBody = JSON.stringify({
+        error: transport.errorCode,
+        ...(transport.proxyStage ? { proxy_stage: transport.proxyStage } : {}),
+        message: transport.responseMessage,
+      });
+      traffic.addText(errBody);
+      telemetry.trafficBytes = traffic.total();
       const settled = await recordFailure(accounting, 'network_error', 502);
-      return c.json(
-        {
-          error: transport.errorCode,
-          ...(transport.proxyStage ? { proxy_stage: transport.proxyStage } : {}),
-          message: transport.responseMessage,
-        },
-        502,
-        failureHeaders(requestId, settled, upstreamOf(accounting)),
-      );
+      return new Response(errBody, {
+        status: 502,
+        headers: { 'Content-Type': 'application/json; charset=UTF-8', ...failureHeaders(requestId, settled, upstreamOf(accounting)) },
+      });
     }
 
     if (provider.sealed_proxy !== '' && provider.proxy_status === 'error') {
@@ -279,11 +286,14 @@ imageRoutes.post('/images/generations', async (c: ImageContext) => {
 
     if (reply.ok) {
       upstreamStatus = reply.status;
-      answer = codec.read(await reply.text());
+      const replyText = await reply.text();
+      traffic.addText(replyText);
+      answer = codec.read(replyText);
       break;
     }
 
     const text = await reply.text();
+    traffic.addText(text);
     failure = { status: reply.status, contentType: reply.headers.get('Content-Type') ?? 'application/json', text };
     const circuit = classifyUpstreamFailure({
       status: reply.status,
@@ -302,6 +312,8 @@ imageRoutes.post('/images/generations', async (c: ImageContext) => {
   }
 
   if (answer === null) {
+    traffic.addText(failure?.text ?? '');
+    telemetry.trafficBytes = traffic.total();
     // Gas 照收，图钱不收：这次调用已经真的打出去了；上游的原话原样交回，它比一句概括有用。
     const settled = await recordFailure(
       accounting,
@@ -340,6 +352,14 @@ imageRoutes.post('/images/generations', async (c: ImageContext) => {
     },
     choice.listingRateBps ?? MAX_PRICE_RATE_BPS,
   );
+
+  let imagesOutBytes = ESTIMATED_NORM_META_BYTES + 120;
+  for (const image of answer.images) {
+    imagesOutBytes += image.b64_json.length + 20;
+    if (image.revised_prompt !== null) imagesOutBytes += utf8ByteLength(image.revised_prompt) + 24;
+  }
+  traffic.add(imagesOutBytes);
+  telemetry.trafficBytes = traffic.total();
 
   const meta = await settleBill(accounting, {
     status: 'ok',
@@ -383,6 +403,7 @@ imageRoutes.post('/images/generations', async (c: ImageContext) => {
         model,
         providerId,
         providerUser,
+        inboundBytes: traffic.total(),
         error,
       });
     }

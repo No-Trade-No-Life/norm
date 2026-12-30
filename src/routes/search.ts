@@ -1,5 +1,6 @@
 import { Hono, type Context } from 'hono';
 import type { Principal } from '../auth';
+import { ESTIMATED_NORM_META_BYTES, TrafficMeter, readMeasuredResponse, utf8ByteLength, type RequestTelemetry } from '../analytics';
 import { hostOf } from '../base-urls';
 import { assertConsumerModel, assertConsumerUsable, needsConsumerTouch, touchConsumer } from '../consumers';
 import { providerCredential } from '../credentials';
@@ -66,9 +67,12 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
   let gas: GasMeter | undefined;
   let providerId: string | null = null;
   let providerUser: string | null = null;
+  const traffic = new TrafficMeter();
 
   try {
-  const ask = readSearchAsk(await c.req.text());
+  const rawBody = await c.req.text();
+  traffic.addText(rawBody);
+  const ask = readSearchAsk(rawBody);
   model = ask.model;
   // 下游选的是**型号**（`deepseek-search` / `openai-search`）：搜索在 Norm 里就是一种型号，
   // 与聊天型号同一张清单、同一道选址、同一条上架。型号决定「要哪条方言」；具体跟谁说、
@@ -189,8 +193,8 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
     return c.json({ error: 'provider_credential_unavailable', message: (error as Error).message }, 502);
   }
 
-  const telemetry = {
-    kind: 'search' as const,
+  const telemetry: RequestTelemetry = {
+    kind: 'search',
     dialect,
     protocol: provider.protocol,
     via: choice.via,
@@ -236,6 +240,7 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
     const host = hosts[index];
     // 编码/参数校验必须在 sendUpstream 的 try/catch 之外：400 参数错绝不能被误捕为 502 网络错。
     const body = codec.encode(ask, host);
+    traffic.addText(body);
     let reply: Response;
     try {
       reply = await sendUpstream({
@@ -265,16 +270,18 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
         transport.proxyFailure,
       );
       if (tripped > 0) gas.chargeD1Writes(tripped);
+      const errBody = JSON.stringify({
+        error: transport.errorCode,
+        ...(transport.proxyStage ? { proxy_stage: transport.proxyStage } : {}),
+        message: transport.responseMessage,
+      });
+      traffic.addText(errBody);
+      telemetry.trafficBytes = traffic.total();
       const settled = await recordFailure(accounting, 'network_error', 502);
-      return c.json(
-        {
-          error: transport.errorCode,
-          ...(transport.proxyStage ? { proxy_stage: transport.proxyStage } : {}),
-          message: transport.responseMessage,
-        },
-        502,
-        failureHeaders(requestId, settled, upstreamOf(accounting)),
-      );
+      return new Response(errBody, {
+        status: 502,
+        headers: { 'Content-Type': 'application/json; charset=UTF-8', ...failureHeaders(requestId, settled, upstreamOf(accounting)) },
+      });
     }
 
     if (provider.sealed_proxy !== '' && provider.proxy_status === 'error') {
@@ -284,7 +291,8 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
     if (reply.ok) {
       upstreamStatus = reply.status;
       try {
-        answer = await codec.read(reply);
+        const measured = await readMeasuredResponse(reply, traffic);
+        answer = await codec.read(measured);
       } catch (error) {
         // 上游回了 200，却没有一页结果（或回的不是搜索信封）：这次搜索不算成功，Token 费
         // 不收，但那次上游请求真的发生过，Gas 照收——与文本、音频的失败同一口径。
@@ -296,21 +304,24 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
             host: accounting.host,
           });
         }
+        const errBody = JSON.stringify({
+          error: readFailure?.code ?? 'search_data_missing',
+          message: readFailure?.message ?? '联网搜索失败',
+        });
+        traffic.addText(errBody);
+        telemetry.trafficBytes = traffic.total();
         const settled = await recordFailure(accounting, readFailure?.code ?? 'search_data_missing', 502);
-        return c.json(
-          {
-            error: readFailure?.code ?? 'search_data_missing',
-            message: readFailure?.message ?? '联网搜索失败',
-          },
-          502,
-          failureHeaders(requestId, settled, upstreamOf(accounting)),
-        );
+        return new Response(errBody, {
+          status: 502,
+          headers: { 'Content-Type': 'application/json; charset=UTF-8', ...failureHeaders(requestId, settled, upstreamOf(accounting)) },
+        });
       }
       break;
     }
 
     // Gas 照收，Token 不收：这次调用已经真的打出去了；上游的原话原样交回，它比一句概括有用。
     const text = await reply.text();
+    traffic.addText(text);
     failure = {
       status: reply.status,
       contentType: reply.headers.get('Content-Type') ?? 'application/json',
@@ -334,6 +345,8 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
   }
 
   if (answer === null) {
+    traffic.addText(failure?.text ?? '');
+    telemetry.trafficBytes = traffic.total();
     const settled = await recordFailure(accounting, 'provider_error', failure?.status ?? 502);
     return new Response(failure?.text ?? '', {
       status: failure?.status ?? 502,
@@ -349,6 +362,8 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
   // 搜索实际值多少钱（`billing.ts` 与 `store.settle` 的同一句话）。
   // 挂牌倍率作用在这一笔报价上：按次（750,000 纳美元）或按上游报的 token 算出来的那个数，
   // 与聊天型号「倍率 × 官方价」是同一条规矩——卖家只能打折，不能加价。
+  traffic.add(utf8ByteLength(JSON.stringify({ created: Math.floor(startedAt / 1000), model: ask.model, source: ask.protocol, sources: answer.sources })) + ESTIMATED_NORM_META_BYTES);
+  telemetry.trafficBytes = traffic.total();
   const quoted = codec.quote(answer);
   const meta = await settleBill(accounting, {
     status: 'ok',
@@ -386,6 +401,7 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
         model,
         providerId,
         providerUser,
+        inboundBytes: traffic.total(),
         error,
       });
     }

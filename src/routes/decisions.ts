@@ -1,5 +1,6 @@
 import { Hono, type Context } from 'hono';
 import type { Principal } from '../auth';
+import { ESTIMATED_NORM_META_BYTES, TrafficMeter, readMeasuredResponse, utf8ByteLength } from '../analytics';
 import { hostOf } from '../base-urls';
 import { classifyUpstreamFailure, tripCredentialDecision, tripTransportDecision } from '../circuit';
 import { assertConsumerModel, assertConsumerUsable, needsConsumerTouch, touchConsumer } from '../consumers';
@@ -65,9 +66,12 @@ decisionRoutes.post('/decisions', async (c: DecisionContext) => {
   let gas: GasMeter | undefined;
   let providerId: string | null = null;
   let providerUser: string | null = null;
+  const traffic = new TrafficMeter();
 
   try {
-    const ask = readDecisionAsk(await c.req.text());
+    const rawBody = await c.req.text();
+    traffic.addText(rawBody);
+    const ask = readDecisionAsk(rawBody);
     model = ask.model;
 
     const affinity = affinityKeyOf(c.req.raw.headers);
@@ -117,6 +121,8 @@ decisionRoutes.post('/decisions', async (c: DecisionContext) => {
     let refused: Refused | null = null;
     const returnRefused = async (item: Refused): Promise<Response> => {
       if (item.kind === 'upstream') {
+        traffic.addText(item.text);
+        if (item.accounting.telemetry) item.accounting.telemetry.trafficBytes = traffic.total();
         const settled = await recordFailure(item.accounting, 'provider_error', item.status);
         return new Response(item.text, {
           status: item.status,
@@ -124,16 +130,18 @@ decisionRoutes.post('/decisions', async (c: DecisionContext) => {
         });
       }
       if (item.kind === 'network') {
+        const errBody = JSON.stringify({
+          error: item.errorCode,
+          ...(item.proxyStage ? { proxy_stage: item.proxyStage } : {}),
+          message: item.responseMessage,
+        });
+        traffic.addText(errBody);
+        if (item.accounting.telemetry) item.accounting.telemetry.trafficBytes = traffic.total();
         const settled = await recordFailure(item.accounting, 'network_error', 502);
-        return c.json(
-          {
-            error: item.errorCode,
-            ...(item.proxyStage ? { proxy_stage: item.proxyStage } : {}),
-            message: item.responseMessage,
-          },
-          502,
-          failureHeaders(requestId, settled, upstreamOf(item.accounting)),
-        );
+        return new Response(errBody, {
+          status: 502,
+          headers: { 'Content-Type': 'application/json; charset=UTF-8', ...failureHeaders(requestId, settled, upstreamOf(item.accounting)) },
+        });
       }
       return c.json({ error: 'provider_credential_unavailable', message: item.message }, 502);
     };
@@ -271,6 +279,7 @@ decisionRoutes.post('/decisions', async (c: DecisionContext) => {
         },
       };
 
+      traffic.addText(call.body);
       let reply: Response;
       try {
         reply = await sendUpstream({
@@ -328,6 +337,7 @@ decisionRoutes.post('/decisions', async (c: DecisionContext) => {
 
       if (!reply.ok) {
         const text = await reply.text();
+        traffic.addText(text);
         const contentType = reply.headers.get('Content-Type') ?? 'application/json';
         refused = { kind: 'upstream', status: reply.status, contentType, text, accounting };
         const circuit = classifyUpstreamFailure({
@@ -358,7 +368,8 @@ decisionRoutes.post('/decisions', async (c: DecisionContext) => {
 
       let answer;
       try {
-        answer = await codec.read(reply, ask);
+        const measured = await readMeasuredResponse(reply, traffic);
+        answer = await codec.read(measured, ask);
       } catch (error) {
         const readFailure = error instanceof HttpError ? error : null;
         if (readFailure === null) {
@@ -368,18 +379,22 @@ decisionRoutes.post('/decisions', async (c: DecisionContext) => {
             host: accounting.host,
           });
         }
+        const errBody = JSON.stringify({
+          error: readFailure?.code ?? 'decision_data_missing',
+          message: readFailure?.message ?? '决策模型响应解析失败',
+        });
+        traffic.addText(errBody);
+        if (accounting.telemetry) accounting.telemetry.trafficBytes = traffic.total();
         const settled = await recordFailure(accounting, readFailure?.code ?? 'decision_data_missing', 502);
-        return c.json(
-          {
-            error: readFailure?.code ?? 'decision_data_missing',
-            message: readFailure?.message ?? '决策模型响应解析失败',
-          },
-          502,
-          failureHeaders(requestId, settled, upstreamOf(accounting)),
-        );
+        return new Response(errBody, {
+          status: 502,
+          headers: { 'Content-Type': 'application/json; charset=UTF-8', ...failureHeaders(requestId, settled, upstreamOf(accounting)) },
+        });
       }
 
       const anchor = choice.listingRateBps === null ? null : listingAnchor(ask.model, choice.listingRateBps);
+      traffic.add(utf8ByteLength(JSON.stringify({ object: 'decision', model: answer.model, answers: answer.answers, usage: { input_tokens: answer.usage.input, cached_tokens: answer.usage.cached, output_tokens: 0, total_tokens: answer.usage.input } })) + ESTIMATED_NORM_META_BYTES);
+      if (accounting.telemetry) accounting.telemetry.trafficBytes = traffic.total();
       const tokenQuote = quote(ask.model, answer.usage, anchor);
       const meta = await settleBill(accounting, {
         status: 'ok',
@@ -422,6 +437,7 @@ decisionRoutes.post('/decisions', async (c: DecisionContext) => {
         model,
         providerId,
         providerUser,
+        inboundBytes: traffic.total(),
         error,
       });
     }

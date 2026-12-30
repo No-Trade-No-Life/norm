@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono';
 import type { Env } from '../env';
 import { minBalanceNanos } from '../env';
 import { allowGasFronting } from '../rate-limit';
+import { ESTIMATED_NORM_META_BYTES, TrafficMeter, utf8ByteLength } from '../analytics';
 import type { Principal } from '../auth';
 import { hostOf } from '../base-urls';
 import { assertConsumerModel, assertConsumerUsable, needsConsumerTouch, touchConsumer } from '../consumers';
@@ -209,6 +210,7 @@ async function proxy(c: RelayContext, entry: Entry, overrides?: ProxyOverrides):
   let gas: GasMeter | undefined;
   let providerId: string | null = null;
   let providerUser: string | null = null;
+  const traffic = new TrafficMeter();
 
   try {
   // 按原始字节读取入站请求体：
@@ -219,6 +221,8 @@ async function proxy(c: RelayContext, entry: Entry, overrides?: ProxyOverrides):
     overrides?.bodyText !== undefined
       ? new TextEncoder().encode(overrides.bodyText)
       : new Uint8Array(await c.req.arrayBuffer());
+  // 口径一第一段（client_in）：客户端发进 Norm 的原始请求体字节数。
+  traffic.add(rawBytes.byteLength);
   // 入站体积：CPU 里与体量成正比的那一半（JSON 解析、跨方言重建、序列化）按它计。
   const inboundBytes =
     overrides?.bodyText !== undefined
@@ -327,18 +331,23 @@ async function proxy(c: RelayContext, entry: Entry, overrides?: ProxyOverrides):
     | { kind: 'credential'; message: string };
   let refused: Refused | null = null;
   const returnRefused = async (item: Refused): Promise<Response> => {
-    if (item.kind === 'upstream') return upstreamFailure(c, item.accounting, item.failure);
+    if (item.kind === 'upstream') return upstreamFailure(c, item.accounting, item.failure, traffic);
     if (item.kind === 'network') {
+      const errBody = JSON.stringify({
+        error: item.errorCode,
+        ...(item.proxyStage ? { proxy_stage: item.proxyStage } : {}),
+        message: item.responseMessage,
+      });
+      traffic.addText(errBody);
+      if (item.accounting.telemetry) item.accounting.telemetry.trafficBytes = traffic.total();
       const settled = await recordFailure(item.accounting, 'network_error', 502);
-      return c.json(
-        {
-          error: item.errorCode,
-          ...(item.proxyStage ? { proxy_stage: item.proxyStage } : {}),
-          message: item.responseMessage,
+      return new Response(errBody, {
+        status: 502,
+        headers: {
+          'Content-Type': 'application/json; charset=UTF-8',
+          ...failureHeaders(requestId, settled, upstreamOf(item.accounting)),
         },
-        502,
-        failureHeaders(requestId, settled, upstreamOf(item.accounting)),
-      );
+      });
     }
     return c.json({ error: 'provider_credential_unavailable', message: item.message }, 502);
   };
@@ -619,8 +628,11 @@ async function proxy(c: RelayContext, entry: Entry, overrides?: ProxyOverrides):
       // 「这请求是 Cloudflare 发的」的判定。
       const url = protocolUrlFor(provider.protocol, provider.base_url, model, stream);
       const headers = { 'Content-Type': 'application/json', ...profile.headers(providerKey, model), ...sessionHeaders };
-      const dispatch = (body: string | ChunkedBody) =>
-        sendUpstream({
+      const dispatch = (body: string | ChunkedBody) => {
+        const resolvedBody = typeof body === 'string' && blobCtx !== null ? spliceJsonBlobs(body, blobCtx) : body;
+        // 口径一第二段（upstream_out）：每次发往上游的实际请求体字节（重试会如实累计）。
+        traffic.addBody(resolvedBody);
+        return sendUpstream({
           env: c.env,
           address: provider.address,
           provider,
@@ -628,9 +640,10 @@ async function proxy(c: RelayContext, entry: Entry, overrides?: ProxyOverrides):
           init: {
             method: 'POST',
             headers,
-            body: typeof body === 'string' && blobCtx !== null ? spliceJsonBlobs(body, blobCtx) : body,
+            body: resolvedBody,
           },
         });
+      };
       // GitHub Copilot 内部把 `/chat/completions` 方言（含 reasoning_text / reasoning_opaque）
       // 等价适配成 OpenAI Responses，再进入下方统一的同形直通 / 跨方言翻译层。
       const copilotPayload = upstreamPayload;
@@ -700,12 +713,45 @@ async function proxy(c: RelayContext, entry: Entry, overrides?: ProxyOverrides):
       raw = null;
       if (stream) {
         return sameShape
-          ? passThroughStream({ ...accounting, reply, dialect: entry.dialect, wantsUsage })
-          : bridgeStream({ ...accounting, reply, entry: entry.dialect, upstream: upstreamDialect, wantsUsage });
+          ? passThroughStream({ ...accounting, reply, dialect: entry.dialect, wantsUsage, traffic })
+          : bridgeStream({ ...accounting, reply, entry: entry.dialect, upstream: upstreamDialect, wantsUsage, traffic });
       }
 
-      const json = await reply.json<Record<string, unknown>>();
+      const replyBytes = new Uint8Array(await reply.arrayBuffer());
+      // 口径一第三段（upstream_in）：上游返回的非流式响应体字节。
+      traffic.add(replyBytes.byteLength);
+      const json = JSON.parse(bodyDecoder.decode(replyBytes)) as Record<string, unknown>;
       const core = readAnswer(upstreamDialect, json);
+      // 口径一第四段（client_out）：同形直通 = 原响应 + norm 回执估算；跨方言按译后入口形状估算。
+      if (sameShape) {
+        traffic.add(replyBytes.byteLength + ESTIMATED_NORM_META_BYTES);
+      } else {
+        const previewMeta: NormMeta = {
+          request_id: requestId,
+          fee_nanos: 0,
+          gas_fee_nanos: 0,
+          gas_billed_nanos: 0,
+          token_nanos: 0,
+          token_billed_nanos: 0,
+          token_self_nanos: 0,
+          input_tokens: core.usage.input,
+          cached_tokens: core.usage.cached,
+          output_tokens: core.usage.output,
+          audio_ms: 0,
+          audio_characters: 0,
+          image_count: 0,
+          image_pixels: 0,
+          unbilled_nanos: 0,
+          balance_nanos: 0,
+          latency_ms: 0,
+          provider_id: provider.id,
+          host,
+          protocol: provider.protocol,
+          pool: choice.via !== 'owned',
+        };
+        traffic.addText(JSON.stringify(renderInbound(entry.dialect, core, previewMeta)));
+      }
+      if (accounting.telemetry) accounting.telemetry.trafficBytes = traffic.total();
       const billed = await bill(accounting, core, reply.status);
       // 同格式：响应体一个字段都不动，只把 `norm` 作为附加字段挂上去。
       // 跨方言：整个响应由 renderInbound 说出入口方言。
@@ -719,10 +765,13 @@ async function proxy(c: RelayContext, entry: Entry, overrides?: ProxyOverrides):
 
     // Gas 照收，token 不收：这次调用已经真的打出去了（Worker 与 D1 的成本都发生过），
     // 上游回什么也改不了这一点；没有答案，就没有可计价的 token。
+    const failureText = await reply.text();
+    // 口径一第三段（upstream_in）：上游失败响应体字节同样累计（含重试）。
+    traffic.addText(failureText);
     const failure: UpstreamFailure = {
       status: reply.status,
       contentType: reply.headers.get('Content-Type') ?? 'application/json',
-      text: await reply.text(),
+      text: failureText,
     };
     refused = { kind: 'upstream', failure, accounting };
 
@@ -749,7 +798,7 @@ async function proxy(c: RelayContext, entry: Entry, overrides?: ProxyOverrides):
         GAS_SETTLE_NANOS +
         pendingBudget;
       if (!gas.canAfford(retryEstimate)) {
-        return upstreamFailure(c, accounting, failure);
+        return upstreamFailure(c, accounting, failure, traffic);
       }
 
       if (affinity) {
@@ -759,7 +808,7 @@ async function proxy(c: RelayContext, entry: Entry, overrides?: ProxyOverrides):
       continue;
     }
 
-    return upstreamFailure(c, accounting, failure);
+    return upstreamFailure(c, accounting, failure, traffic);
   }
 
   // 循环正常走完说明每一条候选都试过了（最后一条的失败本该在上面返回）。
@@ -778,6 +827,7 @@ async function proxy(c: RelayContext, entry: Entry, overrides?: ProxyOverrides):
         providerId,
         providerUser,
         stream,
+        inboundBytes: traffic.total(),
         error,
       });
     }
@@ -786,7 +836,14 @@ async function proxy(c: RelayContext, entry: Entry, overrides?: ProxyOverrides):
 }
 
 /** 失败响应：上游的原话原样回（它不是记账数据），这一笔扣了多少挂在响应头上。 */
-async function upstreamFailure(c: RelayContext, accounting: Accounting, failure: UpstreamFailure): Promise<Response> {
+async function upstreamFailure(
+  c: RelayContext,
+  accounting: Accounting,
+  failure: UpstreamFailure,
+  traffic: TrafficMeter,
+): Promise<Response> {
+  traffic.addText(failure.text);
+  if (accounting.telemetry) accounting.telemetry.trafficBytes = traffic.total();
   const settled = await recordFailure(accounting, 'provider_error', failure.status);
   return new Response(failure.text, {
     status: failure.status,
@@ -833,8 +890,10 @@ async function bill(accounting: Accounting, answer: AnswerCore, statusCode: numb
  * `{"norm":…}` 显示本次调用的费用与余额。另外三条路的客户端是第三方 SDK，
  * 它们的解析器我们管不着，所以一个事件都不插——request_id 走 `X-Norm-Request-Id`。
  */
-function passThroughStream(accounting: Accounting & { reply: Response; dialect: Dialect; wantsUsage: boolean }): Response {
-  const { reply, dialect, wantsUsage } = accounting;
+function passThroughStream(
+  accounting: Accounting & { reply: Response; dialect: Dialect; wantsUsage: boolean; traffic: TrafficMeter },
+): Response {
+  const { reply, dialect, wantsUsage, traffic } = accounting;
   const source = reply.body;
   if (!source) return new Response('上游提供商没有返回流', { status: 502 });
   const reader = source.getReader();
@@ -863,7 +922,11 @@ function passThroughStream(accounting: Accounting & { reply: Response; dialect: 
   let finished = false;
 
   const finish = async (): Promise<NormMeta> => {
-    if (accounting.telemetry) accounting.telemetry.sseFrames = sseFrames;
+    if (accounting.telemetry) {
+      accounting.telemetry.sseFrames = sseFrames;
+      const pendingHeldBytes = held !== null ? utf8ByteLength(held) + 7 : 0;
+      accounting.telemetry.trafficBytes = traffic.total() + pendingHeldBytes + ESTIMATED_NORM_META_BYTES;
+    }
     const usage = sniffer.usage();
     // 一个字节都没生成、上游却报了错：这不是「成功但零 token」。照失败收 Gas、不收
     // token——若错误属于限额/限流/过载，同时熔断该上游保护后续请求。
@@ -901,6 +964,7 @@ function passThroughStream(accounting: Accounting & { reply: Response; dialect: 
       let enqueued = false;
       const push = (bytes: Uint8Array) => {
         enqueued = true;
+        traffic.add(bytes.byteLength);
         controller.enqueue(bytes);
       };
       /** 把扣住的收尾帧补上费用放行。 */
@@ -931,6 +995,7 @@ function passThroughStream(accounting: Accounting & { reply: Response; dialect: 
           const { value, done } = await reader.read();
 
           if (value) {
+            traffic.add(value.byteLength);
             if (!injectNorm) {
               // 内容一个字节都不改（这几条路的客户端是第三方 SDK），只有收尾帧
               // 在放行前补一个费用字段；顺带把用量读出来，不读，这几条路的
@@ -1032,6 +1097,10 @@ function passThroughStream(accounting: Accounting & { reply: Response; dialect: 
         if (!finished) {
           finished = true;
           if (!accounting.gas.isFinalized) {
+            if (accounting.telemetry) {
+              accounting.telemetry.sseFrames = sseFrames;
+              accounting.telemetry.trafficBytes = traffic.total();
+            }
             await recordFailure(accounting, 'network_error', 502).catch((settleError) => {
               logError('stream_record_failure_error', settleError, { request_id: requestId });
             });
@@ -1067,8 +1136,10 @@ function passThroughStream(accounting: Accounting & { reply: Response; dialect: 
  * 收尾帧必须带上最终 token 数——那正是我们记账用的那一份，于是「账」与「回给客户端的
  * 用量」永远一致，不会出现「扣了钱但报 0 token」。
  */
-function bridgeStream(accounting: Accounting & { reply: Response; entry: Dialect; upstream: Dialect; wantsUsage: boolean }): Response {
-  const { reply, entry, upstream, wantsUsage } = accounting;
+function bridgeStream(
+  accounting: Accounting & { reply: Response; entry: Dialect; upstream: Dialect; wantsUsage: boolean; traffic: TrafficMeter },
+): Response {
+  const { reply, entry, upstream, wantsUsage, traffic } = accounting;
   const source = reply.body;
   if (!source) return new Response('上游提供商没有返回流', { status: 502 });
 
@@ -1105,7 +1176,10 @@ function bridgeStream(accounting: Accounting & { reply: Response; entry: Dialect
   let done = false;
 
   const finish = async (): Promise<NormMeta> => {
-    if (accounting.telemetry) accounting.telemetry.sseFrames = sseFrames;
+    if (accounting.telemetry) {
+      accounting.telemetry.sseFrames = sseFrames;
+      accounting.telemetry.trafficBytes = traffic.total() + ESTIMATED_NORM_META_BYTES;
+    }
     const usage = sniffer.usage();
     // 同上：空白 + 上游报错 = 一次失败，不是一次「成功但零 token」；限额/限流/过载同步熔断。
     if (upstreamError !== null && accounting.firstTokenMs === undefined) {
@@ -1129,7 +1203,10 @@ function bridgeStream(accounting: Accounting & { reply: Response; entry: Dialect
       // 跨方言开场帧（Anthropic 的 message_start / content_block_start，
       // Responses 的 response.created / output_item.added / content_part.added）：
       // 官方 SDK 的流式状态机依赖开场事件初始化消息对象，缺了会在 delta 处报错或丢字。
-      emit(emitter.head()).forEach((bytes) => controller.enqueue(bytes));
+      emit(emitter.head()).forEach((bytes) => {
+        traffic.add(bytes.byteLength);
+        controller.enqueue(bytes);
+      });
     },
     async pull(controller) {
       if (done) return;
@@ -1138,6 +1215,7 @@ function bridgeStream(accounting: Accounting & { reply: Response; entry: Dialect
       let enqueued = false;
       const push = (bytes: Uint8Array) => {
         enqueued = true;
+        traffic.add(bytes.byteLength);
         controller.enqueue(bytes);
       };
       const processLine = (line: string) => {
@@ -1185,6 +1263,7 @@ function bridgeStream(accounting: Accounting & { reply: Response; entry: Dialect
           const { value, done: finished } = await reader.read();
 
           if (value) {
+            traffic.add(value.byteLength);
             buffer += decoder.decode(value, { stream: true });
             const lines = buffer.split('\n');
             buffer = lines.pop() ?? '';
@@ -1257,6 +1336,10 @@ function bridgeStream(accounting: Accounting & { reply: Response; entry: Dialect
         if (!done) {
           done = true;
           if (!accounting.gas.isFinalized) {
+            if (accounting.telemetry) {
+              accounting.telemetry.sseFrames = sseFrames;
+              accounting.telemetry.trafficBytes = traffic.total();
+            }
             await recordFailure(accounting, 'network_error', 502).catch((settleError) => {
               logError('stream_record_failure_error', settleError, { request_id: accounting.requestId });
             });

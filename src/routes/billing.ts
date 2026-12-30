@@ -7,7 +7,7 @@
  * 按秒、字符或 token——所以折算留在各自的路由里，记账的三个动作（写出请求行、结算余额、
  * 说出这次扣了多少）留在这里，一处只有一份。
  */
-import type { RequestKind, RequestTelemetry } from '../analytics';
+import { utf8ByteLength, type RequestKind, type RequestTelemetry } from '../analytics';
 import type { Principal } from '../auth';
 import type { NormMeta } from '../dialects';
 import { minBalanceNanos, type Env } from '../env';
@@ -313,6 +313,7 @@ export async function recordClientError({
   providerId = null,
   providerUser = null,
   stream = false,
+  inboundBytes = 0,
   error,
 }: {
   env: Env;
@@ -326,11 +327,13 @@ export async function recordClientError({
   providerId?: string | null;
   providerUser?: string | null;
   stream?: boolean;
+  inboundBytes?: number;
   error: HttpError;
 }): Promise<Response> {
+  const errBody = JSON.stringify({ error: error.code, message: error.message });
   const selfHosted = providerUser !== null && providerUser === principal.address;
   if (principal.balanceNanos <= 0 && !selfHosted) {
-    return new Response(JSON.stringify({ error: error.code, message: error.message }), {
+    return new Response(errBody, {
       status: error.status,
       headers: { 'Content-Type': 'application/json; charset=UTF-8' },
     });
@@ -370,10 +373,11 @@ export async function recordClientError({
       bridged: false,
       sticky: false,
       attempts: 0,
+      trafficBytes: (Number.isFinite(inboundBytes) && inboundBytes > 0 ? Math.round(inboundBytes) : 0) + utf8ByteLength(errBody),
     },
   };
   const settled = await recordFailure(accounting, error.code, error.status);
-  return new Response(JSON.stringify({ error: error.code, message: error.message }), {
+  return new Response(errBody, {
     status: error.status,
     headers: {
       'Content-Type': 'application/json; charset=UTF-8',
