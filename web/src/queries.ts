@@ -37,6 +37,7 @@ import type {
   FundsOverview,
   FundsReserve,
   TrustedHost,
+  TrustedHostsResponse,
   UpstreamProxy,
   WithdrawalMode,
   WithdrawalRecord,
@@ -370,8 +371,25 @@ export function useTrustedHosts(enabled = true) {
     queryKey: ['trusted-hosts', identity.address],
     enabled,
     retry: false,
-    queryFn: () => requestJson<{ items: TrustedHost[] }>({ path: '/api/v1/trusted-hosts' }),
-    select: (data) => data.items,
+    queryFn: () => requestJson<TrustedHostsResponse>({ path: '/api/v1/trusted-hosts' }),
+  });
+}
+
+export function useSetTrustOfficialHosts() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (trustOfficialHosts: boolean) =>
+      requestJson<{ trust_official_hosts: boolean; official_hosts: string[] }>({
+        path: '/api/v1/trusted-hosts',
+        method: 'PATCH',
+        body: JSON.stringify({ trust_official_hosts: trustOfficialHosts }),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['trusted-hosts'] });
+      void queryClient.invalidateQueries({ queryKey: ['providers'] });
+      void queryClient.invalidateQueries({ queryKey: ['model-catalog'] });
+      void queryClient.invalidateQueries({ queryKey: ['models'] });
+    },
   });
 }
 

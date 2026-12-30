@@ -33,7 +33,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import type { CopyKey, Lang } from '../copy';
 import { useI18n } from '../i18n';
 import { perMillion, providerName, usd, when } from '../lib/format';
-import { hostMatchesQuery } from '../lib/host-catalog';
+import { hostMatchesQuery, isOfficialHost } from '../lib/host-catalog';
 import { billingLabel, modalityLabel, modelKindLabel, protocolLabel, trustLabel, vendorLabel } from '../lib/labels';
 import {
   applyRateBps,
@@ -402,7 +402,11 @@ export function MarketPage() {
 
         {/* 右侧：实时卖单深度（Order Book）与 BUY LIMIT 限价控制台 */}
         <div className="xl:sticky xl:top-4">
-          <OrderBookPanel row={selected} lang={lang} />
+          <OrderBookPanel
+            row={selected}
+            trustOfficialHosts={catalog.data?.mine.trust_official_hosts ?? true}
+            lang={lang}
+          />
         </div>
       </div>
     </div>
@@ -603,7 +607,15 @@ function TickerRow({
 }
 
 /** 右侧交易面板：卖单深度（Order Book）+ 买家 BUY LIMIT Price 设置器 + 就地信任主机开关。 */
-function OrderBookPanel({ row, lang }: { row: MarketTickerRow | null; lang: Lang }) {
+function OrderBookPanel({
+  row,
+  trustOfficialHosts,
+  lang,
+}: {
+  row: MarketTickerRow | null;
+  trustOfficialHosts: boolean;
+  lang: Lang;
+}) {
   const { t } = useI18n();
   const setBuyLimit = useSetBuyLimit();
   const deleteBuyLimit = useDeleteBuyLimit();
@@ -887,6 +899,7 @@ function OrderBookPanel({ row, lang }: { row: MarketTickerRow | null; lang: Lang
                 official={official}
                 maxBps={maxBpsInBook}
                 buyLimitBps={row.buyLimitBps}
+                trustOfficialHosts={trustOfficialHosts}
                 mutatingTrust={mutatingTrust}
                 onToggleTrust={toggleTrust}
                 lang={lang}
@@ -924,6 +937,7 @@ function AskDepthRow({
   official,
   maxBps,
   buyLimitBps,
+  trustOfficialHosts,
   mutatingTrust,
   onToggleTrust,
   lang,
@@ -933,10 +947,12 @@ function AskDepthRow({
   official: MarketTickerRow['model']['official'];
   maxBps: number;
   buyLimitBps: number | null;
+  trustOfficialHosts: boolean;
   mutatingTrust: boolean;
   onToggleTrust: (host: string, trusted: boolean) => void;
   lang: Lang;
 }) {
+  const trustedByPolicy = !entry.provider.mine && trustOfficialHosts && isOfficialHost(entry.provider.host);
   const { t } = useI18n();
   // 深度视觉条宽度：折扣越大（越便宜），条越饱满，一眼看出最优卖单位置。
   const barWidth = Math.max(12, Math.min(100, Math.round(((maxBps - entry.price_rate_bps + 2000) / (maxBps + 2000)) * 100)));
@@ -970,6 +986,7 @@ function AskDepthRow({
                 host={entry.provider.host}
                 trusted={entry.provider.trusted}
                 own={entry.provider.mine}
+                trustedByPolicy={trustedByPolicy}
                 mutatingTrust={mutatingTrust}
                 onToggleTrust={onToggleTrust}
                 compact
@@ -1029,6 +1046,10 @@ function AskDepthRow({
           {/* 就地信任主机开关（自有上游恒受信任，不画开关） */}
           {entry.provider.mine ? (
             <span className="text-[10px] text-muted-foreground">{t('md.up_trust_own_status')}</span>
+          ) : trustedByPolicy ? (
+            <span className="text-[10px] text-muted-foreground" title={t('md.up_trust_official_hint')}>
+              {t('md.up_trust_official_status')}
+            </span>
           ) : (
             <span className="mt-0.5 inline-flex items-center gap-1.5">
               <Switch

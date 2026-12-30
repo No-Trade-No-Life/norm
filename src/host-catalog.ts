@@ -2,10 +2,10 @@
  * 受监督的主机名片目录（`catalog/hosts.json`）。
  *
  * 与 `catalog/models.json` 遵循同一条纪律：随代码仓库评审、随构建哈希发布、通过
- * `GET /api/v1/host-catalog` 公开可核对。它不替用户做白名单决定（谁能参与转发仍严格
- * 由每个用户在 `/api/v1/trusted-hosts` 里自行勾选），它只提供经审查的主机身份名片：
- *   - `official`：基座模型厂商或官方产品直连端点（带官方认证对勾与品牌标识）；
- *   - `relay`：经 PR 自我介绍审核收录的第三方中转站 / 聚合路由（带认证站点对勾与站点说明）。
+ * `GET /api/v1/host-catalog` 公开可核对。它提供经审查的主机身份名片，并区分两档：
+ *   - `official`：基座模型厂商或官方产品直连端点（带官方认证对勾与品牌标识）；账户默认开启
+ *     `trust_official_hosts` 策略自动信任全部 `official` 主机，用户也可随时在 `/api/v1/trusted-hosts` 关闭该策略退回纯手动白名单；
+ *   - `relay`：经 PR 自我介绍审核收录的第三方中转站 / 聚合路由（带认证站点对勾与站点说明），始终需用户显式加入白名单才参与转发。
  *
  * 未收录的主机展示为原始主机名与未登记提示；任何中转站或上游服务商只需向本仓库
  * `catalog/hosts.json` 提交 Pull Request 补充一条介绍，合并上线后即生效。
@@ -241,6 +241,19 @@ export const HOST_CATALOG_SHA256 = Array.from(sha256(new TextEncoder().encode(JS
   .join('');
 
 const HOST_CATALOG_BY_HOST = new Map(HOST_CATALOG.hosts.map((entry) => [entry.host, entry]));
+
+/** 全部「官方直连」主机清单（`category === 'official'`），随受监督目录构建固化。 */
+export const OFFICIAL_HOSTS: readonly string[] = HOST_CATALOG.hosts
+  .filter((entry) => entry.category === 'official')
+  .map((entry) => entry.host);
+
+export const OFFICIAL_HOST_SET: ReadonlySet<string> = new Set(OFFICIAL_HOSTS);
+
+/** 某精确主机名是否属于受监督目录中的「官方直连」端点（大小写不敏感）。 */
+export function isOfficialHost(host: string): boolean {
+  const key = host.trim().toLowerCase();
+  return key.length > 0 && OFFICIAL_HOST_SET.has(key);
+}
 
 /** 按精确主机名取名片资料（大小写不敏感）；未收录返回 null。 */
 export function hostCatalogFor(host: string): HostCatalogEntry | null {

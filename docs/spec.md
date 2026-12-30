@@ -129,10 +129,10 @@ message = "norm-v1\n" + METHOD + "\n" + PATH + "\n" + timestamp + "\n" + sha256h
   （早期版本的 `X-Norm-Base-Url` 已删除；它一存在，「钉死」就只是句口号）。e2e 有专门一条断言盯着。
   可编辑的字段是 `label` / `protocol` / `enabled` / `base_url` / `provider_key`；
   密钥**可换不可看**：替换时重新封装并更新 `key_hint`，明文任何路径都不回。
-- 后端**不做**「官方 / 第三方」这类官方背书判断，也不维护全局信任清单。
-- 「信任清单」是**每个用户自己配置的精确主机名白名单**（`user_trusted_hosts`，通过 `/api/v1/trusted-hosts` 管理）：
-  - 自己添加的上游默认受信任（`trusted = true`），不自动放行他人同主机名的公开市场上游；
-  - 公开市场里的他人上游仅在主机名精确命中当前用户白名单时才参与选址与模型目录（`api.openai.com.evil.tld` 与 `api.openai.com` 是两台机器），未命中绝不兜底。
+- 信任范围由**账户级默认策略 + 精确主机名白名单**（`principals.trust_official_hosts` + `user_trusted_hosts`，通过 `/api/v1/trusted-hosts` 管理）共同决定：
+  - 自己添加的上游恒受信任（`trusted = true`），不自动放行他人同主机名的公开市场上游；
+  - 新老账户默认开启 `trust_official_hosts = true`，自动信任受监督目录 `catalog/hosts.json` 中全部 `category = 'official'` 的官方直连厂商端点（用户可随时关闭该策略退回纯手动白名单）；
+  - 公开市场里的第三方中转站（`relay`）与未登记主机仅在主机名精确命中当前用户白名单时才参与选址与模型目录（`api.openai.com.evil.tld` 与 `api.openai.com` 是两台机器），未命中绝不兜底。
 
 ### 6.2 两层分离：四种线缆方言 + 可复用的上游协议
 

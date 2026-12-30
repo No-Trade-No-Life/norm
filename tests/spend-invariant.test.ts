@@ -41,6 +41,12 @@ function schemaForCurrentRoutes(db: DatabaseSync): void {
     db.exec('ALTER TABLE provider_models ADD COLUMN is_public INTEGER NOT NULL DEFAULT 0');
     db.exec('ALTER TABLE provider_models ADD COLUMN price_rate_bps INTEGER NOT NULL DEFAULT 10000');
   }
+  const principalColumns = (db.prepare('PRAGMA table_info(principals)').all() as Array<{ name: string }>).map(
+    (column) => column.name,
+  );
+  if (!principalColumns.includes('trust_official_hosts')) {
+    db.exec('ALTER TABLE principals ADD COLUMN trust_official_hosts INTEGER NOT NULL DEFAULT 1');
+  }
   const providerColumns = (db.prepare('PRAGMA table_info(providers)').all() as Array<{ name: string }>).map(
     (column) => column.name,
   );

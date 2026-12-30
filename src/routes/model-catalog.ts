@@ -3,6 +3,7 @@ import type { Env } from '../env';
 import type { Principal } from '../auth';
 import { hostOf } from '../base-urls';
 import { CATALOG, CATALOG_SHA256 } from '../catalog';
+import { OFFICIAL_HOSTS } from '../host-catalog';
 import { nowSeconds } from '../ids';
 import {
   declaredModelsFor,
@@ -16,6 +17,7 @@ import { MAX_PRICE_RATE_BPS } from '../pricing';
 import { loadModelVolumes } from './analytics';
 import type { Protocol } from '../protocols';
 import {
+  getTrustOfficialHosts,
   listBuyLimits,
   listModelsOfProviders,
   listOwnedProviders,
@@ -172,7 +174,9 @@ async function ownedCatalogRaw(
 ): Promise<{
   providers: OwnedProvider[];
   models: CatalogModelRow[];
+  trust_official_hosts: boolean;
   trusted_hosts: string[];
+  explicit_trusted_hosts: string[];
   buy_limits: BuyLimitRow[];
 }> {
   const providers = await listOwnedProviders(env, address);
@@ -200,14 +204,22 @@ async function ownedCatalogRaw(
       entries.push({ provider_id: provider.id, protocol: provider.protocol, items });
     }
   }
-  const [trustedHosts, buyLimits] = await Promise.all([
+  const [trustedHosts, trustOfficialHosts, buyLimits] = await Promise.all([
     listTrustedHosts(env, address),
+    getTrustOfficialHosts(env, address),
     listBuyLimits(env, address),
   ]);
+  const explicitHosts = trustedHosts.map((row) => row.host);
+  const effectiveSet = new Set(explicitHosts);
+  if (trustOfficialHosts) {
+    for (const host of OFFICIAL_HOSTS) effectiveSet.add(host);
+  }
   return {
     providers: catalogs,
     models: mergeCatalog(entries),
-    trusted_hosts: trustedHosts.map((row) => row.host),
+    trust_official_hosts: trustOfficialHosts,
+    trusted_hosts: [...effectiveSet],
+    explicit_trusted_hosts: explicitHosts,
     buy_limits: buyLimits,
   };
 }

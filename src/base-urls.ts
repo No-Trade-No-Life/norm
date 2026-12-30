@@ -3,7 +3,8 @@ import type { Env } from './env';
 /**
  * 上游主机名归一化与公开聚合视图。
  *
- * 后端不预设官方「信任清单」：谁值得信任由每个用户自己在 `user_trusted_hosts` 白名单里配置。
+ * 账户默认启用「信任所有官方直连主机（`catalog/hosts.json` 中 `category = 'official'`）」策略，
+ * 可随时关闭并退回纯手动 `user_trusted_hosts` 白名单；中转站与未登记主机始终须显式加白。
  * 公开接口 `/api/v1/base-urls` 只返回客观聚合事实（地址、主机名、上游数、公开上架上游数、协议集合）。
  */
 export function hostOf(baseUrl: string): string {

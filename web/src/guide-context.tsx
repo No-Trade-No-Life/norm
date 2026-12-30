@@ -155,7 +155,8 @@ export function GuideProvider({ children }: { children: ReactNode }) {
       hasProvider: ownedProviders.length > 0 || (me.data?.providers ?? 0) > 0,
       firstProviderId: ownedProviders[0]?.id ?? null,
       hasConsumer: activeConsumers.length > 0,
-      hasTrustedHost: (trustedHosts.data?.length ?? 0) > 0,
+      hasTrustedHost:
+        (trustedHosts.data?.trust_official_hosts ?? true) || (trustedHosts.data?.items.length ?? 0) > 0,
       hasBalanceOrDeposit: (me.data?.recharge_nanos ?? 0) > 0 || (me.data?.balance_nanos ?? 0) >= 10_000,
       hasRequest: (me.data?.requests ?? 0) > 0,
       hasPublicListing,
