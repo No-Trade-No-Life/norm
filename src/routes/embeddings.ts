@@ -1,5 +1,6 @@
 import { Hono, type Context } from 'hono';
 import type { Principal } from '../auth';
+import { ESTIMATED_NORM_META_BYTES, TrafficMeter, readMeasuredResponse, utf8ByteLength } from '../analytics';
 import { hostOf } from '../base-urls';
 import { assertConsumerModel, assertConsumerUsable, needsConsumerTouch, touchConsumer } from '../consumers';
 import { providerCredential } from '../credentials';
@@ -65,9 +66,12 @@ embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
   let gas: GasMeter | undefined;
   let providerId: string | null = null;
   let providerUser: string | null = null;
+  const traffic = new TrafficMeter();
 
   try {
-    const ask = readEmbeddingAsk(await c.req.text());
+    const rawBody = await c.req.text();
+    traffic.addText(rawBody);
+    const ask = readEmbeddingAsk(rawBody);
     model = ask.model;
 
     const affinity = affinityKeyOf(c.req.raw.headers);
@@ -118,6 +122,8 @@ embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
     let refused: Refused | null = null;
     const returnRefused = async (item: Refused): Promise<Response> => {
       if (item.kind === 'upstream') {
+        traffic.addText(item.text);
+        if (item.accounting.telemetry) item.accounting.telemetry.trafficBytes = traffic.total();
         const settled = await recordFailure(item.accounting, 'provider_error', item.status);
         return new Response(item.text, {
           status: item.status,
@@ -125,16 +131,18 @@ embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
         });
       }
       if (item.kind === 'network') {
+        const errBody = JSON.stringify({
+          error: item.errorCode,
+          ...(item.proxyStage ? { proxy_stage: item.proxyStage } : {}),
+          message: item.responseMessage,
+        });
+        traffic.addText(errBody);
+        if (item.accounting.telemetry) item.accounting.telemetry.trafficBytes = traffic.total();
         const settled = await recordFailure(item.accounting, 'network_error', 502);
-        return c.json(
-          {
-            error: item.errorCode,
-            ...(item.proxyStage ? { proxy_stage: item.proxyStage } : {}),
-            message: item.responseMessage,
-          },
-          502,
-          failureHeaders(requestId, settled, upstreamOf(item.accounting)),
-        );
+        return new Response(errBody, {
+          status: 502,
+          headers: { 'Content-Type': 'application/json; charset=UTF-8', ...failureHeaders(requestId, settled, upstreamOf(item.accounting)) },
+        });
       }
       return c.json({ error: 'provider_credential_unavailable', message: item.message }, 502);
     };
@@ -275,6 +283,7 @@ embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
         },
       };
 
+      traffic.addText(call.body);
       let reply: Response;
       try {
         reply = await sendUpstream({
@@ -332,6 +341,7 @@ embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
 
       if (!reply.ok) {
         const text = await reply.text();
+        traffic.addText(text);
         const contentType = reply.headers.get('Content-Type') ?? 'application/json';
         refused = { kind: 'upstream', status: reply.status, contentType, text, accounting };
         const circuit = classifyUpstreamFailure({
@@ -362,7 +372,8 @@ embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
 
       let answer;
       try {
-        answer = await codec.read(reply, ask);
+        const measured = await readMeasuredResponse(reply, traffic);
+        answer = await codec.read(measured, ask);
       } catch (error) {
         const readFailure = error instanceof HttpError ? error : null;
         if (readFailure === null) {
@@ -372,21 +383,25 @@ embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
             host: accounting.host,
           });
         }
+        const errBody = JSON.stringify({
+          error: readFailure?.code ?? 'embedding_data_missing',
+          message: readFailure?.message ?? '向量嵌入响应解析失败',
+        });
+        traffic.addText(errBody);
+        if (accounting.telemetry) accounting.telemetry.trafficBytes = traffic.total();
         const settled = await recordFailure(accounting, readFailure?.code ?? 'embedding_data_missing', 502);
-        return c.json(
-          {
-            error: readFailure?.code ?? 'embedding_data_missing',
-            message: readFailure?.message ?? '向量嵌入响应解析失败',
-          },
-          502,
-          failureHeaders(requestId, settled, upstreamOf(accounting)),
-        );
+        return new Response(errBody, {
+          status: 502,
+          headers: { 'Content-Type': 'application/json; charset=UTF-8', ...failureHeaders(requestId, settled, upstreamOf(accounting)) },
+        });
       }
 
       const anchor = choice.listingRateBps === null ? null : listingAnchor(ask.model, choice.listingRateBps);
       if (choice.listingRateBps !== null && anchor === null) {
         throw new Error(`公开挂牌型号 ${ask.model} 缺少精确匹配的官方价`);
       }
+      traffic.add(utf8ByteLength(JSON.stringify({ object: 'list', data: answer.data.map((item) => ({ object: 'embedding', index: item.index, embedding: item.embedding })), model: answer.model, usage: { prompt_tokens: answer.usage.input, total_tokens: answer.usage.input } })) + ESTIMATED_NORM_META_BYTES);
+      if (accounting.telemetry) accounting.telemetry.trafficBytes = traffic.total();
       const tokenQuote = quote(ask.model, answer.usage, anchor);
       const meta = await settleBill(accounting, {
         status: 'ok',
@@ -431,6 +446,7 @@ embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
         model,
         providerId,
         providerUser,
+        inboundBytes: traffic.total(),
         error,
       });
     }

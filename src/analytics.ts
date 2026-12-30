@@ -1,4 +1,5 @@
 import { hostOf } from './base-urls';
+import { isChunkedBody } from './json-blob-splice';
 import type { Protocol } from './protocols';
 import type { ProviderChoice, RequestRecord, SettlementCharge } from './store';
 
@@ -47,6 +48,7 @@ import type { ProviderChoice, RequestRecord, SettlementCharge } from './store';
  *   - double17 : attempts           上游尝试次数（1 = 首次命中，≥ 2 = 触发纠偏或宿主重试）
  *   - double18 : price_rate_bps     成交倍率（bps，10000 = 100% 官方价；0 = 早期未记录）
  *   - double19 : sse_frames         流式转发处理的 SSE data 帧数（前馈 CPU 特征观测；非流式为 0）
+ *   - double20 : traffic_bytes      口径一：单次请求经 Norm 节点的四段总流量字节数（client_in + upstream_out + upstream_in + client_out，含重试累计，解压后 HTTP body 体积；0 = 早期未记录）
  */
 
 export const AE_DATASET_NAME = 'norm_requests' as const;
@@ -98,6 +100,7 @@ export const AE_COLUMNS = {
     attempts: 'double17',
     price_rate_bps: 'double18',
     sse_frames: 'double19',
+    traffic_bytes: 'double20',
   },
 } as const;
 
@@ -116,7 +119,93 @@ export type RequestTelemetry = {
   attempts: number;
   /** 流式响应处理的 SSE data 帧数（纯内存计数，供 CPU 前馈回归验证）。 */
   sseFrames?: number;
+  /** 口径一：单次请求经 Norm 节点的四段实测总流量字节数（client_in + upstream_out + upstream_in + client_out）。 */
+  trafficBytes?: number;
 };
+
+/** 结算后附加在响应 JSON 或流尾帧里的 `cost_usd_nanos` + `norm` 回执体估算字节数（±30 B）。 */
+export const ESTIMATED_NORM_META_BYTES = 380;
+
+/**
+ * 零拷贝计算字符串的 UTF-8 字节长度（与 `TextEncoder.encode(value).byteLength` 逐字节等价，
+ * 但不分配任何临时 `Uint8Array`，避免在 128 MiB Worker 堆里放大请求/响应体）。
+ */
+export function utf8ByteLength(value: string): number {
+  let bytes = 0;
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x80) {
+      bytes += 1;
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < value.length) {
+      const next = value.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        i += 1;
+      } else {
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
+
+/** 估算一次 HTTP 请求/响应载荷的字节长度（零拷贝支持 string / ChunkedBody / TypedArray / ArrayBuffer / Blob / FormData）。 */
+export function bodyByteLength(body: unknown): number {
+  if (body === null || body === undefined) return 0;
+  if (typeof body === 'string') return utf8ByteLength(body);
+  if (isChunkedBody(body)) return body.byteLength;
+  if (ArrayBuffer.isView(body)) return body.byteLength;
+  if (body instanceof ArrayBuffer) return body.byteLength;
+  if (typeof Blob !== 'undefined' && body instanceof Blob) return body.size;
+  if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) return utf8ByteLength(body.toString());
+  if (typeof FormData !== 'undefined' && body instanceof FormData) {
+    let total = 0;
+    for (const [key, value] of body.entries()) {
+      total += utf8ByteLength(key) + (typeof value === 'string' ? utf8ByteLength(value) : value.size) + 64;
+    }
+    return total;
+  }
+  return 0;
+}
+
+/**
+ * 单次请求经 Norm 节点的四段流量字节计量器（口径一：`client_in + upstream_out + upstream_in + client_out`）。
+ * 纯内存整数累加，零拷贝、零堆放大；上游重试时跨 attempt 持续累计真实发送与接收字节。
+ */
+export class TrafficMeter {
+  private bytes = 0;
+
+  add(bytes: number): void {
+    if (Number.isFinite(bytes) && bytes > 0) this.bytes += Math.round(bytes);
+  }
+
+  addText(text: string): void {
+    this.add(utf8ByteLength(text));
+  }
+
+  addBody(body: unknown): void {
+    this.add(bodyByteLength(body));
+  }
+
+  total(): number {
+    return this.bytes;
+  }
+}
+
+/** 读取非流式上游响应原始字节并记入流量计量器，返回等价可重读的 Response 供编解码器解析。 */
+export async function readMeasuredResponse(reply: Response, traffic: TrafficMeter): Promise<Response> {
+  const bytes = new Uint8Array(await reply.arrayBuffer());
+  traffic.add(bytes.byteLength);
+  return new Response(bytes, {
+    status: reply.status,
+    statusText: reply.statusText,
+    headers: reply.headers,
+  });
+}
 
 const utf8Encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder();
@@ -172,6 +261,9 @@ export function buildRequestDataPoint(
       telemetry?.attempts ?? 1,
       row.priceRateBps,
       telemetry?.sseFrames ?? 0,
+      Number.isFinite(telemetry?.trafficBytes) && (telemetry?.trafficBytes ?? 0) > 0
+        ? Math.round(telemetry!.trafficBytes!)
+        : 0,
     ],
   };
 }

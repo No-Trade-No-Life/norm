@@ -1,5 +1,6 @@
 import { Hono, type Context } from 'hono';
 import type { Principal } from '../auth';
+import { ESTIMATED_NORM_META_BYTES, TrafficMeter, utf8ByteLength, type RequestTelemetry } from '../analytics';
 import { hostOf } from '../base-urls';
 import { classifyUpstreamFailure, summarizeProxyError, tripNetworkDecision, tripProxyDecision } from '../circuit';
 import { assertConsumerModel, assertConsumerUsable, needsConsumerTouch, touchConsumer } from '../consumers';
@@ -74,9 +75,12 @@ videoRoutes.post('/videos', async (c: VideoContext) => {
   let gas: GasMeter | undefined;
   let providerId: string | null = null;
   let providerUser: string | null = null;
+  const traffic = new TrafficMeter();
 
   try {
-    const ask = readVideoAsk(await c.req.text());
+    const rawBody = await c.req.text();
+    traffic.addText(rawBody);
+    const ask = readVideoAsk(rawBody);
     model = ask.model;
 
     // 视频没有兜底价：未收录型号或不支持的分辨率直接 400（外层结算 Gas），绝不打上游。
@@ -199,8 +203,8 @@ videoRoutes.post('/videos', async (c: VideoContext) => {
       return c.json({ error: 'provider_credential_unavailable', message: (error as Error).message }, 502);
     }
 
-    const telemetry = {
-      kind: 'video' as const,
+    const telemetry: RequestTelemetry = {
+      kind: 'video',
       dialect: 'videos-create',
       protocol: provider.protocol,
       via: choice.via,
@@ -235,6 +239,7 @@ videoRoutes.post('/videos', async (c: VideoContext) => {
       provider,
       apiKey: providerKey,
       ask,
+      onTrafficBytes: (bytes) => traffic.add(bytes),
     });
 
     if (!outcome.ok) {
@@ -264,20 +269,22 @@ videoRoutes.post('/videos', async (c: VideoContext) => {
           if (tripped > 0) gas.chargeD1Writes(tripped);
         }
       }
+      const errBody = JSON.stringify({
+        error: outcome.code,
+        ...(outcome.proxyStage ? { proxy_stage: outcome.proxyStage } : {}),
+        message: outcome.message,
+      });
+      traffic.addText(errBody);
+      telemetry.trafficBytes = traffic.total();
       const settled = await recordFailure(
         accounting,
         outcome.kind === 'network' ? 'network_error' : 'provider_error',
         outcome.status,
       );
-      return c.json(
-        {
-          error: outcome.code,
-          ...(outcome.proxyStage ? { proxy_stage: outcome.proxyStage } : {}),
-          message: outcome.message,
-        },
-        outcome.status as 400,
-        failureHeaders(requestId, settled, upstreamOf(accounting)),
-      );
+      return new Response(errBody, {
+        status: outcome.status,
+        headers: { 'Content-Type': 'application/json; charset=UTF-8', ...failureHeaders(requestId, settled, upstreamOf(accounting)) },
+      });
     }
 
     const now = nowSeconds();
@@ -313,6 +320,8 @@ videoRoutes.post('/videos', async (c: VideoContext) => {
       gas,
     );
 
+    traffic.add(utf8ByteLength(JSON.stringify({ id: jobId, object: 'video', model: ask.model, status: 'pending', created_at: now, updated_at: now, duration: ask.duration, resolution: ask.resolution, aspect_ratio: ask.aspect_ratio, input_video_seconds: outcome.inputVideoSeconds, billable_seconds: billableSeconds, polling_url: `/v1/videos/${jobId}`, urls: [], error: null, settled: false })) + ESTIMATED_NORM_META_BYTES);
+    telemetry.trafficBytes = traffic.total();
     const meta = await settleBill(accounting, {
       status: 'ok',
       statusCode: 202,
@@ -357,6 +366,7 @@ videoRoutes.post('/videos', async (c: VideoContext) => {
         model,
         providerId,
         providerUser,
+        inboundBytes: traffic.total(),
         error,
       });
     }
@@ -458,6 +468,7 @@ videoRoutes.get('/videos/:id', async (c: VideoContext) => {
         bridged: false,
         sticky: true,
         attempts: 0,
+        trafficBytes: utf8ByteLength(JSON.stringify({ id: job.job_id, object: 'video', model: job.model, status: job.status, created_at: job.created_at, updated_at: job.updated_at, duration: job.duration_seconds, resolution: job.resolution, aspect_ratio: job.aspect_ratio, input_video_seconds: job.input_video_seconds, billable_seconds: job.billable_seconds, urls: [], error: { code: `video_${job.status}`, message: `视频任务已终止（${job.status}）` }, settled: job.settled === 1 })) + ESTIMATED_NORM_META_BYTES,
       },
     };
     const meta = await settleBill(accounting, {
@@ -547,25 +558,29 @@ videoRoutes.get('/videos/:id', async (c: VideoContext) => {
     },
   };
 
+  const pollTraffic = new TrafficMeter();
   const poll = await codec.poll({
     env: c.env,
     address: provider.address,
     provider,
     apiKey: providerKey,
     upstreamJobId: job.upstream_job_id,
+    onTrafficBytes: (bytes) => pollTraffic.add(bytes),
   });
 
   if (!poll.ok) {
+    const errBody = JSON.stringify({ error: poll.code, message: poll.message });
+    pollTraffic.addText(errBody);
+    if (accounting.telemetry) accounting.telemetry.trafficBytes = pollTraffic.total();
     const settled = await recordFailure(
       accounting,
       poll.kind === 'network' ? 'network_error' : 'provider_error',
       poll.status,
     );
-    return c.json(
-      { error: poll.code, message: poll.message },
-      poll.status as 400,
-      failureHeaders(requestId, settled, upstreamOf(accounting)),
-    );
+    return new Response(errBody, {
+      status: poll.status,
+      headers: { 'Content-Type': 'application/json; charset=UTF-8', ...failureHeaders(requestId, settled, upstreamOf(accounting)) },
+    });
   }
 
   const now = nowSeconds();
@@ -595,6 +610,8 @@ videoRoutes.get('/videos/:id', async (c: VideoContext) => {
     await updateVideoJobStatus(c.env, address, job.job_id, poll.status, now, gas);
   }
 
+  pollTraffic.add(utf8ByteLength(JSON.stringify({ id: job.job_id, object: 'video', model: job.model, status: poll.status, created_at: job.created_at, updated_at: now, duration: job.duration_seconds, resolution: job.resolution, aspect_ratio: job.aspect_ratio, input_video_seconds: job.input_video_seconds, billable_seconds: job.billable_seconds, urls: poll.urls, error: poll.error, settled: settledNow })) + ESTIMATED_NORM_META_BYTES);
+  if (accounting.telemetry) accounting.telemetry.trafficBytes = pollTraffic.total();
   const meta = await settleBill(accounting, {
     status: 'ok',
     statusCode: 200,

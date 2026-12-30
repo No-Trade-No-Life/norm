@@ -10,6 +10,7 @@
  * 协议表只声明方言名（`ProtocolProfile.video`），所有翻译逻辑只活在这一份文件里。
  */
 import type { ModelInfo } from './codecs';
+import { bodyByteLength, utf8ByteLength } from './analytics';
 import type { Env } from './env';
 import { catalogFor } from './catalog';
 import { fail } from './http';
@@ -87,6 +88,7 @@ export type VideoSubmitContext = {
   provider: VideoUpstreamTarget;
   apiKey: string;
   ask: VideoAsk;
+  onTrafficBytes?: (bytes: number) => void;
 };
 
 export type VideoSubmitOutcome =
@@ -115,6 +117,7 @@ export type VideoPollContext = {
   provider: VideoUpstreamTarget;
   apiKey: string;
   upstreamJobId: string;
+  onTrafficBytes?: (bytes: number) => void;
 };
 
 export type VideoPollOutcome =
@@ -391,6 +394,7 @@ async function pixverseJsonRequest({
   method,
   apiKey,
   body,
+  onTrafficBytes,
 }: {
   env: Env;
   address: string;
@@ -399,6 +403,7 @@ async function pixverseJsonRequest({
   method: 'GET' | 'POST';
   apiKey: string;
   body?: unknown;
+  onTrafficBytes?: (bytes: number) => void;
 }): Promise<
   | { ok: true; resp: Record<string, unknown> }
   | { ok: false; kind: 'upstream' | 'network'; status: number; code: string; message: string; retryable: boolean; proxy?: boolean; proxyStage?: ProxyFailureStage }
@@ -410,6 +415,8 @@ async function pixverseJsonRequest({
     ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
   };
 
+  const serializedBody = body === undefined ? undefined : JSON.stringify(body);
+  if (serializedBody !== undefined) onTrafficBytes?.(utf8ByteLength(serializedBody));
   let reply: Response;
   try {
     reply = await sendUpstream({
@@ -420,7 +427,7 @@ async function pixverseJsonRequest({
       init: {
         method,
         headers,
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        ...(serializedBody === undefined ? {} : { body: serializedBody }),
       },
     });
   } catch (error) {
@@ -447,6 +454,7 @@ async function pixverseJsonRequest({
   }
 
   const text = await reply.text();
+  onTrafficBytes?.(utf8ByteLength(text));
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -484,6 +492,7 @@ async function pixverseUploadAsset({
   fieldName,
   assetUrl,
   apiKey,
+  onTrafficBytes,
 }: {
   env: Env;
   address: string;
@@ -492,12 +501,14 @@ async function pixverseUploadAsset({
   fieldName: 'image_url' | 'file_url';
   assetUrl: string;
   apiKey: string;
+  onTrafficBytes?: (bytes: number) => void;
 }): Promise<
   | { ok: true; resp: Record<string, unknown> }
   | { ok: false; kind: 'upstream' | 'network'; status: number; code: string; message: string; retryable: boolean; proxy?: boolean; proxyStage?: ProxyFailureStage }
 > {
   const form = new FormData();
   form.append(fieldName, assetUrl);
+  onTrafficBytes?.(bodyByteLength(form));
   const url = `${provider.base_url.replace(/\/+$/, '')}${path}`;
 
   let reply: Response;
@@ -540,6 +551,7 @@ async function pixverseUploadAsset({
   }
 
   const text = await reply.text();
+  onTrafficBytes?.(utf8ByteLength(text));
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -605,7 +617,7 @@ const PIXVERSE_NATIVE_CODEC: VideoCodec = {
   dialect: 'pixverse-native',
   serves: (ask) => pixverseModelSpecOf(ask.model) !== null,
   catalog: pixverseCatalogModels,
-  async submit({ env, address, provider, apiKey, ask }) {
+  async submit({ env, address, provider, apiKey, ask, onTrafficBytes }) {
     const spec = validatePixVerseAsk(ask);
     const generateAudio = ask.generate_audio ?? spec.defaultAudio;
 
@@ -630,6 +642,7 @@ const PIXVERSE_NATIVE_CODEC: VideoCodec = {
               fieldName: 'image_url',
               assetUrl: ref.url,
               apiKey,
+              onTrafficBytes,
             });
             return { ref, res };
           }
@@ -641,6 +654,7 @@ const PIXVERSE_NATIVE_CODEC: VideoCodec = {
             fieldName: 'file_url',
             assetUrl: ref.url,
             apiKey,
+            onTrafficBytes,
           });
           return { ref, res };
         }),
@@ -739,6 +753,7 @@ const PIXVERSE_NATIVE_CODEC: VideoCodec = {
           fieldName: 'image_url',
           assetUrl: firstFrame.url,
           apiKey,
+          onTrafficBytes,
         }),
         pixverseUploadAsset({
           env,
@@ -748,6 +763,7 @@ const PIXVERSE_NATIVE_CODEC: VideoCodec = {
           fieldName: 'image_url',
           assetUrl: lastFrame.url,
           apiKey,
+          onTrafficBytes,
         }),
       ]);
       if (!firstRes.ok) return firstRes;
@@ -809,6 +825,7 @@ const PIXVERSE_NATIVE_CODEC: VideoCodec = {
       method: 'POST',
       apiKey,
       body: payload,
+      onTrafficBytes,
     });
     if (!res.ok) return res;
 
@@ -837,7 +854,7 @@ const PIXVERSE_NATIVE_CODEC: VideoCodec = {
     };
   },
 
-  async poll({ env, address, provider, apiKey, upstreamJobId }) {
+  async poll({ env, address, provider, apiKey, upstreamJobId, onTrafficBytes }) {
     const res = await pixverseJsonRequest({
       env,
       address,
@@ -845,6 +862,7 @@ const PIXVERSE_NATIVE_CODEC: VideoCodec = {
       path: pixverseResultPath(upstreamJobId),
       method: 'GET',
       apiKey,
+      onTrafficBytes,
     });
     if (!res.ok) {
       return {

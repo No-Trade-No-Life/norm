@@ -1,6 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { readSpeechAsk, readTranscriptionAsk, audioCodecFor, type AudioAsk, type AudioVoice, type AudioWire } from '../audio';
 import type { Principal } from '../auth';
+import { ESTIMATED_NORM_META_BYTES, TrafficMeter, bodyByteLength, readMeasuredResponse, utf8ByteLength } from '../analytics';
 import { hostOf } from '../base-urls';
 import { assertConsumerModel, assertConsumerUsable, needsConsumerTouch, touchConsumer } from '../consumers';
 import { providerCredential } from '../credentials';
@@ -47,6 +48,7 @@ type AudioBillingState = {
   requestId: string;
   startedAt: number;
   model: string;
+  inboundBytes: number;
   gas?: GasMeter;
   providerId: string | null;
   providerUser: string | null;
@@ -65,12 +67,14 @@ async function handleAudio(
     requestId: uuidv7(),
     startedAt: Date.now(),
     model: '',
+    inboundBytes: 0,
     providerId: null,
     providerUser: null,
   };
   try {
     const { ask, wire } = await parse();
     state.model = ask.model;
+    state.inboundBytes = bodyByteLength(wire.body);
     return await proxyAudio(c, ask, wire, state);
   } catch (error) {
     if (error instanceof HttpError && error.status === 400) {
@@ -85,6 +89,7 @@ async function handleAudio(
         model: state.model,
         providerId: state.providerId,
         providerUser: state.providerUser,
+        inboundBytes: state.inboundBytes || Number(c.req.header('content-length') ?? 0) || 0,
         error,
       });
     }
@@ -365,10 +370,13 @@ async function proxyAudio(
     },
   };
 
+  const traffic = new TrafficMeter();
+  traffic.addBody(wire.body);
   let answer: Awaited<ReturnType<typeof codec.read>>;
   let statusCode: number;
 
   if (codec.execute !== undefined) {
+    traffic.addText(ask.kind === 'speech' ? ask.input : '');
     let executed;
     try {
       executed = await codec.execute({
@@ -395,16 +403,18 @@ async function proxyAudio(
         transport.proxyFailure,
       );
       if (tripped > 0) gas.chargeD1Writes(tripped);
+      const errBody = JSON.stringify({
+        error: transport.errorCode,
+        ...(transport.proxyStage ? { proxy_stage: transport.proxyStage } : {}),
+        message: transport.responseMessage,
+      });
+      traffic.addText(errBody);
+      if (accounting.telemetry) accounting.telemetry.trafficBytes = traffic.total();
       const settled = await recordFailure(accounting, 'network_error', 502);
-      return c.json(
-        {
-          error: transport.errorCode,
-          ...(transport.proxyStage ? { proxy_stage: transport.proxyStage } : {}),
-          message: transport.responseMessage,
-        },
-        502,
-        failureHeaders(requestId, settled, upstreamOf(accounting)),
-      );
+      return new Response(errBody, {
+        status: 502,
+        headers: { 'Content-Type': 'application/json; charset=UTF-8', ...failureHeaders(requestId, settled, upstreamOf(accounting)) },
+      });
     }
     if (provider.sealed_proxy !== '' && provider.proxy_status === 'error') {
       await recordProviderProxyStatus(c.env, provider.id, 'ok', null, nowSeconds());
@@ -420,6 +430,9 @@ async function proxyAudio(
         const tripped = await tripProviderCooldown(c.env, provider.id, circuit.cooldownUntil, circuit.reason);
         if (tripped > 0) gas.chargeD1Writes(tripped);
       }
+      traffic.addText(executed.body);
+      traffic.addText(executed.body);
+      if (accounting.telemetry) accounting.telemetry.trafficBytes = traffic.total();
       const settled = await recordFailure(accounting, 'provider_error', executed.status);
       return new Response(executed.body, {
         status: executed.status,
@@ -431,10 +444,12 @@ async function proxyAudio(
     }
     answer = executed.answer;
     statusCode = executed.status;
+    traffic.add(answer.kind === 'speech' ? answer.audio.byteLength : utf8ByteLength(answer.text));
   } else {
     // 地址由方言给：直通与原生方言是 `{base}/audio/*` 与 `{base}/api/v1/*`，ChatGPT 的转写
     // 端点在文本基址旁边（`{base 去掉 /codex}/transcribe`）。谁家的路长什么样，只有它自己知道。
     const call = codec.encode(ask, wire, provider.base_url);
+    traffic.addBody(call.wire.body);
     let reply: Response;
     try {
       // 音频与文本走同一条出口：配了代理就进隧道（见 `src/tunnel.ts`）。
@@ -466,16 +481,18 @@ async function proxyAudio(
         transport.proxyFailure,
       );
       if (tripped > 0) gas.chargeD1Writes(tripped);
+      const errBody = JSON.stringify({
+        error: transport.errorCode,
+        ...(transport.proxyStage ? { proxy_stage: transport.proxyStage } : {}),
+        message: transport.responseMessage,
+      });
+      traffic.addText(errBody);
+      if (accounting.telemetry) accounting.telemetry.trafficBytes = traffic.total();
       const settled = await recordFailure(accounting, 'network_error', 502);
-      return c.json(
-        {
-          error: transport.errorCode,
-          ...(transport.proxyStage ? { proxy_stage: transport.proxyStage } : {}),
-          message: transport.responseMessage,
-        },
-        502,
-        failureHeaders(requestId, settled, upstreamOf(accounting)),
-      );
+      return new Response(errBody, {
+        status: 502,
+        headers: { 'Content-Type': 'application/json; charset=UTF-8', ...failureHeaders(requestId, settled, upstreamOf(accounting)) },
+      });
     }
 
     if (provider.sealed_proxy !== '' && provider.proxy_status === 'error') {
@@ -495,6 +512,9 @@ async function proxyAudio(
         if (tripped > 0) gas.chargeD1Writes(tripped);
       }
       // Gas 照收，token 不收：这次调用已经真的打出去了；上游的原话原样交回，它比一句概括有用。
+      traffic.addText(text);
+      traffic.addText(text);
+      if (accounting.telemetry) accounting.telemetry.trafficBytes = traffic.total();
       const settled = await recordFailure(accounting, 'provider_error', reply.status);
       return new Response(text, {
         status: reply.status,
@@ -505,9 +525,17 @@ async function proxyAudio(
       });
     }
 
-    answer = await codec.read(ask, reply);
+    const measured = await readMeasuredResponse(reply, traffic);
+    answer = await codec.read(ask, measured);
     statusCode = reply.status;
   }
+
+  if (answer.kind === 'transcriptions') {
+    traffic.add(utf8ByteLength(JSON.stringify({ text: answer.text })) + ESTIMATED_NORM_META_BYTES);
+  } else {
+    traffic.add(answer.audio.byteLength);
+  }
+  if (accounting.telemetry) accounting.telemetry.trafficBytes = traffic.total();
 
   // 自有上游也照真价记账（自转自，余额只减 Gas）：0 会让账本说不出实际花了多少钱。
   const quote = quoteAudio(ask.model, answer.usage, accounting.listingRateBps ?? MAX_PRICE_RATE_BPS);
