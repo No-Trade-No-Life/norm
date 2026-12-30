@@ -17,12 +17,15 @@ import type { Env } from '../src/env';
 import { HttpError } from '../src/http';
 import { narrowToTrusted } from '../src/routing';
 import { trustedHostRoutes } from '../src/routes/trusted-hosts';
+import { OFFICIAL_HOSTS } from '../src/host-catalog';
 import {
   addTrustedHost,
   catalogProviders,
+  getTrustOfficialHosts,
   listProviders,
   removeTrustedHost,
   resolveProvider,
+  setTrustOfficialHosts,
 } from '../src/store';
 
 const MIGRATIONS = fileURLToPath(new URL('../migrations', import.meta.url));
@@ -150,7 +153,7 @@ describe('narrowToTrusted', () => {
 });
 
 describe('user_trusted_hosts 与路由/目录集成（真实 SQLite）', () => {
-  it('未加入白名单时公共池被硬拦截；加入后可用；移出后连亲和快路径也立即拦截', async () => {
+  it('新账户默认开启 trust_official_hosts：官方直连主机即刻受信任，第三方中转站仍需显式加白；关闭策略后连亲和快路径也立即失效', async () => {
     const db = new DatabaseSync(':memory:');
     migrate(db);
     const env = makeEnv(db);
@@ -161,36 +164,76 @@ describe('user_trusted_hosts 与路由/目录集成（真实 SQLite）', () => {
       baseUrl: 'https://api.openai.com/v1',
       publicModel: 'gpt-4o-mini',
     });
+    seedProvider(db, {
+      id: 'pool-relay',
+      address: POOL_OWNER,
+      baseUrl: 'https://api.derouter.ai/v1',
+      publicModel: 'relay-only-model',
+    });
 
-    // 1. 初始白名单为空：管理面 listProviders 不返回他人上游；includePublic 时标 trusted=false，catalogProviders 为空，resolveProvider 拒绝。
+    // 1. 默认开启 trust_official_hosts：官方直连 api.openai.com 无需手工加白即可受信任与路由；
+    //    认证中转站 api.derouter.ai（category=relay）仍未受信任，必须显式加入白名单。
+    expect(await getTrustOfficialHosts(env, ALICE)).toBe(true);
     expect(await listProviders(env, ALICE)).toEqual([]);
-    const listedBefore = await listProviders(env, ALICE, { includePublic: true });
-    expect(listedBefore).toHaveLength(1);
-    expect(listedBefore[0].trusted).toBe(false);
-    expect(await catalogProviders(env, ALICE)).toEqual([]);
-    await expect(resolveProvider(env, ALICE, null, { model: 'gpt-4o-mini' })).rejects.toThrow(HttpError);
-
-    // 2. 加入白名单后：includePublic 标 trusted=true，catalogProviders 与 resolveProvider 均放行并写入亲和。
-    await addTrustedHost(env, ALICE, 'api.openai.com', 1700000100);
-    const listedAfter = await listProviders(env, ALICE, { includePublic: true });
-    expect(listedAfter[0].trusted).toBe(true);
+    const listedDefault = await listProviders(env, ALICE, { includePublic: true });
+    expect(listedDefault.find((p) => p.id === 'pool-openai')?.trusted).toBe(true);
+    expect(listedDefault.find((p) => p.id === 'pool-relay')?.trusted).toBe(false);
     expect((await catalogProviders(env, ALICE)).map((p) => p.id)).toEqual(['pool-openai']);
 
-    const affinity = { source: 'session-id' as const, value: 'sess-trust-1' };
-    const first = await resolveProvider(env, ALICE, affinity, { model: 'gpt-4o-mini' });
-    expect(first.provider.id).toBe('pool-openai');
-    expect(first.via).toBe('public');
-    const second = await resolveProvider(env, ALICE, affinity, { model: 'gpt-4o-mini' });
-    expect(second.provider.id).toBe('pool-openai');
-    expect(second.sticky).toBe(true);
+    const affinity = { source: 'session-id' as const, value: 'sess-trust-official' };
+    const officialFirst = await resolveProvider(env, ALICE, affinity, { model: 'gpt-4o-mini' });
+    expect(officialFirst.provider.id).toBe('pool-openai');
+    expect(officialFirst.via).toBe('public');
+    const officialSticky = await resolveProvider(env, ALICE, affinity, { model: 'gpt-4o-mini' });
+    expect(officialSticky.provider.id).toBe('pool-openai');
+    expect(officialSticky.sticky).toBe(true);
 
-    // 3. 移出白名单后：即使亲和表里还钉着 pool-openai，也不能再绕过白名单。
+    // 第三方中转站未加白仍报 403 model_untrusted
+    await expect(resolveProvider(env, ALICE, null, { model: 'relay-only-model' })).rejects.toMatchObject({
+      status: 403,
+      code: 'model_untrusted',
+    });
+
+    // 2. 关闭 trust_official_hosts 策略后：即使亲和表里还钉着 pool-openai，也立刻被拦截。
+    expect(await setTrustOfficialHosts(env, ALICE, false, 1700000050)).toBe(false);
+    expect(await getTrustOfficialHosts(env, ALICE)).toBe(false);
+    const listedOff = await listProviders(env, ALICE, { includePublic: true });
+    expect(listedOff.find((p) => p.id === 'pool-openai')?.trusted).toBe(false);
+    expect(await catalogProviders(env, ALICE)).toEqual([]);
+    await expect(resolveProvider(env, ALICE, affinity, { model: 'gpt-4o-mini' })).rejects.toMatchObject({
+      status: 403,
+      code: 'model_untrusted',
+    });
+
+    // 3. 在策略关闭下显式加入白名单可恢复；移出白名单后连亲和快路径也立即失效。
+    await addTrustedHost(env, ALICE, 'api.openai.com', 1700000100);
+    expect((await catalogProviders(env, ALICE)).map((p) => p.id)).toEqual(['pool-openai']);
+    const explicitFirst = await resolveProvider(env, ALICE, affinity, { model: 'gpt-4o-mini' });
+    expect(explicitFirst.provider.id).toBe('pool-openai');
     expect(await removeTrustedHost(env, ALICE, 'api.openai.com')).toBe(true);
-    await expect(resolveProvider(env, ALICE, affinity, { model: 'gpt-4o-mini' })).rejects.toThrow(HttpError);
+    await expect(resolveProvider(env, ALICE, affinity, { model: 'gpt-4o-mini' })).rejects.toMatchObject({
+      status: 403,
+      code: 'model_untrusted',
+    });
     expect(await catalogProviders(env, ALICE)).toEqual([]);
   });
 
-  it('trustedHostRoutes 支持 GET / POST / DELETE 与非法主机 400 校验', async () => {
+  it('未落库的新地址（尚未 ensurePrincipal）同样默认信任官方直连主机', async () => {
+    const db = new DatabaseSync(':memory:');
+    migrate(db);
+    const env = makeEnv(db);
+    const FRESH = 'fresh-unregistered-address';
+    seedProvider(db, {
+      id: 'pool-openai',
+      address: POOL_OWNER,
+      baseUrl: 'https://api.openai.com/v1',
+      publicModel: 'gpt-4o-mini',
+    });
+    expect(await getTrustOfficialHosts(env, FRESH)).toBe(true);
+    expect((await catalogProviders(env, FRESH)).map((p) => p.id)).toEqual(['pool-openai']);
+  });
+
+  it('trustedHostRoutes 支持 GET / PATCH / POST / DELETE 与非法参数 400 校验', async () => {
     const db = new DatabaseSync(':memory:');
     migrate(db);
     const env = makeEnv(db);
@@ -207,6 +250,40 @@ describe('user_trusted_hosts 与路由/目录集成（真实 SQLite）', () => {
         ? c.json({ error: error.code, message: error.message }, error.status as 400)
         : c.json({ error: 'internal' }, 500),
     );
+
+    const initial = (await (await app.request('https://norm.test/trusted-hosts', {}, env)).json()) as {
+      trust_official_hosts: boolean;
+      official_hosts: string[];
+      items: Array<{ host: string }>;
+    };
+    expect(initial.trust_official_hosts).toBe(true);
+    expect(initial.official_hosts).toEqual([...OFFICIAL_HOSTS]);
+    expect(initial.official_hosts).toContain('api.openai.com');
+    expect(initial.official_hosts).not.toContain('api.derouter.ai');
+    expect(initial.items).toEqual([]);
+
+    const badPatch = await app.request(
+      'https://norm.test/trusted-hosts',
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trust_official_hosts: 'yes' }),
+      },
+      env,
+    );
+    expect(badPatch.status).toBe(400);
+
+    const patchOff = await app.request(
+      'https://norm.test/trusted-hosts',
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trust_official_hosts: false }),
+      },
+      env,
+    );
+    expect(patchOff.status).toBe(200);
+    expect(((await patchOff.json()) as { trust_official_hosts: boolean }).trust_official_hosts).toBe(false);
 
     const bad = await app.request(
       'https://norm.test/trusted-hosts',
@@ -228,8 +305,10 @@ describe('user_trusted_hosts 与路由/目录集成（真实 SQLite）', () => {
     expect((await added.json() as { host: string }).host).toBe('api.deepseek.com');
 
     const listed = await (await app.request('https://norm.test/trusted-hosts', {}, env)).json() as {
+      trust_official_hosts: boolean;
       items: Array<{ host: string }>;
     };
+    expect(listed.trust_official_hosts).toBe(false);
     expect(listed.items.map((item) => item.host)).toEqual(['api.deepseek.com']);
 
     const removed = await (

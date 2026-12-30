@@ -15,7 +15,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { useI18n } from '../i18n';
 import type { CopyKey, Lang } from '../copy';
 import { perMillion, when } from '../lib/format';
-import { hostDisplayName } from '../lib/host-catalog';
+import { hostDisplayName, isOfficialHost } from '../lib/host-catalog';
 import { MODEL_KIND_ROUTES, billingLabel, modalityLabel, modalitySetLabel, modelKindLabel, protocolLabel, trustLabel, vendorLabel } from '../lib/labels';
 import {
   ALL,
@@ -376,6 +376,7 @@ export function ModelsPage() {
       <ModelDetailDialog
         model={detail}
         serving={detail === null ? [] : servingOf(detail)}
+        trustOfficialHosts={catalog.data?.mine.trust_official_hosts ?? true}
         lang={lang}
         onClose={() => setDetailId(null)}
       />
@@ -612,11 +613,13 @@ function DetailTerm({ label, children }: { label: string; children: React.ReactN
 function ModelDetailDialog({
   model,
   serving,
+  trustOfficialHosts,
   lang,
   onClose,
 }: {
   model: CatalogModel | null;
   serving: ProviderView[];
+  trustOfficialHosts: boolean;
   lang: Lang;
   onClose: () => void;
 }) {
@@ -825,7 +828,9 @@ function ModelDetailDialog({
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {serving.map((provider) => (
+                      {serving.map((provider) => {
+                        const trustedByPolicy = !provider.mine && trustOfficialHosts && isOfficialHost(provider.host);
+                        return (
                         <TableRow key={provider.id}>
                           <TableCell className="max-w-48">
                             {provider.mine && provider.label ? (
@@ -845,6 +850,7 @@ function ModelDetailDialog({
                                 host={provider.host}
                                 trusted={provider.trusted}
                                 own={provider.mine}
+                                trustedByPolicy={trustedByPolicy}
                                 mutatingTrust={mutatingTrust}
                                 onToggleTrust={setTrust}
                                 compact
@@ -876,6 +882,25 @@ function ModelDetailDialog({
                                   </Link>
                                 </span>
                               </div>
+                            ) : trustedByPolicy ? (
+                              <div className="flex flex-col gap-1">
+                                <Badge variant="secondary" className="w-fit font-normal">
+                                  {trustLabel(provider.trusted, lang)}
+                                </Badge>
+                                <span
+                                  className="text-[11px] text-muted-foreground"
+                                  title={t('md.up_trust_official_hint')}
+                                >
+                                  {t('md.up_trust_official_status')}
+                                  <span className="px-1">·</span>
+                                  <Link
+                                    to="/provenance"
+                                    className="underline underline-offset-2 hover:text-foreground"
+                                  >
+                                    {t('md.up_trust_official_action')}
+                                  </Link>
+                                </span>
+                              </div>
                             ) : (
                               <span className="flex items-center gap-2">
                                 <Switch
@@ -904,7 +929,8 @@ function ModelDetailDialog({
                             <ModelState provider={provider} />
                           </TableCell>
                         </TableRow>
-                      ))}
+                        );
+                      })}
                     </TableBody>
                   </Table>
                 </div>

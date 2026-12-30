@@ -23,8 +23,10 @@ import { latency, tps, when } from '../lib/format';
 import {
   HOST_DIRECTORY_GUIDE_URL,
   HOST_DIRECTORY_PR_URL,
+  OFFICIAL_HOSTS,
   groupBaseUrlsByHost,
   hostMatchesQuery,
+  isOfficialHost,
   type HostCategory,
   type HostGroup,
 } from '../lib/host-catalog';
@@ -35,6 +37,7 @@ import {
   useBaseUrls,
   usePublicHostsAnalytics,
   useRemoveTrustedHost,
+  useSetTrustOfficialHosts,
   useTrustedHosts,
 } from '../queries';
 import type { PublicAnalyticsWindow, PublicHostSlaItem } from '../types';
@@ -57,6 +60,7 @@ export function ProvenancePage() {
   const trustedHosts = useTrustedHosts(true);
   const addHost = useAddTrustedHost();
   const removeHost = useRemoveTrustedHost();
+  const setTrustOfficial = useSetTrustOfficialHosts();
   const [hostInput, setHostInput] = useState('');
   const [trustFilter, setTrustFilter] = useState<TrustFilter>('all');
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
@@ -74,8 +78,16 @@ export function ProvenancePage() {
     return map;
   }, [hostSla.data]);
 
-  const whitelist = trustedHosts.data ?? [];
-  const trustedSet = useMemo(() => new Set(whitelist.map((item) => item.host.toLowerCase())), [whitelist]);
+  const trustOfficialHosts = trustedHosts.data?.trust_official_hosts ?? true;
+  const officialHosts = trustedHosts.data?.official_hosts ?? OFFICIAL_HOSTS;
+  const whitelist = trustedHosts.data?.items ?? [];
+  const trustedSet = useMemo(() => {
+    const next = new Set(whitelist.map((item) => item.host.toLowerCase()));
+    if (trustOfficialHosts) {
+      for (const host of officialHosts) next.add(host.toLowerCase());
+    }
+    return next;
+  }, [whitelist, trustOfficialHosts, officialHosts]);
 
   const hostGroups = useMemo(() => groupBaseUrlsByHost(baseUrls.data ?? []), [baseUrls.data]);
 
@@ -99,7 +111,7 @@ export function ProvenancePage() {
     [hostGroups, trustedSet],
   );
 
-  const mutating = addHost.isPending || removeHost.isPending;
+  const mutating = addHost.isPending || removeHost.isPending || setTrustOfficial.isPending;
 
   const toggleTrust = (host: string, nextTrusted: boolean) => {
     if (mutating) return;
@@ -127,10 +139,30 @@ export function ProvenancePage() {
         bodyClassName="p-3"
         actions={
           <Badge variant="outline" className="tabular-nums">
-            {t('pv.whitelist_count', { count: whitelist.length })}
+            {t('pv.whitelist_count', { count: trustedSet.size })}
           </Badge>
         }
       >
+        <div className="mb-3 flex items-start justify-between gap-3 rounded-xl border border-border bg-muted/30 p-3">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold text-foreground">{t('pv.policy_official_title')}</span>
+              <Badge variant={trustOfficialHosts ? 'default' : 'outline'} className="h-4.5 px-1.5 text-[10px] font-normal tabular-nums">
+                {t('pv.policy_official_badge', { count: officialHosts.length })}
+              </Badge>
+            </div>
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+              {t('pv.policy_official_desc', { count: officialHosts.length })}
+            </p>
+          </div>
+          <Switch
+            checked={trustOfficialHosts}
+            disabled={mutating}
+            onCheckedChange={(checked) => setTrustOfficial.mutate(checked)}
+            aria-label={t('pv.policy_official_title')}
+          />
+        </div>
+
         <form onSubmit={submitHost} className="flex flex-col gap-2 sm:flex-row">
           <Input
             value={hostInput}
@@ -160,9 +192,18 @@ export function ProvenancePage() {
             <ErrorNote title={t('common.error')} message={(removeHost.error as Error).message} />
           </div>
         ) : null}
+        {setTrustOfficial.isError ? (
+          <div className="mt-3">
+            <ErrorNote title={t('common.error')} message={(setTrustOfficial.error as Error).message} />
+          </div>
+        ) : null}
 
         {whitelist.length === 0 ? (
-          <p className="mt-3 text-xs leading-relaxed text-muted-foreground">{t('pv.whitelist_empty')}</p>
+          <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+            {trustOfficialHosts
+              ? t('pv.policy_official_empty', { count: officialHosts.length })
+              : t('pv.whitelist_empty')}
+          </p>
         ) : (
           <div className="mt-3 flex flex-wrap gap-2">
             {whitelist.map((item) => (
@@ -173,6 +214,7 @@ export function ProvenancePage() {
                 <HostIdentity
                   host={item.host}
                   trusted
+                  trustedByPolicy={trustOfficialHosts && isOfficialHost(item.host)}
                   compact
                   side="bottom"
                   mutatingTrust={mutating}
@@ -293,6 +335,7 @@ export function ProvenancePage() {
                 group={group}
                 isGuideTarget={group.host === guideHost}
                 trusted={trustedSet.has(group.host)}
+                trustedByPolicy={trustOfficialHosts && group.profile?.category === 'official'}
                 disabled={mutating}
                 slaOpen={slaOpen}
                 sla={slaByHost.get(group.host)}
@@ -349,6 +392,7 @@ function HostDirectoryCard({
   group,
   isGuideTarget,
   trusted,
+  trustedByPolicy,
   disabled,
   slaOpen,
   sla,
@@ -358,6 +402,7 @@ function HostDirectoryCard({
   group: HostGroup;
   isGuideTarget?: boolean;
   trusted: boolean;
+  trustedByPolicy: boolean;
   disabled: boolean;
   slaOpen: boolean;
   sla?: PublicHostSlaItem;
@@ -382,17 +427,27 @@ function HostDirectoryCard({
               host={group.host}
               baseUrls={group.base_urls}
               trusted={trusted}
+              trustedByPolicy={trustedByPolicy}
               mutatingTrust={disabled}
               onToggleTrust={onToggleTrust}
               side="bottom"
               className="text-sm"
             />
           </div>
-          <label data-guide={isGuideTarget ? 'provenance-trust' : undefined} className="flex shrink-0 cursor-pointer items-center gap-1.5 select-none">
-            <span className="text-[11px] text-muted-foreground">{trustLabel(trusted, lang)}</span>
+          <label
+            data-guide={isGuideTarget ? 'provenance-trust' : undefined}
+            title={trustedByPolicy ? t('pv.policy_official_switch_hint') : undefined}
+            className={cn(
+              'flex shrink-0 items-center gap-1.5 select-none',
+              trustedByPolicy ? 'cursor-not-allowed' : 'cursor-pointer',
+            )}
+          >
+            <span className="text-[11px] text-muted-foreground">
+              {trustedByPolicy ? t('pv.policy_official_managed') : trustLabel(trusted, lang)}
+            </span>
             <Switch
               checked={trusted}
-              disabled={disabled}
+              disabled={disabled || trustedByPolicy}
               onCheckedChange={(checked) => onToggleTrust(group.host, checked)}
               aria-label={`${trusted ? t('pv.action_untrust') : t('pv.action_trust')} ${group.host}`}
             />

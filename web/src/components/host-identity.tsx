@@ -113,6 +113,8 @@ export type HostIdentityProps = {
   trusted?: boolean;
   /** 可选：自有上游恒受信任，不在名片内显示信任切换按钮。 */
   own?: boolean;
+  /** 可选：该官方直连主机已由「默认信任所有官方直连主机」策略托管。 */
+  trustedByPolicy?: boolean;
   /** 可选：在 hover 名片内就地切换信任状态。 */
   onToggleTrust?: (host: string, nextTrusted: boolean) => void;
   /** 可选：信任操作进行中禁用按钮。 */
@@ -136,6 +138,7 @@ export function HostIdentity({
   baseUrls,
   trusted,
   own,
+  trustedByPolicy = false,
   onToggleTrust,
   mutatingTrust = false,
   compact = false,
@@ -289,7 +292,12 @@ export function HostIdentity({
                 ) : null}
               </div>
 
-              {onToggleTrust && !own && trusted !== undefined ? (
+              {!own && trustedByPolicy ? (
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+                  <ShieldCheckIcon className="size-3" />
+                  {t('host.card_official_policy')}
+                </span>
+              ) : onToggleTrust && !own && trusted !== undefined ? (
                 <Button
                   size="xs"
                   variant={trusted ? 'ghost' : 'default'}

@@ -1236,6 +1236,12 @@ export const COPY = {
     zh: '自有上游恒受信任，不受主机白名单约束。要让它停止参与选址，请到「上游提供商」页禁用整条上游。',
     en: 'Your own providers are always trusted and are not gated by the host allowlist. To stop one from being selected, disable it on the Providers page.',
   },
+  'md.up_trust_official_status': { zh: '官方默认信任', en: 'Official default' },
+  'md.up_trust_official_action': { zh: '管理信任策略', en: 'Manage policy' },
+  'md.up_trust_official_hint': {
+    zh: '该主机属于受监督目录中的「官方直连」端点，当前由「默认信任所有官方直连主机」策略自动信任。如需逐个控制，请前往「可信主机」页关闭该策略。',
+    en: 'This host is an official direct endpoint in the supervised catalog and is automatically trusted by your default policy. Visit Trusted Hosts to disable this policy and manage official hosts individually.',
+  },
   'md.up_trust_on_hint': {
     zh: '打开：把 {host} 加入信任白名单，它在公共池里上架的型号从此可以调用。',
     en: 'On: trust {host}, so the models it lists in the pool can be called.',
@@ -1281,10 +1287,25 @@ export const COPY = {
   'vendor.unknown': { zh: '未知', en: 'Unknown' },
   'pv.title': { zh: '可信主机', en: 'Trusted hosts' },
   'pv.desc': {
-    zh: '配置你信任的第三方上游主机白名单。你自己的上游默认受信任；市场或公共池中的他人上游仅在主机名命中白名单时才会被调用。',
-    en: 'Manage which third-party upstream hosts you trust. Your own providers are always trusted; market and pool providers are only routed if their host is whitelisted.',
+    zh: '配置市场与公共池上游的信任策略。你自己的上游恒受信任；默认策略自动信任所有「官方直连」厂商主机，第三方中转站与未登记主机须手动加入白名单。',
+    en: 'Manage trust policies for market and pool upstreams. Your own providers are always trusted; all official direct vendor hosts are trusted by default, while third-party relays and unregistered hosts require explicit whitelisting.',
   },
-  'pv.whitelist_title': { zh: '我的信任主机白名单', en: 'My trusted host whitelist' },
+  'pv.whitelist_title': { zh: '我的信任策略与白名单', en: 'My trust policy & whitelist' },
+  'pv.policy_official_title': { zh: '默认信任所有官方直连主机', en: 'Trust all official direct hosts' },
+  'pv.policy_official_desc': {
+    zh: '开启后自动信任受监督目录（catalog/hosts.json）中全部 {count} 个「官方直连」基座模型厂商端点，新收录官方厂商自动生效；第三方中转站与未登记主机仍须手动加入白名单。',
+    en: 'Automatically trust all {count} official direct vendor endpoints in catalog/hosts.json (including newly added official vendors). Third-party relays and unregistered hosts still require manual whitelisting.',
+  },
+  'pv.policy_official_badge': { zh: '{count} 个官方直连', en: '{count} official' },
+  'pv.policy_official_empty': {
+    zh: '当前未手动添加额外主机：已通过默认策略信任全部 {count} 个官方直连主机。如需使用第三方认证路由或未登记主机，可在此手动添加或在下方名片墙一键开启。',
+    en: 'No extra hosts added: all {count} official direct hosts are trusted by default. Add third-party relays or unregistered hosts above or toggle them below.',
+  },
+  'pv.policy_official_managed': { zh: '官方默认', en: 'Official default' },
+  'pv.policy_official_switch_hint': {
+    zh: '已由「默认信任所有官方直连主机」策略覆盖；关闭上方总开关后可逐个控制官方主机。',
+    en: 'Covered by the "Trust all official direct hosts" policy. Turn off the policy switch above to manage official hosts individually.',
+  },
   'pv.whitelist_desc': {
     zh: '按主机名精确匹配（如 api.openai.com），也可直接粘贴完整接口地址自动提取。',
     en: 'Exact hostname match (e.g. api.openai.com), or paste a full Base URL to extract its host.',
@@ -3283,9 +3304,10 @@ export const COPY = {
     en: 'This host is not listed in Norm’s supervised host directory (catalog/hosts.json). Verify its domain and reputation before whitelisting.',
   },
   'host.card_register_pr': { zh: '提交 PR 登记名片', en: 'Register via PR' },
+  'host.card_official_policy': { zh: '官方直连默认信任', en: 'Trusted via official policy' },
   'host.card_verified_note': {
-    zh: '名片仅用于核对主机身份；是否允许路由仍由你的个人白名单决定。',
-    en: 'Verification confirms host identity only; routing still requires your personal whitelist.',
+    zh: '名片用于核对主机身份；官方直连主机默认受策略信任（可随时关闭），认证路由仍须手动加入个人白名单。',
+    en: 'Verification confirms host identity; official direct hosts are trusted by default policy (toggleable anytime), while verified relays require manual whitelisting.',
   },
   'pv.cat_all': { zh: '全部类型', en: 'All types' },
   'pv.cat_official': { zh: '官方直连', en: 'Official' },

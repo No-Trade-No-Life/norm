@@ -432,13 +432,14 @@ fee = price_rate_bps × official_price / 10000        # 按秒时再乘音频秒
 它与凭证配置是两条独立的接口：改清单不用重新提交密钥，`PATCH /api/v1/providers/:id` 也不接受
 模型名——两件不相干的事不该挤进同一张表单。
 
-## 信任主机白名单（签名）
+## 信任主机策略与白名单（签名）
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/v1/trusted-hosts` | 当前账户的信任主机白名单 `{items:[{host, created_at}]}` |
-| POST | `/api/v1/trusted-hosts` | `{host}`（支持裸主机名或完整 URL），归一化后幂等加入白名单 |
-| DELETE | `/api/v1/trusted-hosts/:host` | 将主机名移出当前账户的信任白名单 |
+| GET | `/api/v1/trusted-hosts` | 当前账户的信任策略与显式白名单 `{trust_official_hosts, official_hosts, items:[{host, created_at}]}`（`trust_official_hosts` 默认 `true`，自动信任 `catalog/hosts.json` 中全部 `category = 'official'` 官方直连主机） |
+| PATCH | `/api/v1/trusted-hosts` | `{trust_official_hosts: boolean}`，开启或关闭「默认信任所有官方直连主机」策略，返回 `{trust_official_hosts, official_hosts}` |
+| POST | `/api/v1/trusted-hosts` | `{host}`（支持裸主机名或完整 URL），归一化后幂等加入显式白名单 |
+| DELETE | `/api/v1/trusted-hosts/:host` | 将主机名移出当前账户的显式白名单 |
 
 `enabled = 0` 只是暂时不用它：密钥、历史记账、看板计数都还在，拨回来立刻恢复。
 撤销（`DELETE`）才是永久退场。禁用同时影响三处：自动选址跳过它、`/v1/models` 拒绝它、

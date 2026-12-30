@@ -17,7 +17,8 @@ import type { Env } from '../src/env';
 import { HttpError } from '../src/http';
 import { modelCatalogRoutes } from '../src/routes/model-catalog';
 import { publicRoutes } from '../src/routes/public';
-import { addTrustedHost, listProviders, resolveProvider } from '../src/store';
+import { OFFICIAL_HOSTS } from '../src/host-catalog';
+import { addTrustedHost, listProviders, resolveProvider, setTrustOfficialHosts } from '../src/store';
 
 const MIGRATIONS = fileURLToPath(new URL('../migrations', import.meta.url));
 const ALICE = 'alice-model-catalog';
@@ -232,7 +233,9 @@ describe('GET /api/v1/models 的两片切片', () => {
     const alice = await readCatalog(env, ALICE);
     expect((alice.mine.providers as Array<{ id: string }>).map((provider) => provider.id)).toEqual(['prv_alice']);
     expect(alice.mine.models.map((model: { id: string }) => model.id)).toEqual(['alice-listed', 'alice-private']);
-    expect(alice.mine.trusted_hosts).toEqual([]);
+    expect(alice.mine.trust_official_hosts).toBe(true);
+    expect(alice.mine.explicit_trusted_hosts).toEqual([]);
+    expect(alice.mine.trusted_hosts).toEqual([...OFFICIAL_HOSTS]);
 
     // 新账户两片的关系：看得见全站，自己那片是空的。
     const carol = await readCatalog(env, CAROL);
@@ -341,6 +344,17 @@ describe('信任只管调用，不管看见', () => {
       file: { bytes: new Uint8Array([1, 2, 3]), filename: 'sample.wav', mime: 'audio/wav' },
     };
 
+    // 默认策略下 dashscope.aliyuncs.com 为官方直连，无需手工加白即可路由；
+    // 关闭 trust_official_hosts 后则明确返回 403 model_untrusted 而非误导性的 404 audio_not_served。
+    const defaultChoice = await resolveProvider(env, ALICE, null, {
+      model: 'qwen-audio-3.0-asr-flash',
+      audio,
+      origin: ORIGIN,
+    });
+    expect(defaultChoice.provider.id).toBe('prv_pool_qwen');
+
+    await setTrustOfficialHosts(env, ALICE, false, 1700000150);
+
     const refused = await resolveProvider(env, ALICE, null, {
       model: 'qwen-audio-3.0-asr-flash',
       audio,
@@ -413,6 +427,7 @@ describe('信任只管调用，不管看见', () => {
       protocol: 'deepseek',
     });
     seedModel(db, { providerId: 'prv_pool_deepseek', model: 'deepseek-search', isPublic: 1 });
+    await setTrustOfficialHosts(env, ALICE, false, 1700000150);
 
     const searchRefused = await resolveProvider(env, ALICE, null, {
       model: 'deepseek-search',

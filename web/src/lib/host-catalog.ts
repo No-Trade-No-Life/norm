@@ -38,6 +38,17 @@ const HOST_BY_NAME = new Map<string, HostCatalogEntry>(
   HOST_CATALOG_HOSTS.map((entry) => [entry.host.toLowerCase(), entry]),
 );
 
+export const OFFICIAL_HOSTS: readonly string[] = HOST_CATALOG_HOSTS
+  .filter((entry) => entry.category === 'official')
+  .map((entry) => entry.host.toLowerCase());
+
+export const OFFICIAL_HOST_SET: ReadonlySet<string> = new Set(OFFICIAL_HOSTS);
+
+export function isOfficialHost(host: string): boolean {
+  const key = host.trim().toLowerCase();
+  return key.length > 0 && OFFICIAL_HOST_SET.has(key);
+}
+
 /** 按精确主机名查找认证名片资料；未收录返回 null。 */
 export function hostProfileOf(host: string): HostCatalogEntry | null {
   const key = host.trim().toLowerCase();

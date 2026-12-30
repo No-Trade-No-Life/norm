@@ -7,6 +7,7 @@ import { videoCodecFor, type VideoAsk, type VideoJobStatus, type VideoResolution
 import { type Modalities, type ModelInfo, protocolFor, type Protocol } from './protocols';
 import { searchModelFor, type SearchDialect } from './search';
 import { hostOf } from './base-urls';
+import { isOfficialHost, OFFICIAL_HOSTS } from './host-catalog';
 import { isCoolingDown } from './circuit';
 import { affinityTtlSeconds } from './env';
 import { fail } from './http';
@@ -211,7 +212,33 @@ export type TrustedHostRow = {
   created_at: number;
 };
 
-/** 用户的信任主机白名单（仅作用于他人 / 公共池上游；自有上游默认信任）。 */
+/** 读取账户的「默认信任所有官方直连主机」策略（尚未落库的新地址同默认值 true）。 */
+export async function getTrustOfficialHosts(env: Env, address: string, gas?: GasMeter): Promise<boolean> {
+  const { results, meta } = await env.DB.prepare(
+    'SELECT trust_official_hosts FROM principals WHERE address = ?',
+  )
+    .bind(address)
+    .all<{ trust_official_hosts: number }>();
+  gas?.report(meta);
+  if (results.length === 0) return true;
+  return results[0].trust_official_hosts !== 0;
+}
+
+/** 更新账户的「默认信任所有官方直连主机」策略。 */
+export async function setTrustOfficialHosts(
+  env: Env,
+  address: string,
+  trustOfficialHosts: boolean,
+  at: number,
+): Promise<boolean> {
+  await ensurePrincipal(env, address, at);
+  await env.DB.prepare('UPDATE principals SET trust_official_hosts = ? WHERE address = ?')
+    .bind(trustOfficialHosts ? 1 : 0, address)
+    .run();
+  return trustOfficialHosts;
+}
+
+/** 用户的显式信任主机白名单（仅作用于他人 / 公共池上游；自有上游默认信任）。 */
 export async function listTrustedHosts(env: Env, address: string): Promise<TrustedHostRow[]> {
   const { results } = await env.DB.prepare(
     'SELECT host, created_at FROM user_trusted_hosts WHERE address = ? ORDER BY created_at DESC, host ASC',
@@ -221,14 +248,33 @@ export async function listTrustedHosts(env: Env, address: string): Promise<Trust
   return results;
 }
 
+/**
+ * 账户实际生效的受信任主机集合 = 显式白名单 ∪（若开启 trust_official_hosts 则并入全部官方直连主机）。
+ * 合并为单条 SQL 查询，避免额外 D1 往返；空串哨兵永不与合法主机名冲突。
+ */
 export async function trustedHostSet(env: Env, address: string, gas?: GasMeter): Promise<Set<string>> {
   const { results, meta } = await env.DB.prepare(
-    'SELECT host FROM user_trusted_hosts WHERE address = ?',
+    `SELECT host FROM user_trusted_hosts WHERE address = ?
+     UNION ALL
+     SELECT '' AS host
+      WHERE COALESCE((SELECT trust_official_hosts FROM principals WHERE address = ?), 1) = 1`,
   )
-    .bind(address)
+    .bind(address, address)
     .all<{ host: string }>();
   gas?.report(meta);
-  return new Set(results.map((row) => row.host));
+  const hosts = new Set<string>();
+  let trustOfficial = false;
+  for (const row of results) {
+    if (row.host === '') {
+      trustOfficial = true;
+    } else {
+      hosts.add(row.host);
+    }
+  }
+  if (trustOfficial) {
+    for (const host of OFFICIAL_HOSTS) hosts.add(host);
+  }
+  return hosts;
 }
 
 export async function isHostTrustedByUser(
@@ -238,6 +284,17 @@ export async function isHostTrustedByUser(
   gas?: GasMeter,
 ): Promise<boolean> {
   if (!host) return false;
+  if (isOfficialHost(host)) {
+    const { results, meta } = await env.DB.prepare(
+      `SELECT 1 AS found
+        WHERE COALESCE((SELECT trust_official_hosts FROM principals WHERE address = ?), 1) = 1
+           OR EXISTS (SELECT 1 FROM user_trusted_hosts WHERE address = ? AND host = ?)`,
+    )
+      .bind(address, address, host)
+      .all<{ found: number }>();
+    gas?.report(meta);
+    return results.length > 0;
+  }
   const { results, meta } = await env.DB.prepare(
     'SELECT 1 AS found FROM user_trusted_hosts WHERE address = ? AND host = ? LIMIT 1',
   )

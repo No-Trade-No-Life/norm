@@ -91,6 +91,12 @@ export type TrustedHost = {
   created_at: number;
 };
 
+export type TrustedHostsResponse = {
+  trust_official_hosts: boolean;
+  official_hosts: string[];
+  items: TrustedHost[];
+};
+
 /** 买方限价单（BUY LIMIT）：某型号愿意成交的最高挂牌倍率（基点，10000 = 100% 官方价）。 */
 export type BuyLimit = {
   model: string;
@@ -1035,8 +1041,12 @@ export type ModelCatalog = {
   mine: {
     providers: OwnedProvider[];
     models: CatalogModel[];
-    /** 信任主机白名单：命中它的「全站」上游才参与选址。 */
+    /** 是否开启「默认信任所有官方直连主机」策略（默认 true）。 */
+    trust_official_hosts?: boolean;
+    /** 实际生效的受信任主机列表（显式白名单 ∪ 官方直连策略主机）。 */
     trusted_hosts: string[];
+    /** 手动加入 `user_trusted_hosts` 的显式白名单主机列表。 */
+    explicit_trusted_hosts?: string[];
     /** 我的买方限价单（BUY LIMIT）：按型号设定最高成交倍率。 */
     buy_limits?: BuyLimit[];
   };
