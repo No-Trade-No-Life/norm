@@ -251,3 +251,35 @@ export function bytesExact(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—';
   return `${Math.round(value).toLocaleString('en-US')} B`;
 }
+
+/** AWS EC2 us-east-1 首档公网出站官方单价（USD / 十进制 GB，1 GB = 1e9 B）。 */
+export const EGRESS_USD_PER_GB_AWS_US_EAST = 0.09;
+
+/** AWS 亚太（ap-southeast-1）/ GCP Premium 公网出站对照单价（USD / 十进制 GB）。 */
+export const EGRESS_USD_PER_GB_APAC_GCP = 0.12;
+
+export type EgressSavingsEstimate = {
+  /** 折半等效公网出站字节数（中转收发对称，仅 ② 发上游 + ④ 回客户端计入云厂商出站）。 */
+  egressBytes: number;
+  /** 按 AWS 美东 $0.09/GB 折算的等效节省费用（nUSD，1e9 = $1）。 */
+  usEastNanos: number;
+  /** 按 AWS 亚太 / GCP $0.12/GB 折算的对照节省费用（nUSD，1e9 = $1）。 */
+  apacGcpNanos: number;
+};
+
+/**
+ * 将口径一四段总流量折算为等效传统公有云公网出站费用。
+ * 传统公有云实行「入站免费、出站计费」，因此按 `trafficBytes / 2` 折半计算等效出站流量；
+ * 又因 1 USD = 1e9 nUSD 且 1 GB = 1e9 B，两者 1e9 恰好约消，`egressBytes * usdPerGb` 即为 nUSD。
+ */
+export function estimateEgressSavings(trafficBytes: number | null | undefined): EgressSavingsEstimate {
+  if (trafficBytes === null || trafficBytes === undefined || !Number.isFinite(trafficBytes) || trafficBytes <= 0) {
+    return { egressBytes: 0, usEastNanos: 0, apacGcpNanos: 0 };
+  }
+  const egressBytes = trafficBytes / 2;
+  return {
+    egressBytes,
+    usEastNanos: Math.round(egressBytes * EGRESS_USD_PER_GB_AWS_US_EAST),
+    apacGcpNanos: Math.round(egressBytes * EGRESS_USD_PER_GB_APAC_GCP),
+  };
+}
