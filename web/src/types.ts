@@ -720,6 +720,8 @@ export type LiveGasTelemetry24h = {
   stream_inferences: number;
   bridged_inferences: number;
   external_transfers: number;
+  traffic_bytes?: number;
+  traffic_measured_inferences?: number;
   gas_fee_total_nanos: number;
   billed_gas_total_nanos: number;
   billed_worker_invocation_nanos: number;
@@ -1343,6 +1345,8 @@ export type UsageSeriesPoint = {
   p50_ttft_ms: number | null;
   p95_ttft_ms: number | null;
   tps: number | null;
+  traffic_bytes?: number;
+  traffic_measured_requests?: number;
 };
 
 export type UsageSeriesResponse = {
@@ -1369,6 +1373,8 @@ export type UsageBreakdownItem = {
   p50_latency_ms: number | null;
   p95_latency_ms: number | null;
   tps: number | null;
+  traffic_bytes?: number;
+  traffic_measured_requests?: number;
 };
 
 export type UsageBreakdownResponse = {
@@ -1531,6 +1537,25 @@ export type PublicDialectProtocolFlow = {
   protocol: string;
   bridged: boolean;
   requests: number;
+};
+
+export type PublicTrafficSeriesPoint = {
+  bucket: string;
+  requests: number;
+  measured_requests: number;
+  traffic_bytes: number;
+  avg_bytes_per_request: number | null;
+};
+
+export type PublicTrafficAnalyticsResponse = {
+  enabled: boolean;
+  window?: AnalyticsWindow;
+  bucket?: '1h' | '6h' | '1d';
+  total_traffic_bytes?: number;
+  total_requests?: number;
+  measured_requests?: number;
+  avg_bytes_per_request?: number | null;
+  series?: PublicTrafficSeriesPoint[];
 };
 
 export type PublicMarketAnalyticsResponse = {

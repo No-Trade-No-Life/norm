@@ -7,6 +7,7 @@ import { Button } from './ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table';
 import type { CopyKey } from '../copy';
 import { useI18n } from '../i18n';
+import { bytes, bytesExact } from '../lib/format';
 import { formatSignedNanosCompact, formatUtcShort } from '../lib/gas-dashboard';
 import {
   buildReconciliationFromEpoch,
@@ -145,6 +146,15 @@ export function GasReconciliationPanel({
               <span>
                 {t('gas.rec_meta_ratio')}: <strong className="text-foreground">{view.readRatio.toFixed(2)}×</strong>
               </span>
+              {view.trafficBytes !== null ? (
+                <span title={bytesExact(view.trafficBytes)}>
+                  {t('gas.rec_meta_traffic')}:{' '}
+                  <strong className="text-foreground">{bytes(view.trafficBytes)}</strong>
+                  {view.trafficMeasuredInferences && view.trafficMeasuredInferences > 0
+                    ? ` (${bytes(view.trafficBytes / view.trafficMeasuredInferences)}/req)`
+                    : ''}
+                </span>
+              ) : null}
             </div>
           </div>
 

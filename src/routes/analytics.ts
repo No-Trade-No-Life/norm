@@ -253,6 +253,8 @@ analyticsSignedRoutes.get('/usage/series', async (c) => {
     p95_latency_ms: unknown;
     tps_tokens: unknown;
     tps_ms: unknown;
+    traffic_bytes: unknown;
+    traffic_measured_requests: unknown;
   };
   type TtftRow = {
     bucket: unknown;
@@ -286,7 +288,9 @@ analyticsSignedRoutes.get('/usage/series', async (c) => {
          quantileWeighted(0.50, double2, "sampleInterval") AS p50_latency_ms,
          quantileWeighted(0.95, double2, "sampleInterval") AS p95_latency_ms,
          sumIf(double7, double7 > 0) AS tps_tokens,
-         sumIf(double2, double7 > 0) AS tps_ms
+         sumIf(double2, double7 > 0) AS tps_ms,
+         SUM(double20) AS traffic_bytes,
+         countIf(double20 > 0) AS traffic_measured_requests
        FROM ${AE_TABLE}
        WHERE ${where}
        GROUP BY bucket
@@ -353,6 +357,8 @@ analyticsSignedRoutes.get('/usage/series', async (c) => {
       p50_ttft_ms: ttft?.p50 ?? null,
       p95_ttft_ms: ttft?.p95 ?? null,
       tps: tpsOf(tpsTokens, tpsMs),
+      traffic_bytes: Math.round(num(row.traffic_bytes)),
+      traffic_measured_requests: Math.round(num(row.traffic_measured_requests)),
     };
   });
 
@@ -395,6 +401,8 @@ analyticsSignedRoutes.get('/usage/breakdown', async (c) => {
     p95_latency_ms: unknown;
     tps_tokens: unknown;
     tps_ms: unknown;
+    traffic_bytes: unknown;
+    traffic_measured_requests: unknown;
   };
 
   const rows = await runSql<BreakdownRow>(
@@ -413,7 +421,9 @@ analyticsSignedRoutes.get('/usage/breakdown', async (c) => {
        quantileWeighted(0.50, double2, "sampleInterval") AS p50_latency_ms,
        quantileWeighted(0.95, double2, "sampleInterval") AS p95_latency_ms,
        sumIf(double7, double7 > 0) AS tps_tokens,
-       sumIf(double2, double7 > 0) AS tps_ms
+       sumIf(double2, double7 > 0) AS tps_ms,
+       SUM(double20) AS traffic_bytes,
+       countIf(double20 > 0) AS traffic_measured_requests
      FROM ${AE_TABLE}
      WHERE index1 = $address AND timestamp >= $start
      GROUP BY key
@@ -446,6 +456,8 @@ analyticsSignedRoutes.get('/usage/breakdown', async (c) => {
       p50_latency_ms: optInt(row.p50_latency_ms),
       p95_latency_ms: optInt(row.p95_latency_ms),
       tps: tpsOf(num(row.tps_tokens), num(row.tps_ms)),
+      traffic_bytes: Math.round(num(row.traffic_bytes)),
+      traffic_measured_requests: Math.round(num(row.traffic_measured_requests)),
     };
   });
 
@@ -1001,6 +1013,70 @@ analyticsPublicRoutes.get('/hosts', async (c) => {
           sparkline: sparkByHost.get(host) ?? [],
         };
       }),
+    };
+  });
+});
+
+/**
+ * 全站中转流量走势（口径一：AE `double20` 四段实测总流量，供 `/gas` 全站看板展示）。
+ * GET /api/v1/analytics/public/traffic?window=24h|7d|30d|90d
+ */
+analyticsPublicRoutes.get('/traffic', async (c) => {
+  const spec = parseWindow(c.req.query('window'), '7d');
+  return cachedPublic(c, `/api/v1/analytics/public/traffic?window=${spec.window}`, async () => {
+    const sql = c.env.ANALYTICS_SQL!;
+    const start = windowStartIso(spec);
+
+    type TrafficRow = {
+      bucket: unknown;
+      requests: unknown;
+      measured_requests: unknown;
+      traffic_bytes: unknown;
+    };
+
+    const rows = await runSql<TrafficRow>(
+      sql,
+      `SELECT
+         ${spec.bucketExpr} AS bucket,
+         COUNT(*) AS requests,
+         countIf(double20 > 0) AS measured_requests,
+         SUM(double20) AS traffic_bytes
+       FROM ${AE_TABLE}
+       WHERE timestamp >= $start
+       GROUP BY bucket
+       ORDER BY bucket ASC`,
+      { start },
+    );
+
+    let totalRequests = 0;
+    let totalMeasured = 0;
+    let totalBytes = 0;
+
+    const series = rows.map((row) => {
+      const requests = Math.round(num(row.requests));
+      const measured = Math.round(num(row.measured_requests));
+      const trafficBytes = Math.round(num(row.traffic_bytes));
+      totalRequests += requests;
+      totalMeasured += measured;
+      totalBytes += trafficBytes;
+      return {
+        bucket: normalizeBucket(row.bucket),
+        requests,
+        measured_requests: measured,
+        traffic_bytes: trafficBytes,
+        avg_bytes_per_request: measured > 0 ? Math.round(trafficBytes / measured) : null,
+      };
+    });
+
+    return {
+      enabled: true,
+      window: spec.window,
+      bucket: spec.bucketLabel,
+      total_traffic_bytes: totalBytes,
+      total_requests: totalRequests,
+      measured_requests: totalMeasured,
+      avg_bytes_per_request: totalMeasured > 0 ? Math.round(totalBytes / totalMeasured) : null,
+      series,
     };
   });
 });

@@ -212,3 +212,42 @@ export function requestTps(outputTokens: number, latencyMs: number): number | nu
   if (outputTokens <= 0 || latencyMs <= 0) return null;
   return (outputTokens / latencyMs) * 1000;
 }
+
+const BYTE_TIERS: readonly (readonly [number, string])[] = [
+  [1e12, 'TB'],
+  [1e9, 'GB'],
+  [1e6, 'MB'],
+  [1e3, 'KB'],
+];
+
+/**
+ * 流量字节数（十进制 SI 单位：B / KB / MB / GB / TB，三位有效数字刻度）。
+ * 与网络带宽、Cloudflare 账单口径保持一致，缺值为破折号。
+ */
+export function bytes(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '—';
+  const sign = value < 0 ? '-' : '';
+  const abs = Math.abs(value);
+  if (abs === 0) return '0 B';
+  if (abs < 1_000) return `${sign}${Math.round(abs)} B`;
+  for (let i = 0; i < BYTE_TIERS.length; i++) {
+    if (abs < BYTE_TIERS[i][0]) continue;
+    let tier = i;
+    for (;;) {
+      const [divisor, unit] = BYTE_TIERS[tier];
+      const text = compactScaled(abs / divisor);
+      if (Number(text) >= 1_000 && tier > 0) {
+        tier -= 1;
+        continue;
+      }
+      return `${sign}${text} ${unit}`;
+    }
+  }
+  return `${sign}${compactScaled(abs / 1e12)} TB`;
+}
+
+/** 精确字节数（整数千分位 + B），用于 Tooltip 与对账明细。 */
+export function bytesExact(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '—';
+  return `${Math.round(value).toLocaleString('en-US')} B`;
+}

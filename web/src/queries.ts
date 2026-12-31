@@ -48,6 +48,7 @@ import type {
   PublicHostsAnalyticsResponse,
   PublicMarketAnalyticsResponse,
   PublicModelAnalyticsResponse,
+  PublicTrafficAnalyticsResponse,
   UsageBreakdownResponse,
   UsageEfficiencyResponse,
   UsageSeriesResponse,
@@ -1044,6 +1045,16 @@ export function usePublicHostsAnalytics(enabled: boolean, window: PublicAnalytic
     staleTime: 180_000,
     queryFn: ({ signal }) =>
       publicJson<PublicHostsAnalyticsResponse>(`/api/v1/analytics/public/hosts?window=${window}`, signal),
+  });
+}
+
+export function usePublicTrafficAnalytics(enabled: boolean, window: AnalyticsWindow) {
+  return useQuery({
+    queryKey: ['analytics-public-traffic', window],
+    enabled,
+    staleTime: 180_000,
+    queryFn: ({ signal }) =>
+      publicJson<PublicTrafficAnalyticsResponse>(`/api/v1/analytics/public/traffic?window=${window}`, signal),
   });
 }
 

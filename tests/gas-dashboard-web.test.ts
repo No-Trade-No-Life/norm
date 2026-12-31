@@ -19,6 +19,7 @@ import {
   formatBytesCompact,
   formatUsdFromNanos,
 } from '../web/src/lib/gas-reconciliation';
+import { bytes, bytesExact } from '../web/src/lib/format';
 import type { GasEpoch, GasEpochsResponse, LiveGasTelemetry24h } from '../web/src/types';
 
 function makeEpoch(overrides: Partial<GasEpoch> = {}): GasEpoch {
@@ -281,5 +282,70 @@ describe('gas-dashboard 前端纯计算逻辑', () => {
     expect(epView.overdraft.cashGasTotalNanos).toBe(9_000_000);
     expect(epView.overdraft.clamped).toBe(false);
     expect(epView.coveragePct).toBeCloseTo((9_000_000 / epView.cfTotalNanos) * 100, 2);
+  });
+});
+
+describe('流量字节格式化与 live_24h 流量透传', () => {
+  it('bytes 与 bytesExact 正确按十进制 SI 单位输出并处理边界值', () => {
+    expect(bytes(null)).toBe('—');
+    expect(bytes(0)).toBe('0 B');
+    expect(bytes(512)).toBe('512 B');
+    expect(bytes(1_500)).toBe('1.5 KB');
+    expect(bytes(12_400)).toBe('12.4 KB');
+    expect(bytes(2_560_000)).toBe('2.56 MB');
+    expect(bytes(1_500_000_000)).toBe('1.5 GB');
+    expect(bytesExact(184_320)).toBe('184,320 B');
+    expect(bytesExact(undefined)).toBe('—');
+  });
+
+  it('buildReconciliationFromLive 透传 24h 全站流量与已计量请求数，旧 Epoch 返回 null', () => {
+    const live: LiveGasTelemetry24h = {
+      window_start: 1_797_000_000,
+      window_end: 1_797_086_400,
+      fetched_at: 1_797_086_400,
+      source: 'analytics_sql',
+      cf_invocations: 3_000,
+      cf_cpu_us: 120_000_000,
+      cf_log_events: 10,
+      cf_d1_rows_read: 50_000,
+      cf_d1_rows_written: 4_000,
+      cf_d1_read_queries: 2_000,
+      cf_d1_write_queries: 1_000,
+      cf_d1_storage_bytes: 10_000_000,
+      cf_ae_writes: 2_000,
+      cf_ae_reads: null,
+      billed_inferences: 2_000,
+      billed_output_tokens: 900_000,
+      stream_inferences: 1_000,
+      bridged_inferences: 200,
+      external_transfers: 50,
+      traffic_bytes: 84_000_000,
+      traffic_measured_inferences: 1_500,
+      gas_fee_total_nanos: 8_000_000,
+      billed_gas_total_nanos: 8_000_000,
+      billed_worker_invocation_nanos: 600_000,
+      billed_log_event_nanos: 20_000,
+      billed_cpu_nanos: 2_000_000,
+      billed_read_subsidy_nanos: 200_000,
+      billed_d1_read_nanos: 10_000,
+      billed_d1_write_nanos: 4_050_000,
+      billed_ae_write_nanos: 500_000,
+      actual_worker_invocation_nanos: 900_000,
+      actual_cpu_nanos: 2_400_000,
+      actual_log_event_nanos: 6_000,
+      actual_d1_read_nanos: 50_000,
+      actual_d1_write_nanos: 4_000_000,
+      actual_d1_storage_nanos: 250_000,
+      actual_ae_write_nanos: 500_000,
+      actual_total_nanos: 8_106_000,
+      datasets: { workers: true, d1: true, d1_storage: true, ae_writes: true, logs: true },
+    };
+    const liveView = buildReconciliationFromLive(live, DEFAULT_CF_OFFICIAL_RATES);
+    expect(liveView.trafficBytes).toBe(84_000_000);
+    expect(liveView.trafficMeasuredInferences).toBe(1_500);
+
+    const epochView = buildReconciliationFromEpoch(makeEpoch(), DEFAULT_CF_OFFICIAL_RATES);
+    expect(epochView.trafficBytes).toBeNull();
+    expect(epochView.trafficMeasuredInferences).toBeNull();
   });
 });
