@@ -19,7 +19,7 @@ import {
   formatBytesCompact,
   formatUsdFromNanos,
 } from '../web/src/lib/gas-reconciliation';
-import { bytes, bytesExact } from '../web/src/lib/format';
+import { bytes, bytesExact, EGRESS_USD_PER_GB_APAC_GCP, EGRESS_USD_PER_GB_AWS_US_EAST, estimateEgressSavings, usd } from '../web/src/lib/format';
 import type { GasEpoch, GasEpochsResponse, LiveGasTelemetry24h } from '../web/src/types';
 
 function makeEpoch(overrides: Partial<GasEpoch> = {}): GasEpoch {
@@ -347,5 +347,37 @@ describe('流量字节格式化与 live_24h 流量透传', () => {
     const epochView = buildReconciliationFromEpoch(makeEpoch(), DEFAULT_CF_OFFICIAL_RATES);
     expect(epochView.trafficBytes).toBeNull();
     expect(epochView.trafficMeasuredInferences).toBeNull();
+  });
+
+  it('estimateEgressSavings 按出站折半口径计算 AWS 美东 $0.09/GB 与亚太/GCP $0.12/GB 等效省下的流量费', () => {
+    expect(EGRESS_USD_PER_GB_AWS_US_EAST).toBe(0.09);
+    expect(EGRESS_USD_PER_GB_APAC_GCP).toBe(0.12);
+
+    // 边界：0 / 负数 / 缺值 / 非有限数均归零
+    for (const bad of [0, -100, null, undefined, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(estimateEgressSavings(bad)).toEqual({ egressBytes: 0, usEastNanos: 0, apacGcpNanos: 0 });
+    }
+
+    // 2 GB 四段中转流量 → 1 GB 折半出站 → $0.09（AWS 美东） / $0.12（亚太/GCP）
+    const twoGb = estimateEgressSavings(2_000_000_000);
+    expect(twoGb.egressBytes).toBe(1_000_000_000);
+    expect(twoGb.usEastNanos).toBe(90_000_000);
+    expect(twoGb.apacGcpNanos).toBe(120_000_000);
+    expect(usd(twoGb.usEastNanos)).toBe('$0.09');
+    expect(usd(twoGb.apacGcpNanos)).toBe('$0.12');
+
+    // 实测样本：420.1 MB → 210.05 MB 出站 → $0.0189 / $0.0252
+    const sample = estimateEgressSavings(420_100_000);
+    expect(sample.egressBytes).toBe(210_050_000);
+    expect(sample.usEastNanos).toBe(18_904_500);
+    expect(sample.apacGcpNanos).toBe(25_206_000);
+    expect(usd(sample.usEastNanos)).toBe('$0.0189');
+    expect(usd(sample.apacGcpNanos)).toBe('$0.0252');
+
+    // 大量级：2 TB → 1 TB 出站 → $90.00 / $120.00
+    const twoTb = estimateEgressSavings(2_000_000_000_000);
+    expect(twoTb.egressBytes).toBe(1_000_000_000_000);
+    expect(usd(twoTb.usEastNanos)).toBe('$90.00');
+    expect(usd(twoTb.apacGcpNanos)).toBe('$120.00');
   });
 });

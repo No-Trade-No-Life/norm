@@ -32,7 +32,7 @@ import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 import { useI18n } from '../i18n';
-import { bytes, bytesExact, latency, providerName, tokens, usd } from '../lib/format';
+import { bytes, bytesExact, estimateEgressSavings, latency, providerName, tokens, usd } from '../lib/format';
 import { cn } from '../lib/utils';
 import {
   useAnalyticsUsageBreakdown,
@@ -301,27 +301,46 @@ export default function UsageAnalyticsPage() {
                 })}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setSeriesMode('traffic')}
-              className={cn(
-                'flex flex-col gap-1 rounded-xl border bg-card p-3.5 text-left transition-colors hover:bg-muted/40',
-                seriesMode === 'traffic' ? 'border-foreground/50' : 'border-border',
-              )}
-            >
-              <span className="text-xs text-muted-foreground">{t('an.kpi_traffic')}</span>
-              <div className="font-mono text-lg font-semibold tracking-tight tabular-nums">
-                {seriesQ.isPending ? '…' : bytes(trendsSummary.trafficBytes)}
-              </div>
-              <p className="truncate text-[11px] leading-snug text-muted-foreground tabular-nums" title={bytesExact(trendsSummary.trafficBytes)}>
-                {trendsSummary.avgTrafficBytes !== null
-                  ? t('an.kpi_traffic_sub', {
-                      avg: bytes(trendsSummary.avgTrafficBytes),
-                      exact: bytesExact(trendsSummary.trafficBytes),
-                    })
-                  : t('an.kpi_traffic_sub_empty')}
-              </p>
-            </button>
+            {(() => {
+              const savings = estimateEgressSavings(trendsSummary.trafficBytes);
+              const trafficTooltip = t('an.kpi_traffic_tooltip', {
+                exact: bytesExact(trendsSummary.trafficBytes),
+                egress: bytes(savings.egressBytes),
+                usEast: usd(savings.usEastNanos),
+                apac: usd(savings.apacGcpNanos),
+              });
+              return (
+                <button
+                  type="button"
+                  onClick={() => setSeriesMode('traffic')}
+                  title={trafficTooltip}
+                  className={cn(
+                    'flex flex-col gap-1 rounded-xl border bg-card p-3.5 text-left transition-colors hover:bg-muted/40',
+                    seriesMode === 'traffic' ? 'border-foreground/50' : 'border-border',
+                  )}
+                >
+                  <div className="flex w-full items-center justify-between gap-2">
+                    <span className="text-xs text-muted-foreground">{t('an.kpi_traffic')}</span>
+                    {!seriesQ.isPending && savings.usEastNanos > 0 ? (
+                      <span className="shrink-0 whitespace-nowrap rounded-full border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-emerald-600 dark:text-emerald-400">
+                        {t('an.kpi_traffic_saved_badge', { saved: usd(savings.usEastNanos) })}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="font-mono text-lg font-semibold tracking-tight tabular-nums">
+                    {seriesQ.isPending ? '…' : bytes(trendsSummary.trafficBytes)}
+                  </div>
+                  <p className="truncate text-[11px] leading-snug text-muted-foreground tabular-nums">
+                    {trendsSummary.avgTrafficBytes !== null
+                      ? t('an.kpi_traffic_sub', {
+                          avg: bytes(trendsSummary.avgTrafficBytes),
+                          apac: usd(savings.apacGcpNanos),
+                        })
+                      : t('an.kpi_traffic_sub_empty')}
+                  </p>
+                </button>
+              );
+            })()}
           </div>
 
           {/* 图表 1：费用 / Token / 流量 / 多模态 */}

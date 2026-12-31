@@ -46,7 +46,7 @@ import {
   type CompositionBarRow,
   type RateCompareRow,
 } from '../lib/gas-dashboard';
-import { bytes, bytesExact } from '../lib/format';
+import { bytes, bytesExact, estimateEgressSavings, usd } from '../lib/format';
 import { cn } from '../lib/utils';
 import { useGasEpochs, usePublicTrafficAnalytics } from '../queries';
 import type { AnalyticsWindow } from '../types';
@@ -213,7 +213,7 @@ export default function GasDashboardPage() {
           <Empty className="min-h-24 border-0">{t('gas.traffic_disabled')}</Empty>
         ) : (
           <div className="flex flex-col gap-4">
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <KpiCard
                 label={t('gas.traffic_kpi_total')}
                 value={bytes(trafficQ.data?.total_traffic_bytes ?? 0)}
@@ -242,6 +242,22 @@ export default function GasDashboardPage() {
                   measured: (trafficQ.data?.measured_requests ?? 0).toLocaleString('en-US'),
                 })}
               />
+              {(() => {
+                const savings = estimateEgressSavings(trafficQ.data?.total_traffic_bytes ?? 0);
+                return (
+                  <KpiCard
+                    label={t('gas.traffic_kpi_saved')}
+                    badge={t('gas.traffic_kpi_saved_badge')}
+                    badgeTone={savings.usEastNanos > 0 ? 'good' : 'neutral'}
+                    value={usd(savings.usEastNanos)}
+                    valueTone={savings.usEastNanos > 0 ? 'good' : 'neutral'}
+                    sub={t('gas.traffic_kpi_saved_sub', {
+                      egress: bytes(savings.egressBytes),
+                      apac: usd(savings.apacGcpNanos),
+                    })}
+                  />
+                );
+              })()}
             </div>
 
             {trafficSeries.length === 0 ? (
@@ -612,7 +628,7 @@ function KpiCard({
         {badge ? (
           <span
             className={cn(
-              'rounded-full border px-1.5 py-0.5 font-mono text-[10px] tabular-nums',
+              'shrink-0 whitespace-nowrap rounded-full border px-1.5 py-0.5 font-mono text-[10px] tabular-nums',
               badgeTone === 'good' && 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
               badgeTone === 'warn' && 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400',
               badgeTone === 'neutral' && 'border-border bg-muted/50 text-muted-foreground',
