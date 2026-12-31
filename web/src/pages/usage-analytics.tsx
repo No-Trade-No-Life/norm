@@ -32,7 +32,7 @@ import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 import { useI18n } from '../i18n';
-import { latency, providerName, usd } from '../lib/format';
+import { bytes, bytesExact, latency, providerName, tokens, usd } from '../lib/format';
 import { cn } from '../lib/utils';
 import {
   useAnalyticsUsageBreakdown,
@@ -46,7 +46,7 @@ import type { AnalyticsWindow, BreakdownDimension } from '../types';
 import { UsageShell } from './usage-shell';
 
 type AnalyticsSubTab = 'trends' | 'stability' | 'efficiency';
-type SeriesMode = 'cost' | 'tokens' | 'multimodal';
+type SeriesMode = 'cost' | 'tokens' | 'traffic' | 'multimodal';
 type LatencyMode = 'ttft' | 'total';
 type CrossFilter = { dim: 'model' | 'consumer' | 'provider'; value: string; label: string } | null;
 
@@ -107,8 +107,11 @@ export default function UsageAnalyticsPage() {
     if (dim === 'provider') return providerMap.get(key) ?? key;
     if (dim === 'kind') {
       if (key === 'chat') return t('an.leg_kind_chat');
+      if (key === 'decision') return t('an.leg_kind_decision');
+      if (key === 'embedding') return t('an.leg_kind_embedding');
       if (key === 'image') return t('an.leg_kind_image');
       if (key === 'audio') return t('an.leg_kind_audio');
+      if (key === 'video') return t('an.leg_kind_video');
       if (key === 'search') return t('an.leg_kind_search');
     }
     return key;
@@ -130,7 +133,51 @@ export default function UsageAnalyticsPage() {
       freshInput: Math.max(0, pt.input_tokens - pt.cached_tokens),
       cachePct: pt.cache_hit_rate !== null ? Math.round(pt.cache_hit_rate * 1000) / 10 : null,
       audioSec: Math.round((pt.audio_ms / 1000) * 10) / 10,
+      trafficBytes: pt.traffic_bytes ?? 0,
+      avgTrafficBytes:
+        (pt.traffic_measured_requests ?? 0) > 0
+          ? Math.round((pt.traffic_bytes ?? 0) / (pt.traffic_measured_requests ?? 1))
+          : null,
     }));
+  }, [seriesQ.data]);
+
+  const trendsSummary = useMemo(() => {
+    const pts = seriesQ.data?.series ?? [];
+    let requests = 0;
+    let okRequests = 0;
+    let tokenNanos = 0;
+    let gasNanos = 0;
+    let inputTokens = 0;
+    let cachedTokens = 0;
+    let outputTokens = 0;
+    let trafficBytes = 0;
+    let trafficMeasured = 0;
+    for (const pt of pts) {
+      requests += pt.requests;
+      okRequests += pt.ok_requests;
+      tokenNanos += pt.token_billed_nanos;
+      gasNanos += pt.gas_billed_nanos;
+      inputTokens += pt.input_tokens;
+      cachedTokens += pt.cached_tokens;
+      outputTokens += pt.output_tokens;
+      trafficBytes += pt.traffic_bytes ?? 0;
+      trafficMeasured += pt.traffic_measured_requests ?? 0;
+    }
+    return {
+      requests,
+      okRequests,
+      successRate: requests > 0 ? okRequests / requests : null,
+      tokenNanos,
+      gasNanos,
+      totalNanos: tokenNanos + gasNanos,
+      inputTokens,
+      outputTokens,
+      totalTokens: inputTokens + outputTokens,
+      cacheRate: inputTokens > 0 ? Math.min(1, cachedTokens / inputTokens) : null,
+      trafficBytes,
+      trafficMeasured,
+      avgTrafficBytes: trafficMeasured > 0 ? Math.round(trafficBytes / trafficMeasured) : null,
+    };
   }, [seriesQ.data]);
 
   const errorSeriesData = useMemo(() => {
@@ -218,16 +265,76 @@ export default function UsageAnalyticsPage() {
             <ErrorNote title={t('common.error')} message={(seriesQ.error as Error).message} />
           ) : null}
 
-          {/* 图表 1：费用 / Token / 多模态 + 缓存命中率 */}
+          {/* 窗口汇总 KPI 卡：费用 / 请求 / Token / 流量 */}
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-3.5">
+              <span className="text-xs text-muted-foreground">{t('an.kpi_cost')}</span>
+              <div className="font-mono text-lg font-semibold tracking-tight tabular-nums">
+                {seriesQ.isPending ? '…' : usd(trendsSummary.totalNanos)}
+              </div>
+              <p className="text-[11px] leading-snug text-muted-foreground tabular-nums">
+                {t('an.kpi_cost_sub', { token: usd(trendsSummary.tokenNanos), gas: usd(trendsSummary.gasNanos) })}
+              </p>
+            </div>
+            <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-3.5">
+              <span className="text-xs text-muted-foreground">{t('an.kpi_requests')}</span>
+              <div className="font-mono text-lg font-semibold tracking-tight tabular-nums">
+                {seriesQ.isPending ? '…' : trendsSummary.requests.toLocaleString('en-US')}
+              </div>
+              <p className="text-[11px] leading-snug text-muted-foreground tabular-nums">
+                {t('an.kpi_requests_sub', {
+                  rate: formatPct(trendsSummary.successRate),
+                  ok: trendsSummary.okRequests.toLocaleString('en-US'),
+                })}
+              </p>
+            </div>
+            <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-3.5">
+              <span className="text-xs text-muted-foreground">{t('an.kpi_tokens')}</span>
+              <div className="font-mono text-lg font-semibold tracking-tight tabular-nums">
+                {seriesQ.isPending ? '…' : tokens(trendsSummary.totalTokens)}
+              </div>
+              <p className="text-[11px] leading-snug text-muted-foreground tabular-nums">
+                {t('an.kpi_tokens_sub', {
+                  inTok: tokens(trendsSummary.inputTokens),
+                  outTok: tokens(trendsSummary.outputTokens),
+                  cache: formatPct(trendsSummary.cacheRate),
+                })}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSeriesMode('traffic')}
+              className={cn(
+                'flex flex-col gap-1 rounded-xl border bg-card p-3.5 text-left transition-colors hover:bg-muted/40',
+                seriesMode === 'traffic' ? 'border-foreground/50' : 'border-border',
+              )}
+            >
+              <span className="text-xs text-muted-foreground">{t('an.kpi_traffic')}</span>
+              <div className="font-mono text-lg font-semibold tracking-tight tabular-nums">
+                {seriesQ.isPending ? '…' : bytes(trendsSummary.trafficBytes)}
+              </div>
+              <p className="truncate text-[11px] leading-snug text-muted-foreground tabular-nums" title={bytesExact(trendsSummary.trafficBytes)}>
+                {trendsSummary.avgTrafficBytes !== null
+                  ? t('an.kpi_traffic_sub', {
+                      avg: bytes(trendsSummary.avgTrafficBytes),
+                      exact: bytesExact(trendsSummary.trafficBytes),
+                    })
+                  : t('an.kpi_traffic_sub_empty')}
+              </p>
+            </button>
+          </div>
+
+          {/* 图表 1：费用 / Token / 流量 / 多模态 */}
           <Section
             title={t('an.cost_title')}
             description={t('an.cost_desc')}
             actions={
-              <div className="flex items-center gap-0.5 rounded-lg border border-border p-0.5">
+              <div className="flex flex-wrap items-center gap-0.5 rounded-lg border border-border p-0.5">
                 {(
                   [
                     { id: 'cost', label: t('an.mode_cost') },
                     { id: 'tokens', label: t('an.mode_tokens') },
+                    { id: 'traffic', label: t('an.mode_traffic') },
                     { id: 'multimodal', label: t('an.mode_multimodal') },
                   ] as const
                 ).map((m) => (
@@ -258,11 +365,26 @@ export default function UsageAnalyticsPage() {
                       tick={{ fontSize: 11, fill: CHART_COLORS.muted }}
                       tickLine={false}
                       axisLine={false}
+                      width={seriesMode === 'traffic' ? 66 : undefined}
                       tickFormatter={(v: number) =>
-                        seriesMode === 'cost' ? formatUsdAxis(v) : formatCompactNumber(v)
+                        seriesMode === 'cost'
+                          ? formatUsdAxis(v)
+                          : seriesMode === 'traffic'
+                            ? bytes(v)
+                            : formatCompactNumber(v)
                       }
                     />
-                    {seriesMode !== 'multimodal' ? (
+                    {seriesMode === 'traffic' ? (
+                      <YAxis
+                        yAxisId="right"
+                        orientation="right"
+                        width={66}
+                        tick={{ fontSize: 11, fill: CHART_COLORS.emerald }}
+                        tickLine={false}
+                        axisLine={false}
+                        tickFormatter={(v: number) => bytes(v)}
+                      />
+                    ) : seriesMode !== 'multimodal' ? (
                       <YAxis
                         yAxisId="right"
                         orientation="right"
@@ -278,6 +400,7 @@ export default function UsageAnalyticsPage() {
                       formatter={(val, name) => {
                         const n = Number(val ?? 0);
                         if (name === t('an.leg_cache_rate')) return [`${n}%`, String(name)];
+                        if (seriesMode === 'traffic') return [`${bytes(n)} (${bytesExact(n)})`, String(name)];
                         if (seriesMode === 'cost') return [usd(Math.round(n * 1_000_000_000)), String(name)];
                         // Token 系列看的是这一桶的原值（轴仍是紧凑刻度）；多模态混着秒与张数，仍用紧凑计数。
                         if (seriesMode === 'tokens') return [Math.round(n).toLocaleString('en-US'), String(name)];
@@ -350,6 +473,26 @@ export default function UsageAnalyticsPage() {
                           type="monotone"
                           dataKey="cachePct"
                           name={t('an.leg_cache_rate')}
+                          stroke={CHART_COLORS.emerald}
+                          strokeWidth={1.75}
+                          dot={false}
+                          connectNulls
+                        />
+                      </>
+                    ) : seriesMode === 'traffic' ? (
+                      <>
+                        <Bar
+                          yAxisId="left"
+                          dataKey="trafficBytes"
+                          name={t('an.leg_traffic')}
+                          fill={CHART_COLORS.ink}
+                          radius={[3, 3, 0, 0]}
+                        />
+                        <Line
+                          yAxisId="right"
+                          type="monotone"
+                          dataKey="avgTrafficBytes"
+                          name={t('an.leg_avg_traffic')}
                           stroke={CHART_COLORS.emerald}
                           strokeWidth={1.75}
                           dot={false}
@@ -530,6 +673,7 @@ export default function UsageAnalyticsPage() {
                         <TableHead className="hidden w-24 text-right sm:table-cell">{t('an.col_success')}</TableHead>
                         <TableHead className="hidden w-24 text-right md:table-cell">{t('an.col_cache')}</TableHead>
                         <TableHead className="hidden w-24 text-right md:table-cell">{t('an.col_p95')}</TableHead>
+                        <TableHead className="hidden w-28 text-right sm:table-cell">{t('an.col_traffic')}</TableHead>
                         <TableHead className="w-32 text-right">{t('an.col_total_cost')}</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -582,6 +726,17 @@ export default function UsageAnalyticsPage() {
                             </TableCell>
                             <TableCell className="hidden text-right font-mono text-xs tabular-nums md:table-cell">
                               {latency(item.p95_latency_ms)}
+                            </TableCell>
+                            <TableCell
+                              className="hidden text-right font-mono text-xs tabular-nums sm:table-cell"
+                              title={bytesExact(item.traffic_bytes ?? 0)}
+                            >
+                              <div>{bytes(item.traffic_bytes ?? 0)}</div>
+                              <div className="text-[10px] text-muted-foreground">
+                                {(item.traffic_measured_requests ?? 0) > 0
+                                  ? `${bytes((item.traffic_bytes ?? 0) / (item.traffic_measured_requests ?? 1))}/req`
+                                  : '—'}
+                              </div>
                             </TableCell>
                             <TableCell className="text-right font-mono text-xs tabular-nums">
                               <div>{usd(item.total_billed_nanos)}</div>

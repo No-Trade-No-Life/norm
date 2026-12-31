@@ -97,6 +97,10 @@ export type LiveGasTelemetry24h = {
   stream_inferences: number;
   bridged_inferences: number;
   external_transfers: number;
+  /** 近 24h 全站经 Norm 节点的四段实测总流量字节数（AE double20 汇总）。 */
+  traffic_bytes: number;
+  /** 近 24h 已计量流量请求数（double20 > 0，用于单请求均值计算，避免历史 0 值稀释）。 */
+  traffic_measured_inferences: number;
   gas_fee_total_nanos: number;
   billed_gas_total_nanos: number;
   /** 按当前生效动态费率分解的 Norm 账单各付费项已收金额（纳美元）。 */
@@ -224,6 +228,8 @@ export async function loadLiveGasTelemetry24h(
       external_transfers?: number;
       gas_fee_total?: number;
       gas_billed_total?: number;
+      traffic_bytes?: number;
+      traffic_measured_inferences?: number;
     }>({
       query: `
         SELECT
@@ -233,7 +239,9 @@ export async function loadLiveGasTelemetry24h(
           countIf(blob13 = '1') AS bridged_inferences,
           countIf(blob11 != 'owned' AND blob11 != '' AND double15 > 0) AS external_transfers,
           SUM(double12) AS gas_fee_total,
-          SUM(double13) AS gas_billed_total
+          SUM(double13) AS gas_billed_total,
+          SUM(double20) AS traffic_bytes,
+          countIf(double20 > 0) AS traffic_measured_inferences
         FROM events.analyticsEngine."norm_requests"
         WHERE timestamp >= $start AND timestamp < $end
       `,
@@ -301,6 +309,8 @@ export async function loadLiveGasTelemetry24h(
   const streamInferences = nonNegInt(aeRow?.stream_inferences);
   const bridgedInferences = nonNegInt(aeRow?.bridged_inferences);
   const externalTransfers = nonNegInt(aeRow?.external_transfers);
+  const trafficBytes = nonNegInt(aeRow?.traffic_bytes);
+  const trafficMeasuredInferences = nonNegInt(aeRow?.traffic_measured_inferences);
   const gasFeeTotalNanos = nonNegInt(aeRow?.gas_fee_total);
   const billedGasTotalNanos = nonNegInt(aeRow?.gas_billed_total);
 
@@ -367,6 +377,8 @@ export async function loadLiveGasTelemetry24h(
     stream_inferences: streamInferences,
     bridged_inferences: bridgedInferences,
     external_transfers: externalTransfers,
+    traffic_bytes: trafficBytes,
+    traffic_measured_inferences: trafficMeasuredInferences,
     gas_fee_total_nanos: gasFeeTotalNanos,
     billed_gas_total_nanos: billedGasTotalNanos,
     billed_worker_invocation_nanos: billedWorkerInvocationNanos,

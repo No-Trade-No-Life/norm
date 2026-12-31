@@ -738,6 +738,8 @@ describe('D1 持久化、Isolate 缓存、Cron 闭环与公开 API', () => {
               external_transfers: 100,
               gas_fee_total: 8_200_000,
               gas_billed_total: 8_150_000,
+              traffic_bytes: 52_428_800,
+              traffic_measured_inferences: 1_600,
             } as unknown as T,
           ],
           rows: 1,
@@ -762,6 +764,8 @@ describe('D1 持久化、Isolate 缓存、Cron 闭环与公开 API', () => {
     expect(s1!.cf_log_events).toBe(4);
     expect(s1!.billed_gas_total_nanos).toBe(8_150_000);
     expect(s1!.billed_ae_write_nanos).toBe(500_000);
+    expect(s1!.traffic_bytes).toBe(52_428_800);
+    expect(s1!.traffic_measured_inferences).toBe(1_600);
 
     // 5 分钟内命中缓存：0 次新查询
     const s2 = await loadLiveGasTelemetry24h(env, DEFAULT_DYNAMIC_GAS_RATES, { nowMs: t0 + 60_000 });

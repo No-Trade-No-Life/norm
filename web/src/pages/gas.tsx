@@ -15,7 +15,13 @@ import {
   YAxis,
 } from 'recharts';
 
-import { CHART_COLORS, TOOLTIP_CONTENT_STYLE } from '../components/analytics/chart-primitives';
+import {
+  AnalyticsWindowPicker,
+  CHART_COLORS,
+  TOOLTIP_CONTENT_STYLE,
+  formatBucketLabel,
+  formatPct,
+} from '../components/analytics/chart-primitives';
 import { GasFormulaPanel } from '../components/gas-formula-panel';
 import { GasReconciliationPanel, type ReconciliationSourceSelection } from '../components/gas-reconciliation-panel';
 import { Empty, ErrorNote, PageHeader, Section, SkeletonRows } from '../components/page';
@@ -40,8 +46,10 @@ import {
   type CompositionBarRow,
   type RateCompareRow,
 } from '../lib/gas-dashboard';
+import { bytes, bytesExact } from '../lib/format';
 import { cn } from '../lib/utils';
-import { useGasEpochs } from '../queries';
+import { useGasEpochs, usePublicTrafficAnalytics } from '../queries';
+import type { AnalyticsWindow } from '../types';
 
 const COMP_LABEL_KEYS: Record<CompositionBarRow['id'], CopyKey> = {
   direct_base: 'gas.bar_direct_base',
@@ -67,7 +75,9 @@ export default function GasDashboardPage() {
   const { t } = useI18n();
   const [limit, setLimit] = useState<30 | 90>(30);
   const [recSelection, setRecSelection] = useState<ReconciliationSourceSelection>('live');
+  const [trafficWindow, setTrafficWindow] = useState<AnalyticsWindow>('7d');
   const epochsQ = useGasEpochs(limit);
+  const trafficQ = usePublicTrafficAnalytics(true, trafficWindow);
   const data = epochsQ.data;
 
   const baseline = useMemo(() => extractBaselineRates(data), [data]);
@@ -82,6 +92,13 @@ export default function GasDashboardPage() {
     [baseline, active, t],
   );
   const series = useMemo(() => buildEpochChartSeries(data?.epochs ?? []), [data?.epochs]);
+  const trafficSeries = useMemo(() => {
+    const bucket = trafficQ.data?.bucket ?? '1d';
+    return (trafficQ.data?.series ?? []).map((pt) => ({
+      ...pt,
+      label: formatBucketLabel(pt.bucket, bucket),
+    }));
+  }, [trafficQ.data]);
   const latestEpoch = data?.epochs?.[0] ?? null;
   const nextCron = useMemo(() => nextDailyUtcCron(), []);
 
@@ -115,7 +132,7 @@ export default function GasDashboardPage() {
                 </Button>
               ))}
             </div>
-            <Button variant="outline" size="sm" onClick={() => void epochsQ.refetch()} disabled={epochsQ.isFetching}>
+            <Button variant="outline" size="sm" onClick={() => { void epochsQ.refetch(); void trafficQ.refetch(); }} disabled={epochsQ.isFetching || trafficQ.isFetching}>
               <RefreshCwIcon className={cn('size-3.5', epochsQ.isFetching && 'animate-spin')} />
               {t('action.refresh')}
             </Button>
@@ -181,6 +198,109 @@ export default function GasDashboardPage() {
         selection={recSelection}
         onSelect={setRecSelection}
       />
+
+      <Section
+        title={t('gas.traffic_title')}
+        description={t('gas.traffic_desc')}
+        actions={<AnalyticsWindowPicker value={trafficWindow} onChange={setTrafficWindow} />}
+        bodyClassName="p-4"
+      >
+        {trafficQ.isError ? (
+          <ErrorNote title={t('common.error')} message={(trafficQ.error as Error).message} />
+        ) : trafficQ.isPending ? (
+          <SkeletonRows rows={4} cols={3} />
+        ) : trafficQ.data?.enabled === false ? (
+          <Empty className="min-h-24 border-0">{t('gas.traffic_disabled')}</Empty>
+        ) : (
+          <div className="flex flex-col gap-4">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <KpiCard
+                label={t('gas.traffic_kpi_total')}
+                value={bytes(trafficQ.data?.total_traffic_bytes ?? 0)}
+                sub={t('gas.traffic_kpi_total_sub', { exact: bytesExact(trafficQ.data?.total_traffic_bytes ?? 0) })}
+              />
+              <KpiCard
+                label={t('gas.traffic_kpi_avg')}
+                value={bytes(trafficQ.data?.avg_bytes_per_request ?? null)}
+                sub={
+                  (trafficQ.data?.measured_requests ?? 0) > 0
+                    ? t('gas.traffic_kpi_avg_sub', {
+                        measured: (trafficQ.data?.measured_requests ?? 0).toLocaleString('en-US'),
+                      })
+                    : t('gas.traffic_kpi_avg_empty')
+                }
+              />
+              <KpiCard
+                label={t('gas.traffic_kpi_reqs')}
+                value={(trafficQ.data?.total_requests ?? 0).toLocaleString('en-US')}
+                sub={t('gas.traffic_kpi_reqs_sub', {
+                  pct: formatPct(
+                    (trafficQ.data?.total_requests ?? 0) > 0
+                      ? (trafficQ.data?.measured_requests ?? 0) / (trafficQ.data?.total_requests ?? 1)
+                      : null,
+                  ),
+                  measured: (trafficQ.data?.measured_requests ?? 0).toLocaleString('en-US'),
+                })}
+              />
+            </div>
+
+            {trafficSeries.length === 0 ? (
+              <Empty className="min-h-28 border-0">{t('gas.traffic_empty')}</Empty>
+            ) : (
+              <div className="h-[250px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart data={trafficSeries} margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
+                    <CartesianGrid stroke={CHART_COLORS.grid} strokeDasharray="3 3" vertical={false} />
+                    <XAxis dataKey="label" tick={{ fontSize: 11, fill: CHART_COLORS.muted }} tickLine={false} />
+                    <YAxis
+                      yAxisId="bytes"
+                      tick={{ fontSize: 11, fill: CHART_COLORS.muted }}
+                      tickLine={false}
+                      axisLine={false}
+                      width={66}
+                      tickFormatter={(v: number) => bytes(v)}
+                    />
+                    <YAxis
+                      yAxisId="avg"
+                      orientation="right"
+                      tick={{ fontSize: 11, fill: CHART_COLORS.emerald }}
+                      tickLine={false}
+                      axisLine={false}
+                      width={66}
+                      tickFormatter={(v: number) => bytes(v)}
+                    />
+                    <Tooltip
+                      contentStyle={TOOLTIP_CONTENT_STYLE}
+                      formatter={(val, name) => {
+                        const n = Number(val ?? 0);
+                        return [`${bytes(n)} (${bytesExact(n)})`, String(name)];
+                      }}
+                    />
+                    <Legend wrapperStyle={{ fontSize: '11px' }} />
+                    <Bar
+                      yAxisId="bytes"
+                      dataKey="traffic_bytes"
+                      name={t('gas.traffic_leg_total')}
+                      fill={CHART_COLORS.ink}
+                      radius={[3, 3, 0, 0]}
+                    />
+                    <Line
+                      yAxisId="avg"
+                      type="monotone"
+                      dataKey="avg_bytes_per_request"
+                      name={t('gas.traffic_leg_avg')}
+                      stroke={CHART_COLORS.emerald}
+                      strokeWidth={1.75}
+                      dot={false}
+                      connectNulls
+                    />
+                  </ComposedChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </div>
+        )}
+      </Section>
 
       <Section title={t('gas.baseline_title')} description={t('gas.baseline_desc')} bodyClassName="p-4">
         {epochsQ.isPending ? (

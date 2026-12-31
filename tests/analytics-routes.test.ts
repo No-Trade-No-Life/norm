@@ -78,7 +78,7 @@ describe('Analytics SQL 只读路由', () => {
       expect((await res.json() as { enabled: boolean }).enabled).toBe(false);
     }
 
-    for (const path of ['/public/hosts', '/public/market', '/public/model?model=gpt-4o-mini']) {
+    for (const path of ['/public/hosts', '/public/market', '/public/traffic', '/public/model?model=gpt-4o-mini']) {
       const res = await pub(path);
       expect(res.status).toBe(200);
       expect((await res.json() as { enabled: boolean }).enabled).toBe(false);
@@ -112,6 +112,8 @@ describe('Analytics SQL 只读路由', () => {
           p95_latency_ms: 2100,
           tps_tokens: 2_000,
           tps_ms: 40_000,
+          traffic_bytes: 184_320,
+          traffic_measured_requests: 8,
         },
       ];
     });
@@ -133,6 +135,8 @@ describe('Analytics SQL 只读路由', () => {
       p50_ttft_ms: 120,
       p95_ttft_ms: 411,
       tps: 50,
+      traffic_bytes: 184_320,
+      traffic_measured_requests: 8,
     });
 
     expect(calls).toHaveLength(2);
@@ -200,10 +204,102 @@ describe('Analytics SQL 只读路由', () => {
     expect(badModel.status).toBe(400);
     const okModel = await pub('/public/model?model=gpt-4o-mini&window=7d');
     expect(okModel.status).toBe(200);
+    const trafficRes = await pub('/public/traffic?window=24h');
+    expect(trafficRes.status).toBe(200);
 
     for (const call of calls) {
       expect(call.query).not.toMatch(/\b(index1|blob1|blob2|blob3|blob4)\b/);
       expect(call.query).not.toMatch(/accountTag|zoneTag|FORMAT\s+/i);
     }
+  });
+
+  it('消费拆解与全站流量走势正确聚合 double20 并按已计量请求计算均值', async () => {
+    const addr = 'AddrUser111111111111111111111111111111111111';
+    const { binding: signedBinding, calls: signedCalls } = mockAnalyticsSql(() => [
+      {
+        key: 'gpt-4o-mini',
+        requests: 20,
+        ok_requests: 19,
+        gas_billed_nanos: 60_000,
+        token_billed_nanos: 900_000,
+        owned_token_nanos: 100_000,
+        market_token_nanos: 800_000,
+        input_tokens: 20_000,
+        cached_tokens: 10_000,
+        output_tokens: 4_000,
+        p50_latency_ms: 800,
+        p95_latency_ms: 1900,
+        tps_tokens: 4_000,
+        tps_ms: 80_000,
+        traffic_bytes: 512_000,
+        traffic_measured_requests: 16,
+      },
+    ]);
+    const signed = makeSignedApp(addr, signedBinding);
+    const breakdownRes = await signed('/analytics/usage/breakdown?window=7d&by=model');
+    expect(breakdownRes.status).toBe(200);
+    const breakdownBody = (await breakdownRes.json()) as {
+      enabled: boolean;
+      items: Array<Record<string, unknown>>;
+    };
+    expect(breakdownBody.enabled).toBe(true);
+    expect(breakdownBody.items[0]).toMatchObject({
+      key: 'gpt-4o-mini',
+      traffic_bytes: 512_000,
+      traffic_measured_requests: 16,
+    });
+    expect(signedCalls[0]?.query).toContain('SUM(double20) AS traffic_bytes');
+
+    const { binding: pubBinding, calls: pubCalls } = mockAnalyticsSql(() => [
+      {
+        bucket: '2026-12-30 12:00:00',
+        requests: 100,
+        measured_requests: 0,
+        traffic_bytes: 0,
+      },
+      {
+        bucket: '2026-12-30 13:00:00',
+        requests: 50,
+        measured_requests: 40,
+        traffic_bytes: 400_000,
+      },
+    ]);
+    const pub = makePublicApp(pubBinding);
+    const trafficRes = await pub('/public/traffic?window=24h');
+    expect(trafficRes.status).toBe(200);
+    const trafficBody = (await trafficRes.json()) as {
+      enabled: boolean;
+      window: string;
+      bucket: string;
+      total_traffic_bytes: number;
+      total_requests: number;
+      measured_requests: number;
+      avg_bytes_per_request: number | null;
+      series: Array<Record<string, unknown>>;
+    };
+    expect(trafficBody).toMatchObject({
+      enabled: true,
+      window: '24h',
+      bucket: '1h',
+      total_traffic_bytes: 400_000,
+      total_requests: 150,
+      measured_requests: 40,
+      avg_bytes_per_request: 10_000,
+    });
+    expect(trafficBody.series[0]).toMatchObject({
+      bucket: '2026-12-30T12:00:00Z',
+      requests: 100,
+      measured_requests: 0,
+      traffic_bytes: 0,
+      avg_bytes_per_request: null,
+    });
+    expect(trafficBody.series[1]).toMatchObject({
+      bucket: '2026-12-30T13:00:00Z',
+      requests: 50,
+      measured_requests: 40,
+      traffic_bytes: 400_000,
+      avg_bytes_per_request: 10_000,
+    });
+    expect(pubCalls[0]?.query).not.toMatch(/\b(index1|blob1|blob2|blob3|blob4)\b/);
   });
 });

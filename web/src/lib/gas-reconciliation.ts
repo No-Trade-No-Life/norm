@@ -62,6 +62,8 @@ export type ReconciliationView = {
   windowEnd: number;
   billedInferences: number;
   billedOutputTokens: number;
+  trafficBytes: number | null;
+  trafficMeasuredInferences: number | null;
   nonBilledInvocations: number;
   readRatio: number;
   rows: ReconciliationRow[];
@@ -292,6 +294,11 @@ export function buildReconciliationFromLive(
     windowEnd: live.window_end,
     billedInferences: live.billed_inferences,
     billedOutputTokens: live.billed_output_tokens,
+    trafficBytes: live.datasets.ae_writes && typeof live.traffic_bytes === 'number' ? live.traffic_bytes : null,
+    trafficMeasuredInferences:
+      live.datasets.ae_writes && typeof live.traffic_measured_inferences === 'number'
+        ? live.traffic_measured_inferences
+        : null,
     nonBilledInvocations: nonBilled,
     readRatio,
     rows,
@@ -498,6 +505,8 @@ export function buildReconciliationFromEpoch(
     windowEnd: ep.window_end,
     billedInferences: ep.billed_inferences,
     billedOutputTokens: ep.billed_output_tokens,
+    trafficBytes: null,
+    trafficMeasuredInferences: null,
     nonBilledInvocations: nonBilled,
     readRatio,
     rows,
