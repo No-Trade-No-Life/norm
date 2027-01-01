@@ -15,7 +15,7 @@ import { providerCredential } from './credentials';
 import type { Env } from './env';
 import { nowSeconds } from './ids';
 import { openaiHeaders } from './oauth';
-import { XAI_OAUTH_BILLING_PATH, xaiOAuthHeaders } from './xai-oauth';
+import { XAI_OAUTH_BILLING_PATH, XAI_OAUTH_USER_PATH, parseXaiOAuthUserId, xaiOAuthHeaders } from './xai-oauth';
 import { PIXVERSE_BALANCE_PATH, pixverseHeaders, unwrapPixVerseEnvelope } from './pixverse';
 import {
   DEROUTER_ACCOUNT_BALANCE_PATH,
@@ -193,9 +193,27 @@ const xaiOAuthAdapter: BalanceAdapter = {
   async request({ env, address, provider }) {
     const key = await providerCredential({ env, address, provider });
     const baseUrl = provider.base_url.replace(/\/+$/, '');
+    // 与 Grok Build CLI 一致：先问 `GET /v1/user` 取服务端真实 userId 填进 `x-userid`，
+    // 再查 `/v1/billing?format=credits`（若 `/v1/user` 暂不可用则降级为不带 `x-userid` 继续查）。
+    let userId: string | undefined;
+    try {
+      const identityRes = await sendUpstream({
+        env,
+        address,
+        provider,
+        url: `${baseUrl}${XAI_OAUTH_USER_PATH}`,
+        init: { method: 'GET', headers: { Accept: 'application/json', ...xaiOAuthHeaders(key) } },
+      });
+      if (identityRes.ok) {
+        const parsed = parseXaiOAuthUserId(await identityRes.json());
+        if (parsed !== null) userId = parsed;
+      }
+    } catch {
+      userId = undefined;
+    }
     return {
       url: `${baseUrl}${XAI_OAUTH_BILLING_PATH}`,
-      headers: { Accept: 'application/json', ...xaiOAuthHeaders(key) },
+      headers: { Accept: 'application/json', ...xaiOAuthHeaders(key, undefined, userId) },
     };
   },
   decode: decodeXaiOAuthBalance,
@@ -1071,6 +1089,8 @@ export function decodeXaiOAuthBalance(json: unknown): DecodeResult {
     finiteNumberOrString(config.credit_usage_percent) ??
     finiteNumberOrString(config.usagePercent) ??
     finiteNumberOrString(config.usedPercent) ??
+    finiteNumberOrString(currentPeriod?.creditUsagePercent) ??
+    finiteNumberOrString(currentPeriod?.usagePercent) ??
     finiteNumberOrString(body.creditUsagePercent) ??
     finiteNumberOrString(body.usagePercent) ??
     finiteNumberOrString(body.usedPercent);
