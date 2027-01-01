@@ -1,4 +1,4 @@
-import type { CfOfficialRates, GasEpoch, LiveGasTelemetry24h } from '../types';
+import type { CfOfficialRates, GasEpoch, GasLifetimeSummary, LiveGasTelemetry24h } from '../types';
 
 /** 与 src/gas-telemetry.ts 同源的 Cloudflare Workers Paid 官方超额列表价（兜底缺省）。 */
 export const DEFAULT_CF_OFFICIAL_RATES: CfOfficialRates = {
@@ -539,5 +539,322 @@ export function buildReconciliationFromEpoch(
       nextReadSubsidyNanos: ep.read_subsidy_nanos,
       nextReadSubsidyBps: ep.algorithm_version === 'dual_channel_reservoir_pi_v2' || ep.algorithm_version === 'dual_channel_reservoir_pi_v3' ? (ep.read_subsidy_bps ?? 0) : null,
     },
+  };
+}
+
+export type SiteCostResourceId =
+  | 'worker_cpu'
+  | 'd1_read'
+  | 'd1_write'
+  | 'worker_invocation'
+  | 'ae_write'
+  | 'd1_storage'
+  | 'worker_logs';
+
+export type SiteCostItem = {
+  id: SiteCostResourceId;
+  /** 该资源按 Cloudflare 官方超额单价核算的绝对费用（纳美元，不扣套餐免费额度）。 */
+  costNanos: number;
+  /** 占总支出的百分比（0-100）。 */
+  sharePct: number;
+  /** 原始物理用量紧凑文案（如 5.80M ms / 50.6M rows）。 */
+  usageText: string;
+  /** 官方超额单价紧凑文案（如 $0.02/1M ms）。 */
+  unitPriceShort: string;
+  /** 是否拿到该项的物理观测真值（false 表示老周期未采集或当前未观测到）。 */
+  observed: boolean;
+};
+
+export type SiteCostOverview = {
+  scope: 'lifetime' | 'live_24h';
+  /** 统计窗口包含的周期数（live_24h 固定为 1）。 */
+  epochCount: number;
+  /** 统计覆盖天数（最小 1 天，用于计算日均支出）。 */
+  days: number;
+  windowStart: number;
+  windowEnd: number;
+  billedInferences: number;
+  /** 按 Cloudflare 官方超额单价逐项相加得到的站长真实总支出（纳美元，恒等于 items.costNanos 之和）。 */
+  totalCostNanos: number;
+  /** 日均站长真实总支出（纳美元）。 */
+  avgDailyCostNanos: number;
+  /** 同期账面实收 Gas 总收入（纳美元）。 */
+  gasRevenueNanos: number;
+  /** 当前累计未补齐的自用垫付余额（仅在有观测值且 >0 时展示现金实收拆解）。 */
+  overdraftDeficitNanos: number | null;
+  /** 站长实际落袋现金 Gas 收入（lifetime 扣除当前未还自用垫付余额；live_24h 扣除窗口净增垫付）。 */
+  cashRevenueNanos: number;
+  /** 账面净差额 = gasRevenueNanos - totalCostNanos（负=尚欠回收，正=略有盈余）。 */
+  netDeltaNanos: number;
+  /** 覆盖率（%）：gasRevenueNanos / totalCostNanos * 100。 */
+  coveragePct: number | null;
+  /** 现金口径覆盖率（%）：cashRevenueNanos / totalCostNanos * 100。 */
+  cashCoveragePct: number | null;
+  /** 按费用降序排列的 7 项物理资源构成，严格满足 sum(items.costNanos) === totalCostNanos。 */
+  items: SiteCostItem[];
+};
+
+export function formatCountCompact(n: number): string {
+  if (!Number.isFinite(n) || n <= 0) return '0';
+  if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(2)}B`;
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
+  if (n >= 10_000) return `${(n / 1_000).toFixed(1)}K`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(2)}K`;
+  return Math.round(n).toLocaleString('en-US');
+}
+
+function assembleSiteCostItems(
+  input: {
+    cfInvocations: number;
+    cfCpuUs: number;
+    actualCpuNanos: number;
+    cfD1RowsRead: number;
+    cfD1RowsWritten: number;
+    cfD1StorageByteDays: number;
+    cfD1StorageObserved: boolean;
+    cfAeWrites: number;
+    cfLogEvents: number;
+    cfLogsObserved: boolean;
+    days: number;
+  },
+  rates: CfOfficialRates,
+): { items: SiteCostItem[]; totalCostNanos: number } {
+  const invCost = Math.round(input.cfInvocations * (rates.worker_invocation.nanos_per_unit ?? 300));
+  const cpuCost = Math.round(input.actualCpuNanos);
+  const d1ReadCost = Math.round(input.cfD1RowsRead * (rates.d1_row_read.nanos_per_unit ?? 1));
+  const d1WriteCost = Math.round(input.cfD1RowsWritten * (rates.d1_row_write.nanos_per_unit ?? 1_000));
+  const d1StorageCost = input.cfD1StorageObserved ? d1StorageDailyNanos(input.cfD1StorageByteDays, rates) : 0;
+  const aeWriteCost = Math.round(input.cfAeWrites * (rates.ae_write.nanos_per_unit ?? 250));
+  const logCost = input.cfLogsObserved ? Math.round(input.cfLogEvents * (rates.worker_log_event.nanos_per_unit ?? 600)) : 0;
+
+  const avgStorageBytes = input.days > 0 ? input.cfD1StorageByteDays / input.days : input.cfD1StorageByteDays;
+
+  const rawItems: Array<Omit<SiteCostItem, 'sharePct'>> = [
+    {
+      id: 'worker_cpu',
+      costNanos: cpuCost,
+      usageText: formatCpuMsFromUs(input.cfCpuUs),
+      unitPriceShort: '$0.02/1M ms',
+      observed: true,
+    },
+    {
+      id: 'd1_read',
+      costNanos: d1ReadCost,
+      usageText: `${formatCountCompact(input.cfD1RowsRead)} rows`,
+      unitPriceShort: '$0.001/1M rows',
+      observed: true,
+    },
+    {
+      id: 'd1_write',
+      costNanos: d1WriteCost,
+      usageText: `${formatCountCompact(input.cfD1RowsWritten)} rows`,
+      unitPriceShort: '$1.00/1M rows',
+      observed: true,
+    },
+    {
+      id: 'worker_invocation',
+      costNanos: invCost,
+      usageText: `${formatCountCompact(input.cfInvocations)} req`,
+      unitPriceShort: '$0.30/1M req',
+      observed: true,
+    },
+    {
+      id: 'ae_write',
+      costNanos: aeWriteCost,
+      usageText: `${formatCountCompact(input.cfAeWrites)} pts`,
+      unitPriceShort: '$0.25/1M pts',
+      observed: true,
+    },
+    {
+      id: 'd1_storage',
+      costNanos: d1StorageCost,
+      usageText: input.cfD1StorageObserved ? formatBytesCompact(avgStorageBytes) : '—',
+      unitPriceShort: '$0.75/GB·mo',
+      observed: input.cfD1StorageObserved,
+    },
+    {
+      id: 'worker_logs',
+      costNanos: logCost,
+      usageText: input.cfLogsObserved ? `${formatCountCompact(input.cfLogEvents)} evt` : '—',
+      unitPriceShort: '$0.60/1M evt',
+      observed: input.cfLogsObserved,
+    },
+  ];
+
+  const totalCostNanos = rawItems.reduce((sum, item) => sum + item.costNanos, 0);
+  const items: SiteCostItem[] = rawItems
+    .map((item) => ({
+      ...item,
+      sharePct: totalCostNanos > 0 ? (item.costNanos / totalCostNanos) * 100 : 0,
+    }))
+    .sort((a, b) => b.costNanos - a.costNanos);
+
+  return { items, totalCostNanos };
+}
+
+/** 基于后端全历史聚合 `lifetime` 构建「建站至今累计」站长真实支出总览（按官方单价逐项加总，不扣套餐免费额度）。 */
+export function buildSiteCostOverviewFromLifetime(
+  lifetime: GasLifetimeSummary,
+  officialRates?: CfOfficialRates,
+): SiteCostOverview {
+  const R = officialRates ?? DEFAULT_CF_OFFICIAL_RATES;
+  const spanDays =
+    lifetime.window_end > lifetime.window_start
+      ? Math.max(1, (lifetime.window_end - lifetime.window_start) / 86_400)
+      : Math.max(1, lifetime.epoch_count);
+  const days = Math.max(1, Math.round(spanDays * 10) / 10);
+
+  const { items, totalCostNanos } = assembleSiteCostItems(
+    {
+      cfInvocations: lifetime.cf_invocations,
+      cfCpuUs: lifetime.cf_cpu_us,
+      actualCpuNanos: lifetime.actual_cpu_nanos,
+      cfD1RowsRead: lifetime.cf_d1_rows_read,
+      cfD1RowsWritten: lifetime.cf_d1_rows_written,
+      cfD1StorageByteDays: lifetime.cf_d1_storage_byte_days,
+      cfD1StorageObserved: lifetime.cf_d1_storage_byte_days > 0,
+      cfAeWrites: lifetime.cf_ae_writes,
+      cfLogEvents: lifetime.cf_log_events,
+      cfLogsObserved: lifetime.cf_log_events > 0,
+      days: Math.max(1, lifetime.epoch_count),
+    },
+    R,
+  );
+
+  const gasRevenueNanos = Math.round(lifetime.billed_gas_total_nanos);
+  const overdraftDeficitNanos =
+    lifetime.latest_overdraft_deficit_nanos !== null && lifetime.latest_overdraft_deficit_nanos >= 0
+      ? Math.round(lifetime.latest_overdraft_deficit_nanos)
+      : null;
+  const cashRevenueNanos =
+    overdraftDeficitNanos !== null ? Math.max(0, gasRevenueNanos - overdraftDeficitNanos) : gasRevenueNanos;
+
+  return {
+    scope: 'lifetime',
+    epochCount: lifetime.epoch_count,
+    days,
+    windowStart: lifetime.window_start,
+    windowEnd: lifetime.window_end,
+    billedInferences: lifetime.billed_inferences,
+    totalCostNanos,
+    avgDailyCostNanos: Math.round(totalCostNanos / Math.max(1, lifetime.epoch_count)),
+    gasRevenueNanos,
+    overdraftDeficitNanos,
+    cashRevenueNanos,
+    netDeltaNanos: gasRevenueNanos - totalCostNanos,
+    coveragePct: totalCostNanos > 0 ? (gasRevenueNanos / totalCostNanos) * 100 : null,
+    cashCoveragePct: totalCostNanos > 0 ? (cashRevenueNanos / totalCostNanos) * 100 : null,
+    items,
+  };
+}
+
+/** 兼容兜底：当响应不含 `lifetime` 字段时，从已返回的 `epochs` 列表等价聚合全周期支出。 */
+export function buildSiteCostOverviewFromEpochs(
+  epochs: GasEpoch[],
+  officialRates?: CfOfficialRates,
+): SiteCostOverview | null {
+  if (epochs.length === 0) return null;
+  const R = officialRates ?? DEFAULT_CF_OFFICIAL_RATES;
+  let windowStart = Number.POSITIVE_INFINITY;
+  let windowEnd = 0;
+  let cfInvocations = 0;
+  let cfCpuUs = 0;
+  let actualCpuNanos = 0;
+  let cfD1RowsRead = 0;
+  let cfD1RowsWritten = 0;
+  let cfD1StorageByteDays = 0;
+  let cfAeWrites = 0;
+  let cfLogEvents = 0;
+  let billedInferences = 0;
+  let billedGasTotalNanos = 0;
+  let exactCount = 0;
+
+  for (const ep of epochs) {
+    if (ep.window_start > 0 && ep.window_start < windowStart) windowStart = ep.window_start;
+    if (ep.window_end > windowEnd) windowEnd = ep.window_end;
+    cfInvocations += ep.cf_invocations;
+    cfCpuUs += ep.cf_cpu_us;
+    actualCpuNanos += ep.actual_cpu_nanos;
+    cfD1RowsRead += ep.cf_d1_rows_read;
+    cfD1RowsWritten += ep.cf_d1_rows_written;
+    cfD1StorageByteDays += ep.cf_d1_storage_bytes ?? 0;
+    cfAeWrites += ep.cf_ae_writes && ep.cf_ae_writes > 0 ? ep.cf_ae_writes : ep.billed_inferences;
+    cfLogEvents += ep.cf_log_events ?? 0;
+    billedInferences += ep.billed_inferences;
+    if (ep.billed_gas_total_nanos && ep.billed_gas_total_nanos > 0) {
+      billedGasTotalNanos += ep.billed_gas_total_nanos;
+      exactCount += 1;
+    } else {
+      const rec = buildReconciliationFromEpoch(ep, R);
+      billedGasTotalNanos += rec.normTotalBilledNanos;
+    }
+  }
+
+  const latest = epochs.reduce((best, cur) => (cur.epoch_id > best.epoch_id ? cur : best), epochs[0]);
+  return buildSiteCostOverviewFromLifetime(
+    {
+      epoch_count: epochs.length,
+      window_start: Number.isFinite(windowStart) ? windowStart : 0,
+      window_end: windowEnd,
+      cf_invocations: cfInvocations,
+      cf_cpu_us: cfCpuUs,
+      cf_d1_rows_read: cfD1RowsRead,
+      cf_d1_rows_written: cfD1RowsWritten,
+      cf_d1_storage_byte_days: cfD1StorageByteDays,
+      cf_ae_writes: cfAeWrites,
+      cf_log_events: cfLogEvents,
+      actual_cpu_nanos: actualCpuNanos,
+      billed_inferences: billedInferences,
+      billed_gas_total_nanos: billedGasTotalNanos,
+      billed_gas_exact_epochs: exactCount,
+      latest_overdraft_deficit_nanos: latest.overdraft_deficit_nanos ?? null,
+    },
+    R,
+  );
+}
+
+/** 基于 `live_24h` 构建「近 24 小时实时」站长真实支出总览（与建站累计 100% 同口径）。 */
+export function buildSiteCostOverviewFromLive(
+  live: LiveGasTelemetry24h,
+  officialRates?: CfOfficialRates,
+): SiteCostOverview {
+  const R = officialRates ?? DEFAULT_CF_OFFICIAL_RATES;
+  const { items, totalCostNanos } = assembleSiteCostItems(
+    {
+      cfInvocations: live.cf_invocations,
+      cfCpuUs: live.cf_cpu_us,
+      actualCpuNanos: live.actual_cpu_nanos,
+      cfD1RowsRead: live.cf_d1_rows_read,
+      cfD1RowsWritten: live.cf_d1_rows_written,
+      cfD1StorageByteDays: live.datasets.d1_storage ? live.cf_d1_storage_bytes : 0,
+      cfD1StorageObserved: live.datasets.d1_storage && live.cf_d1_storage_bytes > 0,
+      cfAeWrites: live.cf_ae_writes,
+      cfLogEvents: live.datasets.logs ? live.cf_log_events : 0,
+      cfLogsObserved: live.datasets.logs,
+      days: 1,
+    },
+    R,
+  );
+
+  const gasRevenueNanos = Math.round(live.billed_gas_total_nanos);
+  const overdraftDelta = live.overdraft_delta_nanos ?? 0;
+  const cashRevenueNanos = Math.max(0, gasRevenueNanos - overdraftDelta);
+
+  return {
+    scope: 'live_24h',
+    epochCount: 1,
+    days: 1,
+    windowStart: live.window_start,
+    windowEnd: live.window_end,
+    billedInferences: live.billed_inferences,
+    totalCostNanos,
+    avgDailyCostNanos: totalCostNanos,
+    gasRevenueNanos,
+    overdraftDeficitNanos: live.overdraft_deficit_nanos ?? null,
+    cashRevenueNanos,
+    netDeltaNanos: gasRevenueNanos - totalCostNanos,
+    coveragePct: totalCostNanos > 0 ? (gasRevenueNanos / totalCostNanos) * 100 : null,
+    cashCoveragePct: totalCostNanos > 0 ? (cashRevenueNanos / totalCostNanos) * 100 : null,
+    items,
   };
 }

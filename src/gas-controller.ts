@@ -788,6 +788,99 @@ export async function loadLatestGasEpoch(env: Pick<Env, 'DB'>): Promise<GasEpoch
   }
 }
 
+/** 全站建站以来全部已落库 `gas_epochs` 的累计物理用量与实收 Gas 汇总（不被分页 limit 截断）。 */
+export type GasLifetimeSummary = {
+  epoch_count: number;
+  window_start: number;
+  window_end: number;
+  cf_invocations: number;
+  cf_cpu_us: number;
+  cf_d1_rows_read: number;
+  cf_d1_rows_written: number;
+  cf_d1_storage_byte_days: number;
+  cf_ae_writes: number;
+  cf_log_events: number;
+  actual_cpu_nanos: number;
+  billed_inferences: number;
+  billed_gas_total_nanos: number;
+  billed_gas_exact_epochs: number;
+  latest_overdraft_deficit_nanos: number | null;
+};
+
+/** 汇总全量 `gas_epochs` 历史周期，供 `/gas` 顶部站长真实支出 vs Gas 收入 Hero 展示（表规模约 365 行/年，O(1) 级聚合）。 */
+export async function loadGasLifetimeSummary(env: Pick<Env, 'DB'>): Promise<GasLifetimeSummary | null> {
+  try {
+    const row = await env.DB.prepare(
+      `SELECT
+         COUNT(*) AS epoch_count,
+         MIN(window_start) AS window_start,
+         MAX(window_end) AS window_end,
+         COALESCE(SUM(cf_invocations), 0) AS cf_invocations,
+         COALESCE(SUM(cf_cpu_us), 0) AS cf_cpu_us,
+         COALESCE(SUM(cf_d1_rows_read), 0) AS cf_d1_rows_read,
+         COALESCE(SUM(cf_d1_rows_written), 0) AS cf_d1_rows_written,
+         COALESCE(SUM(COALESCE(cf_d1_storage_bytes, 0)), 0) AS cf_d1_storage_byte_days,
+         COALESCE(SUM(CASE WHEN COALESCE(cf_ae_writes, 0) > 0 THEN cf_ae_writes ELSE billed_inferences END), 0) AS cf_ae_writes,
+         COALESCE(SUM(COALESCE(cf_log_events, 0)), 0) AS cf_log_events,
+         COALESCE(SUM(actual_cpu_nanos), 0) AS actual_cpu_nanos,
+         COALESCE(SUM(billed_inferences), 0) AS billed_inferences,
+         COALESCE(SUM(
+           CASE
+             WHEN COALESCE(billed_gas_total_nanos, 0) > 0 THEN billed_gas_total_nanos
+             ELSE billed_inferences * 310
+               + billed_cpu_nanos
+               + billed_read_subsidy_nanos
+               + COALESCE(NULLIF(billed_d1_read_nanos, 0), billed_inferences * 5)
+               + COALESCE(NULLIF(billed_d1_write_nanos, 0), billed_inferences * 2000)
+               + COALESCE(NULLIF(billed_ae_write_nanos, 0), billed_inferences * 250)
+           END
+         ), 0) AS billed_gas_total_nanos,
+         COALESCE(SUM(CASE WHEN COALESCE(billed_gas_total_nanos, 0) > 0 THEN 1 ELSE 0 END), 0) AS billed_gas_exact_epochs,
+         (SELECT overdraft_deficit_nanos FROM gas_epochs ORDER BY epoch_id DESC LIMIT 1) AS latest_overdraft_deficit_nanos
+       FROM gas_epochs`,
+    ).first<{
+      epoch_count: number;
+      window_start: number | null;
+      window_end: number | null;
+      cf_invocations: number;
+      cf_cpu_us: number;
+      cf_d1_rows_read: number;
+      cf_d1_rows_written: number;
+      cf_d1_storage_byte_days: number;
+      cf_ae_writes: number;
+      cf_log_events: number;
+      actual_cpu_nanos: number;
+      billed_inferences: number;
+      billed_gas_total_nanos: number;
+      billed_gas_exact_epochs: number;
+      latest_overdraft_deficit_nanos: number | null;
+    }>();
+    if (!row || !row.epoch_count || row.epoch_count <= 0) return null;
+    return {
+      epoch_count: Number(row.epoch_count) || 0,
+      window_start: Number(row.window_start) || 0,
+      window_end: Number(row.window_end) || 0,
+      cf_invocations: Number(row.cf_invocations) || 0,
+      cf_cpu_us: Number(row.cf_cpu_us) || 0,
+      cf_d1_rows_read: Number(row.cf_d1_rows_read) || 0,
+      cf_d1_rows_written: Number(row.cf_d1_rows_written) || 0,
+      cf_d1_storage_byte_days: Number(row.cf_d1_storage_byte_days) || 0,
+      cf_ae_writes: Number(row.cf_ae_writes) || 0,
+      cf_log_events: Number(row.cf_log_events) || 0,
+      actual_cpu_nanos: Number(row.actual_cpu_nanos) || 0,
+      billed_inferences: Number(row.billed_inferences) || 0,
+      billed_gas_total_nanos: Number(row.billed_gas_total_nanos) || 0,
+      billed_gas_exact_epochs: Number(row.billed_gas_exact_epochs) || 0,
+      latest_overdraft_deficit_nanos:
+        row.latest_overdraft_deficit_nanos === null || row.latest_overdraft_deficit_nanos === undefined
+          ? null
+          : Number(row.latest_overdraft_deficit_nanos),
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** 公开查询最近 N 条 `gas_epochs`（按时间倒序，供 `/api/v1/gas/epochs` 公开验算）。 */
 export async function listGasEpochs(env: Pick<Env, 'DB'>, limit = 30): Promise<GasEpochRecord[]> {
   const safeLimit = Math.max(1, Math.min(90, Math.floor(limit)));

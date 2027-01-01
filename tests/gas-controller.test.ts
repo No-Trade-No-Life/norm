@@ -690,12 +690,25 @@ describe('D1 持久化、Isolate 缓存、Cron 闭环与公开 API', () => {
       params: typeof GAS_CONTROLLER_PARAMS;
       official_rates: typeof CF_OFFICIAL_RATES;
       active: { epoch_id: number; cpu_multiplier_bps: number; read_subsidy_bps: number };
+      lifetime: {
+        epoch_count: number;
+        cf_invocations: number;
+        cf_cpu_us: number;
+        actual_cpu_nanos: number;
+        billed_inferences: number;
+        billed_gas_total_nanos: number;
+      } | null;
       live_24h: null;
       epochs: Array<{ epoch_id: number }>;
     };
     expect(epochsBody.params.algorithm).toBe(GAS_CONTROLLER_ALGORITHM_V3);
     expect(epochsBody.official_rates.d1_storage_gb_month.list_price).toBe('$0.75 / GB-month');
     expect(epochsBody.official_rates.ae_read_query.nanos_per_unit).toBe(1_000);
+    expect(epochsBody.lifetime).not.toBeNull();
+    expect(epochsBody.lifetime?.epoch_count).toBe(1);
+    expect(epochsBody.lifetime?.cf_invocations).toBe(3_000);
+    expect(epochsBody.lifetime?.cf_cpu_us).toBe(140_000_000);
+    expect(epochsBody.lifetime?.billed_inferences).toBe(2_000);
     expect(epochsBody.live_24h).toBeNull();
     expect(epochsBody.active.epoch_id).toBe(epoch.epoch_id);
     expect(epochsBody.epochs).toHaveLength(1);

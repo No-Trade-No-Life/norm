@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { CATALOG, CATALOG_SHA256, isUnitPrice, priceNanos, unitPriceNanos } from '../catalog';
 import { HOST_CATALOG, HOST_CATALOG_SHA256 } from '../host-catalog';
 import type { Env } from '../env';
-import { GAS_CONTROLLER_PARAMS, listGasEpochs, loadActiveGasRates } from '../gas-controller';
+import { GAS_CONTROLLER_PARAMS, listGasEpochs, loadActiveGasRates, loadGasLifetimeSummary } from '../gas-controller';
 import { CF_OFFICIAL_RATES, loadLiveGasTelemetry24h } from '../gas-telemetry';
 import { groupByBaseUrl } from '../base-urls';
 import { nowSeconds } from '../ids';
@@ -236,7 +236,11 @@ publicRoutes.get('/market', async (c) => {
 publicRoutes.get('/gas/epochs', async (c) => {
   const limitRaw = Number(c.req.query('limit') ?? 30);
   const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(90, Math.floor(limitRaw))) : 30;
-  const [active, epochs] = await Promise.all([loadActiveGasRates(c.env), listGasEpochs(c.env, limit)]);
+  const [active, epochs, lifetime] = await Promise.all([
+    loadActiveGasRates(c.env),
+    listGasEpochs(c.env, limit),
+    loadGasLifetimeSummary(c.env),
+  ]);
   const live_24h = await loadLiveGasTelemetry24h(c.env, active, {
     prevEpochOverdraftDeficitNanos: epochs[0]?.overdraft_deficit_nanos ?? null,
   });
@@ -245,6 +249,7 @@ publicRoutes.get('/gas/epochs', async (c) => {
       params: GAS_CONTROLLER_PARAMS,
       official_rates: CF_OFFICIAL_RATES,
       active,
+      lifetime,
       live_24h,
       epochs,
     },
