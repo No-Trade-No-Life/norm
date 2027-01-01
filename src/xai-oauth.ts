@@ -23,6 +23,7 @@ import { nowSeconds } from './ids';
 
 export const XAI_OAUTH_BASE_URL = 'https://cli-chat-proxy.grok.com/v1';
 export const XAI_OAUTH_MODELS_PATH = '/models-v2';
+export const XAI_OAUTH_USER_PATH = '/user';
 export const XAI_OAUTH_BILLING_PATH = '/billing?format=credits';
 
 const CLIENT_ID = 'b1a00492-073a-47ea-816f-4c329264a828';
@@ -130,10 +131,12 @@ export function xaiOAuthAccountHint(credential: XaiOAuthCredential): string {
 /**
  * Grok Build CLI 订阅代理请求头。
  *
- * - 推理请求传入 `model` 时一并附带 `x-grok-model-override: <model>`；
- * - 清单（`/models-v2`）与额度（`/billing`）查询不传 `model`，只带身份与版本头。
+ * - 推理请求传入 `model` 时附带 `x-grok-model-override: <model>`；
+ * - 清单（`/models-v2`）与推理请求绝不把 JWT `sub` 塞进 `x-userid`（避免偏离官方契约）；
+ * - 仅在额度查询（`/billing?format=credits`）且显式传入由 `GET /v1/user` 解析出的真实
+ *   `userId` 时，才附带 `x-userid` 头。
  */
-export function xaiOAuthHeaders(providerKey: string, model?: string): Record<string, string> {
+export function xaiOAuthHeaders(providerKey: string, model?: string, userId?: string): Record<string, string> {
   const parsed = xaiOAuthCredentialOf(providerKey);
   if (!parsed.ok) throw new Error(parsed.message);
   const headers: Record<string, string> = {
@@ -145,14 +148,26 @@ export function xaiOAuthHeaders(providerKey: string, model?: string): Record<str
     'x-grok-client-mode': CLIENT_MODE,
     'User-Agent': USER_AGENT,
   };
-  if (parsed.credential.account_id !== null) {
-    headers['x-userid'] = parsed.credential.account_id;
+  const normalizedUserId = userId?.trim();
+  if (normalizedUserId) {
+    headers['x-userid'] = normalizedUserId;
   }
   const normalizedModel = model?.trim();
   if (normalizedModel) {
     headers['x-grok-model-override'] = normalizedModel;
   }
   return headers;
+}
+
+/** 从 `GET /v1/user` 响应里提取代理侧真实 `userId`（供 `/v1/billing?format=credits` 附带 `x-userid`）。 */
+export function parseXaiOAuthUserId(json: unknown): string | null {
+  const root = asRecord(json);
+  if (root === null) return null;
+  const userObj = asRecord(root.user);
+  return (
+    readClaimString(root, ['userId', 'user_id', 'id']) ??
+    (userObj === null ? null : readClaimString(userObj, ['userId', 'user_id', 'id']))
+  );
 }
 
 /** 一次 xAI 设备码授权：含用户码、验证页地址与可一键直达的 `verification_uri_complete`。 */

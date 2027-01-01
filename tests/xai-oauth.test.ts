@@ -7,6 +7,7 @@ import {
   XAI_OAUTH_CLIENT_VERSION,
   XAI_OAUTH_MODELS_PATH,
   decodeXaiOAuthModels,
+  parseXaiOAuthUserId,
   xaiOAuthAccountHint,
   xaiOAuthCredentialOf,
   xaiOAuthCredentialText,
@@ -74,7 +75,7 @@ describe('xai-oauth 协议与凭据契约', () => {
     expect(xaiOAuthAccountHint(parsed.credential)).toBe('al…e@example.com');
   });
 
-  it('请求头：注入 Grok Build CLI 身份头、版本头、x-userid，且仅推理时附带 x-grok-model-override', () => {
+  it('请求头：默认不把 JWT sub 注入 x-userid，仅显式传入 /v1/user 的 userId 才带 x-userid，仅推理时带 model override', () => {
     const token = makeJwt({ sub: 'usr_99887766', exp: Math.floor(Date.now() / 1000) + 3600 });
     const key = xaiOAuthCredentialText({ access_token: token, refresh_token: 'rt_1' });
 
@@ -84,11 +85,18 @@ describe('xai-oauth 协议与凭据契约', () => {
     expect(listHeaders['x-authenticateresponse']).toBe('authenticate-response');
     expect(listHeaders['x-grok-client-version']).toBe(XAI_OAUTH_CLIENT_VERSION);
     expect(listHeaders['x-grok-client-identifier']).toBe('grok-shell');
-    expect(listHeaders['x-userid']).toBe('usr_99887766');
+    expect(listHeaders['x-userid']).toBeUndefined();
     expect(listHeaders['x-grok-model-override']).toBeUndefined();
 
     const inferHeaders = xaiOAuthHeaders(key, 'grok-4.7-build-fast');
     expect(inferHeaders['x-grok-model-override']).toBe('grok-4.7-build-fast');
+    expect(inferHeaders['x-userid']).toBeUndefined();
+
+    const billingHeaders = xaiOAuthHeaders(key, undefined, 'xai-internal-uid-42');
+    expect(billingHeaders['x-userid']).toBe('xai-internal-uid-42');
+    expect(parseXaiOAuthUserId({ userId: 'xai-internal-uid-42' })).toBe('xai-internal-uid-42');
+    expect(parseXaiOAuthUserId({ user: { user_id: 'nested-uid' } })).toBe('nested-uid');
+    expect(parseXaiOAuthUserId({})).toBeNull();
   });
 
   it('设备码启动：表单提交且带 referrer=grok-build、不带 PKCE code_challenge', async () => {
