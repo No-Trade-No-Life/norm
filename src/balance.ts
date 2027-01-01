@@ -992,95 +992,255 @@ export function decodeAiHubMixBalance(json: unknown): DecodeResult {
 /**
  * xAI Grok OAuth（SuperGrok / X Premium+）：`GET https://cli-chat-proxy.grok.com/v1/billing?format=credits`
  *
- * 兼容 Grok Build 代理常见的两种额度形状：
- *   1. 周/月积分百分比（`creditUsagePercent` / `usagePercent` + `usagePeriodType` / `periodEnd` / `resetsAt`）；
- *   2. 统一月度限额（`monthlyLimit` / `used`，以及可选 `onDemandCap` / `onDemandUsed`）。
+ * 真实响应采用 proto3 JSON 编码，外层通常包在 `{ config: { ... } }` 内（亦兼容平铺对象）：
+ *   1. 金额字段为美分包装对象 `{ val: number | string }`（proto3 零值可能编码为 `{}` 或省略），
+ *      如 `monthlyLimit`、`used`、`onDemandCap`、`onDemandUsed`、`prepaidBalance`（换算为美元）；
+ *   2. 周期信息在 `currentPeriod: { type, start, end }` 或 `billingPeriodStart` / `billingPeriodEnd`；
+ *   3. `creditUsagePercent` 为 0 时会被 proto3 省略：只要响应含 `currentPeriod` 或
+ *      `isUnifiedBillingUser: true`，即按 0% 已用构造周期窗口，避免误报「缺少字段」。
  */
 export function decodeXaiOAuthBalance(json: unknown): DecodeResult {
   const body = asRecord(json);
   if (body === null) return { ok: false, message: 'xAI 额度响应不是 JSON 对象' };
 
+  const config = asRecord(body.config) ?? asRecord(body.billingConfig) ?? asRecord(body.billing) ?? body;
+  const hasConfigEnvelope = config !== body;
+  const isUnifiedBilling =
+    config.isUnifiedBillingUser === true ||
+    config.is_unified_billing_user === true ||
+    body.isUnifiedBillingUser === true;
+
   const plan =
+    nonEmptyString(config.plan) ??
+    nonEmptyString(config.planName) ??
+    nonEmptyString(config.subscriptionTier) ??
+    nonEmptyString(config.tier) ??
     nonEmptyString(body.plan) ??
     nonEmptyString(body.planName) ??
     nonEmptyString(body.subscriptionTier) ??
     nonEmptyString(body.tier) ??
-    null;
+    (isUnifiedBilling ? 'Unified Billing' : null);
 
-  const periodType = nonEmptyString(body.usagePeriodType) ?? nonEmptyString(body.periodType) ?? '';
+  const currentPeriod = asRecord(config.currentPeriod) ?? asRecord(config.current_period);
+  const periodTypeRaw =
+    currentPeriod?.type ??
+    currentPeriod?.periodType ??
+    config.usagePeriodType ??
+    config.periodType ??
+    body.usagePeriodType ??
+    body.periodType;
+  const periodType = typeof periodTypeRaw === 'string' ? periodTypeRaw.trim() : '';
   const isWeekly = periodType.toUpperCase().includes('WEEK');
   const isMonthly = periodType.toUpperCase().includes('MONTH');
+
+  const periodStart =
+    parseXaiTimestamp(currentPeriod?.start) ??
+    parseXaiTimestamp(currentPeriod?.startTime) ??
+    parseXaiTimestamp(config.billingPeriodStart) ??
+    parseXaiTimestamp(config.billing_period_start);
   const resetAt =
-    parseDateOrTimestamp(body.resetsAt) ??
-    parseDateOrTimestamp(body.resetAt) ??
-    parseDateOrTimestamp(body.periodEnd) ??
-    parseDateOrTimestamp(body.periodEndTime);
+    parseXaiTimestamp(currentPeriod?.end) ??
+    parseXaiTimestamp(currentPeriod?.endTime) ??
+    parseXaiTimestamp(config.billingPeriodEnd) ??
+    parseXaiTimestamp(config.billing_period_end) ??
+    parseXaiTimestamp(config.resetsAt) ??
+    parseXaiTimestamp(config.resetAt) ??
+    parseXaiTimestamp(config.periodEnd) ??
+    parseXaiTimestamp(config.periodEndTime) ??
+    parseXaiTimestamp(body.resetsAt) ??
+    parseXaiTimestamp(body.resetAt) ??
+    parseXaiTimestamp(body.periodEnd) ??
+    parseXaiTimestamp(body.periodEndTime);
+
+  const derivedPeriodSeconds =
+    periodStart !== null && resetAt !== null && resetAt > periodStart ? resetAt - periodStart : null;
+  const periodWindowSeconds =
+    derivedPeriodSeconds ?? (isWeekly ? 7 * 86400 : isMonthly ? 30 * 86400 : null);
+
+  const balances: BalanceAmount[] = [];
+  const prepaidRaw =
+    config.prepaidBalance ?? config.prepaid_balance ?? body.prepaidBalance ?? body.prepaid_balance;
+  const prepaidAmount = readXaiAmount(prepaidRaw);
+  if (prepaidAmount !== null && prepaidAmount.amount > 0) {
+    balances.push({ currency: 'USD', total: prepaidAmount.amount.toFixed(2) });
+  }
 
   const windows: QuotaWindow[] = [];
-  const percentRaw =
-    finiteNumber(body.creditUsagePercent) ??
-    finiteNumber(body.usagePercent) ??
-    finiteNumber(body.usedPercent);
-  if (percentRaw !== null) {
-    const used = clampPercent(percentRaw);
+  const explicitPercent =
+    finiteNumberOrString(config.creditUsagePercent) ??
+    finiteNumberOrString(config.credit_usage_percent) ??
+    finiteNumberOrString(config.usagePercent) ??
+    finiteNumberOrString(config.usedPercent) ??
+    finiteNumberOrString(body.creditUsagePercent) ??
+    finiteNumberOrString(body.usagePercent) ??
+    finiteNumberOrString(body.usedPercent);
+
+  const monthlyLimit = readXaiAmount(
+    config.monthlyLimit ?? config.monthly_limit ?? body.monthlyLimit ?? body.monthly_limit,
+  );
+  const monthlyUsed = readXaiAmount(
+    config.used ??
+      config.monthlyUsed ??
+      config.monthly_used ??
+      body.used ??
+      body.monthlyUsed ??
+      body.monthly_used,
+  );
+
+  // proto3 在 creditUsagePercent === 0 时会省略该字段：只要存在周期或统一计费标识，按 0% 补齐。
+  const periodWindowId = isWeekly ? 'weekly' : isMonthly ? 'monthly' : 'credits';
+  const hasPeriodSignal = currentPeriod !== null || isUnifiedBilling || resetAt !== null;
+  const monthlyCoversSameWindow =
+    monthlyLimit !== null && monthlyLimit.amount > 0 && periodWindowId === 'monthly';
+  const effectivePercent =
+    explicitPercent !== null
+      ? explicitPercent
+      : hasPeriodSignal && !monthlyCoversSameWindow
+        ? 0
+        : null;
+
+  if (effectivePercent !== null) {
+    const used = clampPercent(effectivePercent);
     windows.push({
-      id: isWeekly ? 'weekly' : isMonthly ? 'monthly' : 'credits',
+      id: periodWindowId,
       used_percent: used,
       remaining_percent: roundPercent(100 - used),
       entitlement: null,
       remaining: null,
       reset_at: resetAt,
-      window_seconds: isWeekly ? 7 * 86400 : isMonthly ? 30 * 86400 : null,
+      window_seconds: periodWindowSeconds,
       unlimited: false,
       limited: used >= 100,
     });
   }
 
-  const monthlyLimit = finiteNumber(body.monthlyLimit) ?? finiteNumber(body.monthly_limit);
-  const usedAmount = finiteNumber(body.used) ?? finiteNumber(body.monthlyUsed) ?? finiteNumber(body.monthly_used);
-  if (monthlyLimit !== null && monthlyLimit > 0 && usedAmount !== null && usedAmount >= 0) {
-    const usedPercent = clampPercent((usedAmount / monthlyLimit) * 100);
-    const remaining = Math.max(0, roundPercent(monthlyLimit - usedAmount));
+  if (monthlyLimit !== null && monthlyLimit.amount > 0) {
+    const usedVal = monthlyUsed !== null && monthlyUsed.amount >= 0 ? monthlyUsed.amount : 0;
+    const usedPercent = clampPercent((usedVal / monthlyLimit.amount) * 100);
+    const remaining = Math.max(0, roundPercent(monthlyLimit.amount - usedVal));
+    const monthlyId = windows.some((w) => w.id === 'monthly') ? 'monthly_limit' : 'monthly';
     windows.push({
-      id: 'monthly',
+      id: monthlyId,
       used_percent: usedPercent,
       remaining_percent: roundPercent(100 - usedPercent),
-      entitlement: monthlyLimit,
+      entitlement: monthlyLimit.amount,
       remaining,
       reset_at: resetAt,
       window_seconds: 30 * 86400,
       unlimited: false,
-      limited: usedAmount >= monthlyLimit,
+      limited: usedVal >= monthlyLimit.amount,
     });
   }
 
-  const onDemandCap = finiteNumber(body.onDemandCap) ?? finiteNumber(body.on_demand_cap);
-  const onDemandUsed = finiteNumber(body.onDemandUsed) ?? finiteNumber(body.on_demand_used);
-  if (onDemandCap !== null && onDemandCap > 0 && onDemandUsed !== null && onDemandUsed >= 0) {
-    const usedPercent = clampPercent((onDemandUsed / onDemandCap) * 100);
-    const remaining = Math.max(0, roundPercent(onDemandCap - onDemandUsed));
+  const onDemandCap = readXaiAmount(
+    config.onDemandCap ?? config.on_demand_cap ?? body.onDemandCap ?? body.on_demand_cap,
+  );
+  const onDemandUsed = readXaiAmount(
+    config.onDemandUsed ?? config.on_demand_used ?? body.onDemandUsed ?? body.on_demand_used,
+  );
+  if (onDemandCap !== null && onDemandCap.amount > 0) {
+    const usedVal = onDemandUsed !== null && onDemandUsed.amount >= 0 ? onDemandUsed.amount : 0;
+    const usedPercent = clampPercent((usedVal / onDemandCap.amount) * 100);
+    const remaining = Math.max(0, roundPercent(onDemandCap.amount - usedVal));
     windows.push({
       id: 'on_demand',
       used_percent: usedPercent,
       remaining_percent: roundPercent(100 - usedPercent),
-      entitlement: onDemandCap,
+      entitlement: onDemandCap.amount,
       remaining,
       reset_at: resetAt,
       window_seconds: null,
       unlimited: false,
-      limited: onDemandUsed >= onDemandCap,
+      limited: usedVal >= onDemandCap.amount,
     });
   }
 
-  if (windows.length === 0 && plan === null) {
-    return { ok: false, message: 'xAI 额度响应缺少 creditUsagePercent / monthlyLimit / plan 字段' };
+  const productUsage = Array.isArray(config.productUsage)
+    ? config.productUsage
+    : Array.isArray(config.product_usage)
+      ? config.product_usage
+      : [];
+  if (windows.length === 0 && productUsage.length > 0) {
+    const seen = new Set<string>();
+    for (const entry of productUsage) {
+      const row = asRecord(entry);
+      if (row === null) continue;
+      const product = nonEmptyString(row.product) ?? nonEmptyString(row.name);
+      if (product === null || seen.has(product)) continue;
+      seen.add(product);
+      const pct = finiteNumberOrString(row.usagePercent ?? row.usage_percent) ?? 0;
+      const used = clampPercent(pct);
+      windows.push({
+        id: product,
+        used_percent: used,
+        remaining_percent: roundPercent(100 - used),
+        entitlement: null,
+        remaining: null,
+        reset_at: resetAt,
+        window_seconds: periodWindowSeconds,
+        unlimited: false,
+        limited: used >= 100,
+      });
+    }
   }
 
-  const available = windows.length === 0 ? null : windows.some((w) => !w.limited);
+  if (
+    windows.length === 0 &&
+    balances.length === 0 &&
+    plan === null &&
+    prepaidAmount === null &&
+    !hasConfigEnvelope
+  ) {
+    return { ok: false, message: 'xAI 额度响应缺少 config / creditUsagePercent / monthlyLimit / plan 字段' };
+  }
+
+  const available =
+    windows.length > 0
+      ? windows.some((w) => !w.limited)
+      : balances.length > 0
+        ? balances.some((b) => Number(b.total) > 0)
+        : null;
   return {
     ok: true,
-    snapshot: { available, plan, unlimited: false, balances: [], windows, raw: body },
+    snapshot: { available, plan, unlimited: false, balances, windows, raw: body },
   };
+}
+
+function readXaiAmount(value: unknown): { amount: number; isCentsWrapper: boolean } | null {
+  const direct = finiteNumberOrString(value);
+  if (direct !== null) return { amount: direct, isCentsWrapper: false };
+  const record = asRecord(value);
+  if (record === null) return null;
+  const rawCents =
+    finiteNumberOrString(record.val) ??
+    finiteNumberOrString(record.cents) ??
+    finiteNumberOrString(record.amount);
+  if (rawCents !== null) {
+    return { amount: roundPercent(rawCents / 100), isCentsWrapper: true };
+  }
+  // proto3 把 { val: 0 } 序列化为空对象 {}。
+  if (Object.keys(record).length === 0) {
+    return { amount: 0, isCentsWrapper: true };
+  }
+  return null;
+}
+
+function finiteNumberOrString(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value.trim());
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+function parseXaiTimestamp(value: unknown): number | null {
+  const direct = parseDateOrTimestamp(value);
+  if (direct !== null) return direct;
+  const record = asRecord(value);
+  if (record === null) return null;
+  const seconds = finiteNumberOrString(record.seconds);
+  return seconds !== null && seconds > 0 ? Math.floor(seconds) : null;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {

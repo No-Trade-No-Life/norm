@@ -82,7 +82,7 @@ import {
 import { TYPESAFE_BASE_URL, TYPESAFE_DECISIONS_PATH, TYPESAFE_MODELS_PATH } from './typesafe';
 import { DEEPSEEK_HOLIDAYS, DEEPSEEK_PEAK_WEEKDAYS, DEEPSEEK_PEAK_WINDOWS_UTC, DEEPSEEK_TARIFFS } from './deepseek';
 import { OAUTH_CLIENT_VERSION, openaiHeaders } from './oauth';
-import { XAI_OAUTH_BASE_URL, xaiOAuthHeaders } from './xai-oauth';
+import { XAI_OAUTH_BASE_URL, XAI_OAUTH_MODELS_PATH, xaiOAuthHeaders } from './xai-oauth';
 import { copilotHeaders } from './copilot';
 import { exactMatch, type PriceAnchor, type Tariff } from './pricing';
 import { SESSION_HEADER, type SessionIdFormat } from './sessions';
@@ -678,12 +678,13 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
    *      `x-userid` 与 `x-grok-model-override`；
    *   3. 授权走 RFC 8628 设备码（`oauth_flow: 'device'`），凭据为 `{access_token, refresh_token}`
    *      并在临近过期时自动刷新写回库（`oauth: true`）；
-   *   4. 支持通过 `GET /v1/billing?format=credits` 查询订阅额度窗口（`balance: 'xai-oauth'`）。
+   *   4. 账户动态模型清单走 `GET /v1/models-v2`，订阅额度走 `GET /v1/billing?format=credits`（`balance: 'xai-oauth'`）。
    */
   'xai-oauth': {
     dialect: 'openai-responses',
     base_url: XAI_OAUTH_BASE_URL,
     headers: xaiOAuthHeaders,
+    modelsPath: () => XAI_OAUTH_MODELS_PATH,
     oauth: true,
     oauth_flow: 'device',
     balance: 'xai-oauth',

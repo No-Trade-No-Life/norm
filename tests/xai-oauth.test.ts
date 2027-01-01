@@ -5,6 +5,7 @@ import { protocolFor, protocolUrlFor, schemaOf, streamPathFor } from '../src/pro
 import {
   XAI_OAUTH_BASE_URL,
   XAI_OAUTH_CLIENT_VERSION,
+  XAI_OAUTH_MODELS_PATH,
   decodeXaiOAuthModels,
   xaiOAuthAccountHint,
   xaiOAuthCredentialOf,
@@ -46,6 +47,8 @@ describe('xai-oauth 协议与凭据契约', () => {
       balance: true,
     });
     expect(streamPathFor('xai-oauth', 'grok-4.7')).toBe('/responses');
+    expect(protocolFor('xai-oauth').modelsPath()).toBe(XAI_OAUTH_MODELS_PATH);
+    expect(protocolFor('xai-oauth').modelsPath()).toBe('/models-v2');
     expect(protocolUrlFor('xai-oauth', `${XAI_OAUTH_BASE_URL}/`, 'grok-4.7', true)).toBe(
       'https://cli-chat-proxy.grok.com/v1/responses',
     );
@@ -175,16 +178,108 @@ describe('xai-oauth 协议与凭据契约', () => {
     expect(second.refresh_token).toBe('rt_2');
   });
 
-  it('模型清单解码：兼容 id / model 字段并过滤 hidden 内部项', () => {
+  it('模型清单解码：兼容 /models-v2 多种包装与字段，仅过滤 hidden 内部项、保留订阅专属模型', () => {
     const models = decodeXaiOAuthModels({
       data: [
         { id: 'grok-4.7', model: 'grok-4.7', hidden: false, supportedInApi: true },
-        { model: 'grok-4.7-build-fast', hidden: false, supportedInApi: true },
+        { model: 'grok-4.7-build-fast', hidden: false, supportedInApi: false },
+        { modelId: 'grok-4.6', hidden: false, supported_in_api: false },
+        { slug: 'grok-build', isHidden: false },
         { id: 'grok-internal-hidden', hidden: true, supportedInApi: true },
-        { id: 'grok-ui-only', hidden: false, supportedInApi: false },
       ],
     });
-    expect(models.map((m) => m.id)).toEqual(['grok-4.7', 'grok-4.7-build-fast']);
+    expect(models.map((m) => m.id)).toEqual(['grok-4.7', 'grok-4.7-build-fast', 'grok-4.6', 'grok-build']);
+
+    expect(decodeXaiOAuthModels({ models: [{ model_id: 'grok-4.5' }, 'grok-4.3'] }).map((m) => m.id)).toEqual([
+      'grok-4.5',
+      'grok-4.3',
+    ]);
+    expect(decodeXaiOAuthModels([{ id: 'grok-4.7' }]).map((m) => m.id)).toEqual(['grok-4.7']);
+  });
+
+  it('额度解码：兼容真实 /v1/billing?format=credits 的 config 包装、美分对象与 proto3 零值省略', () => {
+    const zeroOmitted = decodeXaiOAuthBalance({
+      config: {
+        currentPeriod: {
+          type: 'USAGE_PERIOD_TYPE_WEEKLY',
+          start: '2027-01-01T00:00:00Z',
+          end: '2027-01-08T00:00:00Z',
+        },
+        monthlyLimit: { val: '2000' },
+        used: {},
+        onDemandCap: { val: 5000 },
+        onDemandUsed: {},
+        prepaidBalance: { val: 1250 },
+        isUnifiedBillingUser: true,
+      },
+    });
+    expect(zeroOmitted.ok).toBe(true);
+    if (zeroOmitted.ok) {
+      expect(zeroOmitted.snapshot.plan).toBe('Unified Billing');
+      expect(zeroOmitted.snapshot.available).toBe(true);
+      expect(zeroOmitted.snapshot.balances).toEqual([{ currency: 'USD', total: '12.50' }]);
+      expect(zeroOmitted.snapshot.windows).toEqual([
+        {
+          id: 'weekly',
+          used_percent: 0,
+          remaining_percent: 100,
+          entitlement: null,
+          remaining: null,
+          reset_at: Math.floor(Date.parse('2027-01-08T00:00:00Z') / 1000),
+          window_seconds: 7 * 86400,
+          unlimited: false,
+          limited: false,
+        },
+        {
+          id: 'monthly',
+          used_percent: 0,
+          remaining_percent: 100,
+          entitlement: 20,
+          remaining: 20,
+          reset_at: Math.floor(Date.parse('2027-01-08T00:00:00Z') / 1000),
+          window_seconds: 30 * 86400,
+          unlimited: false,
+          limited: false,
+        },
+        {
+          id: 'on_demand',
+          used_percent: 0,
+          remaining_percent: 100,
+          entitlement: 50,
+          remaining: 50,
+          reset_at: Math.floor(Date.parse('2027-01-08T00:00:00Z') / 1000),
+          window_seconds: null,
+          unlimited: false,
+          limited: false,
+        },
+      ]);
+    }
+
+    const withUsage = decodeXaiOAuthBalance({
+      config: {
+        currentPeriod: {
+          type: 'USAGE_PERIOD_TYPE_WEEKLY',
+          start: { seconds: '1798761600' },
+          end: { seconds: '1799366400' },
+        },
+        creditUsagePercent: 34.5,
+        prepaidBalance: {},
+        isUnifiedBillingUser: true,
+      },
+    });
+    expect(withUsage.ok).toBe(true);
+    if (withUsage.ok) {
+      expect(withUsage.snapshot.balances).toEqual([]);
+      expect(withUsage.snapshot.windows).toHaveLength(1);
+      expect(withUsage.snapshot.windows[0]).toMatchObject({
+        id: 'weekly',
+        used_percent: 34.5,
+        remaining_percent: 65.5,
+        reset_at: 1799366400,
+        window_seconds: 7 * 86400,
+        limited: false,
+      });
+    }
   });
 
   it('额度解码：兼容 Grok Build credits 周度百分比与月度限额响应', () => {

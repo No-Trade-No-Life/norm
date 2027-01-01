@@ -22,6 +22,7 @@ import type { ModelInfo } from './codecs';
 import { nowSeconds } from './ids';
 
 export const XAI_OAUTH_BASE_URL = 'https://cli-chat-proxy.grok.com/v1';
+export const XAI_OAUTH_MODELS_PATH = '/models-v2';
 export const XAI_OAUTH_BILLING_PATH = '/billing?format=credits';
 
 const CLIENT_ID = 'b1a00492-073a-47ea-816f-4c329264a828';
@@ -130,7 +131,7 @@ export function xaiOAuthAccountHint(credential: XaiOAuthCredential): string {
  * Grok Build CLI 订阅代理请求头。
  *
  * - 推理请求传入 `model` 时一并附带 `x-grok-model-override: <model>`；
- * - 清单（`/models`）与额度（`/billing`）查询不传 `model`，只带身份与版本头。
+ * - 清单（`/models-v2`）与额度（`/billing`）查询不传 `model`，只带身份与版本头。
  */
 export function xaiOAuthHeaders(providerKey: string, model?: string): Record<string, string> {
   const parsed = xaiOAuthCredentialOf(providerKey);
@@ -297,27 +298,53 @@ export async function xaiOAuthRefresh(credential: XaiOAuthCredential): Promise<X
 }
 
 /**
- * 解码 Grok Build 代理的 `/v1/models` 清单：
- *   - 兼容 `{ data: [...] }` 与 `{ models: [...] }` 两种外层包装；
- *   - 每条兼容 `id` / `model` / `modelId` / `_meta.model` / `_meta.modelId`；
- *   - 跳过明确标记 `hidden: true` 或 `supportedInApi: false` 的内部项（除非全表都被隐藏）。
+ * 解码 Grok Build 代理的 `/v1/models-v2` 清单：
+ *   - 兼容顶层数组、`{ data: [...] }`、`{ models: [...] }` 与 `{ items: [...] }` 包装；
+ *   - 每条兼容纯字符串或对象 `id` / `model` / `modelId` / `model_id` / `slug`（及 `_meta.*`）；
+ *   - 仅跳过明确标记 `hidden: true` 的内部项（除非全表都被隐藏）；不因 `supportedInApi: false`
+ *     丢弃 Grok Build 订阅专属模型（例如 `grok-4.7-build-fast` 在公开按量 API 不可用，但在订阅代理可用）。
  */
 export function decodeXaiOAuthModels(json: unknown): ModelInfo[] {
-  const root = asRecord(json);
-  if (root === null) return [];
-  const rawList = Array.isArray(root.data) ? root.data : Array.isArray(root.models) ? root.models : [];
+  let rawList: unknown[];
+  if (Array.isArray(json)) {
+    rawList = json;
+  } else {
+    const root = asRecord(json);
+    if (root === null) return [];
+    rawList = Array.isArray(root.data)
+      ? root.data
+      : Array.isArray(root.models)
+        ? root.models
+        : Array.isArray(root.items)
+          ? root.items
+          : [];
+  }
   const visible: ModelInfo[] = [];
   const fallback: ModelInfo[] = [];
   const seenVisible = new Set<string>();
   const seenFallback = new Set<string>();
 
   for (const entry of rawList) {
+    if (typeof entry === 'string') {
+      const id = entry.trim();
+      if (!id) continue;
+      const info: ModelInfo = { id, owned_by: 'xai' };
+      if (!seenFallback.has(id)) {
+        seenFallback.add(id);
+        fallback.push(info);
+      }
+      if (!seenVisible.has(id)) {
+        seenVisible.add(id);
+        visible.push(info);
+      }
+      continue;
+    }
     const item = asRecord(entry);
     if (item === null) continue;
     const meta = asRecord(item._meta);
     const id =
-      readClaimString(item, ['id', 'model', 'modelId', 'model_id']) ??
-      (meta === null ? null : readClaimString(meta, ['model', 'modelId', 'model_id', 'id']));
+      readClaimString(item, ['id', 'model', 'modelId', 'model_id', 'slug']) ??
+      (meta === null ? null : readClaimString(meta, ['model', 'modelId', 'model_id', 'id', 'slug']));
     if (id === null) continue;
     const created = typeof item.created === 'number' && Number.isFinite(item.created) ? Math.floor(item.created) : undefined;
     const info: ModelInfo = {
@@ -329,9 +356,8 @@ export function decodeXaiOAuthModels(json: unknown): ModelInfo[] {
       seenFallback.add(id);
       fallback.push(info);
     }
-    const hidden = item.hidden === true;
-    const supportedInApi = item.supportedInApi !== false && item.supported_in_api !== false;
-    if (!hidden && supportedInApi && !seenVisible.has(id)) {
+    const hidden = item.hidden === true || item.isHidden === true || item.is_hidden === true;
+    if (!hidden && !seenVisible.has(id)) {
       seenVisible.add(id);
       visible.push(info);
     }
