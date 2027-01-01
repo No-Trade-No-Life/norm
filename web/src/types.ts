@@ -803,6 +803,24 @@ export type GasEpoch = {
   created_at: number;
 };
 
+export type GasLifetimeSummary = {
+  epoch_count: number;
+  window_start: number;
+  window_end: number;
+  cf_invocations: number;
+  cf_cpu_us: number;
+  cf_d1_rows_read: number;
+  cf_d1_rows_written: number;
+  cf_d1_storage_byte_days: number;
+  cf_ae_writes: number;
+  cf_log_events: number;
+  actual_cpu_nanos: number;
+  billed_inferences: number;
+  billed_gas_total_nanos: number;
+  billed_gas_exact_epochs: number;
+  latest_overdraft_deficit_nanos: number | null;
+};
+
 export type GasEpochsResponse = {
   params: {
     algorithm: string;
@@ -846,6 +864,7 @@ export type GasEpochsResponse = {
     cpu_stream: number;
     read_subsidy_bps: number;
   };
+  lifetime?: GasLifetimeSummary | null;
   live_24h?: LiveGasTelemetry24h | null;
   epochs: GasEpoch[];
 };

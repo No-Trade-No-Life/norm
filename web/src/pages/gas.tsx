@@ -24,6 +24,7 @@ import {
 } from '../components/analytics/chart-primitives';
 import { GasFormulaPanel } from '../components/gas-formula-panel';
 import { GasReconciliationPanel, type ReconciliationSourceSelection } from '../components/gas-reconciliation-panel';
+import { GasSiteCostHero } from '../components/gas-site-cost-hero';
 import { Empty, ErrorNote, PageHeader, Section, SkeletonRows } from '../components/page';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -149,6 +150,8 @@ export default function GasDashboardPage() {
       />
 
       {epochsQ.isError ? <ErrorNote title={t('gas.load_failed')} message={(epochsQ.error as Error).message} /> : null}
+
+      <GasSiteCostHero data={data} isPending={epochsQ.isPending} />
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <KpiCard

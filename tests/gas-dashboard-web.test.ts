@@ -15,6 +15,9 @@ import {
 import {
   buildReconciliationFromEpoch,
   buildReconciliationFromLive,
+  buildSiteCostOverviewFromEpochs,
+  buildSiteCostOverviewFromLifetime,
+  buildSiteCostOverviewFromLive,
   DEFAULT_CF_OFFICIAL_RATES,
   formatBytesCompact,
   formatUsdFromNanos,
@@ -379,5 +382,129 @@ describe('流量字节格式化与 live_24h 流量透传', () => {
     expect(twoTb.egressBytes).toBe(1_000_000_000_000);
     expect(usd(twoTb.usEastNanos)).toBe('$90.00');
     expect(usd(twoTb.apacGcpNanos)).toBe('$120.00');
+  });
+
+  it('buildSiteCostOverview 按官方超额单价逐项加总（不扣套餐免费额度），7 项之和严格等于总支出且全周期/近24h同口径', () => {
+    const ep1 = makeEpoch({
+      epoch_id: 1,
+      window_start: 1_796_947_200,
+      window_end: 1_797_033_600,
+      cf_invocations: 5_000,
+      cf_cpu_us: 200_000_000,
+      actual_cpu_nanos: 4_000_000,
+      cf_d1_rows_read: 3_000_000,
+      cf_d1_rows_written: 5_000,
+      cf_d1_storage_bytes: 20_000_000, // 0.02 GB -> 500,000 nUSD
+      cf_ae_writes: 2_000,
+      cf_log_events: 50,
+      billed_inferences: 2_000,
+      billed_gas_total_nanos: 12_000_000,
+      overdraft_deficit_nanos: null,
+    });
+    const ep2 = makeEpoch({
+      epoch_id: 2,
+      window_start: 1_797_033_600,
+      window_end: 1_797_120_000,
+      cf_invocations: 6_000,
+      cf_cpu_us: 250_000_000,
+      actual_cpu_nanos: 5_000_000,
+      cf_d1_rows_read: 4_000_000,
+      cf_d1_rows_written: 6_000,
+      cf_d1_storage_bytes: 40_000_000, // 0.04 GB -> 1,000,000 nUSD
+      cf_ae_writes: 2_500,
+      cf_log_events: 100,
+      billed_inferences: 2_500,
+      billed_gas_total_nanos: 15_000_000,
+      overdraft_deficit_nanos: 2_000_000,
+    });
+
+    const fromEpochs = buildSiteCostOverviewFromEpochs([ep2, ep1], DEFAULT_CF_OFFICIAL_RATES)!;
+    const fromLifetime = buildSiteCostOverviewFromLifetime(
+      {
+        epoch_count: 2,
+        window_start: ep1.window_start,
+        window_end: ep2.window_end,
+        cf_invocations: 11_000,
+        cf_cpu_us: 450_000_000,
+        cf_d1_rows_read: 7_000_000,
+        cf_d1_rows_written: 11_000,
+        cf_d1_storage_byte_days: 60_000_000,
+        cf_ae_writes: 4_500,
+        cf_log_events: 150,
+        actual_cpu_nanos: 9_000_000,
+        billed_inferences: 4_500,
+        billed_gas_total_nanos: 27_000_000,
+        billed_gas_exact_epochs: 2,
+        latest_overdraft_deficit_nanos: 2_000_000,
+      },
+      DEFAULT_CF_OFFICIAL_RATES,
+    );
+
+    // 7 项精确核验：
+    // inv: 11000*300 = 3,300,000
+    // cpu: 9,000,000
+    // d1_read: 7,000,000
+    // d1_write: 11,000*1000 = 11,000,000
+    // d1_storage: 0.06*25,000,000 = 1,500,000
+    // ae_write: 4,500*250 = 1,125,000
+    // logs: 150*600 = 90,000
+    const expectedTotal = 3_300_000 + 9_000_000 + 7_000_000 + 11_000_000 + 1_500_000 + 1_125_000 + 90_000;
+    expect(fromLifetime.totalCostNanos).toBe(expectedTotal);
+    expect(fromEpochs.totalCostNanos).toBe(expectedTotal);
+    expect(fromLifetime.items.reduce((s, item) => s + item.costNanos, 0)).toBe(fromLifetime.totalCostNanos);
+    expect(fromLifetime.items[0].id).toBe('d1_write');
+    expect(fromLifetime.items[1].id).toBe('worker_cpu');
+    expect(fromLifetime.gasRevenueNanos).toBe(27_000_000);
+    expect(fromLifetime.cashRevenueNanos).toBe(25_000_000);
+    expect(fromLifetime.netDeltaNanos).toBe(27_000_000 - expectedTotal);
+    expect(fromLifetime.coveragePct).toBeCloseTo((27_000_000 / expectedTotal) * 100, 5);
+
+    const live: LiveGasTelemetry24h = {
+      window_start: 1_797_120_000,
+      window_end: 1_797_206_400,
+      fetched_at: 1_797_206_400,
+      source: 'analytics_sql',
+      cf_invocations: 4_000,
+      cf_cpu_us: 150_000_000,
+      cf_log_events: 80,
+      cf_d1_rows_read: 2_000_000,
+      cf_d1_rows_written: 4_000,
+      cf_d1_read_queries: 10_000,
+      cf_d1_write_queries: 3_500,
+      cf_d1_storage_bytes: 30_000_000,
+      cf_ae_writes: 1_600,
+      cf_ae_reads: null,
+      billed_inferences: 1_600,
+      billed_output_tokens: 800_000,
+      stream_inferences: 1_400,
+      bridged_inferences: 200,
+      external_transfers: 300,
+      gas_fee_total_nanos: 10_500_000,
+      billed_gas_total_nanos: 10_500_000,
+      billed_worker_invocation_nanos: 480_000,
+      billed_log_event_nanos: 16_000,
+      billed_cpu_nanos: 2_800_000,
+      billed_direct_gas_nanos: 8_000_000,
+      billed_read_subsidy_nanos: 2_500_000,
+      billed_d1_read_nanos: 8_000,
+      billed_d1_write_nanos: 4_296_000,
+      billed_ae_write_nanos: 400_000,
+      actual_worker_invocation_nanos: 1_200_000,
+      actual_cpu_nanos: 3_000_000,
+      actual_log_event_nanos: 48_000,
+      actual_d1_read_nanos: 2_000_000,
+      actual_d1_write_nanos: 4_000_000,
+      actual_d1_storage_nanos: 750_000,
+      actual_ae_write_nanos: 400_000,
+      actual_total_nanos: 11_398_000,
+      overdraft_deficit_nanos: 1_500_000,
+      overdraft_delta_nanos: 200_000,
+      datasets: { workers: true, d1: true, d1_storage: true, ae_writes: true, logs: true },
+    };
+    const fromLive = buildSiteCostOverviewFromLive(live, DEFAULT_CF_OFFICIAL_RATES);
+    expect(fromLive.totalCostNanos).toBe(11_398_000);
+    expect(fromLive.items.reduce((s, item) => s + item.costNanos, 0)).toBe(fromLive.totalCostNanos);
+    expect(fromLive.cashRevenueNanos).toBe(10_300_000);
+    expect(fromLive.netDeltaNanos).toBe(10_500_000 - 11_398_000);
   });
 });
