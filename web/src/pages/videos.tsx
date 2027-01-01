@@ -12,6 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { consumerError } from '../api';
 import { BillBar, type Bill } from '../components/call-bill';
 import { ModelPicker } from '../components/model-picker';
+import { UpstreamPicker } from '../components/upstream-picker';
 import { Empty, ErrorNote, ToolIntro } from '../components/page';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -24,6 +25,7 @@ import type { CopyKey } from '../copy';
 import { useI18n } from '../i18n';
 import { useIdentity } from '../identity-context';
 import { candidateModels } from '../lib/catalog';
+import { pinnedProviderHeaders } from '../lib/upstreams';
 import {
   VIDEO_ASPECT_RATIOS,
   VIDEO_RESOLUTIONS,
@@ -39,6 +41,7 @@ import {
 import { useModelCatalog } from '../queries';
 
 const MODES: readonly VideoMode[] = ['t2v', 'i2v', 'flf', 'fusion'];
+const VIDEO_PROTOCOLS = ['pixverse'] as const;
 const POLL_INTERVAL_MS = 4000;
 
 function statusVariant(status: VideoJobStatus): 'default' | 'secondary' | 'destructive' | 'outline' {
@@ -60,6 +63,7 @@ export function VideosPage() {
 
   const [mode, setMode] = useState<VideoMode>('t2v');
   const [model, setModel] = useState('');
+  const [providerId, setProviderId] = useState('');
   const [prompt, setPrompt] = useState('');
   const [durationText, setDurationText] = useState('5');
   const [resolution, setResolution] = useState<VideoResolution>('720p');
@@ -189,6 +193,7 @@ export function VideosPage() {
         address: identity.address,
         path: '/v1/videos',
         method: 'POST',
+        headers: pinnedProviderHeaders(providerId),
         body: JSON.stringify(body),
       });
       if (!response.ok) throw await consumerError(response);
@@ -233,21 +238,30 @@ export function VideosPage() {
             </div>
           </div>
 
-          <ModelPicker
-            value={model}
-            onChange={setModel}
-            options={options}
-            placeholder={t('vd.model_placeholder')}
-            status={
-              catalog.isPending
-                ? t('tool.models_loading')
-                : catalog.isError
-                  ? t('tool.models_failed')
-                  : options.length > 0
-                    ? t('vd.models_count', { count: options.length })
-                    : t('vd.no_model')
-            }
-          />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <ModelPicker
+              value={model}
+              onChange={setModel}
+              options={options}
+              placeholder={t('vd.model_placeholder')}
+              status={
+                catalog.isPending
+                  ? t('tool.models_loading')
+                  : catalog.isError
+                    ? t('tool.models_failed')
+                    : options.length > 0
+                      ? t('vd.models_count', { count: options.length })
+                      : t('vd.no_model')
+              }
+            />
+            <UpstreamPicker
+              value={providerId}
+              onChange={setProviderId}
+              catalog={catalog.data}
+              model={model}
+              protocols={VIDEO_PROTOCOLS}
+            />
+          </div>
 
           <div className="flex flex-col gap-1.5">
             <Label>{t('vd.prompt')}</Label>

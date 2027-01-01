@@ -1089,7 +1089,9 @@ export type Bill = {
   token_self_nanos?: number | null;
   balance_nanos?: number | null;
   latency_ms?: number | null;
+  provider_id?: string | null;
   host?: string | null;
+  protocol?: string | null;
   pool?: boolean | null;
   audio_ms?: number | null;
   audio_characters?: number | null;

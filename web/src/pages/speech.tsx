@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { consumerError } from '../api';
 import { BillBar, type Bill } from '../components/call-bill';
 import { ModelPicker } from '../components/model-picker';
+import { UpstreamPicker } from '../components/upstream-picker';
 import { Empty, ErrorNote, ToolIntro } from '../components/page';
 import { Button } from '../components/ui/button';
 import { Label } from '../components/ui/label';
@@ -15,6 +16,7 @@ import { billFromHeaders, formatBytes, formatDuration } from '../lib/audio';
 import { candidateModels } from '../lib/catalog';
 import { usd } from '../lib/format';
 import { joinTranscript, recordClock } from '../lib/recorder';
+import { pinnedProviderHeaders } from '../lib/upstreams';
 import { useRecorder } from '../lib/use-recorder';
 import { useAudioVoices, useModelCatalog } from '../queries';
 
@@ -42,10 +44,11 @@ export function SpeechPage() {
   const asrOptions = useMemo(() => candidateModels(catalog.data, { input: 'audio' }), [catalog.data]);
 
   const [model, setModel] = useState('qwen3-tts-flash');
+  const [providerId, setProviderId] = useState('');
   const [voice, setVoice] = useState('');
-  // 音色跟着所选合成型号走：换一个型号就问一次 `GET /v1/audio/voices?model=…`，
+  // 音色跟着所选合成型号（与可选指定上游）走：换型号或换上游就问一次 `GET /v1/audio/voices?model=…`，
   // 第二个选择器的选项随之变（ElevenLabs 的 voice_id 与 Qwen 的音色名不是同一批东西）。
-  const voicesQuery = useAudioVoices(true, model.trim());
+  const voicesQuery = useAudioVoices(true, model.trim(), providerId);
   const voices = useMemo(() => voicesQuery.data ?? [], [voicesQuery.data]);
   const voiceOptions = useMemo(() => voices.map((item) => item.id), [voices]);
   const voiceLabels = useMemo(
@@ -152,6 +155,7 @@ export function SpeechPage() {
         address: who.address,
         path: '/v1/audio/speech',
         method: 'POST',
+        headers: pinnedProviderHeaders(providerId),
         body: JSON.stringify({ input: text.trim(), model: model.trim(), voice: voice.trim() }),
       });
       if (!response.ok) throw await consumerError(response);
@@ -269,6 +273,13 @@ export function SpeechPage() {
               }
             />
           </div>
+
+          <UpstreamPicker
+            value={providerId}
+            onChange={setProviderId}
+            catalog={catalog.data}
+            model={model}
+          />
 
           {error ? <ErrorNote title={t('sp.failed')} message={error} /> : null}
 
