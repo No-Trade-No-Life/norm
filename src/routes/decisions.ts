@@ -1,6 +1,6 @@
 import { Hono, type Context } from 'hono';
 import type { Principal } from '../auth';
-import { ESTIMATED_NORM_META_BYTES, TrafficMeter, readMeasuredResponse, utf8ByteLength } from '../analytics';
+import { ESTIMATED_NORM_META_BYTES, TrafficMeter, readMeasuredResponse } from '../analytics';
 import { hostOf } from '../base-urls';
 import { classifyUpstreamFailure, tripCredentialDecision, tripTransportDecision } from '../circuit';
 import { assertConsumerModel, assertConsumerUsable, needsConsumerTouch, touchConsumer } from '../consumers';
@@ -367,8 +367,11 @@ decisionRoutes.post('/decisions', async (c: DecisionContext) => {
       }
 
       let answer;
+      let upstreamInBytes = 0;
       try {
+        const beforeIn = traffic.total();
         const measured = await readMeasuredResponse(reply, traffic);
+        upstreamInBytes = traffic.total() - beforeIn;
         answer = await codec.read(measured, ask);
       } catch (error) {
         const readFailure = error instanceof HttpError ? error : null;
@@ -393,7 +396,8 @@ decisionRoutes.post('/decisions', async (c: DecisionContext) => {
       }
 
       const anchor = choice.listingRateBps === null ? null : listingAnchor(ask.model, choice.listingRateBps);
-      traffic.add(utf8ByteLength(JSON.stringify({ object: 'decision', model: answer.model, answers: answer.answers, usage: { input_tokens: answer.usage.input, cached_tokens: answer.usage.cached, output_tokens: 0, total_tokens: answer.usage.input } })) + ESTIMATED_NORM_META_BYTES);
+      // client_out 流量只需量级估算，直接复用上游响应体积 + norm 回执常数（O(1)，严禁额外 JSON.stringify）。
+      traffic.add(upstreamInBytes + ESTIMATED_NORM_META_BYTES);
       if (accounting.telemetry) accounting.telemetry.trafficBytes = traffic.total();
       const tokenQuote = quote(ask.model, answer.usage, anchor);
       const meta = await settleBill(accounting, {

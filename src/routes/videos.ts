@@ -1,6 +1,6 @@
 import { Hono, type Context } from 'hono';
 import type { Principal } from '../auth';
-import { ESTIMATED_NORM_META_BYTES, TrafficMeter, utf8ByteLength, type RequestTelemetry } from '../analytics';
+import { ESTIMATED_NORM_META_BYTES, ESTIMATED_VIDEO_JSON_BYTES, TrafficMeter, type RequestTelemetry } from '../analytics';
 import { hostOf } from '../base-urls';
 import { classifyUpstreamFailure, summarizeProxyError, tripNetworkDecision, tripProxyDecision } from '../circuit';
 import { assertConsumerModel, assertConsumerUsable, needsConsumerTouch, touchConsumer } from '../consumers';
@@ -320,7 +320,8 @@ videoRoutes.post('/videos', async (c: VideoContext) => {
       gas,
     );
 
-    traffic.add(utf8ByteLength(JSON.stringify({ id: jobId, object: 'video', model: ask.model, status: 'pending', created_at: now, updated_at: now, duration: ask.duration, resolution: ask.resolution, aspect_ratio: ask.aspect_ratio, input_video_seconds: outcome.inputVideoSeconds, billable_seconds: billableSeconds, polling_url: `/v1/videos/${jobId}`, urls: [], error: null, settled: false })) + ESTIMATED_NORM_META_BYTES);
+    // client_out 流量只需量级估算，直接按固定回执常数 O(1) 估算（严禁额外 JSON.stringify）。
+    traffic.add(ESTIMATED_VIDEO_JSON_BYTES + ESTIMATED_NORM_META_BYTES);
     telemetry.trafficBytes = traffic.total();
     const meta = await settleBill(accounting, {
       status: 'ok',
@@ -468,7 +469,7 @@ videoRoutes.get('/videos/:id', async (c: VideoContext) => {
         bridged: false,
         sticky: true,
         attempts: 0,
-        trafficBytes: utf8ByteLength(JSON.stringify({ id: job.job_id, object: 'video', model: job.model, status: job.status, created_at: job.created_at, updated_at: job.updated_at, duration: job.duration_seconds, resolution: job.resolution, aspect_ratio: job.aspect_ratio, input_video_seconds: job.input_video_seconds, billable_seconds: job.billable_seconds, urls: [], error: { code: `video_${job.status}`, message: `视频任务已终止（${job.status}）` }, settled: job.settled === 1 })) + ESTIMATED_NORM_META_BYTES,
+        trafficBytes: ESTIMATED_VIDEO_JSON_BYTES + ESTIMATED_NORM_META_BYTES,
       },
     };
     const meta = await settleBill(accounting, {
@@ -610,7 +611,9 @@ videoRoutes.get('/videos/:id', async (c: VideoContext) => {
     await updateVideoJobStatus(c.env, address, job.job_id, poll.status, now, gas);
   }
 
-  pollTraffic.add(utf8ByteLength(JSON.stringify({ id: job.job_id, object: 'video', model: job.model, status: poll.status, created_at: job.created_at, updated_at: now, duration: job.duration_seconds, resolution: job.resolution, aspect_ratio: job.aspect_ratio, input_video_seconds: job.input_video_seconds, billable_seconds: job.billable_seconds, urls: poll.urls, error: poll.error, settled: settledNow })) + ESTIMATED_NORM_META_BYTES);
+  // client_out 流量只需量级估算，直接按固定常数 + URL 长度做 O(1) 估算（严禁额外 JSON.stringify）。
+  const urlsBytes = poll.urls.reduce((sum, u) => sum + u.length + 4, 0);
+  pollTraffic.add(ESTIMATED_VIDEO_JSON_BYTES + urlsBytes + ESTIMATED_NORM_META_BYTES);
   if (accounting.telemetry) accounting.telemetry.trafficBytes = pollTraffic.total();
   const meta = await settleBill(accounting, {
     status: 'ok',

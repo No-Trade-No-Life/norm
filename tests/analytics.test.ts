@@ -355,36 +355,48 @@ describe('口径一流量字节计量器与端到端 AE double20 捕获', () => 
     vi.restoreAllMocks();
   });
 
-  it('utf8ByteLength 与 TextEncoder 逐字节一致，bodyByteLength 覆盖主流载荷类型', async () => {
+  it('utf8ByteLength 与 bodyByteLength 采用零扫描 O(1) 快速估算，readMeasuredResponse 优先走 Content-Length 零拷贝', async () => {
     const encoder = new TextEncoder();
     for (const sample of ['', 'hello', '中文测试', '😀🚀🎉', '混合 abc 中文 😀', 'lone\ud800surrogate']) {
-      expect(utf8ByteLength(sample)).toBe(encoder.encode(sample).byteLength);
+      // 流量统计只需量级估算，直接取 O(1) 字符串 length，不做逐字节 UTF-8 扫描
+      expect(utf8ByteLength(sample)).toBe(sample.length);
     }
-    const bytes = encoder.encode('{"hello":"世界"}');
+    const text = '{"hello":"世界"}';
+    const bytes = encoder.encode(text);
     expect(bodyByteLength(null)).toBe(0);
     expect(bodyByteLength(undefined)).toBe(0);
-    expect(bodyByteLength('{"hello":"世界"}')).toBe(bytes.byteLength);
+    expect(bodyByteLength(text)).toBe(text.length);
     expect(bodyByteLength(singleChunkBody(bytes))).toBe(bytes.byteLength);
     expect(bodyByteLength(bytes)).toBe(bytes.byteLength);
     expect(bodyByteLength(bytes.buffer)).toBe(bytes.byteLength);
     expect(bodyByteLength(new Blob([bytes]))).toBe(bytes.byteLength);
-    expect(bodyByteLength(new URLSearchParams({ a: '1', b: '中文' }))).toBe(
-      encoder.encode('a=1&b=%E4%B8%AD%E6%96%87').byteLength,
-    );
+    expect(bodyByteLength(new URLSearchParams({ a: '1', b: '中文' }))).toBe(9);
     const meter = new TrafficMeter();
     meter.add(100);
     meter.add(-50);
     meter.add(Number.NaN);
     meter.addText('中文');
-    expect(meter.total()).toBe(106);
+    expect(meter.total()).toBe(102);
+
+    // 有 Content-Length 时直接 O(1) 原样返回 Response，不额外读取或拷贝 body
     const upstreamPayload = JSON.stringify({ ok: true, msg: '你好' });
+    const rawWithHeader = new Response(upstreamPayload, {
+      status: 201,
+      headers: { 'Content-Type': 'application/json', 'Content-Length': String(encoder.encode(upstreamPayload).byteLength) },
+    });
+    const zeroCopy = await readMeasuredResponse(rawWithHeader, meter);
+    expect(zeroCopy).toBe(rawWithHeader);
+    expect(meter.total()).toBe(102 + encoder.encode(upstreamPayload).byteLength);
+
+    // 缺少 Content-Length 时回退 arrayBuffer() 计量并保持响应可重读
+    const meterFallback = new TrafficMeter();
     const measured = await readMeasuredResponse(
       new Response(upstreamPayload, { status: 201, headers: { 'Content-Type': 'application/json' } }),
-      meter,
+      meterFallback,
     );
     expect(measured.status).toBe(201);
     expect(await measured.json()).toEqual({ ok: true, msg: '你好' });
-    expect(meter.total()).toBe(106 + utf8ByteLength(upstreamPayload));
+    expect(meterFallback.total()).toBe(encoder.encode(upstreamPayload).byteLength);
   });
 
   async function seedRelayEnv(providers: Array<{ id: string; baseUrl: string; priority?: number }>) {
@@ -419,7 +431,11 @@ describe('口径一流量字节计量器与端到端 AE double20 捕获', () => 
     const res = await app.fetch(new Request('https://norm.ntnl.io/v1/chat/completions', { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: reqBody }), env);
     expect(res.status).toBe(200);
     expect(ae.points).toHaveLength(1);
-    expect(ae.points[0].doubles?.[19]).toBe(utf8ByteLength(reqBody) * 2 + utf8ByteLength(upstreamResp) * 2 + ESTIMATED_NORM_META_BYTES);
+    const encoder = new TextEncoder();
+    // client_in 与 upstream_in/client_out 来自网络原始字节数，upstream_out 按 O(1) 字符串 length 估算
+    expect(ae.points[0].doubles?.[19]).toBe(
+      encoder.encode(reqBody).byteLength + reqBody.length + encoder.encode(upstreamResp).byteLength * 2 + ESTIMATED_NORM_META_BYTES,
+    );
   });
 
   it('流式 chat 转发在 SSE 逐块吞吐中精准累计四段流量并写入 AE double20', async () => {
@@ -479,6 +495,6 @@ describe('口径一流量字节计量器与端到端 AE double20 捕获', () => 
     expect(res.status).toBe(400);
     const errText = await res.text();
     expect(ae.points).toHaveLength(1);
-    expect(ae.points[0].doubles?.[19]).toBe(utf8ByteLength(badBody) + utf8ByteLength(errText));
+    expect(ae.points[0].doubles?.[19]).toBe(badBody.length + errText.length);
   });
 });

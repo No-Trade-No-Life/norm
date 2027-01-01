@@ -531,7 +531,8 @@ async function proxyAudio(
   }
 
   if (answer.kind === 'transcriptions') {
-    traffic.add(utf8ByteLength(JSON.stringify({ text: answer.text })) + ESTIMATED_NORM_META_BYTES);
+    // client_out 流量只需量级估算，直接按文本长度 + 信封常数 O(1) 估算（严禁额外 JSON.stringify）。
+    traffic.add(answer.text.length + 16 + ESTIMATED_NORM_META_BYTES);
   } else {
     traffic.add(answer.audio.byteLength);
   }

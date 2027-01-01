@@ -1,6 +1,6 @@
 import { Hono, type Context } from 'hono';
 import type { Principal } from '../auth';
-import { ESTIMATED_NORM_META_BYTES, TrafficMeter, readMeasuredResponse, utf8ByteLength, type RequestTelemetry } from '../analytics';
+import { ESTIMATED_NORM_META_BYTES, TrafficMeter, readMeasuredResponse, type RequestTelemetry } from '../analytics';
 import { hostOf } from '../base-urls';
 import { assertConsumerModel, assertConsumerUsable, needsConsumerTouch, touchConsumer } from '../consumers';
 import { providerCredential } from '../credentials';
@@ -234,6 +234,7 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
   let answer: SearchAnswer | null = null;
   let failure: { status: number; contentType: string; text: string } | null = null;
   let upstreamStatus = 200;
+  let upstreamInBytes = 0;
 
   for (let index = 0; index < hosts.length; index += 1) {
     telemetry.attempts = index + 1;
@@ -291,7 +292,9 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
     if (reply.ok) {
       upstreamStatus = reply.status;
       try {
+        const beforeIn = traffic.total();
         const measured = await readMeasuredResponse(reply, traffic);
+        upstreamInBytes = traffic.total() - beforeIn;
         answer = await codec.read(measured);
       } catch (error) {
         // 上游回了 200，却没有一页结果（或回的不是搜索信封）：这次搜索不算成功，Token 费
@@ -362,7 +365,8 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
   // 搜索实际值多少钱（`billing.ts` 与 `store.settle` 的同一句话）。
   // 挂牌倍率作用在这一笔报价上：按次（750,000 纳美元）或按上游报的 token 算出来的那个数，
   // 与聊天型号「倍率 × 官方价」是同一条规矩——卖家只能打折，不能加价。
-  traffic.add(utf8ByteLength(JSON.stringify({ created: Math.floor(startedAt / 1000), model: ask.model, source: ask.protocol, sources: answer.sources })) + ESTIMATED_NORM_META_BYTES);
+  // client_out 流量只需量级估算，直接复用上游响应体积 + norm 回执常数（O(1)，严禁额外 JSON.stringify）。
+  traffic.add(upstreamInBytes + ESTIMATED_NORM_META_BYTES);
   telemetry.trafficBytes = traffic.total();
   const quoted = codec.quote(answer);
   const meta = await settleBill(accounting, {
