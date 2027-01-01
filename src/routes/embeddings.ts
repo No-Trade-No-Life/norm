@@ -1,6 +1,6 @@
 import { Hono, type Context } from 'hono';
 import type { Principal } from '../auth';
-import { ESTIMATED_NORM_META_BYTES, TrafficMeter, readMeasuredResponse, utf8ByteLength } from '../analytics';
+import { ESTIMATED_NORM_META_BYTES, TrafficMeter, readMeasuredResponse } from '../analytics';
 import { hostOf } from '../base-urls';
 import { assertConsumerModel, assertConsumerUsable, needsConsumerTouch, touchConsumer } from '../consumers';
 import { providerCredential } from '../credentials';
@@ -371,8 +371,11 @@ embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
       }
 
       let answer;
+      let upstreamInBytes = 0;
       try {
+        const beforeIn = traffic.total();
         const measured = await readMeasuredResponse(reply, traffic);
+        upstreamInBytes = traffic.total() - beforeIn;
         answer = await codec.read(measured, ask);
       } catch (error) {
         const readFailure = error instanceof HttpError ? error : null;
@@ -400,7 +403,8 @@ embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
       if (choice.listingRateBps !== null && anchor === null) {
         throw new Error(`公开挂牌型号 ${ask.model} 缺少精确匹配的官方价`);
       }
-      traffic.add(utf8ByteLength(JSON.stringify({ object: 'list', data: answer.data.map((item) => ({ object: 'embedding', index: item.index, embedding: item.embedding })), model: answer.model, usage: { prompt_tokens: answer.usage.input, total_tokens: answer.usage.input } })) + ESTIMATED_NORM_META_BYTES);
+      // client_out 流量只需量级估算，直接复用上游响应体积 + norm 回执常数（O(1)，严禁重序列化高维向量数组）。
+      traffic.add(upstreamInBytes + ESTIMATED_NORM_META_BYTES);
       if (accounting.telemetry) accounting.telemetry.trafficBytes = traffic.total();
       const tokenQuote = quote(ask.model, answer.usage, anchor);
       const meta = await settleBill(accounting, {

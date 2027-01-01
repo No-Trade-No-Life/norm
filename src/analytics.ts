@@ -126,52 +126,42 @@ export type RequestTelemetry = {
 /** 结算后附加在响应 JSON 或流尾帧里的 `cost_usd_nanos` + `norm` 回执体估算字节数（±30 B）。 */
 export const ESTIMATED_NORM_META_BYTES = 380;
 
+/** 视频任务状态 JSON 响应体固定估算字节数（仅用于 O(1) 流量估算，避免重复 JSON.stringify）。 */
+export const ESTIMATED_VIDEO_JSON_BYTES = 360;
+
 /**
- * 零拷贝计算字符串的 UTF-8 字节长度（与 `TextEncoder.encode(value).byteLength` 逐字节等价，
- * 但不分配任何临时 `Uint8Array`，避免在 128 MiB Worker 堆里放大请求/响应体）。
- * 优先走 V8 / workerd（nodejs_compat）原生 C++ `Buffer.byteLength`，消除 30+ MB 多模态请求体上
- * 纯 JS 逐字符扫描带来的数十毫秒 CPU 开销；极端无 Buffer 环境回落到逐字符计算。
+ * O(1) 快速估算字符串的流量字节数。
+ *
+ * 注意：`traffic_bytes` 仅用于遥测看板的流量量级估算，不需要精确 UTF-8 字节数；
+ * 严禁在此处调用 `Buffer.byteLength` / `TextEncoder` 或逐字符扫描字符串浪费热路径 CPU 时间
+ * （尤其在 30+ MB 多模态请求上，任何 O(N) 扫描都完全不可接受）。直接取 `value.length` 即可。
  */
 export function utf8ByteLength(value: string): number {
-  if (value.length === 0) return 0;
-  if (typeof Buffer !== 'undefined' && typeof Buffer.byteLength === 'function') {
-    return Buffer.byteLength(value, 'utf8');
-  }
-  let bytes = 0;
-  for (let i = 0; i < value.length; i += 1) {
-    const code = value.charCodeAt(i);
-    if (code < 0x80) {
-      bytes += 1;
-    } else if (code < 0x800) {
-      bytes += 2;
-    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < value.length) {
-      const next = value.charCodeAt(i + 1);
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        bytes += 4;
-        i += 1;
-      } else {
-        bytes += 3;
-      }
-    } else {
-      bytes += 3;
-    }
-  }
-  return bytes;
+  return value.length;
 }
 
-/** 估算一次 HTTP 请求/响应载荷的字节长度（零拷贝支持 string / ChunkedBody / TypedArray / ArrayBuffer / Blob / FormData）。 */
+/**
+ * 快速估算一次 HTTP 请求/响应载荷的字节长度（只做 O(1) 属性读取或字段级累加，
+ * 严禁编码、拷贝或扫描字符串内容，避免在流量统计上浪费任何热路径 CPU）。
+ */
 export function bodyByteLength(body: unknown): number {
   if (body === null || body === undefined) return 0;
-  if (typeof body === 'string') return utf8ByteLength(body);
+  if (typeof body === 'string') return body.length;
   if (isChunkedBody(body)) return body.byteLength;
   if (ArrayBuffer.isView(body)) return body.byteLength;
   if (body instanceof ArrayBuffer) return body.byteLength;
   if (typeof Blob !== 'undefined' && body instanceof Blob) return body.size;
-  if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) return utf8ByteLength(body.toString());
+  if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) {
+    let total = 0;
+    for (const [key, value] of body.entries()) {
+      total += key.length + value.length + 2;
+    }
+    return total;
+  }
   if (typeof FormData !== 'undefined' && body instanceof FormData) {
     let total = 0;
     for (const [key, value] of body.entries()) {
-      total += utf8ByteLength(key) + (typeof value === 'string' ? utf8ByteLength(value) : value.size) + 64;
+      total += key.length + (typeof value === 'string' ? value.length : value.size) + 64;
     }
     return total;
   }
@@ -179,8 +169,8 @@ export function bodyByteLength(body: unknown): number {
 }
 
 /**
- * 单次请求经 Norm 节点的四段流量字节计量器（口径一：`client_in + upstream_out + upstream_in + client_out`）。
- * 纯内存整数累加，零拷贝、零堆放大；上游重试时跨 attempt 持续累计真实发送与接收字节。
+ * 单次请求经 Norm 节点的四段流量字节估算器（口径一：`client_in + upstream_out + upstream_in + client_out`）。
+ * 纯内存整数累加，只做低开销估算（不追求逐字节精确、严禁额外序列化或 O(N) 扫描）；上游重试时跨 attempt 累计。
  */
 export class TrafficMeter {
   private bytes = 0;
@@ -190,7 +180,7 @@ export class TrafficMeter {
   }
 
   addText(text: string): void {
-    this.add(utf8ByteLength(text));
+    this.add(text.length);
   }
 
   addBody(body: unknown): void {
@@ -202,8 +192,16 @@ export class TrafficMeter {
   }
 }
 
-/** 读取非流式上游响应原始字节并记入流量计量器，返回等价可重读的 Response 供编解码器解析。 */
+/**
+ * 估算非流式上游响应字节数并记入流量计量器，返回供编解码器解析的 Response。
+ * 优先直接读取 `Content-Length` 头实现 O(1) 零读取零拷贝；仅在缺少该头时回退 `arrayBuffer()`。
+ */
 export async function readMeasuredResponse(reply: Response, traffic: TrafficMeter): Promise<Response> {
+  const headerLen = Number(reply.headers.get('content-length'));
+  if (Number.isFinite(headerLen) && headerLen > 0) {
+    traffic.add(headerLen);
+    return reply;
+  }
   const bytes = new Uint8Array(await reply.arrayBuffer());
   traffic.add(bytes.byteLength);
   return new Response(bytes, {

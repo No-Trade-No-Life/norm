@@ -722,35 +722,9 @@ async function proxy(c: RelayContext, entry: Entry, overrides?: ProxyOverrides):
       traffic.add(replyBytes.byteLength);
       const json = JSON.parse(bodyDecoder.decode(replyBytes)) as Record<string, unknown>;
       const core = readAnswer(upstreamDialect, json);
-      // 口径一第四段（client_out）：同形直通 = 原响应 + norm 回执估算；跨方言按译后入口形状估算。
-      if (sameShape) {
-        traffic.add(replyBytes.byteLength + ESTIMATED_NORM_META_BYTES);
-      } else {
-        const previewMeta: NormMeta = {
-          request_id: requestId,
-          fee_nanos: 0,
-          gas_fee_nanos: 0,
-          gas_billed_nanos: 0,
-          token_nanos: 0,
-          token_billed_nanos: 0,
-          token_self_nanos: 0,
-          input_tokens: core.usage.input,
-          cached_tokens: core.usage.cached,
-          output_tokens: core.usage.output,
-          audio_ms: 0,
-          audio_characters: 0,
-          image_count: 0,
-          image_pixels: 0,
-          unbilled_nanos: 0,
-          balance_nanos: 0,
-          latency_ms: 0,
-          provider_id: provider.id,
-          host,
-          protocol: provider.protocol,
-          pool: choice.via !== 'owned',
-        };
-        traffic.addText(JSON.stringify(renderInbound(entry.dialect, core, previewMeta)));
-      }
+      // 口径一第四段（client_out）：流量字节只需量级估算，严禁为了统计再做一遍 renderInbound + JSON.stringify；
+      // 同形与跨方言统一按上游响应体体积 + norm 回执常数做 O(1) 估算。
+      traffic.add(replyBytes.byteLength + ESTIMATED_NORM_META_BYTES);
       if (accounting.telemetry) accounting.telemetry.trafficBytes = traffic.total();
       const billed = await bill(accounting, core, reply.status);
       // 同格式：响应体一个字段都不动，只把 `norm` 作为附加字段挂上去。
