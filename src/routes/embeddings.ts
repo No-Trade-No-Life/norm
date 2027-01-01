@@ -3,7 +3,7 @@ import type { Principal } from '../auth';
 import { ESTIMATED_NORM_META_BYTES, TrafficMeter, readMeasuredResponse } from '../analytics';
 import { hostOf } from '../base-urls';
 import { assertConsumerModel, assertConsumerUsable, needsConsumerTouch, touchConsumer } from '../consumers';
-import { providerCredential } from '../credentials';
+import { isPermanentCredentialError, providerCredential } from '../credentials';
 import { embeddingCodecFor, readEmbeddingAsk } from '../embeddings';
 import { minBalanceNanos, type Env } from '../env';
 import { ALLOW_OVERDRAFT,
@@ -227,7 +227,9 @@ embeddingRoutes.post('/embeddings', async (c: EmbeddingContext) => {
           protocol: provider.protocol,
         });
         const message = (error as Error).message;
-        const decision = tripCredentialDecision(message);
+        const decision = tripCredentialDecision(message, undefined, {
+          permanent: isPermanentCredentialError(error),
+        });
         const tripped = await tripProviderCooldown(c.env, provider.id, decision.cooldownUntil, decision.reason);
         if (tripped > 0) gas.chargeD1Writes(tripped);
         refused = { kind: 'credential', message };

@@ -27,6 +27,7 @@
  * 地址是协议的常量，出口由 `proxy_url` 决定——与 `openai-oauth` 同一条纪律。
  */
 import { nowSeconds } from './ids';
+import { OAuthEndpointError } from './oauth-errors';
 
 /**
  * 换令牌的端点。它是 Copilot 客户端与服务端之间的集成边界，不在 GitHub 公开 REST 文档里，
@@ -177,7 +178,12 @@ export async function copilotMint(githubToken: string): Promise<CopilotCredentia
   });
   if (!response.ok) {
     const detail = (await response.text()).replace(/\s+/g, ' ').trim().slice(0, 200);
-    throw new Error(`GitHub 的 Copilot 令牌端点回 ${response.status}${detail ? `：${detail}` : ''}`);
+    const permanent = response.status === 401 || response.status === 403 || response.status === 404;
+    throw new OAuthEndpointError(
+      `GitHub 的 Copilot 令牌端点回 ${response.status}${detail ? `：${detail}` : ''}`,
+      response.status,
+      permanent,
+    );
   }
   const json = (await response.json()) as Record<string, unknown>;
   const token = typeof json.token === 'string' ? json.token.trim() : '';

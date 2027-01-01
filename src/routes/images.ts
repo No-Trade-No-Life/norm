@@ -3,7 +3,7 @@ import type { Principal } from '../auth';
 import { ESTIMATED_NORM_META_BYTES, TrafficMeter, utf8ByteLength, type RequestTelemetry } from '../analytics';
 import { hostOf } from '../base-urls';
 import { assertConsumerModel, assertConsumerUsable, needsConsumerTouch, touchConsumer } from '../consumers';
-import { providerCredential } from '../credentials';
+import { isPermanentCredentialError, providerCredential } from '../credentials';
 import { minBalanceNanos, type Env } from '../env';
 import { allowGasFronting } from '../rate-limit';
 import { ALLOW_OVERDRAFT,
@@ -25,7 +25,7 @@ import { isModelNotServed } from '../models';
 import { MAX_PRICE_RATE_BPS, quoteImage, ZERO_AUDIO_USAGE } from '../pricing';
 import { protocolFor } from '../protocols';
 import { affinityKeyOf, pinnedProviderIdOf } from '../routing';
-import { classifyUpstreamFailure, tripTransportDecision } from '../circuit';
+import { classifyUpstreamFailure, tripCredentialDecision, tripTransportDecision } from '../circuit';
 import { recordProviderProxyStatus, resolveProvider, tripProviderCooldown } from '../store';
 import { sendUpstream } from '../tunnel';
 import { failureHeaders, receiptHeaders, recordClientError, recordFailure, settleBill, upstreamOf, type Accounting } from './billing';
@@ -186,7 +186,12 @@ imageRoutes.post('/images/generations', async (c: ImageContext) => {
       provider_id: provider.id,
       protocol: provider.protocol,
     });
-    return c.json({ error: 'provider_credential_unavailable', message: (error as Error).message }, 502);
+    const message = (error as Error).message;
+    if (isPermanentCredentialError(error)) {
+      const decision = tripCredentialDecision(message, undefined, { permanent: true });
+      await tripProviderCooldown(c.env, provider.id, decision.cooldownUntil, decision.reason);
+    }
+    return c.json({ error: 'provider_credential_unavailable', message }, 502);
   }
 
   const telemetry: RequestTelemetry = {

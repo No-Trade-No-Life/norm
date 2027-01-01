@@ -42,8 +42,19 @@ import { isEmbeddingModel } from '../embeddings';
 import { isSearchModel } from '../search';
 import { isVideoModel } from '../videos';
 import { quote, ZERO_AUDIO_USAGE, listingAnchor } from '../pricing';
-import { providerCredential } from '../credentials';
-import { classifyStreamError, classifyUpstreamFailure, tripCredentialDecision, tripTransportDecision } from '../circuit';
+import {
+  isPermanentCredentialError,
+  isRefreshableProtocol,
+  providerCredential,
+  refreshProviderCredentialOn401,
+} from '../credentials';
+import {
+  classifyStreamError,
+  classifyUpstreamFailure,
+  tripCredentialDecision,
+  tripPermanentAuthDecision,
+  tripTransportDecision,
+} from '../circuit';
 import { forgetAffinity, recordProviderProxyStatus, resolveProvider, tripProviderCooldown, type ProviderChoice } from '../store';
 import { sendCopilotResponses } from '../copilot-responses';
 import { sendUpstream } from '../tunnel';
@@ -459,7 +470,9 @@ async function proxy(c: RelayContext, entry: Entry, overrides?: ProxyOverrides):
         protocol: provider.protocol,
       });
       const message = (error as Error).message;
-      const decision = tripCredentialDecision(message);
+      const decision = tripCredentialDecision(message, undefined, {
+        permanent: isPermanentCredentialError(error),
+      });
       const tripped = await tripProviderCooldown(c.env, provider.id, decision.cooldownUntil, decision.reason);
       if (tripped > 0) gas.chargeD1Writes(tripped);
       refused = { kind: 'credential', message };
@@ -622,12 +635,15 @@ async function proxy(c: RelayContext, entry: Entry, overrides?: ProxyOverrides):
       },
     };
 
-    let reply: Response;
-    try {
+    const url = protocolUrlFor(provider.protocol, provider.base_url, model, stream);
+    let copilotPayload: Record<string, unknown> | null = upstreamPayload ?? raw;
+    let serializedBody = upstreamBody;
+    upstreamPayload = null;
+    upstreamBody = null;
+    const sendWithKey = (key: string): Promise<Response> => {
       // 配了代理就进隧道（见 `src/proxy.ts`）：这条路绕开的不是可达性，而是目标站对
       // 「这请求是 Cloudflare 发的」的判定。
-      const url = protocolUrlFor(provider.protocol, provider.base_url, model, stream);
-      const headers = { 'Content-Type': 'application/json', ...profile.headers(providerKey, model), ...sessionHeaders };
+      const headers = { 'Content-Type': 'application/json', ...profile.headers(key, model), ...sessionHeaders };
       const dispatch = (body: string | ChunkedBody) => {
         const resolvedBody = typeof body === 'string' && blobCtx !== null ? spliceJsonBlobs(body, blobCtx) : body;
         // 口径一第二段（upstream_out）：每次发往上游的实际请求体字节（重试会如实累计）。
@@ -646,21 +662,62 @@ async function proxy(c: RelayContext, entry: Entry, overrides?: ProxyOverrides):
       };
       // GitHub Copilot 内部把 `/chat/completions` 方言（含 reasoning_text / reasoning_opaque）
       // 等价适配成 OpenAI Responses，再进入下方统一的同形直通 / 跨方言翻译层。
-      const copilotPayload = upstreamPayload;
-      const serializedBody = upstreamBody;
-      upstreamPayload = null;
-      upstreamBody = null;
-      reply =
-        profile.copilot === true
-          ? await sendCopilotResponses({
-              send: dispatch,
-              body: copilotPayload ?? raw,
-              model,
-              stream,
-              requestId,
-              systemSlot: encodeOptions.systemSlot,
-            })
-          : await dispatch(serializedBody ?? '');
+      return profile.copilot === true
+        ? sendCopilotResponses({
+            send: dispatch,
+            body: copilotPayload ?? {},
+            model,
+            stream,
+            requestId,
+            systemSlot: encodeOptions.systemSlot,
+          })
+        : dispatch(serializedBody ?? '');
+    };
+
+    let reply: Response;
+    let confirmedPermanentAuth = false;
+    let permanentAuthReason: string | null = null;
+    let preReadFailure: UpstreamFailure | null = null;
+    try {
+      reply = await sendWithKey(providerKey);
+      // OAuth / Copilot 收到上游 401 时，不直接把「仅 access_token 提前失效」和「refresh_token 已吊销」
+      // 混为一谈：先回读 D1 去重并强制刷新一次再重试上游 1 次。
+      //   - 换新后重试 2xx → 自动自愈，不熔断；
+      //   - 授权端点明确拒刷（400/401/403）或刚换新令牌立刻重试仍 401 → 确证死号，持续熔断；
+      //   - 授权端点 5xx / 网络抖动 → 仍按短冷却处理，不误杀健康上游。
+      if (reply.status === 401 && isRefreshableProtocol(provider.protocol)) {
+        const first401Text = await reply.text();
+        traffic.addText(first401Text);
+        const first401ContentType = reply.headers.get('Content-Type') ?? 'application/json';
+        try {
+          const refreshed = await refreshProviderCredentialOn401({
+            env: c.env,
+            address: provider.address,
+            provider,
+          });
+          if (refreshed.wroteDb) gas.chargeD1Writes(1);
+          providerKey = refreshed.key;
+          reply = await sendWithKey(providerKey);
+          if (reply.status === 401) {
+            confirmedPermanentAuth = true;
+          }
+        } catch (refreshError) {
+          logError('provider_credential_401_refresh_error', refreshError, {
+            request_id: requestId,
+            provider_id: provider.id,
+            protocol: provider.protocol,
+          });
+          preReadFailure = {
+            status: 401,
+            contentType: first401ContentType,
+            text: first401Text,
+          };
+          if (isPermanentCredentialError(refreshError)) {
+            confirmedPermanentAuth = true;
+            permanentAuthReason = (refreshError as Error).message;
+          }
+        }
+      }
     } catch (error) {
       logError('upstream_network_error', error, {
         request_id: requestId,
@@ -705,7 +762,9 @@ async function proxy(c: RelayContext, entry: Entry, overrides?: ProxyOverrides):
       await recordProviderProxyStatus(c.env, provider.id, 'ok', null, nowSeconds());
     }
 
-    if (reply.ok) {
+    copilotPayload = null;
+    serializedBody = null;
+    if (preReadFailure === null && reply.ok) {
       // 上游已返回 2xx，不会再重试；显式断开入站大对象与原始字节缓冲引用，防止流式输出期间滞留堆内存。
       rawBody = null;
       rawBytes = null;
@@ -739,24 +798,32 @@ async function proxy(c: RelayContext, entry: Entry, overrides?: ProxyOverrides):
 
     // Gas 照收，token 不收：这次调用已经真的打出去了（Worker 与 D1 的成本都发生过），
     // 上游回什么也改不了这一点；没有答案，就没有可计价的 token。
-    const failureText = await reply.text();
-    // 口径一第三段（upstream_in）：上游失败响应体字节同样累计（含重试）。
-    traffic.addText(failureText);
-    const failure: UpstreamFailure = {
-      status: reply.status,
-      contentType: reply.headers.get('Content-Type') ?? 'application/json',
-      text: failureText,
-    };
+    let failure: UpstreamFailure;
+    if (preReadFailure !== null) {
+      failure = preReadFailure;
+    } else {
+      const failureText = await reply.text();
+      // 口径一第三段（upstream_in）：上游失败响应体字节同样累计（含重试）。
+      traffic.addText(failureText);
+      failure = {
+        status: reply.status,
+        contentType: reply.headers.get('Content-Type') ?? 'application/json',
+        text: failureText,
+      };
+    }
     refused = { kind: 'upstream', failure, accounting };
 
     // 上游熔断判定：429（含 OpenCode Go 5h / 周 / 月限额）、402 欠费、401/403 凭据/权限失效、
     // 5xx 故障与配额型 400 均触发熔断冷却（写入 cooldown_until），忘掉旧会话粘性并自动切换 backup。
-    const circuit = classifyUpstreamFailure({
-      status: reply.status,
-      body: failure.text,
-      headers: reply.headers,
-      protocol: provider.protocol,
-    });
+    // 对经 401 刷新验真确认为不可自愈的死号，直接升格为持续熔断（不按 5 分钟短冷却反复放回公共池）。
+    const circuit = confirmedPermanentAuth
+      ? tripPermanentAuthDecision(permanentAuthReason ? `${failure.text} (${permanentAuthReason})` : failure.text)
+      : classifyUpstreamFailure({
+          status: failure.status,
+          body: failure.text,
+          headers: reply.headers,
+          protocol: provider.protocol,
+        });
     if (circuit.trip) {
       const tripped = await tripProviderCooldown(c.env, provider.id, circuit.cooldownUntil, circuit.reason);
       if (tripped > 0) gas.chargeD1Writes(tripped);

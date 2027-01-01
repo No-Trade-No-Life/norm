@@ -1,24 +1,26 @@
 /**
  * 这次请求真正要发出去的那把「密钥」。
  *
- * 绝大多数协议里它就是库里那条密文解出来的明文。OpenAI OAuth 协议不一样：解出来的是一对
- * 令牌，access_token 会过期，用之前得先拿 refresh_token 换一枚新的。
+ * 绝大多数协议里它就是库里那条密文解出来的明文。OAuth（OpenAI / xAI）与 Copilot 协议不一样：
+ * 解出来的是一对令牌，access_token 会过期，也可能在 `exp` 之前被上游服务端提前作废。
  *
- * 换新**有副作用**——上游会轮换 refresh_token，换了不发生效，旧的那枚就作废了。所以换完
- * 必须写回库：不写回，下一次就拿着一枚已经死掉的令牌去换，整条上游从此只剩「重新连接」
- * 一条路。
- *
- * ASSUMPTION: 换新成功即视为可用，不等下一次请求回证。
- * 如果两个并发请求同时换新：上游只认后一枚 refresh_token，谁后写库谁生效。落败的那次手里
- * 的 access_token 已经作废，会收到一次上游 401——不是静默错误，客户端重试就会用上库里那一枚。
+ * 换新**有副作用**——OpenAI / xAI 会轮换 `refresh_token`，换了不写回库，旧的那枚就作废了。
+ * 为防并发双刷互相覆盖或误判死号，采用两层保护：
+ *   1. 写库走 CAS（`WHERE id = ? AND sealed_key = ?`），后写者不覆盖先写者的新令牌；
+ *   2. 换新若被授权端点拒掉（例如并发竞争导致 `refresh_token_reused`），先按主键回读一次 D1：
+ *      若库里密文已被另一条并发请求更新，直接复用新令牌；只有库里密文未变且仍被授权端点明确拒绝
+ *      （400/401/403）时，才确证为不可自愈死号，交由调用方触发持续熔断。
  */
 import type { Env } from './env';
 import { protocolFor, type Protocol } from './protocols';
 import { openaiCredentialOf, openaiCredentialText, openaiNeedsRefresh, openaiRefresh } from './oauth';
 import { xaiOAuthCredentialOf, xaiOAuthCredentialText, xaiOAuthNeedsRefresh, xaiOAuthRefresh } from './xai-oauth';
 import { copilotCredentialOf, copilotCredentialText, copilotMint, copilotNeedsMint } from './copilot';
+import { CredentialMalformedError, isPermanentCredentialError } from './oauth-errors';
 import { sealProviderKey, unsealProviderKey } from './seal';
-import { updateProviderSealedKey } from './store';
+import { getProviderSealedKey, updateProviderSealedKey } from './store';
+
+export { isPermanentCredentialError } from './oauth-errors';
 
 /** 换新的提前量：离过期不到两分钟就换，别让一枚正在路上的令牌变成一次上游 401。 */
 export const CREDENTIAL_REFRESH_MARGIN_SECONDS = 120;
@@ -28,6 +30,18 @@ export type CredentialTarget = {
   protocol: Protocol;
   sealed_key: string;
 };
+
+export type RefreshResult = {
+  key: string;
+  sealedKey: string;
+  wroteDb: boolean;
+};
+
+/** 这条协议的凭据是否支持自动刷新 / 重签短命令牌（收到上游 401 时可先自愈一次）。 */
+export function isRefreshableProtocol(protocol: Protocol): boolean {
+  const profile = protocolFor(protocol);
+  return profile.oauth === true || profile.copilot === true;
+}
 
 export async function providerCredential({
   env,
@@ -40,67 +54,122 @@ export async function providerCredential({
   provider: CredentialTarget;
 }): Promise<string> {
   if (protocolFor(provider.protocol).keyless === true) return '';
-  const sealed = await unsealProviderKey({ env, address, providerId: provider.id, sealed: provider.sealed_key });
-  // 只有两种协议解出来的不是「一把能直接用的密钥」：Copilot 要先换一枚短命令牌，
-  // OpenAI OAuth 要先换新一对令牌。其余协议密钥就是密钥，一个字节都不碰。
-  if (protocolFor(provider.protocol).copilot === true) {
-    return copilotBearer({ env, address, provider, sealed });
-  }
-  if (protocolFor(provider.protocol).oauth !== true) return sealed;
+  const plain = await unsealProviderKey({ env, address, providerId: provider.id, sealed: provider.sealed_key });
+  if (!isRefreshableProtocol(provider.protocol)) return plain;
+  if (!needsRefresh(provider.protocol, plain)) return plain;
 
-  if (provider.protocol === 'xai-oauth') {
-    const parsed = xaiOAuthCredentialOf(sealed);
-    if (!parsed.ok) throw new Error(`这条上游的 xAI OAuth 凭据读不出来：${parsed.message}`);
-    if (!xaiOAuthNeedsRefresh(parsed.credential, CREDENTIAL_REFRESH_MARGIN_SECONDS)) return sealed;
-
-    const refreshed = xaiOAuthCredentialText(await xaiOAuthRefresh(parsed.credential));
-    await updateProviderSealedKey(env, {
-      providerId: provider.id,
-      sealed: await sealProviderKey({ env, address, providerId: provider.id, providerKey: refreshed }),
-    });
-    return refreshed;
-  }
-
-  const parsed = openaiCredentialOf(sealed);
-  if (!parsed.ok) throw new Error(`这条上游的 OAuth 凭据读不出来：${parsed.message}`);
-  if (!openaiNeedsRefresh(parsed.credential, CREDENTIAL_REFRESH_MARGIN_SECONDS)) return sealed;
-
-  const refreshed = openaiCredentialText(await openaiRefresh(parsed.credential));
-  await updateProviderSealedKey(env, {
-    providerId: provider.id,
-    sealed: await sealProviderKey({ env, address, providerId: provider.id, providerKey: refreshed }),
-  });
-  return refreshed;
+  const refreshed = await performRefreshWithCas({ env, address, provider, currentPlain: plain });
+  return refreshed.key;
 }
 
 /**
- * Copilot：拿长效 GitHub token 换一枚短命 Copilot 令牌，连同过期时刻一起写回库。
- *
- * 与 OAuth 的换新同一个落点、同一条理由：不写回，每个请求都要多打一次 GitHub，速率配额会被
- * 翻页一样地耗光。副作用的方向却相反——OpenAI 换新会让旧 `refresh_token` 作废（并发换新有
- * 输赢，输的那次手里那枚已经死了），Copilot 换出来的每一枚都同时有效，并发写库只是重复劳动。
- *
- * 换不动就直接抛：调用方（转发层 / 清单探针）把原话交给客户端，比一次 upstream 401 好查。
+ * 转发层收到上游 HTTP 401 时的被动刷新自愈入口：
+ *   1. 先回读 D1 密文：若另一条并发请求已经刷出新令牌，直接复用，不重复触发 refresh 轮换；
+ *   2. 否则强制向授权端点刷新一次并 CAS 写回 D1；
+ *   3. 若刷新报错，再回读 D1 兜底一次并发竞争；确认库内未变才把真实错误抛给转发层判定持续熔断。
  */
-async function copilotBearer({
+export async function refreshProviderCredentialOn401({
   env,
   address,
   provider,
-  sealed,
 }: {
   env: Env;
   address: string;
   provider: CredentialTarget;
-  sealed: string;
-}): Promise<string> {
-  const parsed = copilotCredentialOf(sealed);
-  if (!parsed.ok) throw new Error(`这条上游的 Copilot 凭据读不出来：${parsed.message}`);
-  if (!copilotNeedsMint(parsed.credential, CREDENTIAL_REFRESH_MARGIN_SECONDS)) return sealed;
+}): Promise<RefreshResult> {
+  const latestSealed = await getProviderSealedKey(env, provider.id);
+  if (latestSealed !== null && latestSealed !== provider.sealed_key) {
+    const latestPlain = await unsealProviderKey({ env, address, providerId: provider.id, sealed: latestSealed });
+    provider.sealed_key = latestSealed;
+    if (!needsRefresh(provider.protocol, latestPlain)) {
+      return { key: latestPlain, sealedKey: latestSealed, wroteDb: false };
+    }
+    return performRefreshWithCas({ env, address, provider, currentPlain: latestPlain });
+  }
 
-  const minted = copilotCredentialText(await copilotMint(parsed.credential.github_token));
-  await updateProviderSealedKey(env, {
+  const currentPlain = await unsealProviderKey({ env, address, providerId: provider.id, sealed: provider.sealed_key });
+  return performRefreshWithCas({ env, address, provider, currentPlain });
+}
+
+function needsRefresh(protocol: Protocol, plain: string): boolean {
+  if (protocolFor(protocol).copilot === true) {
+    const parsed = copilotCredentialOf(plain);
+    if (!parsed.ok) throw new CredentialMalformedError(`这条上游的 Copilot 凭据读不出来：${parsed.message}`);
+    return copilotNeedsMint(parsed.credential, CREDENTIAL_REFRESH_MARGIN_SECONDS);
+  }
+  if (protocol === 'xai-oauth') {
+    const parsed = xaiOAuthCredentialOf(plain);
+    if (!parsed.ok) throw new CredentialMalformedError(`这条上游的 xAI OAuth 凭据读不出来：${parsed.message}`);
+    return xaiOAuthNeedsRefresh(parsed.credential, CREDENTIAL_REFRESH_MARGIN_SECONDS);
+  }
+  const parsed = openaiCredentialOf(plain);
+  if (!parsed.ok) throw new CredentialMalformedError(`这条上游的 OAuth 凭据读不出来：${parsed.message}`);
+  return openaiNeedsRefresh(parsed.credential, CREDENTIAL_REFRESH_MARGIN_SECONDS);
+}
+
+async function fetchRefreshedPlain(protocol: Protocol, plain: string): Promise<string> {
+  if (protocolFor(protocol).copilot === true) {
+    const parsed = copilotCredentialOf(plain);
+    if (!parsed.ok) throw new CredentialMalformedError(`这条上游的 Copilot 凭据读不出来：${parsed.message}`);
+    return copilotCredentialText(await copilotMint(parsed.credential.github_token));
+  }
+  if (protocol === 'xai-oauth') {
+    const parsed = xaiOAuthCredentialOf(plain);
+    if (!parsed.ok) throw new CredentialMalformedError(`这条上游的 xAI OAuth 凭据读不出来：${parsed.message}`);
+    return xaiOAuthCredentialText(await xaiOAuthRefresh(parsed.credential));
+  }
+  const parsed = openaiCredentialOf(plain);
+  if (!parsed.ok) throw new CredentialMalformedError(`这条上游的 OAuth 凭据读不出来：${parsed.message}`);
+  return openaiCredentialText(await openaiRefresh(parsed.credential));
+}
+
+async function performRefreshWithCas({
+  env,
+  address,
+  provider,
+  currentPlain,
+}: {
+  env: Env;
+  address: string;
+  provider: CredentialTarget;
+  currentPlain: string;
+}): Promise<RefreshResult> {
+  const expectedSealed = provider.sealed_key;
+  let refreshedPlain: string;
+  try {
+    refreshedPlain = await fetchRefreshedPlain(provider.protocol, currentPlain);
+  } catch (error) {
+    // 若并发请求刚好在我们之前完成了 refresh_token 轮换并写回库，授权端点会对落败方回
+    // 400/401（refresh_token_reused）。回读一次 D1：密文已更新就复用新令牌，绝不误判死号。
+    if (isPermanentCredentialError(error)) {
+      const latestSealed = await getProviderSealedKey(env, provider.id);
+      if (latestSealed !== null && latestSealed !== expectedSealed) {
+        const latestPlain = await unsealProviderKey({ env, address, providerId: provider.id, sealed: latestSealed });
+        provider.sealed_key = latestSealed;
+        return { key: latestPlain, sealedKey: latestSealed, wroteDb: false };
+      }
+    }
+    throw error;
+  }
+
+  const nextSealed = await sealProviderKey({ env, address, providerId: provider.id, providerKey: refreshedPlain });
+  const wroteDb = await updateProviderSealedKey(env, {
     providerId: provider.id,
-    sealed: await sealProviderKey({ env, address, providerId: provider.id, providerKey: minted }),
+    sealed: nextSealed,
+    expectedSealed,
   });
-  return minted;
+  if (wroteDb) {
+    provider.sealed_key = nextSealed;
+    return { key: refreshedPlain, sealedKey: nextSealed, wroteDb: true };
+  }
+
+  // CAS 未命中说明并发请求抢先写回了另一枚最新凭据：回读并用库里生效的那一枚。
+  const latestSealed = await getProviderSealedKey(env, provider.id);
+  if (latestSealed !== null && latestSealed !== expectedSealed) {
+    const latestPlain = await unsealProviderKey({ env, address, providerId: provider.id, sealed: latestSealed });
+    provider.sealed_key = latestSealed;
+    return { key: latestPlain, sealedKey: latestSealed, wroteDb: false };
+  }
+  provider.sealed_key = nextSealed;
+  return { key: refreshedPlain, sealedKey: nextSealed, wroteDb: false };
 }

@@ -3,7 +3,7 @@ import type { Principal } from '../auth';
 import { ESTIMATED_NORM_META_BYTES, TrafficMeter, readMeasuredResponse, type RequestTelemetry } from '../analytics';
 import { hostOf } from '../base-urls';
 import { assertConsumerModel, assertConsumerUsable, needsConsumerTouch, touchConsumer } from '../consumers';
-import { providerCredential } from '../credentials';
+import { isPermanentCredentialError, providerCredential } from '../credentials';
 import { sendUpstream } from '../tunnel';
 import { minBalanceNanos, type Env } from '../env';
 import { allowGasFronting } from '../rate-limit';
@@ -26,7 +26,7 @@ import { applyBps, ZERO_AUDIO_USAGE } from '../pricing';
 import { protocolFor } from '../protocols';
 import { affinityKeyOf, pinnedProviderIdOf } from '../routing';
 import { readSearchAsk, searchCodecForProtocol, searchDialectForModel, validateSearchAsk, type SearchAnswer } from '../search';
-import { classifyUpstreamFailure, tripTransportDecision } from '../circuit';
+import { classifyUpstreamFailure, tripCredentialDecision, tripTransportDecision } from '../circuit';
 import { recordProviderProxyStatus, resolveProvider, tripProviderCooldown } from '../store';
 import { failureHeaders, receiptHeaders, recordClientError, recordFailure, settleBill, upstreamOf, type Accounting } from './billing';
 
@@ -190,7 +190,12 @@ searchRoutes.post('/web-search', async (c: SearchContext) => {
       provider_id: provider.id,
       protocol: provider.protocol,
     });
-    return c.json({ error: 'provider_credential_unavailable', message: (error as Error).message }, 502);
+    const message = (error as Error).message;
+    if (isPermanentCredentialError(error)) {
+      const decision = tripCredentialDecision(message, undefined, { permanent: true });
+      await tripProviderCooldown(c.env, provider.id, decision.cooldownUntil, decision.reason);
+    }
+    return c.json({ error: 'provider_credential_unavailable', message }, 502);
   }
 
   const telemetry: RequestTelemetry = {

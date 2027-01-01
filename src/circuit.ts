@@ -13,6 +13,11 @@ import { isProxyTunnelError, type ProxyFailureStage } from './tunnel';
 export const MIN_COOLDOWN_SECONDS = 15;
 /** 冷却上限（秒）：31 天，足够覆盖月度订阅限额，又避免异常时间戳把上游永久锁死。 */
 export const MAX_COOLDOWN_SECONDS = 31 * 86_400;
+/**
+ * 不可自愈凭据失效（如 OAuth refresh_token 已被吊销，或刚换新令牌后上游仍 401）的持续熔断哨兵时刻。
+ * 沿用既有 cooldown_until 列（0 迁移），直到提供方更新密钥、重新启用或手动解除熔断才会清空。
+ */
+export const PERMANENT_COOLDOWN_UNTIL = 4_102_444_800;
 
 /** 各类上游故障在响应未给出明确重置时间时的默认冷却时长（秒）。 */
 export const DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS = 60;
@@ -51,6 +56,11 @@ export type UpstreamFailureInput = {
 /** 这条上游此刻是否仍在熔断冷却期内。 */
 export function isCoolingDown(cooldownUntil: number | null | undefined, nowSec: number = nowSeconds()): boolean {
   return typeof cooldownUntil === 'number' && Number.isFinite(cooldownUntil) && cooldownUntil > nowSec;
+}
+
+/** 该冷却时刻是否属于「不可自愈凭据失效」触发的持续熔断。 */
+export function isPermanentCooldown(cooldownUntil: number | null | undefined): boolean {
+  return typeof cooldownUntil === 'number' && Number.isFinite(cooldownUntil) && cooldownUntil >= PERMANENT_COOLDOWN_UNTIL;
 }
 
 /** 夹紧冷却秒数到合法区间 `[min, max]`。 */
@@ -607,7 +617,24 @@ export function tripTransportDecision(error: unknown, nowSec: number = nowSecond
   };
 }
 
-export function tripCredentialDecision(message: string, nowSec: number = nowSeconds()): Extract<CircuitDecision, { trip: true }> {
+export function tripPermanentAuthDecision(message: string, nowSec: number = nowSeconds()): Extract<CircuitDecision, { trip: true }> {
+  return {
+    trip: true,
+    kind: 'auth',
+    cooldownSeconds: Math.max(DEFAULT_CREDENTIAL_COOLDOWN_SECONDS, PERMANENT_COOLDOWN_UNTIL - nowSec),
+    cooldownUntil: PERMANENT_COOLDOWN_UNTIL,
+    reason: summarizeReason(401, `auth_invalidated: ${message}`),
+  };
+}
+
+export function tripCredentialDecision(
+  message: string,
+  nowSec: number = nowSeconds(),
+  options?: { permanent?: boolean },
+): Extract<CircuitDecision, { trip: true }> {
+  if (options?.permanent === true) {
+    return tripPermanentAuthDecision(message, nowSec);
+  }
   return {
     trip: true,
     kind: 'auth',

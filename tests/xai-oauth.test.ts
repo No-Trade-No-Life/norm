@@ -39,6 +39,7 @@ describe('xai-oauth 协议与凭据契约', () => {
       oauth: true,
       oauth_flow: 'device',
       stream_only: false,
+      requires_proxy: true,
       audio: [],
       image: false,
       video: false,

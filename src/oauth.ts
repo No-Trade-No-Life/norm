@@ -22,6 +22,7 @@
  */
 import type { ModelInfo } from './codecs';
 import { nowSeconds } from './ids';
+import { OAuthEndpointError } from './oauth-errors';
 
 const CLIENT_ID = 'app_EMoamEEZ73f0CkXaXp7hrann';
 const AUTHORIZE_URL = 'https://auth.openai.com/oauth/authorize';
@@ -177,7 +178,12 @@ async function tokenRequest(form: Record<string, string>): Promise<OpenAICredent
   });
   if (!response.ok) {
     const detail = (await response.text()).replace(/\s+/g, ' ').trim().slice(0, 200);
-    throw new Error(`OpenAI OAuth 令牌端点回 ${response.status}${detail ? `：${detail}` : ''}`);
+    const permanent = response.status === 400 || response.status === 401 || response.status === 403;
+    throw new OAuthEndpointError(
+      `OpenAI OAuth 令牌端点回 ${response.status}${detail ? `：${detail}` : ''}`,
+      response.status,
+      permanent,
+    );
   }
   const json = (await response.json()) as Record<string, unknown>;
   // 拿到的这一对再走一遍解析：缺字段、access_token 不是 JWT，都在这里断掉，
