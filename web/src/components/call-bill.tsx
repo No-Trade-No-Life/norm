@@ -1,7 +1,7 @@
 import { ServerIcon } from 'lucide-react';
 
 import { useI18n } from '../i18n';
-import { latency, usd } from '../lib/format';
+import { latency, shortKey, usd } from '../lib/format';
 import type { Bill } from '../types';
 import { HostIdentity } from './host-identity';
 import { Badge } from './ui/badge';
@@ -71,6 +71,19 @@ export function BillBar({ bill, empty }: { bill: Bill | null; empty: string }) {
         <span className="flex items-center gap-1">
           <ServerIcon className="size-3.5" />
           {t('pg.provider_host')} <HostIdentity host={bill.host} compact />
+          {bill.provider_id ? (
+            <code className="text-[10px] text-muted-foreground" title={bill.provider_id}>
+              ({shortKey(bill.provider_id)})
+            </code>
+          ) : null}
+        </span>
+      ) : bill.provider_id ? (
+        <span className="flex items-center gap-1">
+          <ServerIcon className="size-3.5" />
+          {t('pg.provider_host')}{' '}
+          <code className="text-foreground" title={bill.provider_id}>
+            {shortKey(bill.provider_id)}
+          </code>
         </span>
       ) : null}
       {bill.pool ? <Badge variant="outline">{t('pg.pool_badge')}</Badge> : null}

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { consumerError } from '../api';
 import { BillBar, type Bill } from '../components/call-bill';
 import { ModelPicker } from '../components/model-picker';
+import { UpstreamPicker } from '../components/upstream-picker';
 import { Empty, ErrorNote, ToolIntro } from '../components/page';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -15,6 +16,7 @@ import { consumerResponse } from '../consumer-key';
 import { useI18n } from '../i18n';
 import { useIdentity } from '../identity-context';
 import { candidateModels } from '../lib/catalog';
+import { pinnedProviderHeaders } from '../lib/upstreams';
 import { useModelCatalog } from '../queries';
 
 type QuestionKind = 'noul' | 'choice' | 'score';
@@ -140,6 +142,7 @@ export function DecisionsPage() {
   const options = useMemo(() => candidateModels(catalog.data, { kind: 'decision' }), [catalog.data]);
 
   const [model, setModel] = useState('jev-1.14');
+  const [providerId, setProviderId] = useState('');
   const [stateText, setStateText] = useState(
     'My checkout page has been returning HTTP 500 for all users for the past hour and we are losing orders.',
   );
@@ -201,6 +204,7 @@ export function DecisionsPage() {
         address: identity.address,
         path: '/v1/decisions',
         method: 'POST',
+        headers: pinnedProviderHeaders(providerId),
         body: JSON.stringify({ model: trimmedModel, state: statePayload, questions: built }),
       });
       if (!response.ok) throw await consumerError(response);
@@ -247,22 +251,27 @@ export function DecisionsPage() {
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <div className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4 lg:col-span-5">
-          <div className="flex flex-col gap-1.5">
-            <Label>{t('dec.model')}</Label>
-            <ModelPicker
-              value={model}
-              onChange={setModel}
-              options={options}
-              placeholder={t('dec.model_placeholder')}
-              status={
-                catalog.isPending
-                  ? t('tool.models_loading')
-                  : options.length > 0
-                    ? `${options.length} decision models`
-                    : t('dec.empty_desc')
-              }
-            />
-          </div>
+          <ModelPicker
+            label={t('dec.model')}
+            value={model}
+            onChange={setModel}
+            options={options}
+            placeholder={t('dec.model_placeholder')}
+            status={
+              catalog.isPending
+                ? t('tool.models_loading')
+                : options.length > 0
+                  ? `${options.length} decision models`
+                  : t('dec.empty_desc')
+            }
+          />
+
+          <UpstreamPicker
+            value={providerId}
+            onChange={setProviderId}
+            catalog={catalog.data}
+            model={model}
+          />
 
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="decision-state">{t('dec.state')}</Label>

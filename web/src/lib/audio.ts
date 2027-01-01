@@ -9,6 +9,10 @@ export function billFromHeaders(headers: Headers): Bill | null {
   const fee = numberHeader(headers, 'X-Norm-Fee-Nanos');
   const gas = numberHeader(headers, 'X-Norm-Gas-Billed-Nanos') ?? numberHeader(headers, 'X-Norm-Gas-Fee-Nanos');
   const token = numberHeader(headers, 'X-Norm-Token-Billed-Nanos');
+  const self = numberHeader(headers, 'X-Norm-Token-Self-Nanos');
+  const providerId = headers.get('X-Norm-Provider-Id');
+  const host = headers.get('X-Norm-Host');
+  const protocol = headers.get('X-Norm-Protocol');
 
   // 一个头都没有 = 这次拒绝发生在记账之前（例如没配上游、余额不足）：没有账可说。
   if (!requestId && fee === null) return null;
@@ -17,6 +21,10 @@ export function billFromHeaders(headers: Headers): Bill | null {
     fee_nanos: fee,
     gas_billed_nanos: gas,
     token_billed_nanos: token,
+    ...(self !== null ? { token_self_nanos: self } : {}),
+    ...(providerId ? { provider_id: providerId } : {}),
+    ...(host ? { host } : {}),
+    ...(protocol ? { protocol } : {}),
   };
 }
 

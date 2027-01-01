@@ -143,17 +143,22 @@ audioRoutes.get('/audio/voices', async (c: AudioContext) => {
   const serving = narrowToServingModel(speechful, coverage).filter(
     (row) => row.address === principal.address || coverage.publicRateBps.has(row.id),
   );
-  if (serving.length === 0) {
+  const pinnedProviderId = pinnedProviderIdOf(c.req.raw.headers);
+  const candidates = pinnedProviderId ? serving.filter((row) => row.id === pinnedProviderId) : serving;
+  if (candidates.length === 0) {
+    if (pinnedProviderId) {
+      fail(404, 'provider_not_found', `指定的上游 ${pinnedProviderId} 不存在、未启用，或未提供合成型号 ${model}`);
+    }
     fail(404, 'model_not_served', `没有上游提供合成型号 ${model}：到「上游提供商」页看哪条上游有它`);
   }
   // 多条都能跑时取能报音色的那一条（自有的按创建顺序在前面）：音色是上游级的事实，一条就够。
   const provider =
-    serving.find((row) => {
+    candidates.find((row) => {
       const profile = protocolFor(row.protocol);
       if (profile.audio === undefined) return false;
       const codec = audioCodecFor(profile.audio);
       return (codec.voicesFor?.(model) ?? codec.voices) !== undefined;
-    }) ?? serving[0];
+    }) ?? candidates[0];
   const profile = protocolFor(provider.protocol);
   const codec = profile.audio === undefined ? undefined : audioCodecFor(profile.audio);
   const catalog = codec === undefined ? undefined : (codec.voicesFor?.(model) ?? codec.voices);

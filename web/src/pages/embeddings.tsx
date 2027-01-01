@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { consumerError } from '../api';
 import { BillBar, type Bill } from '../components/call-bill';
 import { ModelPicker } from '../components/model-picker';
+import { UpstreamPicker } from '../components/upstream-picker';
 import { Empty, ErrorNote, ToolIntro } from '../components/page';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -16,6 +17,7 @@ import { useI18n } from '../i18n';
 import { useIdentity } from '../identity-context';
 import { candidateModels } from '../lib/catalog';
 import { readEmbeddingOutcome, similarityMatrix, type EmbeddingOutcome } from '../lib/embeddings';
+import { pinnedProviderHeaders } from '../lib/upstreams';
 import { cn } from '../lib/utils';
 import { useModelCatalog } from '../queries';
 
@@ -36,6 +38,7 @@ export function EmbeddingsPage() {
   const options = useMemo(() => candidateModels(catalog.data, { kind: 'embedding' }), [catalog.data]);
 
   const [model, setModel] = useState('text-embedding-3-small');
+  const [providerId, setProviderId] = useState('');
   const [inputs, setInputs] = useState<string[]>(['', '']);
   const [dimensions, setDimensions] = useState('');
   const [encodingFormat, setEncodingFormat] = useState<EncodingFormat>('float');
@@ -103,6 +106,7 @@ export function EmbeddingsPage() {
         address: identity.address,
         path: '/v1/embeddings',
         method: 'POST',
+        headers: pinnedProviderHeaders(providerId),
         body: JSON.stringify(payloadBody),
       });
       if (!response.ok) throw await consumerError(response);
@@ -165,13 +169,21 @@ export function EmbeddingsPage() {
 
       <div className="grid gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
         <section className="flex flex-col gap-3 rounded-xl border border-border bg-card p-3">
-          <ModelPicker
-            value={model}
-            onChange={setModel}
-            options={options}
-            placeholder="text-embedding-3-small"
-            status={statusText}
-          />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <ModelPicker
+              value={model}
+              onChange={setModel}
+              options={options}
+              placeholder="text-embedding-3-small"
+              status={statusText}
+            />
+            <UpstreamPicker
+              value={providerId}
+              onChange={setProviderId}
+              catalog={catalog.data}
+              model={model}
+            />
+          </div>
 
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">

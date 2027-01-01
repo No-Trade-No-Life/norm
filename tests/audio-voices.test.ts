@@ -206,4 +206,33 @@ describe('GET /v1/audio/voices', () => {
     expect(stranger.status).toBe(404);
     expect(((await stranger.json()) as { error: string }).error).toBe('model_not_served');
   });
+
+  it('支持通过 X-Norm-Provider-Id 锁定指定上游查音色，不存在则回 404 provider_not_found', async () => {
+    const db = migrate();
+    const { env } = makeEnv(db);
+    const { rawToken } = await seedUser(db, env, 'qwen', 'https://dashscope.aliyuncs.com', 'qwen3-tts-flash');
+
+    const ok = await app.fetch(
+      new Request('https://norm.test/v1/audio/voices?model=qwen3-tts-flash', {
+        headers: {
+          Authorization: `Bearer ${rawToken}`,
+          'X-Norm-Provider-Id': 'prv_voices',
+        },
+      }),
+      env,
+    );
+    expect(ok.status).toBe(200);
+
+    const missing = await app.fetch(
+      new Request('https://norm.test/v1/audio/voices?model=qwen3-tts-flash', {
+        headers: {
+          Authorization: `Bearer ${rawToken}`,
+          'X-Norm-Provider-Id': 'prv_nonexistent',
+        },
+      }),
+      env,
+    );
+    expect(missing.status).toBe(404);
+    expect(((await missing.json()) as { error: string }).error).toBe('provider_not_found');
+  });
 });

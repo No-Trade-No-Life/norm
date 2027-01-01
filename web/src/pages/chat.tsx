@@ -8,8 +8,8 @@ import { BillBar, type Bill } from '../components/call-bill';
 import { ModelPicker } from '../components/model-picker';
 import { Empty, ErrorNote, ToolIntro } from '../components/page';
 import { Button, buttonVariants } from '../components/ui/button';
+import { UpstreamPicker } from '../components/upstream-picker';
 import { classifyActionableError } from '../lib/guide';
-import { Label } from '../components/ui/label';
 import { Switch } from '../components/ui/switch';
 import { Textarea } from '../components/ui/textarea';
 import { consumerResponse } from '../consumer-key';
@@ -18,6 +18,7 @@ import { useIdentity } from '../identity-context';
 import { readChatStream } from '../lib/chat-stream';
 import { errorText } from '../lib/error-text';
 import { selectableModels } from '../lib/model-catalog';
+import { pinnedProviderHeaders } from '../lib/upstreams';
 import { useModelCatalog } from '../queries';
 
 /**
@@ -46,6 +47,7 @@ export function ChatPage() {
   const options = useMemo(() => selectableModels(catalog.data).map((item) => item.id), [catalog.data]);
 
   const [model, setModel] = useState('');
+  const [providerId, setProviderId] = useState('');
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState('');
   const [stream, setStream] = useState(true);
@@ -118,8 +120,8 @@ export function ChatPage() {
         path: '/v1/chat/completions',
         method: 'POST',
         body,
-        // 会话亲和：同一段对话里每一轮都钉在同一条上游上。
-        headers: { 'thread-id': conversation },
+        // 会话亲和：同一段对话里每一轮都钉在同一条上游上；显式指定上游时带 X-Norm-Provider-Id。
+        headers: { 'thread-id': conversation, ...pinnedProviderHeaders(providerId) },
         signal: controller.signal,
       });
       if (!response.ok) throw await consumerError(response);
@@ -182,7 +184,7 @@ export function ChatPage() {
       void queryClient.invalidateQueries({ queryKey: ['earnings'] });
       void queryClient.invalidateQueries({ queryKey: ['ledger'] });
     }
-  }, [conversation, identity.address, input, model, patch, queryClient, stream, t, turns]);
+  }, [conversation, identity.address, input, model, patch, providerId, queryClient, stream, t, turns]);
 
   const copyTurn = async (turn: Turn) => {
     await navigator.clipboard.writeText(turn.content);
@@ -277,17 +279,18 @@ export function ChatPage() {
                         : t('pg.models_empty')
                 }
               />
-              <div className="flex flex-col gap-1.5">
-                <Label>{t('pg.routing')}</Label>
-                {/* 上游不由人挑：Norm 自己在「自己的上游 → 公共池」里选，并按会话粘住。 */}
-                <Link
-                  to="/providers"
-                  className="flex h-8 items-center rounded-lg border border-dashed border-border px-2.5 text-xs text-muted-foreground hover:text-foreground"
-                >
-                  {t('pg.routing_hint')}
-                </Link>
-                <p className="text-[11px] text-muted-foreground">{t('pg.affinity_hint')}</p>
-              </div>
+              <UpstreamPicker
+                value={providerId}
+                onChange={setProviderId}
+                catalog={catalog.data}
+                model={model}
+                label={t('pg.routing')}
+                autoHint={(count, matched) =>
+                  count > 0 && matched
+                    ? t('pg.upstream_auto_hint', { count })
+                    : t('pg.affinity_hint')
+                }
+              />
             </div>
 
             <Textarea

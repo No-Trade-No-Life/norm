@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { consumerError } from '../api';
 import { BillBar, type Bill } from '../components/call-bill';
 import { ModelPicker } from '../components/model-picker';
+import { UpstreamPicker } from '../components/upstream-picker';
 import { Empty, ErrorNote, ToolIntro } from '../components/page';
 import { Button } from '../components/ui/button';
 import { Label } from '../components/ui/label';
@@ -14,6 +15,7 @@ import { useIdentity } from '../identity-context';
 import { formatBytes } from '../lib/audio';
 import { candidateModels } from '../lib/catalog';
 import { recordClock } from '../lib/recorder';
+import { pinnedProviderHeaders } from '../lib/upstreams';
 import { useRecorder } from '../lib/use-recorder';
 import { useModelCatalog } from '../queries';
 
@@ -44,6 +46,7 @@ export function TranscriptionsPage() {
   const [preview, setPreview] = useState<string | null>(null);
   const previewRef = useRef<string | null>(null);
   const [model, setModel] = useState('qwen-audio-3.0-asr-flash');
+  const [providerId, setProviderId] = useState('');
   const [language, setLanguage] = useState<string>('auto');
   const [text, setText] = useState('');
   const [bill, setBill] = useState<Bill | null>(null);
@@ -98,6 +101,7 @@ export function TranscriptionsPage() {
         address: identity.address,
         path: '/v1/audio/transcriptions',
         method: 'POST',
+        headers: pinnedProviderHeaders(providerId),
         body: form,
       });
       if (!response.ok) throw await consumerError(response);
@@ -241,6 +245,13 @@ export function TranscriptionsPage() {
               <p className="text-[11px] text-muted-foreground">{t('tr.language_hint')}</p>
             </div>
           </div>
+
+          <UpstreamPicker
+            value={providerId}
+            onChange={setProviderId}
+            catalog={catalog.data}
+            model={model}
+          />
 
           {error ? <ErrorNote title={t('tr.failed')} message={error} /> : null}
 

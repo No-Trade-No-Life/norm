@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { consumerError, publicJson, requestJson } from './api';
 import { consumerResponse } from './consumer-key';
+import { pinnedProviderHeaders } from './lib/upstreams';
 import { useIdentity } from './identity-context';
 import type {
   ApplyModel,
@@ -1127,10 +1128,11 @@ export { PER_PAGE };
  * 写死在方言里的表，ElevenLabs 回的是它账号档位下真能用的那批 voice_id（免费档用不了的
  * library voice 不会出现）。语音合成页的第二个选择器就照它变。
  */
-export function useAudioVoices(enabled: boolean, model: string) {
+export function useAudioVoices(enabled: boolean, model: string, providerId = '') {
   const { identity } = useIdentity();
+  const pinned = providerId.trim();
   return useQuery({
-    queryKey: ['audio-voices', identity.address, model],
+    queryKey: ['audio-voices', identity.address, model, pinned],
     enabled: enabled && model !== '',
     retry: false,
     staleTime: 5 * 60_000,
@@ -1139,6 +1141,7 @@ export function useAudioVoices(enabled: boolean, model: string) {
         address: identity.address,
         path: `/v1/audio/voices?model=${encodeURIComponent(model)}`,
         method: 'GET',
+        headers: pinnedProviderHeaders(pinned),
       });
       if (!response.ok) throw await consumerError(response);
       const payload = (await response.json()) as { data?: AudioVoice[] };

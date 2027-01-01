@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { consumerError } from '../api';
 import { BillBar, type Bill } from '../components/call-bill';
 import { Empty, ErrorNote, ToolIntro } from '../components/page';
+import { UpstreamPicker } from '../components/upstream-picker';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Label } from '../components/ui/label';
@@ -12,7 +13,9 @@ import { Textarea } from '../components/ui/textarea';
 import { consumerResponse } from '../consumer-key';
 import { useI18n } from '../i18n';
 import { useIdentity } from '../identity-context';
+import { pinnedProviderHeaders } from '../lib/upstreams';
 import { hostOfUrl, readSearchOutcome, type SearchOutcome } from '../lib/web-search';
+import { useModelCatalog } from '../queries';
 
 /** 下游能选的两条搜索协议：一条直连搜索引擎，一条把宿主模型 + web_search 包成搜索。 */
 const SOURCES = ['deepseek', 'openai'] as const;
@@ -33,7 +36,10 @@ export function WebSearchPage() {
   const { t } = useI18n();
   const { identity } = useIdentity();
 
+  const catalog = useModelCatalog(true);
   const [source, setSource] = useState<SearchSourceName>('deepseek');
+  const [providerId, setProviderId] = useState('');
+  const searchModel = `${source}-search`;
   const [query, setQuery] = useState('');
   const [outcome, setOutcome] = useState<SearchOutcome | null>(null);
   const [bill, setBill] = useState<Bill | null>(null);
@@ -53,6 +59,7 @@ export function WebSearchPage() {
         address: identity.address,
         path: '/v1/web-search',
         method: 'POST',
+        headers: pinnedProviderHeaders(providerId),
         body: JSON.stringify({ source, query: query.trim() }),
       });
       if (!response.ok) throw await consumerError(response);
@@ -95,25 +102,33 @@ export function WebSearchPage() {
             />
           </div>
 
-          <div className="flex flex-col gap-1.5">
-            <Label>{t('ws.source')}</Label>
-            <Select
-              value={source}
-              onValueChange={(next) => setSource(String(next) as SearchSourceName)}
-              items={SOURCES.map((item) => ({ value: item, label: t(`ws.source_${item}`) }))}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {SOURCES.map((item) => (
-                  <SelectItem key={item} value={item}>
-                    {t(`ws.source_${item}`)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <p className="text-[11px] leading-relaxed text-muted-foreground">{t(`ws.source_hint_${source}`)}</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="flex flex-col gap-1.5">
+              <Label>{t('ws.source')}</Label>
+              <Select
+                value={source}
+                onValueChange={(next) => setSource(String(next) as SearchSourceName)}
+                items={SOURCES.map((item) => ({ value: item, label: t(`ws.source_${item}`) }))}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {SOURCES.map((item) => (
+                    <SelectItem key={item} value={item}>
+                      {t(`ws.source_${item}`)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-[11px] leading-relaxed text-muted-foreground">{t(`ws.source_hint_${source}`)}</p>
+            </div>
+            <UpstreamPicker
+              value={providerId}
+              onChange={setProviderId}
+              catalog={catalog.data}
+              model={searchModel}
+            />
           </div>
 
           {error ? <ErrorNote title={t('ws.failed')} message={error} /> : null}

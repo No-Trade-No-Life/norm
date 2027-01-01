@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { consumerError } from '../api';
 import { BillBar, type Bill } from '../components/call-bill';
 import { ModelPicker } from '../components/model-picker';
+import { UpstreamPicker } from '../components/upstream-picker';
 import { Empty, ErrorNote, ToolIntro } from '../components/page';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -26,6 +27,7 @@ import {
   type ReferenceRejection,
 } from '../lib/reference-images';
 import { readReferenceFile } from '../lib/reference-image-file';
+import { pinnedProviderHeaders } from '../lib/upstreams';
 import { useModelCatalog } from '../queries';
 
 /** 一条能出图的路：线缆不同，但「给一句话、拿一张图」这件事是同一个。 */
@@ -69,6 +71,7 @@ export function ImagesPage() {
   const options = useMemo(() => targets.map((target) => target.model), [targets]);
 
   const [model, setModel] = useState('');
+  const [providerId, setProviderId] = useState('');
   const [prompt, setPrompt] = useState('');
   const [size, setSize] = useState('1024x1024');
   const [quality, setQuality] = useState('auto');
@@ -157,6 +160,7 @@ export function ImagesPage() {
           address: identity.address,
           path: '/v1/images/generations',
           method: 'POST',
+          headers: pinnedProviderHeaders(providerId),
           body: JSON.stringify(body),
         });
         if (!response.ok) throw await consumerError(response);
@@ -172,6 +176,7 @@ export function ImagesPage() {
           address: identity.address,
           path: `/v1/models/${encodeURIComponent(model.trim())}:generateContent`,
           method: 'POST',
+          headers: pinnedProviderHeaders(providerId),
           body: JSON.stringify({
             contents: [{ role: 'user', parts: [{ text: prompt.trim() }] }],
             generationConfig: { responseModalities: ['TEXT', 'IMAGE'] },
@@ -228,21 +233,30 @@ export function ImagesPage() {
             />
           </div>
 
-          <ModelPicker
-            value={model}
-            onChange={setModel}
-            options={options}
-            placeholder={t('im.model_placeholder')}
-            status={
-              catalog.isPending
-                ? t('tool.models_loading')
-                : catalog.isError
-                  ? t('tool.models_failed')
-                  : options.length > 0
-                    ? t('im.models_count', { count: options.length })
-                    : t('im.no_model')
-            }
-          />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <ModelPicker
+              value={model}
+              onChange={setModel}
+              options={options}
+              placeholder={t('im.model_placeholder')}
+              status={
+                catalog.isPending
+                  ? t('tool.models_loading')
+                  : catalog.isError
+                    ? t('tool.models_failed')
+                    : options.length > 0
+                      ? t('im.models_count', { count: options.length })
+                      : t('im.no_model')
+              }
+            />
+            <UpstreamPicker
+              value={providerId}
+              onChange={setProviderId}
+              catalog={catalog.data}
+              model={model}
+              protocols={IMAGE_PROTOCOLS}
+            />
+          </div>
 
           {/* 参考图也只属于 Images 那条线缆：Gemini 的 generateContent 没有这个字段，切过去就藏起来。 */}
           {wire === 'openai' ? (
@@ -402,6 +416,8 @@ export function ImagesPage() {
 }
 
 /** 上游认的几种尺寸：1K 方图、两种 1K 竖横、2K 宽屏，以及让上游自己挑。 */
+const IMAGE_PROTOCOLS = ['google-gemini', 'openai-oauth'] as const;
+
 const SIZES = ['1024x1024', '1536x1024', '1024x1536', '2048x1152', 'auto'];
 
 /** 质量三档 + auto：价目表按档收钱，`auto` 由上游决定（账单按它回显的档算）。 */
