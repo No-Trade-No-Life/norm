@@ -201,7 +201,7 @@ export function AttestationPage() {
                             </td>
                             <td className="px-3 py-2 text-right">{(ep.cpu_multiplier_bps / 100).toFixed(2)}%</td>
                             <td className="px-3 py-2 text-right">
-                              {ep.algorithm_version === 'dual_channel_reservoir_pi_v2'
+                              {ep.algorithm_version === 'dual_channel_reservoir_pi_v2' || ep.algorithm_version === 'dual_channel_reservoir_pi_v3'
                                 ? `+${((ep.read_subsidy_bps ?? 0) / 100).toFixed(2)}% (${(ep.read_ratio_bps / 10_000).toFixed(2)}×)`
                                 : `+${ep.read_subsidy_nanos} nUSD (${(ep.read_ratio_bps / 10_000).toFixed(2)}×)`}
                             </td>

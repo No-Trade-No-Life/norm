@@ -354,6 +354,50 @@ describe('Analytics Engine 聚合优先与零 D1 requests 扫描', () => {
     expect(d1Sqls.some((sql) => /FROM\s+requests\b/i.test(sql))).toBe(false);
   });
 
+
+  it('所有账户 AE 查询（含 /account/me 与 /account/earnings）均强制携带 timestamp >= $start，且 /earnings 仅按主键点查回表', async () => {
+    const { db } = fixture();
+    db.prepare(`INSERT INTO principals (address, created_at) VALUES (?, ?)`).run('bob_addr', 1_765_000_000);
+    // 写入一条他人（BOB）调用 ALICE 上游产生的外部收入记录
+    db.prepare(
+      `INSERT INTO requests
+         (id, address, provider_id, provider_user, consumer_id, consumer_user, base_url, model,
+          status, status_code, latency_ms, input_tokens, cached_tokens, output_tokens,
+          gas_fee_nanos, gas_billed_nanos, token_nanos, token_billed_nanos, fee_nanos, unbilled_nanos,
+          spend_before_nanos, spend_after_nanos, earn_before_nanos, earn_after_nanos, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ok', 200, 120, 100, 0, 50, 3000, 3000, 9000, 9000, 12000, 0, 0, 12000, 0, 9000, ?)`,
+    ).run('01a2d13d-2d00-7655-bd9e-4912799a80a9', 'bob_addr', 'prv_recent', ALICE, 'con_bob', 'bob_addr', 'https://api.example.com', 'gpt-5', 1_765_000_000);
+    db.prepare(`UPDATE principals SET earn_nanos = 9000, external_earn_count = 1 WHERE address = ?`).run(ALICE);
+
+    const { get, aeCalls, d1Sqls } = aeClient(db, (opts) => {
+      if (opts.query.includes('SELECT index1 AS address, blob1 AS id')) {
+        return [{ address: 'bob_addr', id: '01a2d13d-2d00-7655-bd9e-4912799a80a9' }];
+      }
+      if (opts.query.includes('blob3 = $address')) {
+        return [{ n: 1, input_tokens: 100, cached_tokens: 0, output_tokens: 50, token_billed_nanos: 9000 }];
+      }
+      return [{ n: 1, input_tokens: 100, cached_tokens: 0, output_tokens: 50, gas_fee_nanos: 3000, gas_billed_nanos: 3000, token_nanos: 0, token_billed_nanos: 0, unbilled_nanos: 0, avg_first_token_ms: 0, avg_latency_ms: 100, streamed_requests: 0, tps_tokens: 50, tps_ms: 100 }];
+    });
+
+    await get('/account/me');
+    const earnings = (await get('/account/earnings?limit=20')) as { items: Array<{ id: string; earn_after_nanos: number }> };
+
+    expect(earnings.items).toHaveLength(1);
+    expect(earnings.items[0].id).toBe('01a2d13d-2d00-7655-bd9e-4912799a80a9');
+    expect(earnings.items[0].earn_after_nanos).toBe(9000);
+
+    // 所有 AE 查询必须包含 timestamp >= $start 与非空 params.start
+    expect(aeCalls.length).toBeGreaterThanOrEqual(3);
+    for (const call of aeCalls) {
+      expect(call.query).toContain('timestamp >= $start');
+      expect(typeof (call.params as Record<string, unknown>)?.start).toBe('string');
+    }
+    // D1 不得执行无主键条件的 requests 全表扫（仅允许包含 (r.address = ? AND r.id = ?) 主键点查）
+    const requestSqls = d1Sqls.filter((sql) => /FROM\s+requests\b/i.test(sql));
+    expect(requestSqls).toHaveLength(1);
+    expect(requestSqls[0]).toContain('(r.address = ? AND r.id = ?)');
+  });
+
   it('AE 瞬时异常时自动静默降级回 D1，不中断账户接口', async () => {
     const { db } = fixture();
     const { get, d1Sqls } = aeClient(db, () => {

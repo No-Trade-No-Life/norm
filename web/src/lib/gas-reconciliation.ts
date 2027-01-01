@@ -186,7 +186,7 @@ export function buildReconciliationFromLive(
       cfCostNanos: live.datasets.logs ? live.actual_log_event_nanos : null,
       normBilledNanos: live.billed_log_event_nanos,
       deltaNanos: live.datasets.logs ? live.billed_log_event_nanos - live.actual_log_event_nanos : null,
-      channel: 'direct',
+      channel: 'channel_b',
       observed: live.datasets.logs,
     },
     {
@@ -281,7 +281,8 @@ export function buildReconciliationFromLive(
     nonBilled * (R.worker_invocation.nanos_per_unit ?? 300) +
     Math.max(0, live.actual_d1_read_nanos - live.billed_d1_read_nanos) +
     Math.max(0, live.actual_d1_write_nanos - live.billed_d1_write_nanos) +
-    live.actual_d1_storage_nanos;
+    live.actual_d1_storage_nanos +
+    Math.max(0, live.actual_log_event_nanos - live.billed_log_event_nanos);
 
   const liveOverdraftDeficit = live.overdraft_deficit_nanos ?? null;
   const liveOverdraftDelta = live.overdraft_delta_nanos ?? null;
@@ -536,7 +537,7 @@ export function buildReconciliationFromEpoch(
       clamped: ep.read_anomaly_clamped === 1,
       poolAfterNanos: ep.read_pool_nanos,
       nextReadSubsidyNanos: ep.read_subsidy_nanos,
-      nextReadSubsidyBps: ep.algorithm_version === 'dual_channel_reservoir_pi_v2' ? (ep.read_subsidy_bps ?? 0) : null,
+      nextReadSubsidyBps: ep.algorithm_version === 'dual_channel_reservoir_pi_v2' || ep.algorithm_version === 'dual_channel_reservoir_pi_v3' ? (ep.read_subsidy_bps ?? 0) : null,
     },
   };
 }

@@ -95,7 +95,7 @@ export function formatBpsAsMult(bps: number): string {
 
 /** 提取某期 Epoch 的等效通道 B 基点（v2 直接读取；历史 v1 按该期平均直接 Gas 折算）。 */
 export function epochEffectiveReadSubsidyBps(ep: GasEpoch): { bps: number; ffBps: number; legacyV1: boolean } {
-  const isV2 = ep.algorithm_version === 'dual_channel_reservoir_pi_v2';
+  const isV2 = ep.algorithm_version === 'dual_channel_reservoir_pi_v2' || ep.algorithm_version === 'dual_channel_reservoir_pi_v3';
   if (isV2) {
     return { bps: ep.read_subsidy_bps ?? 0, ffBps: ep.read_ff_bps ?? 0, legacyV1: false };
   }
@@ -112,10 +112,10 @@ export function epochEffectiveReadSubsidyBps(ep: GasEpoch): { bps: number; ffBps
 
 export function extractBaselineRates(data: GasEpochsResponse | undefined): BaselineRates {
   return {
-    cpu_base: data?.params.cpu.base_cpu_base ?? 558,
-    cpu_per_kb: data?.params.cpu.base_cpu_per_kb ?? 448,
-    cpu_bridge: data?.params.cpu.base_cpu_bridge ?? 100,
-    cpu_stream: data?.params.cpu.base_cpu_stream ?? 60,
+    cpu_base: data?.params.cpu.base_cpu_base ?? 560,
+    cpu_per_kb: data?.params.cpu.base_cpu_per_kb ?? 140,
+    cpu_bridge: data?.params.cpu.base_cpu_bridge ?? 80,
+    cpu_stream: data?.params.cpu.base_cpu_stream ?? 40,
     read_subsidy_bps: 0,
   };
 }

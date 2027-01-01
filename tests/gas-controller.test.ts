@@ -32,6 +32,7 @@ import {
   runGasControllerCron,
   GAS_CONTROLLER_ALGORITHM_V1,
   GAS_CONTROLLER_ALGORITHM_V2,
+  GAS_CONTROLLER_ALGORITHM_V3,
   resolveReadSubsidyBpsFromEpoch,
   splitGasTotalByReadSubsidy,
   stateFromEpoch,
@@ -538,7 +539,7 @@ describe('D1 持久化、Isolate 缓存、Cron 闭环与公开 API', () => {
       expect(run1.epoch.billed_gas_total_nanos).toBe(6_480_000);
       expect(run1.epoch.billed_ae_write_nanos).toBe(500_000);
       expect(run1.epoch.read_subsidy_bps).toBeGreaterThan(0);
-      expect(run1.epoch.algorithm_version).toBe(GAS_CONTROLLER_ALGORITHM_V2);
+      expect(run1.epoch.algorithm_version).toBe(GAS_CONTROLLER_ALGORITHM_V3);
       // 夹具口径：2,700 次调用 / 180,000,000 µs 的 CF 实测 CPU 在旧定额下是「实测算高、乘数上调」的场景；
       // 2026-12-11 定额上调到 558/448 后同样的实测值落到定额之下（乘数 9,543），
       // 于是把夹具的实测 CPU 提到 180,000,000 µs（≈ 定额的 1.24×）保持这个场景的本意。
@@ -692,7 +693,7 @@ describe('D1 持久化、Isolate 缓存、Cron 闭环与公开 API', () => {
       live_24h: null;
       epochs: Array<{ epoch_id: number }>;
     };
-    expect(epochsBody.params.algorithm).toBe('dual_channel_reservoir_pi_v2');
+    expect(epochsBody.params.algorithm).toBe(GAS_CONTROLLER_ALGORITHM_V3);
     expect(epochsBody.official_rates.d1_storage_gb_month.list_price).toBe('$0.75 / GB-month');
     expect(epochsBody.official_rates.ae_read_query.nanos_per_unit).toBe(1_000);
     expect(epochsBody.live_24h).toBeNull();
@@ -1039,5 +1040,148 @@ describe('D1 持久化、Isolate 缓存、Cron 闭环与公开 API', () => {
       expect(runRepay.epoch.overdraft_delta_nanos).toBe(-550_000);
       expect(runRepay.epoch.accountable_overdraft_nanos).toBe(-550_000);
     }
+  });
+});
+
+describe('v3 根治机制：账本闭环防二次征税、Logs 闭环、Leaky Integrator 与 v2→v3 毒债清零', () => {
+  it('DirectGas 中已按实测收取的额外 D1 写不会在通道 B 被二次征税，且异常 Logs 纳入通道 B 闭环', () => {
+    const inferences = 1_000;
+    const outputKb = 2_000;
+    const billedCpu = inferences * GAS_SCHEDULE.cpu_base + outputKb * GAS_SCHEDULE.cpu_per_kb;
+    // 基础结算写 2,000 行，外加 500 行实测 affinity_upsert / consumer_touch 已在 DirectGas 收过钱（500,000 nUSD）
+    const extraBilledD1Write = 500_000;
+    const directGas =
+      inferences * (GAS_SCHEDULE.worker_invocation + GAS_SCHEDULE.log_event + GAS_SCHEDULE.d1_reads + 2 * GAS_SCHEDULE.d1_row_write + GAS_SCHEDULE.ae_write) +
+      billedCpu +
+      extraBilledD1Write;
+
+    const draft = stepGasController(
+      INITIAL_CONTROLLER_STATE,
+      DEFAULT_DYNAMIC_GAS_RATES,
+      {
+        window_start: 1_765_000_000,
+        window_end: 1_765_086_400,
+        cf_invocations: inferences, // 0 免费调用
+        cf_cpu_us: billedCpu * 50,
+        cf_d1_rows_read: inferences * GAS_SCHEDULE.d1_reads,
+        cf_d1_rows_written: inferences * 2 + 500, // 与实际实测写一致，真实未收 D1 写应为 0！
+        cf_log_events: 100, // 100 * 600 = 60,000 vs 预提 10,000 → 未收日志 50,000
+        billed_inferences: inferences,
+        billed_output_tokens: outputKb * 256,
+        billed_output_kb: outputKb,
+        billed_attempts: inferences,
+        billed_cpu_nanos: billedCpu,
+        billed_direct_gas_nanos: directGas,
+        billed_read_subsidy_nanos: 0,
+        billed_d1_read_nanos: inferences * GAS_SCHEDULE.d1_reads,
+        billed_d1_write_nanos: inferences * 2 * GAS_SCHEDULE.d1_row_write, // 仅传结构基线 2 行
+        billed_gas_total_nanos: directGas,
+      },
+      1_765_086_400,
+    );
+
+    expect(draft.algorithm_version).toBe(GAS_CONTROLLER_ALGORITHM_V3);
+    // 500 行额外写已通过 DirectGas 闭环扣减（0 二次征税），actual_read_cost 仅剩未收异常日志 50,000 nUSD
+    expect(draft.actual_read_cost_nanos).toBe(50_000);
+  });
+
+  it('从 v2 升级到 v3 时显式清零历史遗留毒债水库并按新基准重置通道 A 前馈中枢', () => {
+    const legacyV2Epoch = {
+      epoch_id: 18,
+      algorithm_version: GAS_CONTROLLER_ALGORITHM_V2,
+      effective_at: 1_798_761_642,
+      window_start: 1_798_675_242,
+      window_end: 1_798_761_642,
+      cf_invocations: 7_886,
+      cf_cpu_us: 290_271_065,
+      cf_d1_rows_read: 4_994_516,
+      cf_d1_rows_written: 5_057,
+      cf_d1_storage_bytes: 33_902_590,
+      cf_ae_writes: 2_129,
+      cf_ae_reads: null,
+      cf_log_events: 94,
+      billed_inferences: 2_129,
+      billed_output_tokens: 2_875_293,
+      billed_cpu_nanos: 2_217_618,
+      billed_direct_gas_nanos: 8_682_387,
+      billed_read_subsidy_nanos: 3_071_828,
+      billed_d1_read_nanos: 10_645,
+      billed_d1_write_nanos: 4_798_000,
+      billed_gas_total_nanos: 11_754_215,
+      billed_ae_write_nanos: 532_250,
+      overdraft_deficit_nanos: 4_297_205,
+      overdraft_delta_nanos: 0,
+      accountable_overdraft_nanos: 0,
+      cash_direct_gas_nanos: 8_682_387,
+      cash_read_subsidy_nanos: 3_071_828,
+      overdraft_anomaly_clamped: 0,
+      actual_cpu_nanos: 5_805_421,
+      actual_read_cost_nanos: 7_817_536,
+      accountable_read_cost_nanos: 4_341_194,
+      read_ratio_bps: 27_041,
+      read_anomaly_clamped: 1,
+      cpu_ff_bps: 4_588,
+      cpu_pool_nanos: 3_731_454,
+      cpu_work_ewma_nanos: 9_692_646,
+      read_ff_nanos: 0,
+      read_ff_bps: 3_128,
+      read_pool_nanos: -12_997_888,
+      direct_gas_ewma_nanos: 12_397_776,
+      inferences_ewma: 3_181,
+      cpu_multiplier_bps: 4_066,
+      cpu_base_nanos: 227,
+      cpu_per_kb_nanos: 182,
+      cpu_bridge_nanos: 41,
+      cpu_stream_nanos: 24,
+      read_subsidy_nanos: 0,
+      read_subsidy_bps: 3_838,
+      trigger_source: 'cron',
+      skipped_reason: null,
+      created_at: 1_798_761_642,
+    };
+
+    const nextState = stateFromEpoch(legacyV2Epoch);
+    expect(nextState.cpu_pool_nanos).toBe(0);
+    expect(nextState.read_pool_nanos).toBe(0);
+    expect(nextState.cpu_ff_bps).toBe(10_000);
+    expect(nextState.read_ff_bps).toBe(3_128);
+  });
+
+  it('Leaky Integrator 在稳态零偏差时自然衰减历史水库余额，避免陈年盈亏长期绑架费率', () => {
+    const inferences = 1_000;
+    const outKb = 1_000;
+    const billedCpu = inferences * GAS_SCHEDULE.cpu_base + outKb * GAS_SCHEDULE.cpu_per_kb;
+    const directGas = inferences * (300 + 10 + 5 + 2_000 + 250) + billedCpu;
+
+    const draft = stepGasController(
+      {
+        ...INITIAL_CONTROLLER_STATE,
+        cpu_pool_nanos: 10_000_000,
+        read_pool_nanos: -5_000_000,
+      },
+      DEFAULT_DYNAMIC_GAS_RATES,
+      {
+        window_start: 1_765_000_000,
+        window_end: 1_765_086_400,
+        cf_invocations: inferences,
+        cf_cpu_us: billedCpu * 50,
+        cf_d1_rows_read: inferences * 5,
+        cf_d1_rows_written: inferences * 2,
+        billed_inferences: inferences,
+        billed_output_tokens: outKb * 256,
+        billed_output_kb: outKb,
+        billed_attempts: inferences,
+        billed_cpu_nanos: billedCpu,
+        billed_direct_gas_nanos: directGas,
+        billed_read_subsidy_nanos: 0,
+        billed_d1_read_nanos: inferences * 5,
+        billed_d1_write_nanos: inferences * 2_000,
+        billed_gas_total_nanos: directGas,
+      },
+      1_765_086_400,
+    );
+
+    expect(draft.cpu_pool_nanos).toBe(Math.round(10_000_000 * GAS_CONTROLLER_PARAMS.cpu.pool_decay));
+    expect(draft.read_pool_nanos).toBe(Math.round(-5_000_000 * GAS_CONTROLLER_PARAMS.read_subsidy.pool_decay));
   });
 });

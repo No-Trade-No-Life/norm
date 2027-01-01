@@ -47,17 +47,17 @@ export const GAS_SCHEDULE = {
    * 决定 Worker 的逐帧开销），定额只能按最近 24 小时窗口的实测均值标定：87.5 µs/token。
    * 与出站体积成正比的另一半在 `cpu_per_kb`，由 `chargeCpuForOutputTokens()` 累加。
    */
-  cpu_base: 558,
+  cpu_base: 560,
   /**
    * 与**出站**体积成正比的 CPU（纳 / KB，按 output_tokens × 4 B 折算）：448 纳/KB
    * ≈ 1.75 纳/输出 token ≈ 87.5 µs/输出 token。
    * 入站体积不再计 CPU：它不解释 CPU（解析与转发都不随入站 token 走）。
    */
-  cpu_per_kb: 448,
+  cpu_per_kb: 140,
   /** 跨方言协议与工具调用桥接的额外 CPU（≈ +5 CPU-ms）。同方言直通不收。 */
-  cpu_bridge: 100,
+  cpu_bridge: 80,
   /** 流式 SSE 逐帧拆包与用量嗅探的额外 CPU（≈ +3 CPU-ms）。非流式不收。 */
-  cpu_stream: 60,
+  cpu_stream: 40,
   /** D1 行读单价：$0.001 / 1M 行 = 1 纳/行。公开在 /api/v1/pricing 的 schedule 里。 */
   d1_row_read: D1_ROW_READ_NANOS,
   /**

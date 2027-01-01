@@ -1157,8 +1157,8 @@ function EconSection() {
   const baseInvoke = sched?.worker_invocation ?? 300;
   const logEvent = sched?.log_event ?? 10;
   const d1Reads = sched?.d1_reads ?? 5;
-  const cpuBase = sched?.cpu_base ?? 558;
-  const cpuPerKb = sched?.cpu_per_kb ?? 448;
+  const cpuBase = sched?.cpu_base ?? 560;
+  const cpuPerKb = sched?.cpu_per_kb ?? 140;
   const cpuStream = sched?.cpu_stream ?? 60;
   const cpuBridge = sched?.cpu_bridge ?? 100;
   const readSubsidyBps = sched?.read_subsidy_bps ?? ctrl?.read_subsidy_bps ?? 0;

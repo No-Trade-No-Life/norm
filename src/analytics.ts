@@ -129,8 +129,14 @@ export const ESTIMATED_NORM_META_BYTES = 380;
 /**
  * 零拷贝计算字符串的 UTF-8 字节长度（与 `TextEncoder.encode(value).byteLength` 逐字节等价，
  * 但不分配任何临时 `Uint8Array`，避免在 128 MiB Worker 堆里放大请求/响应体）。
+ * 优先走 V8 / workerd（nodejs_compat）原生 C++ `Buffer.byteLength`，消除 30+ MB 多模态请求体上
+ * 纯 JS 逐字符扫描带来的数十毫秒 CPU 开销；极端无 Buffer 环境回落到逐字符计算。
  */
 export function utf8ByteLength(value: string): number {
+  if (value.length === 0) return 0;
+  if (typeof Buffer !== 'undefined' && typeof Buffer.byteLength === 'function') {
+    return Buffer.byteLength(value, 'utf8');
+  }
   let bytes = 0;
   for (let i = 0; i < value.length; i += 1) {
     const code = value.charCodeAt(i);
