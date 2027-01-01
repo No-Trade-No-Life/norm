@@ -10,6 +10,14 @@ import { PROTOCOL_SCHEMAS, PROTOCOLS, protocolFor, protocolUrlFor, schemaOf, str
  * 前端「先选协议、再按协议渲染字段」与创建接口的校验都读这一份，所以钉在这里。
  */
 describe('协议契约（protocol schema）', () => {
+  it('三大订阅类协议强制绑定固定出口代理（openai-oauth / github-copilot / xai-oauth）', () => {
+    expect(PROTOCOL_SCHEMAS.filter((schema) => schema.requires_proxy).map((schema) => schema.protocol)).toEqual([
+      'openai-oauth',
+      'github-copilot',
+      'xai-oauth',
+    ]);
+  });
+
   it('每条协议都有一份，顺序与 PROTOCOLS 一致', () => {
     expect(PROTOCOL_SCHEMAS.map((schema) => schema.protocol)).toEqual([...PROTOCOLS]);
   });
@@ -23,6 +31,7 @@ describe('协议契约（protocol schema）', () => {
       oauth: false,
       oauth_flow: null,
       stream_only: false,
+      requires_proxy: false,
       audio: ['speech'],
       image: false,
       video: false,
@@ -51,6 +60,7 @@ describe('协议契约（protocol schema）', () => {
       oauth: false,
       oauth_flow: null,
       stream_only: false,
+      requires_proxy: false,
       audio: [],
       image: false,
       video: false,
@@ -70,6 +80,7 @@ describe('协议契约（protocol schema）', () => {
       oauth: true,
       oauth_flow: 'pkce',
       stream_only: true,
+      requires_proxy: true,
       audio: ['transcriptions'],
       image: true,
       video: false,
@@ -124,6 +135,7 @@ describe('协议契约（protocol schema）', () => {
       oauth: false,
       oauth_flow: null,
       stream_only: false,
+      requires_proxy: false,
       audio: [],
       image: false,
       video: true,
@@ -240,6 +252,7 @@ describe('协议契约（protocol schema）', () => {
       oauth: false,
       oauth_flow: null,
       stream_only: false,
+      requires_proxy: false,
       audio: ['transcriptions', 'speech'],
       image: false,
       video: false,
@@ -261,6 +274,7 @@ describe('协议契约（protocol schema）', () => {
       oauth: false,
       oauth_flow: null,
       stream_only: false,
+      requires_proxy: false,
       audio: ['speech'],
       image: false,
       video: false,
@@ -282,6 +296,7 @@ describe('协议契约（protocol schema）', () => {
       oauth: false,
       oauth_flow: null,
       stream_only: false,
+      requires_proxy: false,
       audio: ['transcriptions', 'speech'],
       image: false,
       video: false,
@@ -305,6 +320,7 @@ describe('协议契约（protocol schema）', () => {
       oauth: false,
       oauth_flow: null,
       stream_only: false,
+      requires_proxy: false,
       audio: ['transcriptions', 'speech'],
       image: false,
       video: false,
@@ -324,6 +340,7 @@ describe('协议契约（protocol schema）', () => {
       oauth: false,
       oauth_flow: null,
       stream_only: false,
+      requires_proxy: false,
       audio: [],
       image: false,
       video: false,
@@ -509,6 +526,7 @@ describe('github-copilot 协议', () => {
       oauth: false,
       oauth_flow: 'device',
       stream_only: false,
+      requires_proxy: true,
       audio: [],
       image: false,
       video: false,
@@ -654,6 +672,7 @@ describe('derouter 协议', () => {
       oauth: false,
       oauth_flow: null,
       stream_only: false,
+      requires_proxy: false,
       audio: [],
       image: false,
       video: false,
@@ -705,6 +724,7 @@ describe('typesafe 协议', () => {
       oauth: false,
       oauth_flow: null,
       stream_only: false,
+      requires_proxy: false,
       audio: [],
       image: false,
       video: false,
@@ -825,6 +845,7 @@ describe('国内基模厂商上游协议（MiniMax / 月之暗面 / 智谱及主
       oauth: false,
       oauth_flow: null,
       stream_only: false,
+      requires_proxy: false,
       audio: [],
       image: false,
       video: false,

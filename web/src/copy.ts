@@ -517,6 +517,11 @@ export const COPY = {
   'pr.enabled_off': { zh: '已禁用', en: 'Disabled' },
   'pr.cooldown_badge': { zh: '熔断中', en: 'Circuit open' },
   'pr.cooldown_until': { zh: '熔断至 {time}', en: 'Cooling down until {time}' },
+  'pr.cooldown_permanent_badge': { zh: '凭据失效 · 持续熔断', en: 'Auth dead · Paused' },
+  'pr.cooldown_permanent_title': {
+    zh: '持续熔断（凭据已失效，请重新授权或更新密钥后自动恢复）',
+    en: 'Permanently paused (credential invalidated — re-authorize or update key to recover)',
+  },
   'pr.cooldown_reset': { zh: '解除熔断', en: 'Reset circuit' },
   'pr.new_title': { zh: '添加上游提供商', en: 'Add provider' },
   'pr.new_desc': {
@@ -566,6 +571,7 @@ export const COPY = {
   'pr.priority_preset_fallback': { zh: '兜底 -10', en: 'Fallback -10' },
   'pr.field_enabled': { zh: '启用这条上游提供商', en: 'Enable this provider' },
   'pr.field_proxy': { zh: '代理（可选）', en: 'Proxy (optional)' },
+  'pr.field_proxy_required': { zh: '代理（必填）', en: 'Proxy (required)' },
   'pr.field_proxy_placeholder': { zh: 'http://user:pass@1.2.3.4:8888', en: 'http://user:pass@1.2.3.4:8888' },
   'pr.field_proxy_hint': {
     zh: '支持 HTTP/HTTPS CONNECT 代理（http://user:pass@host:port 或 https://host:port），仅用于公网出站转发。',
@@ -574,6 +580,15 @@ export const COPY = {
   'pr.field_proxy_current': { zh: '当前：{hint}', en: 'Current: {hint}' },
   'pr.field_proxy_clear': { zh: '移除代理', en: 'Remove proxy' },
   'pr.field_proxy_select_none': { zh: '直连（不使用代理）', en: 'Direct (no proxy)' },
+  'pr.field_proxy_select_required': { zh: '请选择固定出口代理节点…', en: 'Select a fixed egress proxy…' },
+  'pr.field_proxy_required_hint': {
+    zh: '订阅类上游禁止走共享出口直连，必须绑定固定出口代理节点以防风控掉号；若暂无节点，点右上角「新建代理节点」即可立即添加。',
+    en: 'Subscription providers cannot use shared direct egress and must link a fixed proxy node to prevent risk-control token invalidation. Click "New proxy" above to add one.',
+  },
+  'pr.proxy_required_error': {
+    zh: '{protocol} 属于订阅类上游，必须先绑定固定出口代理节点才能保存。请在上方选择一条代理节点，或点击「新建代理节点」立即添加。',
+    en: '{protocol} is a subscription provider and requires a fixed egress proxy node before saving. Select a proxy above or click "New proxy" to add one.',
+  },
   'pr.field_proxy_select_hint': {
     zh: '从你已保存的上游代理节点中选择一条链接到此上游；修改节点地址会同步生效于所有关联上游。',
     en: 'Link this provider to a saved upstream proxy node. Updating a node applies to all linked providers.',

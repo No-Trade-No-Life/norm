@@ -947,6 +947,8 @@ export type ProtocolSchema = {
   oauth_flow: 'pkce' | 'device' | null;
   /** 上游只接受流式请求，非流式调用会被服务端挡住。 */
   stream_only: boolean;
+  /** 订阅类上游强制绑定固定出口代理（兼容旧缓存响应，按可选读）。 */
+  requires_proxy?: boolean;
   /** 这条协议还能接的音频调用；空数组 = 它没有音频能力。 */
   audio: Array<'transcriptions' | 'speech'>;
   /** 这条协议支不支持决策模型转发（`POST /v1/decisions`）。 */

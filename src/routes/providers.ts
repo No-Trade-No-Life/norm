@@ -249,6 +249,13 @@ providerRoutes.post('/', async (c) => {
   const sealedKey = await sealProviderKey({ env: c.env, address, providerId: id, providerKey });
   // 代理节点须先存于当前用户的 upstream_proxies 表中，此处仅校验归属并记录外键链接。
   const proxyId = await resolveOwnedProxyId(c.env, address, body.proxy_id);
+  if (profile.requires_proxy === true && proxyId === null) {
+    fail(
+      400,
+      'proxy_required',
+      `${protocol} 属于订阅类上游，必须先绑定固定出口代理节点（不能直连），否则共享出口 IP 容易触发风控掉号。请先创建并选择一条代理节点后再添加。`,
+    );
+  }
 
   await c.env.DB.prepare(
     `INSERT INTO providers
@@ -784,6 +791,13 @@ providerRoutes.patch('/:id', async (c) => {
   // 代理链接三态：字段未传 = 保持原值；null / 空串 = 改为直连；有值 = 校验归属后切换节点。
   const proxyId =
     body.proxy_id === undefined ? existing.proxy_id : await resolveOwnedProxyId(c.env, address, body.proxy_id);
+  if (nextProfile.requires_proxy === true && proxyId === null) {
+    fail(
+      400,
+      'proxy_required',
+      `${protocol} 属于订阅类上游，必须绑定固定出口代理节点（不能直连或解除代理）。请先选择一条代理节点后再保存。`,
+    );
+  }
 
   // 换了新密钥、切换或解除代理链接、或从禁用切回启用时，顺带解除旧的熔断冷却。
   const proxyChanged = proxyId !== existing.proxy_id;

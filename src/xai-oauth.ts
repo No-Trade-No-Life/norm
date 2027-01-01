@@ -20,6 +20,7 @@
  */
 import type { ModelInfo } from './codecs';
 import { nowSeconds } from './ids';
+import { OAuthEndpointError } from './oauth-errors';
 
 export const XAI_OAUTH_BASE_URL = 'https://cli-chat-proxy.grok.com/v1';
 export const XAI_OAUTH_MODELS_PATH = '/models-v2';
@@ -296,7 +297,12 @@ export async function xaiOAuthRefresh(credential: XaiOAuthCredential): Promise<X
   });
   if (!response.ok) {
     const detail = (await response.text()).replace(/\s+/g, ' ').trim().slice(0, 200);
-    throw new Error(`xAI OAuth 令牌端点回 ${response.status}${detail ? `：${detail}` : ''}`);
+    const permanent = response.status === 400 || response.status === 401 || response.status === 403;
+    throw new OAuthEndpointError(
+      `xAI OAuth 令牌端点回 ${response.status}${detail ? `：${detail}` : ''}`,
+      response.status,
+      permanent,
+    );
   }
   const json = (await response.json()) as Record<string, unknown>;
   const nextRefresh =

@@ -8,7 +8,7 @@ import { type Modalities, type ModelInfo, protocolFor, type Protocol } from './p
 import { searchModelFor, type SearchDialect } from './search';
 import { hostOf } from './base-urls';
 import { isOfficialHost, OFFICIAL_HOSTS } from './host-catalog';
-import { isCoolingDown } from './circuit';
+import { isCoolingDown, isPermanentCooldown } from './circuit';
 import { affinityTtlSeconds } from './env';
 import { fail } from './http';
 import { nowSeconds, randomToken } from './ids';
@@ -664,11 +664,28 @@ export async function deleteUpstreamProxy(
  * 按 address 写，是因为调用发生的那一刻就要生效——公共池里那条属于站点，但那条行是谁的
  * 不会因为谁在借用而改变。
  */
+/** 按主键读取上游当前落库的凭据密文（用于并发刷新去重与 CAS 冲突回读，严格 1 行读）。 */
+export async function getProviderSealedKey(env: Env, providerId: string): Promise<string | null> {
+  const row = await env.DB.prepare('SELECT sealed_key FROM providers WHERE id = ? AND revoked_at IS NULL')
+    .bind(providerId)
+    .first<{ sealed_key: string }>();
+  return row?.sealed_key ?? null;
+}
+
 export async function updateProviderSealedKey(
   env: Env,
-  { providerId, sealed }: { providerId: string; sealed: string },
-): Promise<void> {
-  await env.DB.prepare('UPDATE providers SET sealed_key = ? WHERE id = ?').bind(sealed, providerId).run();
+  { providerId, sealed, expectedSealed }: { providerId: string; sealed: string; expectedSealed?: string },
+): Promise<boolean> {
+  if (expectedSealed !== undefined) {
+    const result = await env.DB.prepare('UPDATE providers SET sealed_key = ? WHERE id = ? AND sealed_key = ?')
+      .bind(sealed, providerId, expectedSealed)
+      .run();
+    return (result.meta?.changes ?? 0) > 0;
+  }
+  const result = await env.DB.prepare('UPDATE providers SET sealed_key = ? WHERE id = ?')
+    .bind(sealed, providerId)
+    .run();
+  return (result.meta?.changes ?? 0) > 0;
 }
 
 /**
@@ -1850,8 +1867,15 @@ export async function resolveProvider(
       (row.cooldown_until ?? Infinity) < (best.cooldown_until ?? Infinity) ? row : best,
     );
     const resetAt = earliest.cooldown_until ?? now + 60;
-    const retryAfter = Math.max(1, resetAt - now);
     const reason = earliest.cooldown_reason ? `（${earliest.cooldown_reason}）` : '';
+    if (isPermanentCooldown(resetAt)) {
+      fail(
+        503,
+        'provider_circuit_open',
+        `${model.length > 0 ? `型号 ${model} 的` : ''}全部可用上游均因凭据失效处于持续熔断状态，需提供方重新授权后恢复${reason}`,
+      );
+    }
+    const retryAfter = Math.max(1, resetAt - now);
     fail(
       503,
       'provider_circuit_open',

@@ -3,7 +3,7 @@ import type { Env } from '../env';
 import type { Identity } from '../auth';
 import { fail } from '../http';
 import { nowSeconds, uuidv4 } from '../ids';
-import { isProtocol, protocolFor } from '../protocols';
+import { isProtocol, protocolFor, type Protocol } from '../protocols';
 import { connectTargetOf, parseProxyUrl, proxyHintOf } from '../proxy';
 import { summarizeProxyError } from '../circuit';
 import { sealProviderKey } from '../seal';
@@ -218,10 +218,26 @@ proxyRoutes.patch('/:id', async (c) => {
   return c.json({ id: existing.id });
 });
 
-/** 删除一条上游代理节点，并原子解绑所有链接到它的未撤销上游（恢复直连）。 */
+/** 删除一条上游代理节点，并原子解绑所有链接到它的未撤销上游（恢复直连）；若仍有强制依赖代理的订阅上游则拦截。 */
 proxyRoutes.delete('/:id', async (c) => {
   const address = c.get('principal').address;
   const id = c.req.param('id');
+  const linked = await c.env.DB.prepare(
+    'SELECT protocol FROM providers WHERE proxy_id = ? AND address = ? AND revoked_at IS NULL',
+  )
+    .bind(id, address)
+    .all<{ protocol: string }>();
+  const requiredRows = (linked.results ?? []).filter(
+    (row) => isProtocol(row.protocol) && protocolFor(row.protocol).requires_proxy === true,
+  );
+  if (requiredRows.length > 0) {
+    const requiredProtocols = [...new Set(requiredRows.map((row) => row.protocol as Protocol))];
+    fail(
+      409,
+      'proxy_required_by_provider',
+      `无法删除该代理节点：当前仍有 ${requiredRows.length} 条订阅类上游（${requiredProtocols.join(' / ')}）强制依赖代理。请先将这些上游切换到其他代理节点或撤销后再删除。`,
+    );
+  }
   const result = await deleteUpstreamProxy(c.env, address, id);
   if (!result.deleted) fail(404, 'proxy_not_found', '上游代理节点不存在');
   return c.json({

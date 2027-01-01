@@ -4,7 +4,7 @@ import type { Principal } from '../auth';
 import { ESTIMATED_NORM_META_BYTES, TrafficMeter, bodyByteLength, readMeasuredResponse, utf8ByteLength } from '../analytics';
 import { hostOf } from '../base-urls';
 import { assertConsumerModel, assertConsumerUsable, needsConsumerTouch, touchConsumer } from '../consumers';
-import { providerCredential } from '../credentials';
+import { isPermanentCredentialError, providerCredential } from '../credentials';
 import { isProxyTunnelError, sendUpstream } from '../tunnel';
 import { openUpstreamWebSocket } from '../ws-tunnel';
 import { minBalanceNanos, type Env } from '../env';
@@ -25,7 +25,7 @@ import { logError } from '../log';
 import { MAX_PRICE_RATE_BPS, audioRateFor, quoteAudio } from '../pricing';
 import { protocolFor } from '../protocols';
 import { affinityKeyOf, narrowToServingModel, pinnedProviderIdOf } from '../routing';
-import { classifyUpstreamFailure, summarizeProxyError, tripTransportDecision } from '../circuit';
+import { classifyUpstreamFailure, tripCredentialDecision, summarizeProxyError, tripTransportDecision } from '../circuit';
 import { catalogProviders, modelCoverage, recordProviderProxyStatus, resolveProvider, tripProviderCooldown } from '../store';
 import { failureHeaders, receiptHeaders, recordClientError, recordFailure, settleBill, upstreamOf, type Accounting } from './billing';
 
@@ -340,7 +340,12 @@ async function proxyAudio(
       provider_id: provider.id,
       protocol: provider.protocol,
     });
-    return c.json({ error: 'provider_credential_unavailable', message: (error as Error).message }, 502);
+    const message = (error as Error).message;
+    if (isPermanentCredentialError(error)) {
+      const decision = tripCredentialDecision(message, undefined, { permanent: true });
+      await tripProviderCooldown(c.env, provider.id, decision.cooldownUntil, decision.reason);
+    }
+    return c.json({ error: 'provider_credential_unavailable', message }, 502);
   }
 
   const accounting: Accounting = {

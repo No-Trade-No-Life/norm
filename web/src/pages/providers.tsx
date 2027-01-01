@@ -276,8 +276,16 @@ function ProviderRow({
   const { t } = useI18n();
   const coolingUntil = item.cooldown_until;
   const cooling = coolingUntil !== null && coolingUntil > Math.floor(Date.now() / 1000);
+  const permanentCooldown = cooling && coolingUntil >= 4_102_444_800;
   const cooldownTitle = cooling
-    ? [t('pr.cooldown_until', { time: when(coolingUntil) }), item.cooldown_reason].filter(Boolean).join(' — ')
+    ? [
+        permanentCooldown
+          ? t('pr.cooldown_permanent_title')
+          : t('pr.cooldown_until', { time: when(coolingUntil) }),
+        item.cooldown_reason,
+      ]
+        .filter(Boolean)
+        .join(' — ')
     : undefined;
   const hasProxy = item.mine && Boolean(item.proxy_hint);
   const hasProxyError =
@@ -337,7 +345,7 @@ function ProviderRow({
             ) : null}
             {cooling ? (
               <Badge variant="destructive" className="font-normal" title={cooldownTitle}>
-                {t('pr.cooldown_badge')}
+                {permanentCooldown ? t('pr.cooldown_permanent_badge') : t('pr.cooldown_badge')}
               </Badge>
             ) : null}
             {item.models_count > 0 ? (
@@ -782,11 +790,13 @@ function ProviderProxySelectField({
   onChange,
   baseUrl,
   protocol,
+  required = false,
 }: {
   proxyId: string | null;
   onChange: (next: string | null) => void;
   baseUrl?: string;
   protocol?: string;
+  required?: boolean;
 }) {
   const { t } = useI18n();
   const proxies = useUpstreamProxies(true);
@@ -796,7 +806,10 @@ function ProviderProxySelectField({
   const selected = proxyId ? (items.find((item) => item.id === proxyId) ?? null) : null;
   const selectValue = proxyId && items.some((item) => item.id === proxyId) ? proxyId : PROXY_NONE_VALUE;
   const selectItems = [
-    { value: PROXY_NONE_VALUE, label: t('pr.field_proxy_select_none') },
+    {
+      value: PROXY_NONE_VALUE,
+      label: required ? t('pr.field_proxy_select_required') : t('pr.field_proxy_select_none'),
+    },
     ...items.map((item) => ({
       value: item.id,
       label: item.label ? `${item.label} (${item.proxy_hint})` : item.proxy_hint,
@@ -806,7 +819,7 @@ function ProviderProxySelectField({
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between gap-2">
-        <Label>{t('pr.field_proxy')}</Label>
+        <Label>{required ? t('pr.field_proxy_required') : t('pr.field_proxy')}</Label>
         <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => setCreatingProxy(true)}>
           <PlusIcon className="size-3.5" />
           {t('pr.field_proxy_add_inline')}
@@ -838,7 +851,11 @@ function ProviderProxySelectField({
         />
       ) : null}
       <p className="text-[11px] leading-relaxed text-muted-foreground">
-        {items.length === 0 ? t('pr.field_proxy_empty_hint') : t('pr.field_proxy_select_hint')}
+        {required
+          ? t('pr.field_proxy_required_hint')
+          : items.length === 0
+            ? t('pr.field_proxy_empty_hint')
+            : t('pr.field_proxy_select_hint')}
       </p>
       {proxyId ? <ProxyTestControl proxyId={proxyId} baseUrl={baseUrl} protocol={protocol} /> : null}
       {creatingProxy ? (
@@ -880,6 +897,7 @@ function NewProviderDialog({
   const schema = schemas.find((item) => item.protocol === protocol) ?? null;
   const asksBaseUrl = schema?.fields.includes('base_url') === true;
   const asksKey = schema?.fields.includes('provider_key') === true;
+  const requiresProxy = schema?.requires_proxy === true;
 
   const reset = () => {
     setLabel('');
@@ -896,6 +914,10 @@ function NewProviderDialog({
     // 只有真正决定「这条上游能不能用」的字段才拦人：标签不填就不填；免密钥协议不拦 provider_key。
     if ((asksKey && !providerKey.trim()) || (asksBaseUrl && !baseUrl.trim())) {
       setError(t('pr.missing'));
+      return;
+    }
+    if (requiresProxy && !proxyId) {
+      setError(t('pr.proxy_required_error', { protocol: protocolLabel(protocol, lang) }));
       return;
     }
     const priority = parsePriorityInput(priorityText);
@@ -1023,9 +1045,13 @@ function NewProviderDialog({
 
           <ProviderProxySelectField
             proxyId={proxyId}
-            onChange={setProxyId}
+            onChange={(next) => {
+              setProxyId(next);
+              setError(null);
+            }}
             baseUrl={asksBaseUrl ? baseUrl : (schema?.base_url ?? undefined)}
             protocol={protocol}
+            required={requiresProxy}
           />
 
           <div className="flex flex-col gap-1.5">
@@ -1089,6 +1115,7 @@ function EditProviderDialog({ provider, onClose }: { provider: Provider; onClose
   const schema = schemas.find((item) => item.protocol === protocol) ?? null;
   const asksBaseUrl = schema?.fields.includes('base_url') === true;
   const asksKey = schema?.fields.includes('provider_key') === true;
+  const requiresProxy = schema?.requires_proxy === true;
 
   const changeProtocol = (value: string) => {
     const previous = schemas.find((item) => item.protocol === protocol);
@@ -1104,6 +1131,10 @@ function EditProviderDialog({ provider, onClose }: { provider: Provider; onClose
     setError(null);
     if (asksBaseUrl && !baseUrl.trim()) {
       setError(t('pr.missing'));
+      return;
+    }
+    if (requiresProxy && !proxyId) {
+      setError(t('pr.proxy_required_error', { protocol: protocolLabel(protocol, lang) }));
       return;
     }
     const priority = parsePriorityInput(priorityText);
@@ -1245,9 +1276,13 @@ function EditProviderDialog({ provider, onClose }: { provider: Provider; onClose
 
           <ProviderProxySelectField
             proxyId={proxyId}
-            onChange={setProxyId}
+            onChange={(next) => {
+              setProxyId(next);
+              setError(null);
+            }}
             baseUrl={asksBaseUrl ? baseUrl : (schema?.base_url ?? undefined)}
             protocol={protocol}
+            required={requiresProxy}
           />
 
           <PriorityField value={priorityText} onChange={setPriorityText} />

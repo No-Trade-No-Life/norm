@@ -225,6 +225,8 @@ export type ProtocolSchema = {
   oauth_flow: 'pkce' | 'device' | null;
   /** 上游只接受流式请求：非流式调用会被转发层挡下并说清原因。 */
   stream_only: boolean;
+  /** 订阅类上游强制绑定固定出口代理（禁止走 Worker 共享出口直连，防止风控掉号）。 */
+  requires_proxy: boolean;
   /**
    * 这条协议能接的音频调用。空数组 = 这条上游没有音频能力，`/v1/audio/*` 不会选它。
    * 音频入口只有一种线缆（OpenAI 的 `/v1/audio/*`），所以这里只说「能不能」，不说「说哪种方言」。
@@ -310,6 +312,8 @@ export type ProtocolProfile = {
    * 声明在这里，转发层就能把注定失败的请求挡在自己这一侧，并说清为什么。
    */
   stream_only?: true;
+  /** 订阅类上游必须绑定固定出口代理，新建/编辑与删代理处强制拦截。 */
+  requires_proxy?: true;
   /**
    * 这条协议的上游音频方言：`openai-audio` 原样转发、`qwen-native` 走 Qwen 原生接口。
    * 不写 = 这条上游没有音频能力。方言名而不是编解码函数，与 `dialect` 同一条纪律：
@@ -404,6 +408,7 @@ export type ResolvedProtocol = {
   keyless?: true;
   copilot?: true;
   stream_only?: true;
+  requires_proxy?: true;
   store_false?: true;
   drop_service_tier?: true;
   prompt_cache_key?: true;
@@ -509,6 +514,7 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
     oauth: true,
     oauth_flow: 'pkce',
     stream_only: true,
+    requires_proxy: true,
     store_false: true,
     // ChatGPT Codex 后端靠 `session-id` 头与请求体 `prompt_cache_key` 做提示词缓存副本亲和；
     // 缺了它同一会话会被随机打散到不同副本，缓存命中率跌至 0%–10%（与 Copilot 同理）。
@@ -661,6 +667,7 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
     path: () => '/chat/completions',
     headers: copilotHeaders,
     copilot: true,
+    requires_proxy: true,
     prompt_cache_key: true,
     prompt_cache_header: 'X-Interaction-Id',
     oauth_flow: 'device',
@@ -687,6 +694,7 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
     modelsPath: () => XAI_OAUTH_MODELS_PATH,
     oauth: true,
     oauth_flow: 'device',
+    requires_proxy: true,
     balance: 'xai-oauth',
   },
 
@@ -959,6 +967,7 @@ function resolveProtocol(protocol: Protocol): ResolvedProtocol {
     ...(profile.keyless === undefined ? {} : { keyless: profile.keyless }),
     ...(profile.copilot === undefined ? {} : { copilot: profile.copilot }),
     ...(profile.stream_only === undefined ? {} : { stream_only: profile.stream_only }),
+    ...(profile.requires_proxy === undefined ? {} : { requires_proxy: profile.requires_proxy }),
     ...(profile.store_false === undefined ? {} : { store_false: profile.store_false }),
     ...(profile.prompt_cache_key === undefined ? {} : { prompt_cache_key: profile.prompt_cache_key }),
     ...(profile.prompt_cache_header === undefined ? {} : { prompt_cache_header: profile.prompt_cache_header }),
@@ -1033,6 +1042,7 @@ export function schemaOf(protocol: Protocol): ProtocolSchema {
     oauth: profile.oauth === true,
     oauth_flow: profile.oauth_flow ?? null,
     stream_only: profile.stream_only === true,
+    requires_proxy: profile.requires_proxy === true,
     // 音频能力是方言的事实：`openai-oauth` 只接转写，这里不另写一份「哪条协议能合成」。
     audio: profile.audio === undefined ? [] : audioCodecFor(profile.audio).kinds,
     image: profile.image !== undefined,
