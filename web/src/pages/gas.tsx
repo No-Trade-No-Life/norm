@@ -579,7 +579,7 @@ export default function GasDashboardPage() {
 
       <Section title={t('gas.params_title')} description={t('gas.params_desc')} bodyClassName="p-0">
         <dl className="grid divide-y divide-border sm:grid-cols-2 lg:grid-cols-3 sm:divide-y-0">
-          <ParamCell label={t('gas.param_algo')} value={data?.params.algorithm ?? 'dual_channel_reservoir_pi_v2'} />
+          <ParamCell label={t('gas.param_algo')} value={data?.params.algorithm ?? 'dual_channel_reservoir_pi_v3'} />
           <ParamCell
             label={t('gas.param_window')}
             value={`${Math.round((data?.params.window_seconds ?? 86_400) / 3_600)}h / ≥ ${data?.params.min_inferences_for_step ?? 20} req`}

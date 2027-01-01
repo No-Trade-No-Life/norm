@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import {
   queryAccountEarnedFromAe,
+  queryAccountEarningsKeysFromAe,
   queryAccountTotalsFromAe,
   queryUsageByConsumerFromAe,
   queryUsageByProviderFromAe,
@@ -178,16 +179,7 @@ accountRoutes.get('/usage', async (c) => {
  * 只返回与收入核对相关的字段（调用方公钥、模型、token、转入额、收入前后链），
  * 不暴露调用方的 Gas 费与余额。游标同样是 UUID v7 `id`。
  */
-accountRoutes.get('/earnings', async (c) => {
-  const limit = Math.min(Math.max(Number(c.req.query('limit') ?? 50), 1), 200);
-  const before = c.req.query('before') ?? '';
-  const address = c.get('principal').address;
-
-  const where = before
-    ? 'r.provider_user = ? AND r.address <> ? AND r.token_billed_nanos > 0 AND r.id < ?'
-    : 'r.provider_user = ? AND r.address <> ? AND r.token_billed_nanos > 0';
-  const statement = c.env.DB.prepare(
-    `SELECT r.id,
+const EARNINGS_SELECT = `SELECT r.id,
             r.address AS consumer_address,
             r.provider_id,
             p.label AS provider_label,
@@ -204,7 +196,46 @@ accountRoutes.get('/earnings', async (c) => {
             r.earn_after_nanos,
             r.created_at
        FROM requests r
-       LEFT JOIN providers p ON p.id = r.provider_id
+       LEFT JOIN providers p ON p.id = r.provider_id`;
+
+accountRoutes.get('/earnings', async (c) => {
+  const limit = Math.min(Math.max(Number(c.req.query('limit') ?? 50), 1), 200);
+  const before = c.req.query('before') ?? '';
+  const address = c.get('principal').address;
+
+  // 优先走 AE 按 `blob3 = address` 定位主键对 `(address, id)`，再用聚簇主键回表点查 D1（50 行读替代 87k 行全表扫），
+  // 不给 `requests` 加二级索引（0 额外写 Gas），同时完整保留 `earn_before_nanos` / `earn_after_nanos` 账本真值。
+  if (c.env.ANALYTICS_SQL) {
+    const keys = await queryAccountEarningsKeysFromAe(c.env.ANALYTICS_SQL, address, limit, before);
+    if (keys !== null) {
+      if (keys.length === 0) return c.json({ items: [] });
+      const items: Record<string, unknown>[] = [];
+      // D1 单条 SQL 绑定参数上限 100；每批 25 对 = 50 个位置参数，安全留余量。
+      const BATCH = 25;
+      for (let i = 0; i < keys.length; i += BATCH) {
+        const slice = keys.slice(i, i + BATCH);
+        const clauses = slice.map(() => '(r.address = ? AND r.id = ?)').join(' OR ');
+        const binds: unknown[] = [];
+        for (const k of slice) {
+          binds.push(k.address, k.id);
+        }
+        const { results } = await c.env.DB.prepare(
+          `${EARNINGS_SELECT} WHERE (${clauses}) AND r.provider_user = ? AND r.address <> ? AND r.token_billed_nanos > 0`,
+        )
+          .bind(...binds, address, address)
+          .all<Record<string, unknown>>();
+        items.push(...results);
+      }
+      items.sort((a, b) => String(b.id ?? '').localeCompare(String(a.id ?? '')));
+      return c.json({ items: items.slice(0, limit) });
+    }
+  }
+
+  const where = before
+    ? 'r.provider_user = ? AND r.address <> ? AND r.token_billed_nanos > 0 AND r.id < ?'
+    : 'r.provider_user = ? AND r.address <> ? AND r.token_billed_nanos > 0';
+  const statement = c.env.DB.prepare(
+    `${EARNINGS_SELECT}
       WHERE ${where}
       ORDER BY r.id DESC LIMIT ?`,
   );

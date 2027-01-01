@@ -13,15 +13,20 @@ import {
   type DynamicGasRates,
   DEFAULT_DYNAMIC_GAS_RATES,
 } from './gas';
-import { d1StorageDailyCostNanos } from './gas-telemetry';
+import { CF_OFFICIAL_RATES, d1StorageDailyCostNanos } from './gas-telemetry';
 import { nowSeconds } from './ids';
 import { logError } from './log';
 
 export const GAS_CONTROLLER_ALGORITHM_V1 = 'dual_channel_reservoir_pi_v1' as const;
 export const GAS_CONTROLLER_ALGORITHM_V2 = 'dual_channel_reservoir_pi_v2' as const;
+export const GAS_CONTROLLER_ALGORITHM_V3 = 'dual_channel_reservoir_pi_v3' as const;
+
+export function isProportionalReadAlgorithm(version: string | null | undefined): boolean {
+  return version === GAS_CONTROLLER_ALGORITHM_V2 || version === GAS_CONTROLLER_ALGORITHM_V3;
+}
 
 export const GAS_CONTROLLER_PARAMS = {
-  algorithm: GAS_CONTROLLER_ALGORITHM_V2,
+  algorithm: GAS_CONTROLLER_ALGORITHM_V3,
   window_seconds: 86_400,
   min_epoch_gap_seconds: 72_000,
   min_inferences_for_step: 20,
@@ -35,30 +40,34 @@ export const GAS_CONTROLLER_PARAMS = {
     base_cpu_stream: GAS_SCHEDULE.cpu_stream,
     min_multiplier_bps: 3_500,
     max_multiplier_bps: 25_000,
-    max_step_log: 0.15,
+    max_step_log: 0.22,
     obs_ratio_min: 0.5,
     obs_ratio_max: 2.0,
-    alpha_ff: 0.25,
+    alpha_ff: 0.35,
     k_pool: 0.65,
     horizon_windows: 5,
     pool_corr_max_log: 0.25,
-    pool_anti_windup_windows: 10,
+    /** Leaky Integrator 遗忘因子（每周期保留 85%，半衰期 ≈ 4.3 天），防止历史盈亏长期绑架当下费率。 */
+    pool_decay: 0.94,
+    pool_anti_windup_windows: 3,
     work_ewma_alpha: 0.15,
     initial_work_ewma_nanos: 5_000_000,
   },
   read_subsidy: {
     min_bps: 0,
     max_bps: 5_000,
-    max_step_bps: 300,
+    max_step_bps: 400,
     max_accountable_read_ratio_bps: 30_000,
     /** 单窗新增自用垫付坏账进入通道 B 的 Anti-Windup 硬上限（基点，2,000 bps = 20% 现金直接 Gas）。 */
     max_accountable_overdraft_bps: 2_000,
-    alpha_ff: 0.20,
+    alpha_ff: 0.30,
     k_pool: 0.60,
     horizon_windows: 5,
     pool_corr_min_bps: -1_000,
     pool_corr_max_bps: 1_500,
-    pool_anti_windup_windows: 6,
+    /** Leaky Integrator 遗忘因子（每周期保留 85%），防止旧账或一次性异常在清零前持续超额征税。 */
+    pool_decay: 0.94,
+    pool_anti_windup_windows: 3,
     direct_gas_ewma_alpha: 0.15,
     initial_direct_gas_ewma_nanos: 8_000_000,
     inferences_ewma_alpha: 0.15,
@@ -85,6 +94,12 @@ export type GasEpochObservation = {
   cf_d1_rows_written: number;
   billed_inferences: number;
   billed_output_tokens: number;
+  /** 逐笔向上取整后的真实出站 KB 汇总（AE `SUM(ceil(double7 * 4.0 / 1024.0))`），缺省时回落总额取整。 */
+  billed_output_kb?: number;
+  /** 真实发往上游的总尝试次数（AE `SUM(double17)`：本地 400 为 0，重试 ≥ 2 如实累加），缺省时回落 billed_inferences。 */
+  billed_attempts?: number;
+  billed_stream_inferences?: number;
+  billed_bridged_inferences?: number;
   billed_cpu_nanos: number;
   billed_direct_gas_nanos?: number;
   billed_read_subsidy_nanos: number;
@@ -241,7 +256,7 @@ export function resolveReadSubsidyBpsFromEpoch(row: {
   billed_read_subsidy_nanos?: number;
 }): number {
   const Pread = GAS_CONTROLLER_PARAMS.read_subsidy;
-  if (row.algorithm_version === GAS_CONTROLLER_ALGORITHM_V2) {
+  if (isProportionalReadAlgorithm(row.algorithm_version)) {
     return Math.round(clamp(row.read_subsidy_bps ?? 0, Pread.min_bps, Pread.max_bps));
   }
   if ((row.read_subsidy_bps ?? 0) > 0) {
@@ -286,24 +301,28 @@ export function ratesFromEpoch(row: Pick<
 
 export function stateFromEpoch(row: GasEpochRecord): GasControllerState {
   const Pread = GAS_CONTROLLER_PARAMS.read_subsidy;
-  const isV2 = row.algorithm_version === GAS_CONTROLLER_ALGORITHM_V2;
+  const isProp = isProportionalReadAlgorithm(row.algorithm_version);
+  const isV3 = row.algorithm_version === GAS_CONTROLLER_ALGORITHM_V3;
   const avgDirect = legacyAvgDirectGasPerInference(row);
-  const readFfBps = isV2
+  const readFfBps = isProp
     ? Math.round(clamp(row.read_ff_bps ?? 0, Pread.min_bps, Pread.max_bps))
     : Math.round(clamp((nonNegInt(row.read_ff_nanos ?? 0) / avgDirect) * 10_000, Pread.min_bps, Pread.max_bps));
   const directGasEwma =
-    isV2 && (row.direct_gas_ewma_nanos ?? 0) > 0
+    isProp && (row.direct_gas_ewma_nanos ?? 0) > 0
       ? Math.max(500_000, Math.round(row.direct_gas_ewma_nanos))
       : Math.max(
           500_000,
           Math.round(Math.max(100, row.inferences_ewma || Pread.initial_inferences_ewma) * avgDirect),
         );
+  // 从旧版本（v1/v2）升级到 v3 时：
+  //   1. 重标定了 CPU 基准比例（558:448 → 560:140），通道 A 前馈中枢复位为新基准 10,000 bps；
+  //   2. 显式清零旧算法攒下的历史盈亏水库（cpu_pool / read_pool），避免旧口径/历史 Bug 长期绑架新费率。
   return {
-    cpu_ff_bps: row.cpu_ff_bps,
-    cpu_pool_nanos: row.cpu_pool_nanos,
+    cpu_ff_bps: isV3 ? row.cpu_ff_bps : 10_000,
+    cpu_pool_nanos: isV3 ? row.cpu_pool_nanos : 0,
     cpu_work_ewma_nanos: row.cpu_work_ewma_nanos,
     read_ff_bps: readFfBps,
-    read_pool_nanos: row.read_pool_nanos,
+    read_pool_nanos: isV3 ? row.read_pool_nanos : 0,
     direct_gas_ewma_nanos: directGasEwma,
     inferences_ewma: Math.max(100, row.inferences_ewma || Pread.initial_inferences_ewma),
   };
@@ -366,8 +385,26 @@ export function stepGasController(
   const unbilledInvocationCost = nonBilledInvocations * GAS_SCHEDULE.worker_invocation;
   const unbilledD1ReadCost = Math.max(0, cfD1Read * GAS_SCHEDULE.d1_row_read - billedD1ReadNanos);
   const unbilledD1WriteCost = Math.max(0, cfD1Write * GAS_SCHEDULE.d1_row_write - billedD1WriteNanos);
+  // 账本闭环反推 DirectGas 中实际已收到的全部 D1 读写费（覆盖 consumer_touch / affinity_upsert /
+  // provider_cooldown / consumer_budget / coverage.rowsRead 等实测付费项），杜绝通道 B 对已收费项二次征税。
+  const billedNonD1Direct =
+    billedInferences * (GAS_SCHEDULE.worker_invocation + GAS_SCHEDULE.log_event) +
+    billedAeWriteNanos +
+    billedCpuNanos;
+  const inferredBilledD1Total =
+    billedGasTotalNanos > 0
+      ? Math.max(billedD1ReadNanos + billedD1WriteNanos, Math.max(0, billedDirectGasNanos - billedNonD1Direct))
+      : billedD1ReadNanos + billedD1WriteNanos;
+  const unbilledD1Cost =
+    billedGasTotalNanos > 0
+      ? Math.max(0, cfD1Read * GAS_SCHEDULE.d1_row_read + cfD1Write * GAS_SCHEDULE.d1_row_write - inferredBilledD1Total)
+      : unbilledD1ReadCost + unbilledD1WriteCost;
+  const unbilledLogCost = Math.max(
+    0,
+    cfLogEvents * CF_OFFICIAL_RATES.worker_log_event.nanos_per_unit - billedInferences * GAS_SCHEDULE.log_event,
+  );
   const d1StorageCost = d1StorageDailyCostNanos(cfD1StorageBytes);
-  const actualReadCostNanos = unbilledInvocationCost + unbilledD1ReadCost + unbilledD1WriteCost + d1StorageCost;
+  const actualReadCostNanos = unbilledInvocationCost + unbilledD1Cost + d1StorageCost + unbilledLogCost;
 
   // 现金口径拆分：
   //   - ΔD > 0（新增自用垫付白条）：按上期 read_subsidy_bps 拆出未付现金的 DirectGas 与 Subsidy，
@@ -401,9 +438,9 @@ export function stepGasController(
     billedInferences > 0
       ? Math.round(
           billedInferences * (Pread.max_accountable_read_ratio_bps / 10_000) * GAS_SCHEDULE.worker_invocation +
-            unbilledD1ReadCost +
-            unbilledD1WriteCost +
-            d1StorageCost,
+            unbilledD1Cost +
+            d1StorageCost +
+            unbilledLogCost,
         )
       : 0;
   const ratioCappedReadCost =
@@ -442,12 +479,15 @@ export function stepGasController(
   const prevInfEwma = Math.max(100, prevState.inferences_ewma);
 
   const maxCpuPool = Math.round(Pcpu.pool_anti_windup_windows * prevWorkEwma * prevCpuFf);
-  const nextCpuPool = Math.round(clamp(prevState.cpu_pool_nanos + (billedCpuNanos - actualCpuNanos), -maxCpuPool, maxCpuPool));
+  const nextCpuPool = Math.round(
+    clamp(prevState.cpu_pool_nanos * Pcpu.pool_decay + (billedCpuNanos - actualCpuNanos), -maxCpuPool, maxCpuPool),
+  );
 
   const maxReadPool = Math.round(Pread.pool_anti_windup_windows * (Pread.max_bps / 10_000) * prevDirectEwma);
   const nextReadPool = Math.round(
     clamp(
-      prevState.read_pool_nanos + (cashReadSubsidyNanos - accountableReadCostNanos + overdraftRecoveryNanos),
+      prevState.read_pool_nanos * Pread.pool_decay +
+        (cashReadSubsidyNanos - accountableReadCostNanos + overdraftRecoveryNanos),
       -maxReadPool,
       maxReadPool,
     ),
@@ -458,7 +498,7 @@ export function stepGasController(
     const skippedReason =
       billedInferences < P.min_inferences_for_step || billedDirectGasNanos <= 0 ? 'low_traffic' : 'no_cash_base';
     return {
-      algorithm_version: GAS_CONTROLLER_ALGORITHM_V2,
+      algorithm_version: GAS_CONTROLLER_ALGORITHM_V3,
       effective_at: nowSec,
       window_start: obs.window_start,
       window_end: obs.window_end,
@@ -513,10 +553,27 @@ export function stepGasController(
 
   // ── 3. 通道 A：CPU 乘数 ──────────────────────────────────────────────────────
   const sampleWeight = Math.min(1, billedInferences / P.sample_weight_ref_inferences);
+  const hasDirectWorkObs =
+    obs.billed_output_kb !== undefined ||
+    obs.billed_attempts !== undefined ||
+    obs.billed_stream_inferences !== undefined ||
+    obs.billed_bridged_inferences !== undefined;
+  const exactBaselineWork =
+    (obs.billed_attempts !== undefined ? nonNegInt(obs.billed_attempts) : billedInferences) * Pcpu.base_cpu_base +
+    (obs.billed_output_kb !== undefined
+      ? nonNegInt(obs.billed_output_kb)
+      : Math.ceil((billedOutputTokens * GAS_OUTPUT_BYTES_PER_TOKEN) / 1024)) *
+      Pcpu.base_cpu_per_kb +
+    nonNegInt(obs.billed_stream_inferences ?? 0) * Pcpu.base_cpu_stream +
+    nonNegInt(obs.billed_bridged_inferences ?? 0) * Pcpu.base_cpu_bridge;
   const fallbackRefWork =
     billedInferences * Pcpu.base_cpu_base +
     Math.ceil((billedOutputTokens * GAS_OUTPUT_BYTES_PER_TOKEN) / 1024) * Pcpu.base_cpu_per_kb;
-  const refWorkNanos = billedCpuNanos > 0 ? billedCpuNanos / prevCpuMult : Math.max(1, fallbackRefWork);
+  const refWorkNanos = hasDirectWorkObs
+    ? Math.max(1, exactBaselineWork)
+    : billedCpuNanos > 0
+      ? billedCpuNanos / prevCpuMult
+      : Math.max(1, fallbackRefWork);
   const nextWorkEwma = Math.max(
     100_000,
     Math.round((1 - Pcpu.work_ewma_alpha) * prevWorkEwma + Pcpu.work_ewma_alpha * refWorkNanos),
@@ -574,7 +631,7 @@ export function stepGasController(
   const nextReadSubsidyBps = Math.round(clamp(prevReadBps + readStepBps, Pread.min_bps, Pread.max_bps));
 
   return {
-    algorithm_version: GAS_CONTROLLER_ALGORITHM_V2,
+    algorithm_version: GAS_CONTROLLER_ALGORITHM_V3,
     effective_at: nowSec,
     window_start: obs.window_start,
     window_end: obs.window_end,
@@ -854,6 +911,8 @@ type CfMetricsSnapshot = {
 type BilledWindowSnapshot = {
   inferences: number;
   outputTokens: number;
+  outputKbBilled: number;
+  totalAttempts: number;
   streamInferences: number;
   bridgedInferences: number;
   externalTransfers: number;
@@ -988,6 +1047,8 @@ async function fetchBilledWindowMetrics(
         SELECT
           COUNT(*) AS inferences,
           SUM(double7) AS output_tokens,
+          SUM(ceil(double7 * 4.0 / 1024.0)) AS output_kb_billed,
+          SUM(double17) AS total_attempts,
           countIf(blob12 = '1') AS stream_inferences,
           countIf(blob13 = '1') AS bridged_inferences,
           countIf(blob11 != 'owned' AND blob11 != '' AND double15 > 0) AS external_transfers,
@@ -1014,9 +1075,14 @@ async function fetchBilledWindowMetrics(
     }
     const row = (res.data?.[0] ?? {}) as Record<string, unknown>;
     const inferences = nonNegInt(Number(row.inferences ?? 0));
+    const outputTokens = nonNegInt(Number(row.output_tokens ?? 0));
+    const rawKb = nonNegInt(Number(row.output_kb_billed ?? 0));
+    const rawAttempts = nonNegInt(Number(row.total_attempts ?? 0));
     return {
       inferences,
-      outputTokens: nonNegInt(Number(row.output_tokens ?? 0)),
+      outputTokens,
+      outputKbBilled: rawKb > 0 ? rawKb : Math.ceil((outputTokens * GAS_OUTPUT_BYTES_PER_TOKEN) / 1024),
+      totalAttempts: rawAttempts > 0 ? rawAttempts : inferences,
       streamInferences: nonNegInt(Number(row.stream_inferences ?? 0)),
       bridgedInferences: nonNegInt(Number(row.bridged_inferences ?? 0)),
       externalTransfers: nonNegInt(Number(row.external_transfers ?? 0)),
@@ -1047,9 +1113,12 @@ async function fetchBilledWindowMetrics(
     }>();
 
   const inferences = nonNegInt(row?.inferences ?? 0);
+  const outputTokens = nonNegInt(row?.output_tokens ?? 0);
   return {
     inferences,
-    outputTokens: nonNegInt(row?.output_tokens ?? 0),
+    outputTokens,
+    outputKbBilled: Math.ceil((outputTokens * GAS_OUTPUT_BYTES_PER_TOKEN) / 1024),
+    totalAttempts: inferences,
     streamInferences: 0,
     bridgedInferences: 0,
     externalTransfers: nonNegInt(row?.external_transfers ?? 0),
@@ -1090,9 +1159,12 @@ export async function runGasControllerCron(
     const prevState = latest ? stateFromEpoch(latest) : INITIAL_CONTROLLER_STATE;
     const prevRates = latest ? ratesFromEpoch(latest) : DEFAULT_DYNAMIC_GAS_RATES;
 
-    // 对齐窗口：若有上一个 epoch 且不超过 48h，则紧接其 window_end；否则取过去整 24h。
+    // 对齐窗口：若有上一个 epoch 且间隔不超过 48h，则紧接其 window_end（无缝不重叠）；否则取过去整 24h。
     const windowEnd = nowSec;
-    const windowStart = windowEnd - GAS_CONTROLLER_PARAMS.window_seconds;
+    const windowStart =
+      latest && windowEnd > latest.window_end && windowEnd - latest.window_end <= GAS_CONTROLLER_PARAMS.window_seconds * 2
+        ? latest.window_end
+        : windowEnd - GAS_CONTROLLER_PARAMS.window_seconds;
 
     const [cf, billed, currentOverdraftDeficit] = await Promise.all([
       fetchCloudflareMetrics(env, windowStart, windowEnd, options?.fetchFn),
@@ -1111,10 +1183,10 @@ export async function runGasControllerCron(
           : nonNegInt(latest.overdraft_deficit_nanos);
     const overdraftDeltaNanos = currentOverdraftDeficit - prevOverdraftDeficit;
 
-    // 按上期生效费率精确分解本周期已收的 CPU、read_subsidy 与 D1 读写 Gas：
+    // 按上期生效费率精确分解本周期已收的 CPU、read_subsidy 与 D1 读写 Gas（使用逐笔取整 KB 与真实尝试数）：
     const billedCpuNanos =
-      billed.inferences * prevRates.cpu_base +
-      Math.ceil((billed.outputTokens * GAS_OUTPUT_BYTES_PER_TOKEN) / 1024) * prevRates.cpu_per_kb +
+      billed.totalAttempts * prevRates.cpu_base +
+      billed.outputKbBilled * prevRates.cpu_per_kb +
       billed.streamInferences * prevRates.cpu_stream +
       billed.bridgedInferences * prevRates.cpu_bridge;
     const billedD1ReadNanos = billed.inferences * GAS_SCHEDULE.d1_reads;
@@ -1135,9 +1207,27 @@ export async function runGasControllerCron(
             readSubsidyNanos: Math.round((componentDirect * prevRates.read_subsidy_bps) / 10_000),
           };
 
+    // 跨版本升级（v1/v2 → v3 重标定 CPU 基准）首个过渡窗：将上期实际费率折算为新基准等效乘数，
+    // 防止用旧基准下的 0.40× 乘数直接限幅新基准而人为压扁单价。
+    const Pcpu = GAS_CONTROLLER_PARAMS.cpu;
+    const v3BaselineWork =
+      billed.totalAttempts * Pcpu.base_cpu_base +
+      billed.outputKbBilled * Pcpu.base_cpu_per_kb +
+      billed.streamInferences * Pcpu.base_cpu_stream +
+      billed.bridgedInferences * Pcpu.base_cpu_bridge;
+    const stepPrevRates: DynamicGasRates =
+      latest && latest.algorithm_version !== GAS_CONTROLLER_ALGORITHM_V3 && v3BaselineWork > 0 && billedCpuNanos > 0
+        ? {
+            ...prevRates,
+            cpu_multiplier_bps: Math.round(
+              clamp((billedCpuNanos / v3BaselineWork) * 10_000, Pcpu.min_multiplier_bps, Pcpu.max_multiplier_bps),
+            ),
+          }
+        : prevRates;
+
     const draft = stepGasController(
       prevState,
-      prevRates,
+      stepPrevRates,
       {
         window_start: windowStart,
         window_end: windowEnd,
@@ -1151,6 +1241,10 @@ export async function runGasControllerCron(
         cf_log_events: billed.logEvents,
         billed_inferences: billed.inferences,
         billed_output_tokens: billed.outputTokens,
+        billed_output_kb: billed.outputKbBilled,
+        billed_attempts: billed.totalAttempts,
+        billed_stream_inferences: billed.streamInferences,
+        billed_bridged_inferences: billed.bridgedInferences,
         billed_cpu_nanos: billedCpuNanos,
         billed_direct_gas_nanos: split.directGasNanos,
         billed_read_subsidy_nanos: split.readSubsidyNanos,

@@ -28,14 +28,14 @@ Norm 在每次推理请求内维护一个纯内存 `GasMeter`：**从 300 纳（
 |---|---|---|---:|
 | **固有起步** | `worker_invocation` | Workers Paid $0.30 / 1M 次 | 300 |
 | | `log_event` | 已关闭 `invocation_logs`（只留 `console.error` 异常日志），留 10 纳作偶发错误日志摊销 | 10 |
-| | `cpu_per_kb` | 与**出站**体积成正比的 CPU（按 `output_tokens × 4 B` 折算，结算前计入）：Worker 的 CPU 花在把上游的流逐帧读进来再吐出去，长度由输出决定——24 小时逐小时回归里入站 token 解释力为零（系数为负），输出 token 的 R²=0.993 | +448 / KB |
+| | `cpu_per_kb` | 与**出站**体积成正比的 CPU（按 `output_tokens × 4 B` 折算，结算前计入）：Worker 的 CPU 花在把上游的流逐帧读进来再吐出去，长度由输出决定——24 小时逐小时回归里入站 token 解释力为零（系数为负），输出 token 的 R²=0.993 | +140 / KB |
 | | `d1_reads` | D1 行读保守上界（$0.001 / 1M 行，5 纳覆盖 5,000 行读） | 5 |
 | | `read_subsidy_bps` | 免费只读与公共开销的**等比摊销乘数**（**仅含非 CPU 部分**，按本次 DirectGas 乘以 `1 + read_subsidy_bps / 10,000`，硬封顶 +50%） | +0%–+50%（动态） |
 | **执行路径** | `consumer_touch` | `UPDATE consumers SET last_used_at`（非索引列，按 UTC 自然日节流：当日首次 1 行，同日后续 +0；按 `meta.rows_written` 实测） | +0 或 +1,000 |
 | | `affinity_write` | 首次/过期 `UPSERT affinities`（`WITHOUT ROWID`，0 二级索引 = 1 行写；7 天内命中 +0；按 `meta.rows_written` 实测） | +0 或 +1,000 |
-| | `cpu_base` | 基础 CPU 定额（≈ 27.9 CPU-ms × $0.02 / 1M CPU-ms，按 `scripts/cpu-drift.mjs` 的 CF 实测 CPU 校准）。**只在真正发往上游的那次转发才计**：被闸门挡下、路径不存在、鉴权失败的请求没做推理，不付这笔；二次重试再计一次 | +558 |
-| | `cpu_bridge` | 跨方言协议与工具调用桥接 CPU（≈ +5 CPU-ms；直通 +0） | +100 |
-| | `cpu_stream` | 流式 SSE 拆帧与用量嗅探 CPU（≈ +3 CPU-ms；非流式 +0） | +60 |
+| | `cpu_base` | 基础 CPU 定额（≈ 27.9 CPU-ms × $0.02 / 1M CPU-ms，按 `scripts/cpu-drift.mjs` 的 CF 实测 CPU 校准）。**只在真正发往上游的那次转发才计**：被闸门挡下、路径不存在、鉴权失败的请求没做推理，不付这笔；二次重试再计一次 | +560 |
+| | `cpu_bridge` | 跨方言协议与工具调用桥接 CPU（≈ +5 CPU-ms；直通 +0） | +80 |
+| | `cpu_stream` | 流式 SSE 拆帧与用量嗅探 CPU（≈ +3 CPU-ms；非流式 +0） | +40 |
 | **纠偏重试** | `retry_drop_model` | `isModelNotServed` 删 `provider_models`（表行 + 每条受影响的二级索引；按 `meta.rows_written` 实测，不再是「×3」的估算） | 实测 |
 | | `retry_forget_affinity` | 忘掉错误会话粘性 `DELETE affinities`（`WITHOUT ROWID` = 1 行写；按 `meta.rows_written` 实测） | 实测 |
 | | `retry_attempt` | 二次候选转发基础 CPU | +100 |
@@ -106,7 +106,7 @@ Norm **不给任何只读操作单独计费**，原因同时落在工程与经�
 
 ## 自动 Gas 双通道水库 PI 控制器（`src/gas-controller.ts`）
 
-由于 Cloudflare Workers 运行时内无法读取当前请求真实消耗的 CPU 毫秒数，且上游 SSE 分帧粒度、非推理免费读流量比例会随时间漂移，Norm 在 Worker 内生每日 UTC 00:00 Cron Trigger（`cloudflare.config.ts` 的 `triggers.scheduled`）中运行确定性的**双通道水库 PI 控制器**（`dual_channel_reservoir_pi_v2`），将不可观测的 CPU 漂移与免费只读公共开销闭环归零，同时守住「无特权人工改价、零热路径开销、防恶意刷读毒化」三条底线：
+由于 Cloudflare Workers 运行时内无法读取当前请求真实消耗的 CPU 毫秒数，且上游 SSE 分帧粒度、非推理免费读流量比例会随时间漂移，Norm 在 Worker 内生每日 UTC 00:00 Cron Trigger（`cloudflare.config.ts` 的 `triggers.scheduled`）中运行确定性的**双通道水库 PI 控制器**（`dual_channel_reservoir_pi_v3`），将不可观测的 CPU 漂移与免费只读公共开销闭环归零，同时守住「无特权人工改价、零热路径开销、防恶意刷读毒化」三条底线：
 
 1. **严格正交拆分（杜绝重复计费）**：
    - **通道 A（`cpu_multiplier_bps`）**：直接对账 Cloudflare GraphQL 全站实测 `workersInvocationsAdaptive.sum.cpuTimeUs`（$0.02 / 1M CPU-ms = 20 纳/ms），按统一乘数缩放 `cpu_base` / `cpu_per_kb` / `cpu_bridge` / `cpu_stream`。因为全站 CPU 天然已涵盖推理、只读、管理面与拒单的全部 CPU，所以通道 B 绝不再计一次 CPU。

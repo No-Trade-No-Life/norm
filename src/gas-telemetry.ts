@@ -223,6 +223,8 @@ export async function loadLiveGasTelemetry24h(
     sql.query<{
       inferences?: number;
       output_tokens?: number;
+      output_kb_billed?: number;
+      total_attempts?: number;
       stream_inferences?: number;
       bridged_inferences?: number;
       external_transfers?: number;
@@ -235,6 +237,8 @@ export async function loadLiveGasTelemetry24h(
         SELECT
           COUNT(*) AS inferences,
           SUM(double7) AS output_tokens,
+          SUM(ceil(double7 * 4.0 / 1024.0)) AS output_kb_billed,
+          SUM(double17) AS total_attempts,
           countIf(blob12 = '1') AS stream_inferences,
           countIf(blob13 = '1') AS bridged_inferences,
           countIf(blob11 != 'owned' AND blob11 != '' AND double15 > 0) AS external_transfers,
@@ -306,6 +310,10 @@ export async function loadLiveGasTelemetry24h(
   const billedInferences = nonNegInt(aeRow?.inferences);
   const cfAeWrites = billedInferences;
   const billedOutputTokens = nonNegInt(aeRow?.output_tokens);
+  const rawOutputKb = nonNegInt(aeRow?.output_kb_billed);
+  const outputKbBilled = rawOutputKb > 0 ? rawOutputKb : Math.ceil((billedOutputTokens * GAS_OUTPUT_BYTES_PER_TOKEN) / 1024);
+  const rawAttempts = nonNegInt(aeRow?.total_attempts);
+  const totalAttempts = rawAttempts > 0 ? rawAttempts : billedInferences;
   const streamInferences = nonNegInt(aeRow?.stream_inferences);
   const bridgedInferences = nonNegInt(aeRow?.bridged_inferences);
   const externalTransfers = nonNegInt(aeRow?.external_transfers);
@@ -317,19 +325,19 @@ export async function loadLiveGasTelemetry24h(
   const billedWorkerInvocationNanos = billedInferences * GAS_SCHEDULE.worker_invocation;
   const billedLogEventNanos = billedInferences * GAS_SCHEDULE.log_event;
   const billedCpuNanos =
-    billedInferences * activeRates.cpu_base +
-    Math.ceil((billedOutputTokens * GAS_OUTPUT_BYTES_PER_TOKEN) / 1024) * activeRates.cpu_per_kb +
+    totalAttempts * activeRates.cpu_base +
+    outputKbBilled * activeRates.cpu_per_kb +
     streamInferences * activeRates.cpu_stream +
     bridgedInferences * activeRates.cpu_bridge;
   const billedD1ReadNanos = billedInferences * GAS_SCHEDULE.d1_reads;
-  const billedD1WriteNanos = (billedInferences * 2 + externalTransfers) * GAS_SCHEDULE.d1_row_write;
+  const baseBilledD1WriteNanos = (billedInferences * 2 + externalTransfers) * GAS_SCHEDULE.d1_row_write;
   const billedAeWriteNanos = billedInferences * GAS_SCHEDULE.ae_write;
   const componentDirectGasNanos =
     billedWorkerInvocationNanos +
     billedLogEventNanos +
     billedCpuNanos +
     billedD1ReadNanos +
-    billedD1WriteNanos +
+    baseBilledD1WriteNanos +
     billedAeWriteNanos;
   const safeReadBps = Math.max(0, Math.round(activeRates.read_subsidy_bps));
   const billedDirectGasNanos =
@@ -340,6 +348,9 @@ export async function loadLiveGasTelemetry24h(
     billedGasTotalNanos > 0
       ? Math.max(0, billedGasTotalNanos - billedDirectGasNanos)
       : Math.round((componentDirectGasNanos * safeReadBps) / 10_000);
+  // 将 DirectGas 中已按实测收取的额外 D1 写（consumer_touch / affinity_upsert / consumer_budget 等）归入已收写费，避免对账虚报未收。
+  const extraBilledDirect = Math.max(0, billedDirectGasNanos - componentDirectGasNanos);
+  const billedD1WriteNanos = baseBilledD1WriteNanos + extraBilledDirect;
 
   const actualWorkerInvocationNanos = cfInvocations * CF_OFFICIAL_RATES.worker_invocation.nanos_per_unit;
   const actualCpuNanos = Math.round((cfCpuUs / 1_000) * CF_OFFICIAL_RATES.worker_cpu_ms.nanos_per_unit);
