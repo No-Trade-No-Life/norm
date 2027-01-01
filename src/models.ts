@@ -28,6 +28,7 @@ import { videoCodecFor } from './videos';
 import { dialectCodecFor, type Modalities, type ModelInfo } from './codecs';
 import type { Env } from './env';
 import { decodeOauthModels } from './oauth';
+import { decodeXaiOAuthModels } from './xai-oauth';
 import { decodeElevenModels } from './elevenlabs';
 import { decodeTypeSafeModels } from './typesafe';
 import { catalogFor, type Billing, type CatalogEntry as FactEntry, type ModelKind } from './catalog';
@@ -174,7 +175,9 @@ export async function probeProviderModels({
   const read =
     provider.protocol === 'openai-oauth'
       ? decodeOauthModels
-      : provider.protocol === 'elevenlabs'
+      : provider.protocol === 'xai-oauth'
+        ? decodeXaiOAuthModels
+        : provider.protocol === 'elevenlabs'
         ? decodeElevenModels
         : provider.protocol === 'typesafe'
           ? decodeTypeSafeModels

@@ -16,6 +16,7 @@ const PROTOCOL_KEYS: Record<string, CopyKey> = {
   elevenlabs: 'proto.elevenlabs',
   'edge-tts': 'proto.edge-tts',
   'github-copilot': 'proto.github-copilot',
+  'xai-oauth': 'proto.xai-oauth',
   pixverse: 'proto.pixverse',
   derouter: 'proto.derouter',
   zerouter: 'proto.zerouter',

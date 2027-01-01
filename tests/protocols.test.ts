@@ -92,6 +92,7 @@ describe('协议契约（protocol schema）', () => {
       'edge-tts',
       'pixverse',
       'github-copilot',
+      'xai-oauth',
       'derouter',
       'zerouter',
       'aihubmix',
@@ -149,6 +150,7 @@ describe('协议契约（protocol schema）', () => {
       'openai-oauth',
       'pixverse',
       'github-copilot',
+      'xai-oauth',
       'derouter',
       'aihubmix',
       'sub2api',
@@ -343,6 +345,7 @@ describe('协议契约（protocol schema）', () => {
   it('「OAuth 凭据」与「只认流式」各只落在 openai-oauth 一条协议上', () => {
     expect(PROTOCOL_SCHEMAS.filter((schema) => schema.oauth).map((schema) => schema.protocol)).toEqual([
       'openai-oauth',
+      'xai-oauth',
     ]);
     expect(PROTOCOL_SCHEMAS.filter((schema) => schema.stream_only).map((schema) => schema.protocol)).toEqual([
       'openai-oauth',
@@ -539,6 +542,7 @@ describe('github-copilot 协议', () => {
     expect(PROTOCOL_SCHEMAS.filter((schema) => schema.oauth_flow !== null).map((s: { protocol: string; oauth_flow: unknown }) => [s.protocol, s.oauth_flow])).toEqual([
       ['openai-oauth', 'pkce'],
       ['github-copilot', 'device'],
+      ['xai-oauth', 'device'],
     ]);
   });
 

@@ -15,6 +15,7 @@ import { providerCredential } from './credentials';
 import type { Env } from './env';
 import { nowSeconds } from './ids';
 import { openaiHeaders } from './oauth';
+import { XAI_OAUTH_BILLING_PATH, xaiOAuthHeaders } from './xai-oauth';
 import { PIXVERSE_BALANCE_PATH, pixverseHeaders, unwrapPixVerseEnvelope } from './pixverse';
 import {
   DEROUTER_ACCOUNT_BALANCE_PATH,
@@ -50,6 +51,7 @@ export type BalanceDialect =
   | 'opencode-go'
   | 'openai-oauth'
   | 'github-copilot'
+  | 'xai-oauth'
   | 'pixverse'
   | 'derouter'
   | 'aihubmix'
@@ -186,6 +188,19 @@ const openaiOAuthAdapter: BalanceAdapter = {
   decode: decodeOpenAIOAuthBalance,
 };
 
+const xaiOAuthAdapter: BalanceAdapter = {
+  dialect: 'xai-oauth',
+  async request({ env, address, provider }) {
+    const key = await providerCredential({ env, address, provider });
+    const baseUrl = provider.base_url.replace(/\/+$/, '');
+    return {
+      url: `${baseUrl}${XAI_OAUTH_BILLING_PATH}`,
+      headers: { Accept: 'application/json', ...xaiOAuthHeaders(key) },
+    };
+  },
+  decode: decodeXaiOAuthBalance,
+};
+
 const githubCopilotAdapter: BalanceAdapter = {
   dialect: 'github-copilot',
   async request({ env, address, provider }) {
@@ -303,6 +318,7 @@ const BALANCE_ADAPTERS: Record<Exclude<BalanceDialect, 'new-api'>, BalanceAdapte
   'opencode-go': opencodeGoAdapter,
   'openai-oauth': openaiOAuthAdapter,
   'github-copilot': githubCopilotAdapter,
+  'xai-oauth': xaiOAuthAdapter,
   pixverse: pixverseAdapter,
   derouter: derouterAdapter,
   aihubmix: aihubmixAdapter,
@@ -970,6 +986,100 @@ export function decodeAiHubMixBalance(json: unknown): DecodeResult {
       windows: [],
       raw: body,
     },
+  };
+}
+
+/**
+ * xAI Grok OAuth（SuperGrok / X Premium+）：`GET https://cli-chat-proxy.grok.com/v1/billing?format=credits`
+ *
+ * 兼容 Grok Build 代理常见的两种额度形状：
+ *   1. 周/月积分百分比（`creditUsagePercent` / `usagePercent` + `usagePeriodType` / `periodEnd` / `resetsAt`）；
+ *   2. 统一月度限额（`monthlyLimit` / `used`，以及可选 `onDemandCap` / `onDemandUsed`）。
+ */
+export function decodeXaiOAuthBalance(json: unknown): DecodeResult {
+  const body = asRecord(json);
+  if (body === null) return { ok: false, message: 'xAI 额度响应不是 JSON 对象' };
+
+  const plan =
+    nonEmptyString(body.plan) ??
+    nonEmptyString(body.planName) ??
+    nonEmptyString(body.subscriptionTier) ??
+    nonEmptyString(body.tier) ??
+    null;
+
+  const periodType = nonEmptyString(body.usagePeriodType) ?? nonEmptyString(body.periodType) ?? '';
+  const isWeekly = periodType.toUpperCase().includes('WEEK');
+  const isMonthly = periodType.toUpperCase().includes('MONTH');
+  const resetAt =
+    parseDateOrTimestamp(body.resetsAt) ??
+    parseDateOrTimestamp(body.resetAt) ??
+    parseDateOrTimestamp(body.periodEnd) ??
+    parseDateOrTimestamp(body.periodEndTime);
+
+  const windows: QuotaWindow[] = [];
+  const percentRaw =
+    finiteNumber(body.creditUsagePercent) ??
+    finiteNumber(body.usagePercent) ??
+    finiteNumber(body.usedPercent);
+  if (percentRaw !== null) {
+    const used = clampPercent(percentRaw);
+    windows.push({
+      id: isWeekly ? 'weekly' : isMonthly ? 'monthly' : 'credits',
+      used_percent: used,
+      remaining_percent: roundPercent(100 - used),
+      entitlement: null,
+      remaining: null,
+      reset_at: resetAt,
+      window_seconds: isWeekly ? 7 * 86400 : isMonthly ? 30 * 86400 : null,
+      unlimited: false,
+      limited: used >= 100,
+    });
+  }
+
+  const monthlyLimit = finiteNumber(body.monthlyLimit) ?? finiteNumber(body.monthly_limit);
+  const usedAmount = finiteNumber(body.used) ?? finiteNumber(body.monthlyUsed) ?? finiteNumber(body.monthly_used);
+  if (monthlyLimit !== null && monthlyLimit > 0 && usedAmount !== null && usedAmount >= 0) {
+    const usedPercent = clampPercent((usedAmount / monthlyLimit) * 100);
+    const remaining = Math.max(0, roundPercent(monthlyLimit - usedAmount));
+    windows.push({
+      id: 'monthly',
+      used_percent: usedPercent,
+      remaining_percent: roundPercent(100 - usedPercent),
+      entitlement: monthlyLimit,
+      remaining,
+      reset_at: resetAt,
+      window_seconds: 30 * 86400,
+      unlimited: false,
+      limited: usedAmount >= monthlyLimit,
+    });
+  }
+
+  const onDemandCap = finiteNumber(body.onDemandCap) ?? finiteNumber(body.on_demand_cap);
+  const onDemandUsed = finiteNumber(body.onDemandUsed) ?? finiteNumber(body.on_demand_used);
+  if (onDemandCap !== null && onDemandCap > 0 && onDemandUsed !== null && onDemandUsed >= 0) {
+    const usedPercent = clampPercent((onDemandUsed / onDemandCap) * 100);
+    const remaining = Math.max(0, roundPercent(onDemandCap - onDemandUsed));
+    windows.push({
+      id: 'on_demand',
+      used_percent: usedPercent,
+      remaining_percent: roundPercent(100 - usedPercent),
+      entitlement: onDemandCap,
+      remaining,
+      reset_at: resetAt,
+      window_seconds: null,
+      unlimited: false,
+      limited: onDemandUsed >= onDemandCap,
+    });
+  }
+
+  if (windows.length === 0 && plan === null) {
+    return { ok: false, message: 'xAI 额度响应缺少 creditUsagePercent / monthlyLimit / plan 字段' };
+  }
+
+  const available = windows.length === 0 ? null : windows.some((w) => !w.limited);
+  return {
+    ok: true,
+    snapshot: { available, plan, unlimited: false, balances: [], windows, raw: body },
   };
 }
 
