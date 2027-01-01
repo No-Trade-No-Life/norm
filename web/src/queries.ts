@@ -580,6 +580,39 @@ export function usePollCopilotDevice() {
   });
 }
 
+/** xAI Grok 订阅（SuperGrok / X Premium+）设备码第一步：向 auth.x.ai 申请设备码。 */
+export function useStartXaiDevice() {
+  return useMutation({
+    mutationFn: () =>
+      requestJson<{
+        device_code: string;
+        user_code: string;
+        verification_uri: string;
+        verification_uri_complete: string | null;
+        interval: number;
+        expires_in: number;
+      }>({ path: '/api/v1/providers/xai/device/start', method: 'POST' }),
+  });
+}
+
+export type XaiDevicePoll =
+  | { state: 'ok'; provider_key: string; account_id: string | null; label: string | null }
+  | { state: 'pending' }
+  | { state: 'slow_down'; retry_after_seconds: number }
+  | { state: 'expired' | 'denied'; message: string };
+
+/** xAI 设备码第二步：轮询用户是否在浏览器里同意授权。 */
+export function usePollXaiDevice() {
+  return useMutation({
+    mutationFn: (body: { device_code: string }) =>
+      requestJson<XaiDevicePoll>({
+        path: '/api/v1/providers/xai/device/poll',
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+  });
+}
+
 export function useUpdateProvider() {
   const queryClient = useQueryClient();
   return useMutation({

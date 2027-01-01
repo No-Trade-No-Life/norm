@@ -763,6 +763,7 @@ export const COPY = {
   'proto.edge-tts': { zh: 'Microsoft Edge TTS（免费神经语音）', en: 'Microsoft Edge TTS (free neural speech)' },
   'proto.pixverse': { zh: 'PixVerse（异步视频生成 V7 / V6）', en: 'PixVerse (async video V7 / V6)' },
   'proto.github-copilot': { zh: 'GitHub Copilot（订阅）', en: 'GitHub Copilot (plan)' },
+  'proto.xai-oauth': { zh: 'xAI OAuth（Grok 订阅）', en: 'xAI OAuth (Grok plan)' },
   'proto.derouter': { zh: 'DeRouter（Claude / GPT 协议内路由）', en: 'DeRouter (in-protocol Claude / GPT routing)' },
   'proto.zerouter': { zh: 'ZeRouter（多协议聚合网关）', en: 'ZeRouter (multi-protocol gateway)' },
   'proto.aihubmix': { zh: 'AIHubMix（多协议聚合网关）', en: 'AIHubMix (multi-protocol gateway)' },
@@ -795,6 +796,19 @@ export const COPY = {
   'pr.copilot_credential_hint': {
     zh: '凭据是 GitHub 设备码授权发的 ghu_ 令牌：Norm 只在你调用时拿它换一枚约半小时有效的 Copilot 令牌，不存明文。PAT（ghp_ / github_pat_）换不出 Copilot 令牌。',
     en: 'The credential is the ghu_ token GitHub’s device flow issues; Norm only exchanges it for a ~30-minute Copilot token when you call, and keeps no plaintext. PATs (ghp_ / github_pat_) cannot be exchanged.',
+  },
+  'pr.xai_connect': { zh: '连接 xAI / Grok', en: 'Connect xAI / Grok' },
+  'pr.xai_starting': { zh: '正在向 xAI 要设备码…', en: 'Requesting a device code from xAI…' },
+  'pr.xai_pending': { zh: '等你在浏览器里点同意…', en: 'Waiting for your approval in the browser…' },
+  'pr.xai_code_hint': {
+    zh: '打开 {url}（如提示请输入 {code}）。这个对话框会自己轮询，点完同意就会亮起来。',
+    en: 'Open {url} (enter {code} if prompted). This dialog polls on its own and lights up once you approve.',
+  },
+  'pr.xai_open_link': { zh: '重新打开授权页', en: 'Re-open authorization page' },
+  'pr.xai_connected': { zh: '已连接 {account}', en: 'Connected as {account}' },
+  'pr.xai_credential_hint': {
+    zh: '凭据是 xAI 设备码授权颁发的一对 OAuth 令牌（通过 cli-chat-proxy.grok.com 消耗 SuperGrok / X Premium+ 订阅额度），临近过期时 Norm 会自动刷新。若订阅通过 X 购买，需先在 grok.com 绑定 X 账号；实际可用模型与权限由 xAI 订阅档位决定。',
+    en: 'The credential is an xAI device-flow OAuth token pair (routed via cli-chat-proxy.grok.com against your SuperGrok / X Premium+ allowance) and refreshes automatically before expiry. For X-billed plans, link your X account in grok.com Settings first; model access is controlled by xAI.',
   },
   'pr.oauth_starting': { zh: '正在打开授权页…', en: 'Opening the authorization page…' },
   'pr.oauth_hint': {
@@ -2780,6 +2794,10 @@ export const COPY = {
   'pr.protocol_hint_github-copilot': {
     zh: '通过 GitHub 设备码授权连接个人 Copilot 订阅（无需填地址），调用时自动换取短期令牌。',
     en: 'Connect your personal GitHub Copilot subscription via device login (fixed endpoint); short-lived tokens refresh automatically.',
+  },
+  'pr.protocol_hint_xai-oauth': {
+    zh: '通过 xAI 设备码授权连接个人 SuperGrok / X Premium+ 订阅（基址固定 cli-chat-proxy.grok.com/v1），走 OpenAI Responses 方言并自动刷新令牌、支持额度查询。',
+    en: 'Connect your SuperGrok / X Premium+ subscription via xAI device login (pinned to cli-chat-proxy.grok.com/v1) over OpenAI Responses with automatic token refresh and quota probing.',
   },
   'pr.protocol_hint_openai-audio': {
     zh: '兼容 OpenAI 音频规范的上游地址，用于语音转写或合成。',

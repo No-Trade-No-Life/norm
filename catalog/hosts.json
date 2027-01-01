@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-29",
+  "updated_at": "2027-01-01",
   "hosts": [
     {
       "host": "aihubmix.com",
@@ -731,6 +731,29 @@
         "Codex"
       ],
       "checked_at": "2026-12-27"
+    },
+    {
+      "host": "cli-chat-proxy.grok.com",
+      "name": "Grok Build Subscription",
+      "name_zh": "xAI Grok 订阅代理",
+      "category": "official",
+      "vendor": "xai",
+      "tagline": {
+        "zh": "xAI SuperGrok / X Premium+ 订阅官方 CLI 推理代理",
+        "en": "Official xAI SuperGrok / X Premium+ subscription CLI proxy"
+      },
+      "description": {
+        "zh": "xAI 官方 Grok Build CLI 订阅推理后端（OAuth 设备码授权），使用 SuperGrok 或符合条件的 X Premium+ 订阅额度访问 Grok Responses 模型与额度查询。",
+        "en": "Official xAI Grok Build CLI subscription inference proxy (OAuth device flow), serving Grok Responses models and subscription quota queries against eligible SuperGrok or X Premium+ plans."
+      },
+      "website": "https://grok.com",
+      "docs_url": "https://docs.x.ai",
+      "tags": [
+        "Official",
+        "OAuth",
+        "Grok"
+      ],
+      "checked_at": "2027-01-01"
     },
     {
       "host": "dashscope-intl.aliyuncs.com",

@@ -82,6 +82,7 @@ import {
 import { TYPESAFE_BASE_URL, TYPESAFE_DECISIONS_PATH, TYPESAFE_MODELS_PATH } from './typesafe';
 import { DEEPSEEK_HOLIDAYS, DEEPSEEK_PEAK_WEEKDAYS, DEEPSEEK_PEAK_WINDOWS_UTC, DEEPSEEK_TARIFFS } from './deepseek';
 import { OAUTH_CLIENT_VERSION, openaiHeaders } from './oauth';
+import { XAI_OAUTH_BASE_URL, xaiOAuthHeaders } from './xai-oauth';
 import { copilotHeaders } from './copilot';
 import { exactMatch, type PriceAnchor, type Tariff } from './pricing';
 import { SESSION_HEADER, type SessionIdFormat } from './sessions';
@@ -117,6 +118,7 @@ export type Protocol =
   | 'edge-tts'
   | 'pixverse'
   | 'github-copilot'
+  | 'xai-oauth'
   | 'derouter'
   | 'zerouter'
   | 'aihubmix'
@@ -150,6 +152,7 @@ export const PROTOCOLS: Protocol[] = [
   'edge-tts',
   'pixverse',
   'github-copilot',
+  'xai-oauth',
   'derouter',
   'zerouter',
   'aihubmix',
@@ -667,6 +670,26 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
   },
 
   /**
+   * xai-oauth：复用 `openai-responses` 方言，把一份 SuperGrok / X Premium+ 订阅接成一条上游
+   * （Grok Build CLI 走的就是这条路）。零新增翻译代码，叠加的只有凭据与传输契约：
+   *   1. 基址钉死为第一方订阅代理 `https://cli-chat-proxy.grok.com/v1`（不打按量计费的 `api.x.ai`）；
+   *   2. 请求头由 `xai-oauth.ts` 注入：Bearer + `X-XAI-Token-Auth: xai-grok-cli` +
+   *      `x-authenticateresponse: authenticate-response` + `x-grok-client-version`（防 426）+
+   *      `x-userid` 与 `x-grok-model-override`；
+   *   3. 授权走 RFC 8628 设备码（`oauth_flow: 'device'`），凭据为 `{access_token, refresh_token}`
+   *      并在临近过期时自动刷新写回库（`oauth: true`）；
+   *   4. 支持通过 `GET /v1/billing?format=credits` 查询订阅额度窗口（`balance: 'xai-oauth'`）。
+   */
+  'xai-oauth': {
+    dialect: 'openai-responses',
+    base_url: XAI_OAUTH_BASE_URL,
+    headers: xaiOAuthHeaders,
+    oauth: true,
+    oauth_flow: 'device',
+    balance: 'xai-oauth',
+  },
+
+  /**
    * derouter：DeRouter.AI 专属协议。推理基址钉死为 `https://api-direct.derouter.ai`，协议内部按模型族
    * 自动路由线缆方言（零新增翻译代码）：
    *   1. Claude 模型族（`claude` / `claude-*`）走 `anthropic-messages` 方言、`POST /proxy/v1/messages` 与 `x-api-key`；
@@ -967,6 +990,7 @@ const RESOLVED_PROTOCOLS: Record<Protocol, ResolvedProtocol> = {
   'edge-tts': resolveProtocol('edge-tts'),
   pixverse: resolveProtocol('pixverse'),
   'github-copilot': resolveProtocol('github-copilot'),
+  'xai-oauth': resolveProtocol('xai-oauth'),
   derouter: resolveProtocol('derouter'),
   zerouter: resolveProtocol('zerouter'),
   aihubmix: resolveProtocol('aihubmix'),

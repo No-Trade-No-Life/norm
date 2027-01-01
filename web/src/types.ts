@@ -885,6 +885,7 @@ export const PROTOCOLS = [
   'elevenlabs',
   'edge-tts',
   'github-copilot',
+  'xai-oauth',
   'pixverse',
   'derouter',
   'zerouter',

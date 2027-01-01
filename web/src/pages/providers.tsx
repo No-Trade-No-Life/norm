@@ -26,6 +26,7 @@ import {
   useCreateProvider,
   useExchangeOAuth,
   usePollCopilotDevice,
+  usePollXaiDevice,
   useProtocols,
   useProviderBalance,
   useProviders,
@@ -33,6 +34,7 @@ import {
   useRevokeProvider,
   useSetEnabled,
   useStartCopilotDevice,
+  useStartXaiDevice,
   useStartOAuth,
   useUpdateProvider,
   useUpstreamProxies,
@@ -51,6 +53,7 @@ const PROTOCOL_HINTS: Record<string, CopyKey> = {
   elevenlabs: 'pr.protocol_hint_elevenlabs',
   'edge-tts': 'pr.protocol_hint_edge-tts',
   'github-copilot': 'pr.protocol_hint_github-copilot',
+  'xai-oauth': 'pr.protocol_hint_xai-oauth',
   'openai-audio': 'pr.protocol_hint_openai-audio',
   pixverse: 'pr.protocol_hint_pixverse',
   derouter: 'pr.protocol_hint_derouter',
@@ -652,6 +655,116 @@ function CopilotConnect({ onConnected }: { onConnected: (providerKey: string) =>
 }
 
 /**
+ * 「连接 xAI / Grok」：通过 RFC 8628 设备码授权连接个人 SuperGrok / X Premium+ 订阅。
+ * 优先打开带 user_code 的 `verification_uri_complete` 一键直达授权页，同时展示用户码供核对。
+ */
+function XaiOAuthConnect({ onConnected }: { onConnected: (providerKey: string) => void }) {
+  const { t } = useI18n();
+  const start = useStartXaiDevice();
+  const poll = usePollXaiDevice();
+  const [flow, setFlow] = useState<{
+    device_code: string;
+    user_code: string;
+    verification_uri: string;
+    verification_uri_complete: string | null;
+    interval: number;
+  } | null>(null);
+  const [account, setAccount] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const openDevice = async () => {
+    setError(null);
+    setAccount(null);
+    try {
+      const started = await start.mutateAsync();
+      setFlow({
+        device_code: started.device_code,
+        user_code: started.user_code,
+        verification_uri: started.verification_uri,
+        verification_uri_complete: started.verification_uri_complete,
+        interval: started.interval,
+      });
+      window.open(started.verification_uri_complete ?? started.verification_uri, '_blank', 'noopener');
+    } catch (caught) {
+      setError((caught as Error).message);
+    }
+  };
+
+  useEffect(() => {
+    if (flow === null) return;
+    let cancelled = false;
+    let timer: number | undefined;
+    const tick = async () => {
+      try {
+        const result = await poll.mutateAsync({ device_code: flow.device_code });
+        if (cancelled) return;
+        if (result.state === 'ok') {
+          setAccount(result.label ?? result.account_id ?? 'xAI');
+          setFlow(null);
+          onConnected(result.provider_key);
+          return;
+        }
+        if (result.state === 'pending') {
+          timer = window.setTimeout(() => void tick(), flow.interval * 1000);
+          return;
+        }
+        if (result.state === 'slow_down') {
+          timer = window.setTimeout(() => void tick(), result.retry_after_seconds * 1000);
+          return;
+        }
+        setFlow(null);
+        setError(result.message);
+      } catch (caught) {
+        if (cancelled) return;
+        setFlow(null);
+        setError((caught as Error).message);
+      }
+    };
+    timer = window.setTimeout(() => void tick(), flow.interval * 1000);
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [flow]);
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label>{t('pr.field_key')}</Label>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => void openDevice()}
+          disabled={start.isPending || flow !== null}
+        >
+          {start.isPending ? t('pr.xai_starting') : flow === null ? t('pr.xai_connect') : t('pr.xai_pending')}
+        </Button>
+        {flow !== null ? (
+          <a
+            href={flow.verification_uri_complete ?? flow.verification_uri}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-xs text-primary underline underline-offset-2"
+          >
+            {t('pr.xai_open_link')}
+          </a>
+        ) : null}
+        {account ? (
+          <span className="text-xs text-muted-foreground">{t('pr.xai_connected', { account })}</span>
+        ) : null}
+      </div>
+      {flow === null ? null : (
+        <p className="text-[11px] leading-relaxed text-muted-foreground">
+          {t('pr.xai_code_hint', { code: flow.user_code, url: flow.verification_uri })}
+        </p>
+      )}
+      {error ? <ErrorNote message={error} /> : null}
+      <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.xai_credential_hint')}</p>
+    </div>
+  );
+}
+
+/**
  * 新建上游：**先选协议**，字段跟着协议走，最后才是「是否公开」。
  *
  * 「Base URL + API key」是协议的一部分，不是两个可以自由组合的输入框：通用的四条方言
@@ -882,6 +995,8 @@ function NewProviderDialog({
 
               {!asksKey ? (
                 <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_key_none')}</p>
+              ) : protocol === 'xai-oauth' ? (
+                <XaiOAuthConnect onConnected={setProviderKey} />
               ) : schema.oauth_flow === 'device' ? (
                 <CopilotConnect onConnected={setProviderKey} />
               ) : schema.oauth ? (
@@ -1097,7 +1212,11 @@ function EditProviderDialog({ provider, onClose }: { provider: Provider; onClose
                     <span>{t('pr.field_key_current')}</span>
                     <code className="rounded bg-muted/60 px-1.5 py-0.5 text-foreground">{provider.key_hint}</code>
                   </div>
-                  {schema.oauth ? (
+                  {protocol === 'xai-oauth' ? (
+                    <XaiOAuthConnect onConnected={setProviderKey} />
+                  ) : schema.oauth_flow === 'device' ? (
+                    <CopilotConnect onConnected={setProviderKey} />
+                  ) : schema.oauth ? (
                     <OAuthConnect onConnected={setProviderKey} />
                   ) : (
                     <>

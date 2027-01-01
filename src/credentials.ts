@@ -15,6 +15,7 @@
 import type { Env } from './env';
 import { protocolFor, type Protocol } from './protocols';
 import { openaiCredentialOf, openaiCredentialText, openaiNeedsRefresh, openaiRefresh } from './oauth';
+import { xaiOAuthCredentialOf, xaiOAuthCredentialText, xaiOAuthNeedsRefresh, xaiOAuthRefresh } from './xai-oauth';
 import { copilotCredentialOf, copilotCredentialText, copilotMint, copilotNeedsMint } from './copilot';
 import { sealProviderKey, unsealProviderKey } from './seal';
 import { updateProviderSealedKey } from './store';
@@ -46,6 +47,19 @@ export async function providerCredential({
     return copilotBearer({ env, address, provider, sealed });
   }
   if (protocolFor(provider.protocol).oauth !== true) return sealed;
+
+  if (provider.protocol === 'xai-oauth') {
+    const parsed = xaiOAuthCredentialOf(sealed);
+    if (!parsed.ok) throw new Error(`这条上游的 xAI OAuth 凭据读不出来：${parsed.message}`);
+    if (!xaiOAuthNeedsRefresh(parsed.credential, CREDENTIAL_REFRESH_MARGIN_SECONDS)) return sealed;
+
+    const refreshed = xaiOAuthCredentialText(await xaiOAuthRefresh(parsed.credential));
+    await updateProviderSealedKey(env, {
+      providerId: provider.id,
+      sealed: await sealProviderKey({ env, address, providerId: provider.id, providerKey: refreshed }),
+    });
+    return refreshed;
+  }
 
   const parsed = openaiCredentialOf(sealed);
   if (!parsed.ok) throw new Error(`这条上游的 OAuth 凭据读不出来：${parsed.message}`);

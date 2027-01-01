@@ -42,8 +42,13 @@ import {
   openaiCredentialOf,
   openaiCredentialText,
   openaiExchange,
-  type CredentialParse,
 } from '../oauth';
+import {
+  xaiOAuthAccountHint,
+  xaiOAuthCredentialOf,
+  xaiOAuthDevicePoll,
+  xaiOAuthDeviceStart,
+} from '../xai-oauth';
 
 type Body = {
   /**
@@ -144,6 +149,30 @@ providerRoutes.post('/copilot/device/poll', async (c) => {
     return c.json(await copilotDevicePoll(deviceCode));
   } catch (error) {
     fail(502, 'copilot_device_unavailable', (error as Error).message);
+  }
+});
+
+/**
+ * 开始一次 xAI Grok（SuperGrok / X Premium+）的设备码授权：
+ * 与 Copilot 同一套无状态边界——服务端不存 `device_code`，随响应回到浏览器。
+ */
+providerRoutes.post('/xai/device/start', async (c) => {
+  try {
+    return c.json(await xaiOAuthDeviceStart());
+  } catch (error) {
+    fail(502, 'xai_device_unavailable', (error as Error).message);
+  }
+});
+
+/** 轮询一次 xAI 设备码授权状态；授权完成后把 JSON 凭据当 `provider_key` 交回前端。 */
+providerRoutes.post('/xai/device/poll', async (c) => {
+  const body = await c.req.json<{ device_code?: string }>();
+  const deviceCode = (body.device_code ?? '').trim();
+  if (!deviceCode) fail(400, 'device_code_missing', '需要上一次设备码授权拿到的 device_code');
+  try {
+    return c.json(await xaiOAuthDevicePoll(deviceCode));
+  } catch (error) {
+    fail(502, 'xai_device_unavailable', (error as Error).message);
   }
 });
 
@@ -849,10 +878,7 @@ function labelOf(input: string | null | undefined): string | null {
  * 返回的是 OpenAI OAuth 那一份解析结果——只有它需要从令牌里读出工作区 id 做展示提示；
  * Copilot 的凭据是一枚 GitHub token（前后四位就够认），别的协议连解析都不必。
  */
-function credentialFor(
-  protocol: Protocol | null,
-  providerKey: string,
-): Extract<CredentialParse, { ok: true }> | null {
+function credentialFor(protocol: Protocol | null, providerKey: string): string | null {
   if (protocol === null) return null;
   const profile = protocolFor(protocol);
   if (profile.copilot === true) {
@@ -861,14 +887,19 @@ function credentialFor(
     return null;
   }
   if (profile.oauth !== true) return null;
+  if (protocol === 'xai-oauth') {
+    const parsed = xaiOAuthCredentialOf(providerKey);
+    if (!parsed.ok) fail(400, 'provider_key_invalid', parsed.message);
+    return xaiOAuthAccountHint(parsed.credential);
+  }
   const parsed = openaiCredentialOf(providerKey);
   if (!parsed.ok) fail(400, 'provider_key_invalid', parsed.message);
-  return parsed;
+  return openaiAccountHint(parsed.credential.account_id);
 }
 
-/** 展示用提示：OAuth 凭据没有「前后四位」可言，能核对的是工作区 id。 */
-function hintOf(providerKey: string, oauth: Extract<CredentialParse, { ok: true }> | null): string {
-  return oauth === null ? keyHintOf(providerKey) : openaiAccountHint(oauth.credential.account_id);
+/** 展示用提示：OAuth 凭据没有「前后四位」可言，能核对的是账号 / 工作区提示。 */
+function hintOf(providerKey: string, oauthHint: string | null): string {
+  return oauthHint === null ? keyHintOf(providerKey) : oauthHint;
 }
 
 /**
