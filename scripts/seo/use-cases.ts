@@ -578,10 +578,50 @@ export function renderComparePage(snap: SeoSnapshot): string {
       )}
     </p>
     <div class="cta-row">
-      <a class="btn btn-primary" href="/#/providers">${bi('先试用私有网关（Gas 垫付）→', 'Try Private Gateway (Free Gas) →')}</a>
-      <a class="btn btn-outline" href="/#/market">${bi('查看实时 P2P 盘口', 'Inspect Live P2P Book')}</a>
+      <a class="btn btn-primary" href="/#/compare">${bi('打开实时账本与成本计算器 →', 'Open Live Benchmark & TCO Calculator →')}</a>
+      <a class="btn btn-outline" href="/#/providers">${bi('先试用私有网关（Gas 垫付）', 'Try Private Gateway (Free Gas)')}</a>
       <a class="btn btn-outline" href="/security/">${bi('阅读坦诚安全边界', 'Read Honest Threat Model')}</a>
     </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="wrap">
+    <h2>${bi('为什么连自建服务器都很难打赢 Norm：四笔结构硬账', 'Why even self-hosting struggles to beat Norm: four structural bills')}</h2>
+    <div class="grid-2" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));">
+      <div class="card">
+        <h3>${bi('01 · 公网出站流量费（Egress）：仅这一项就贵 34×–45×', '01 · Cloud egress tax: 34×–45× higher on bandwidth alone')}</h3>
+        <p>${biRaw(
+          'Agent 长上下文让 AI 网关成为高带宽、低 CPU 负载（实测单笔等效出站约 <code>2.2 MB</code>）。Cloudflare Workers 零出站费，而 AWS 美东收 <code>$0.09/GB</code>、亚太与 GCP 收 <code>$0.12/GB</code>。跑满 1 TB 出站，AWS 光流量费就要 <code>$90–$120</code>，而 Norm 全部 Gas 仅约 <code>$2.65</code>。',
+          'Long Agent contexts make AI gateways bandwidth-heavy and CPU-light (~<code>2.2 MB</code> egress/call in production). Cloudflare Workers charges <code>$0</code> egress while AWS charges <code>$0.09–$0.12/GB</code>. Moving 1 TB costs <code>$90–$120</code> in AWS bandwidth alone vs. ~<code>$2.65</code> all-in on Norm.',
+        )}</p>
+      </div>
+      <div class="card">
+        <h3>${bi('02 · 常驻保底门槛：没发第 1 条请求月租就已超标', '02 · Standing compute floor: over budget before request #1')}</h3>
+        <p>${biRaw(
+          'AWS 最小非高可用单机（<code>t4g.small</code> + EBS + EIP）起步 <code>$17.4/月</code>，生产高可用（双机 + 托管 PG + Redis + LB）起步 <code>$80+/月</code>；即便是 <code>$4.8/月</code> 的单点廉价 VPS，光保底费也相当于在 Norm 上跑 <strong>80 万次以上</strong>推理的全部 Gas。',
+          'A minimal non-HA AWS node (<code>t4g.small</code> + EBS + EIP) starts at <code>$17.4/mo</code>, and production HA starts at <code>$80+/mo</code>. Even a <code>$4.8/mo</code> single-PoP VPS equals over <strong>800,000</strong> Norm inferences in fixed rent before your first call.',
+        )}</p>
+      </div>
+      <div class="card">
+        <h3>${bi('03 · CPU-ms vs 墙上时间：等待上游吐字的几十秒免费', '03 · CPU-ms vs. wall-clock: streaming I/O wait is free')}</h3>
+        <p>${biRaw(
+          'AI 网关 99% 的时间都在 <code>await</code> 上游 SSE 吐字（5–60 秒）。传统 VM/容器按常驻内存与峰值并发计费；Cloudflare Workers 等待上游 I/O 零计费，只按单笔平均约 <code>~79 ms</code> 真实 CPU 收费（<code>$0.02 / 1M CPU-ms</code>）。',
+          'AI gateways spend 99% of wall-clock time (5–60s) awaiting upstream SSE tokens. VMs and containers bill for standing memory; Cloudflare Workers bills <code>$0</code> during I/O waits and charges only for ~<code>79 ms</code> of actual CPU work (<code>$0.02 / 1M CPU-ms</code>).',
+        )}</p>
+      </div>
+      <div class="card">
+        <h3>${bi('04 · 隐性维护税：每月 1 小时人力 = 数百万次 Norm 请求', '04 · Hidden ops tax: 1 hr/mo = millions of Norm calls')}</h3>
+        <p>${biRaw(
+          'Norm 已封装 4 种原生方言 ↔ 34 种上游协议（含 ChatGPT OAuth、GitHub Copilot、xAI OAuth 自动续期与 7 类熔断）。按 <code>$50/h</code> 计，每月花 1 小时修自建网关的鉴权/OOM/锁库问题，够在 Norm 上跑 <strong>800 万次以上</strong>推理。',
+          'Norm maintains 4 native dialects across 34 upstream protocols (incl. ChatGPT OAuth, Copilot, xAI OAuth refresh &amp; 7-class circuit breaking). At <code>$50/hr</code>, one hour of monthly self-host debugging pays for over <strong>8 million</strong> Norm calls.',
+        )}</p>
+      </div>
+    </div>
+    <p class="muted" style="margin-top:16px;">${biRaw(
+      '上述数字均可在 <a href="/#/compare">交互式 TCO 计算器</a> 与 <a href="/api/v1/gas/epochs">/api/v1/gas/epochs</a> 实时核对。',
+      'Verify live production numbers anytime in the <a href="/#/compare">interactive TCO calculator</a> or at <a href="/api/v1/gas/epochs">/api/v1/gas/epochs</a>.',
+    )}</p>
   </div>
 </section>
 

@@ -25,12 +25,13 @@ import {
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu';
 import { useI18n } from '../i18n';
-import { perMillion, shortHash, usd } from '../lib/format';
+import { bytes, perMillion, shortHash, usd } from '../lib/format';
+import { deriveLiveBenchmark, formatCompareUsd, formatMultiple } from '../lib/compare-benchmark';
 import { applyRateBps, buildPublicHighlights, formatBpsPercent, formatDiscount } from '../lib/market';
 import { hostDisplayName } from '../lib/host-catalog';
 import { vendorLabel } from '../lib/labels';
 import { cn } from '../lib/utils';
-import { useAttestation, usePricing, usePublicMarket, usePublicStats } from '../queries';
+import { useAttestation, useGasEpochs, usePricing, usePublicMarket, usePublicStats } from '../queries';
 import { useTheme } from '../theme';
 
 const REPO = 'https://github.com/No-Trade-No-Life/norm';
@@ -65,7 +66,9 @@ export function LandingPage() {
 
 /* ────────────────────────────── 导航 ────────────────────────────── */
 
-const NAV: Array<{ id: string; labelKey: CopyKey }> = [
+export type LandingNavItem = { id: string; labelKey: CopyKey };
+
+const NAV: LandingNavItem[] = [
   { id: 'use-cases', labelKey: 'ld.nav_cases' },
   { id: 'market', labelKey: 'ld.nav_market' },
   { id: 'compare', labelKey: 'ld.nav_compare' },
@@ -141,7 +144,7 @@ function ThemeRadios() {
   );
 }
 
-function LandingNav() {
+export function LandingNav({ navItems = NAV }: { navItems?: LandingNavItem[] } = {}) {
   const { t } = useI18n();
   const { theme, toggle } = useTheme();
   const navigate = useNavigate();
@@ -155,7 +158,7 @@ function LandingNav() {
         </Link>
 
         <nav className="ml-8 hidden items-center gap-1 lg:flex">
-          {NAV.map((item) => (
+          {navItems.map((item) => (
             <button
               key={item.id}
               type="button"
@@ -786,7 +789,7 @@ function LiveMarketBand() {
 
 /* ────────────────────────────── Q1 相对锚点横向对比 ────────────────────────────── */
 
-const COMPARE_ROWS: Array<{
+export const COMPARE_ROWS: Array<{
   dim: CopyKey;
   norm: CopyKey;
   agg: CopyKey;
@@ -801,13 +804,94 @@ const COMPARE_ROWS: Array<{
   { dim: 'ld.cmp_r6_dim', norm: 'ld.cmp_r6_norm', agg: 'ld.cmp_r6_agg', reseller: 'ld.cmp_r6_reseller', self: 'ld.cmp_r6_self' },
 ];
 
+function formatCompactCalls(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '—';
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
+  if (value >= 1_000) return `${Math.round(value / 1_000).toLocaleString('en-US')}k`;
+  return Math.round(value).toLocaleString('en-US');
+}
+
 function CompareSection() {
   const { t } = useI18n();
+  const stats = usePublicStats();
+  const gasEpochs = useGasEpochs(1);
+  const live = deriveLiveBenchmark(stats.data, gasEpochs.data);
+  const live24h = live.live24h;
+
   return (
     <Section>
       <SectionHead id="compare" kickerKey="ld.cmp_kicker" titleKey="ld.cmp_title" leadKey="ld.cmp_lead" />
 
-      <div className="mt-10 overflow-x-auto rounded-2xl border border-border bg-card">
+      {/* 实时生产账本证据带：不拿 PPT 估算说话，直接读 /api/v1/stats 与 /api/v1/gas/epochs */}
+      <div className="mt-10 overflow-hidden rounded-2xl border border-border bg-card">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/35 px-5 py-3">
+          <span className="inline-flex items-center gap-2 mono text-[11px] tracking-[0.2em] text-muted-foreground uppercase">
+            <span className="size-2 rounded-full bg-foreground" />
+            {t('ld.cmp_live_tag')}
+          </span>
+          <Link
+            to="/compare"
+            className="inline-flex items-center gap-1 text-[13px] font-medium text-foreground underline-offset-4 hover:underline"
+          >
+            {t('ld.cmp_cta')}
+            <ArrowRightIcon className="size-3.5" />
+          </Link>
+        </div>
+        <dl className="grid grid-cols-1 divide-y divide-border sm:grid-cols-2 sm:divide-x lg:grid-cols-4 lg:divide-y-0">
+          <div className="flex flex-col gap-1.5 p-5 lg:p-6">
+            <dt className="text-[13px] font-medium text-muted-foreground">{t('ld.cmp_m1_label')}</dt>
+            <dd className="font-mono text-[clamp(1.6rem,2.4vw,2.15rem)] leading-none font-semibold tracking-tight tabular-nums">
+              {formatCompareUsd(live.effectiveGasPerMillionUsd)}
+            </dd>
+            <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">
+              {live.lifetimeRequests !== null &&
+              live.lifetimeTokenUsd !== null &&
+              live.lifetimeGasUsd !== null &&
+              live.gasShareOfTokenPct !== null
+                ? t('ld.cmp_m1_sub', {
+                    requests: live.lifetimeRequests.toLocaleString('en-US'),
+                    token: formatCompareUsd(live.lifetimeTokenUsd),
+                    gas: formatCompareUsd(live.lifetimeGasUsd),
+                    pct: live.gasShareOfTokenPct.toFixed(3),
+                  })
+                : t('ld.cmp_m1_sub_fallback')}
+            </p>
+          </div>
+          <div className="flex flex-col gap-1.5 p-5 lg:p-6">
+            <dt className="text-[13px] font-medium text-muted-foreground">{t('ld.cmp_m2_label')}</dt>
+            <dd className="font-mono text-[clamp(1.6rem,2.4vw,2.15rem)] leading-none font-semibold tracking-tight tabular-nums">
+              {live24h
+                ? `${formatMultiple(live24h.awsUsEastMultiple)}–${formatMultiple(live24h.awsApacMultiple)}`
+                : '34×–45×'}
+            </dd>
+            <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">
+              {live24h
+                ? t('ld.cmp_m2_sub', {
+                    egress: bytes(live24h.egressBytes),
+                    aws: `${formatCompareUsd(live24h.awsUsEastEgress24hUsd)}–${formatCompareUsd(live24h.awsApacEgress24hUsd)}`,
+                    norm: formatCompareUsd(live24h.billedGas24hUsd),
+                  })
+                : t('ld.cmp_m2_sub_fallback')}
+            </p>
+          </div>
+          <div className="flex flex-col gap-1.5 p-5 lg:p-6">
+            <dt className="text-[13px] font-medium text-muted-foreground">{t('ld.cmp_m3_label')}</dt>
+            <dd className="font-mono text-[clamp(1.6rem,2.4vw,2.15rem)] leading-none font-semibold tracking-tight tabular-nums">
+              {Math.round(live.effectiveCpuMsPerCall)} ms
+            </dd>
+            <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">{t('ld.cmp_m3_sub')}</p>
+          </div>
+          <div className="flex flex-col gap-1.5 p-5 lg:p-6">
+            <dt className="text-[13px] font-medium text-muted-foreground">{t('ld.cmp_m4_label')}</dt>
+            <dd className="font-mono text-[clamp(1.6rem,2.4vw,2.15rem)] leading-none font-semibold tracking-tight tabular-nums">
+              {formatCompactCalls(live.oneHourOpsCalls)}
+            </dd>
+            <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">{t('ld.cmp_m4_sub')}</p>
+          </div>
+        </dl>
+      </div>
+
+      <div className="mt-8 overflow-x-auto rounded-2xl border border-border bg-card">
         <table className="w-full min-w-[820px] border-collapse text-left">
           <thead>
             <tr className="border-b border-border bg-muted/40 text-[12px] tracking-[0.12em] text-muted-foreground uppercase">
@@ -834,13 +918,13 @@ function CompareSection() {
 
       <div className="mt-5 flex flex-wrap items-center justify-between gap-4 text-[14.5px] text-muted-foreground">
         <p className="max-w-2xl">{t('ld.cmp_note')}</p>
-        <a
-          href="/compare/"
-          className="inline-flex items-center gap-1.5 font-medium text-foreground underline-offset-4 hover:underline"
+        <Link
+          to="/compare"
+          className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-9 rounded-lg px-4 text-[14px]')}
         >
           {t('ld.cmp_cta')}
-          <ArrowUpRightIcon className="size-4" />
-        </a>
+          <ArrowRightIcon className="size-3.5" />
+        </Link>
       </div>
     </Section>
   );
@@ -1432,7 +1516,7 @@ const INDEX_BADGES: Array<{
   },
 ];
 
-function Footer() {
+export function Footer() {
   const { t } = useI18n();
   return (
     <footer>

@@ -16,7 +16,7 @@ import {
 } from './data';
 import { esc, jsonLdScript, orgSchemaNode } from './layout';
 
-export const ROOT_TITLE = 'Norm · AI API Gateway for Everyone (LLMs, Web Search & P2P Exchange)';
+export const ROOT_TITLE = 'Norm · The Only AI Gateway You Need (LLMs, Web Search & P2P Exchange)';
 export const ROOT_DESCRIPTION =
   'No servers, no signup. Open-source, zero-data-retention (ZDR) AI API gateway for LLMs, web search, image, and audio APIs — plus a 0% markup P2P exchange on one Cloudflare Worker + D1 with 4 native dialects, Agent spend caps, and verifiable builds.';
 
@@ -165,7 +165,7 @@ export function renderRootFallbackHtml(snap: SeoSnapshot): string {
           LLMS · WEB SEARCH · MULTIMODAL APIS · P2P EXCHANGE
         </p>
         <h1 style="font-size:44px;line-height:1.08;letter-spacing:-0.04em;margin:14px 0 18px;">
-          AI API Gateway for everyone.
+          The only AI gateway you need.
         </h1>
         <p style="font-size:18px;max-width:740px;opacity:0.8;">
           ${esc(ROOT_DESCRIPTION)}

@@ -4,8 +4,8 @@
 
 # Norm
 
-**AI 算力路由，不该是黑盒生意。**
-Verifiable P2P AI model exchange & private BYOK gateway — single Cloudflare Worker + D1, zero data retention.
+**你唯一需要的 AI 网关 · The only AI gateway you need.**
+AI 算力路由，不该是黑盒生意 — Verifiable P2P AI model exchange & private BYOK gateway on one Cloudflare Worker + D1, zero data retention.
 
 [![CI](https://github.com/zccz14/norm/actions/workflows/pr-check.yml/badge.svg)](https://github.com/zccz14/norm/actions/workflows/pr-check.yml)
 [![Release](https://github.com/zccz14/norm/actions/workflows/release.yml/badge.svg)](https://github.com/zccz14/norm/actions/workflows/release.yml)

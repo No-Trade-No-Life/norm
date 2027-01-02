@@ -23,6 +23,7 @@ import { ProviderModelsPage } from './pages/provider-models';
 import { ProvidersPage } from './pages/providers';
 import { ProxiesPage } from './pages/proxies';
 import { PLAYGROUND_TABS, playgroundPath, playgroundTabLabelKey, resolvePlaygroundTab } from './lib/playground';
+import { ComparePage } from './pages/compare';
 import { LandingPage } from './pages/landing';
 import { PlaygroundPage } from './pages/playground';
 import { ProvenancePage } from './pages/provenance';
@@ -73,6 +74,10 @@ export function App() {
       document.title = t('ld.doc_title');
       return;
     }
+    if (pathname === '/compare') {
+      document.title = t('cmp.doc_title');
+      return;
+    }
     if (pathname === '/playground') {
       const tab = resolvePlaygroundTab(new URLSearchParams(search).get('tab'));
       document.title = `${t(playgroundTabLabelKey(tab))} · ${t('nav.playground')} · Norm`;
@@ -94,6 +99,14 @@ export function App() {
         element={
           <ErrorBoundary>
             <LandingPage />
+          </ErrorBoundary>
+        }
+      />
+      <Route
+        path="/compare"
+        element={
+          <ErrorBoundary>
+            <ComparePage />
           </ErrorBoundary>
         }
       />
