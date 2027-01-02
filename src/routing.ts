@@ -16,6 +16,7 @@
  * 这一层不知道 D1、不知道请求、不知道 HTTP 状态码：那些在 store.resolveProvider 里。
  */
 import { hostOf } from './base-urls';
+import type { Dialect } from './codecs';
 import { sha256Hex, utf8 } from './crypto';
 
 /** 亲和键：thread-id 优先，其次 session-id。两者都没有 = 这次请求不粘。 */
@@ -150,6 +151,26 @@ export function narrowToLowestPrice<T extends { id: string }>(
     matched: affordable.filter((entry) => entry.bps === bestBps).map((entry) => entry.candidate),
     minBps: Number.isFinite(overallMin) ? overallMin : null,
   };
+}
+
+/**
+ * 同档候选内的方言偏好收窄（位于自有优先级 / 公开市场最低价之后、亲和与 rendezvous 之前）：
+ *   1. 同方言直通优先：命中与入站 `preferredDialect` 相同的上游时，零桥接、零额外桥接 Gas、语义保真度最高；
+ *   2. 避开 Legacy `openai-chat`：若全部候选都需要跨方言桥接，但存在现代方言（`openai-responses` /
+ *      `anthropic-messages` / `google-gemini`）与 `openai-chat` 并存，优先淘汰 `openai-chat`。
+ *
+ * 从不推翻自有优先、用户手动 priority 或公开市场最低价，只在同等平手的候选里择优。
+ */
+export function narrowByDialectPreference<T>(
+  candidates: readonly T[],
+  dialectOf: (candidate: T) => Dialect,
+  preferredDialect?: Dialect,
+): readonly T[] {
+  if (candidates.length <= 1 || preferredDialect === undefined) return candidates;
+  const sameShape = candidates.filter((candidate) => dialectOf(candidate) === preferredDialect);
+  if (sameShape.length > 0) return sameShape;
+  const modern = candidates.filter((candidate) => dialectOf(candidate) !== 'openai-chat');
+  return modern.length > 0 ? modern : candidates;
 }
 
 /**

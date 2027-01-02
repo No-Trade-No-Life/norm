@@ -371,6 +371,7 @@ async function proxy(c: RelayContext, entry: Entry, overrides?: ProxyOverrides):
     try {
       choice = await resolveProvider(c.env, address, affinity, {
         model,
+        preferredDialect: entry.dialect,
         origin: new URL(c.req.url).origin,
         exclude: tried,
         gas,

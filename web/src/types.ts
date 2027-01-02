@@ -891,10 +891,10 @@ export type ChatChunk = {
  * 表单字段由 `GET /api/v1/protocols` 动态驱动，这里供筛选器与类型标注使用。
  */
 export const PROTOCOLS = [
-  'openai-chat',
   'openai-responses',
   'anthropic-messages',
   'google-gemini',
+  'openai-chat',
   'deepseek',
   'opencode-go',
   'openai-oauth',

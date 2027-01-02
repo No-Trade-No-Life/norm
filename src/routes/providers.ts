@@ -217,8 +217,8 @@ providerRoutes.post('/', async (c) => {
   const body = await c.req.json<Body>();
   // 标签不填就不填：它只影响回头认人，不影响这条上游能不能用。
   const label = labelOf(body.label);
-  // 协议可省，默认最通用的 chat；新建上游默认私有，按型号在「模型」页逐行上架。
-  const protocol = body.protocol ?? 'openai-chat';
+  // 协议可省，默认走现代的 openai-responses；新建上游默认私有，按型号在「模型」页逐行上架。
+  const protocol = body.protocol ?? 'openai-responses';
   const enabled = body.enabled ?? true;
 
   if (!isProtocol(protocol)) fail(400, 'protocol_invalid', `protocol 只能是 ${PROTOCOLS.join(' / ')}`);

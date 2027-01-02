@@ -15,7 +15,18 @@
  * 方言的上游上。同方言直通时仍然一个字节都不碰——那条路上的 `tools` 是客户端自己的事。
  */
 import { fail } from './http';
-import { toolArguments, type ChatBody, type ChatMessage, type ChatTool, type ChatToolCall, type ChatToolChoice, type Dialect, type StreamEvent } from './codecs';
+import {
+  toolArguments,
+  type ChatBody,
+  type ChatContentPart,
+  type ChatImagePart,
+  type ChatMessage,
+  type ChatTool,
+  type ChatToolCall,
+  type ChatToolChoice,
+  type Dialect,
+  type StreamEvent,
+} from './codecs';
 import type { Usage } from './pricing';
 
 export type { Dialect };
@@ -110,6 +121,86 @@ function flatten(content: unknown): string {
     .join('\n');
 }
 
+/** 把四种方言里任意一张图片块读成规范的 `ChatImagePart`；不是图片块返回 null。 */
+function imagePartOf(part: Raw): ChatImagePart | null {
+  const type = text(part.type);
+  if (type === 'image_url' || type === 'input_image') {
+    const imageObj = typeof part.image_url === 'string' ? { url: part.image_url } : obj(part.image_url);
+    const url = text(imageObj.url);
+    if (!url) return null;
+    const detail = text(imageObj.detail) || text(part.detail);
+    return { type: 'image', url, ...(detail ? { detail } : {}) };
+  }
+  if (type === 'image') {
+    const directUrl = text(part.url);
+    if (directUrl) {
+      const detail = text(part.detail);
+      return { type: 'image', url: directUrl, ...(detail ? { detail } : {}) };
+    }
+    const source = obj(part.source);
+    const sourceType = text(source.type);
+    if (sourceType === 'base64') {
+      const data = text(source.data);
+      if (!data) return null;
+      const mediaType = text(source.media_type) || 'image/png';
+      return { type: 'image', url: `data:${mediaType};base64,${data}` };
+    }
+    if (sourceType === 'url') {
+      const url = text(source.url);
+      return url ? { type: 'image', url } : null;
+    }
+  }
+  const inline = part.inlineData ?? part.inline_data;
+  if (inline !== undefined) {
+    const inlineObj = obj(inline);
+    const data = text(inlineObj.data);
+    if (!data) return null;
+    const mimeType = text(inlineObj.mimeType) || text(inlineObj.mime_type) || 'image/png';
+    return { type: 'image', url: `data:${mimeType};base64,${data}` };
+  }
+  const file = part.fileData ?? part.file_data;
+  if (file !== undefined) {
+    const fileObj = obj(file);
+    const uri = text(fileObj.fileUri) || text(fileObj.file_uri);
+    return uri ? { type: 'image', url: uri } : null;
+  }
+  return null;
+}
+
+/** 把多模态内容归一为规范形式：纯文本保持 `string`（零额外开销），含图片时保留有序块数组。 */
+function collapseParts(parts: ChatContentPart[]): string | ChatContentPart[] {
+  if (!parts.some((part) => part.type === 'image')) {
+    return parts
+      .filter((part): part is { type: 'text'; text: string } => part.type === 'text')
+      .map((part) => part.text)
+      .filter((value) => value.length > 0)
+      .join('\n');
+  }
+  return parts;
+}
+
+function normalizeContent(content: unknown): string | ChatContentPart[] {
+  if (typeof content === 'string') return content;
+  if (content === undefined || content === null) return '';
+  if (!Array.isArray(content)) return JSON.stringify(content);
+  const parts: ChatContentPart[] = [];
+  for (const item of content) {
+    if (typeof item === 'string') {
+      if (item.length > 0) parts.push({ type: 'text', text: item });
+      continue;
+    }
+    const part = obj(item);
+    const img = imagePartOf(part);
+    if (img) {
+      parts.push(img);
+      continue;
+    }
+    const value = text(part.text);
+    if (value.length > 0) parts.push({ type: 'text', text: value });
+  }
+  return collapseParts(parts);
+}
+
 function textField(body: Raw, field: string): string {
   return flatten(body[field]);
 }
@@ -145,7 +236,7 @@ function chatFromChat(raw: Raw): ChatMessage[] {
     const rawRole = text(message.role) || 'user';
     const role = rawRole === 'developer' ? 'system' : rawRole;
     if (role === 'tool') {
-      return { role: 'tool', tool_call_id: text(message.tool_call_id), content: flatten(message.content) };
+      return { role: 'tool', tool_call_id: text(message.tool_call_id), content: normalizeContent(message.content) };
     }
     const calls = list(message.tool_calls).flatMap((item) => {
       const call = obj(item);
@@ -156,7 +247,7 @@ function chatFromChat(raw: Raw): ChatMessage[] {
     });
     return {
       role,
-      content: flatten(message.content),
+      content: role === 'user' ? normalizeContent(message.content) : flatten(message.content),
       ...(calls.length > 0 ? { tool_calls: calls } : {}),
     };
   });
@@ -164,7 +255,7 @@ function chatFromChat(raw: Raw): ChatMessage[] {
 
 /**
  * Anthropic Messages：system 是独立字段，messages 里只有 user / assistant。
- * 一条 user 消息里可以同时有 `tool_result` 与文本：拆成「若干条工具结果 + 一条 user」，
+ * 一条 user 消息里可以同时有 `tool_result`、文本与图片：拆成「若干条工具结果 + 一条 user」，
  * 因为规范形式里工具结果是自己的角色（与 Chat 一致）。
  */
 function chatFromAnthropic(raw: Raw): ChatMessage[] {
@@ -174,6 +265,7 @@ function chatFromAnthropic(raw: Raw): ChatMessage[] {
     const role = message.role === 'assistant' ? 'assistant' : 'user';
     const blocks = Array.isArray(message.content) ? message.content : [{ type: 'text', text: message.content }];
     const texts: string[] = [];
+    const userParts: ChatContentPart[] = [];
     const calls: ChatToolCall[] = [];
     const results: ChatMessage[] = [];
     for (const item of blocks) {
@@ -186,10 +278,16 @@ function chatFromAnthropic(raw: Raw): ChatMessage[] {
           arguments: argumentsOf(block.input),
         });
       } else if (type === 'tool_result') {
-        results.push({ role: 'tool', tool_call_id: text(block.tool_use_id), content: flatten(block.content) });
+        results.push({ role: 'tool', tool_call_id: text(block.tool_use_id), content: normalizeContent(block.content) });
       } else if (type === 'text') {
         const value = text(block.text);
-        if (value.length > 0) texts.push(value);
+        if (value.length > 0) {
+          texts.push(value);
+          userParts.push({ type: 'text', text: value });
+        }
+      } else {
+        const img = imagePartOf(block);
+        if (img) userParts.push(img);
       }
     }
     if (role === 'assistant') {
@@ -203,7 +301,7 @@ function chatFromAnthropic(raw: Raw): ChatMessage[] {
       continue;
     }
     turns.push(...results);
-    if (texts.length > 0) turns.push({ role: 'user', content: texts.join('\n') });
+    if (userParts.length > 0) turns.push({ role: 'user', content: collapseParts(userParts) });
   }
   const system = textField(raw, 'system');
   return system ? [{ role: 'system', content: system }, ...turns] : turns;
@@ -235,7 +333,7 @@ function chatFromResponses(raw: Raw): ChatMessage[] {
       continue;
     }
     if (type === 'function_call_output') {
-      turnList.push({ role: 'tool', tool_call_id: text(item.call_id), content: flatten(item.output) });
+      turnList.push({ role: 'tool', tool_call_id: text(item.call_id), content: normalizeContent(item.output) });
       continue;
     }
     // `message` 条目与「只给 role/content」的老写法都当普通消息；reasoning 之类的跳过。
@@ -247,7 +345,7 @@ function chatFromResponses(raw: Raw): ChatMessage[] {
           : item.role === 'system' || item.role === 'developer'
             ? 'system'
             : 'user';
-      turnList.push({ role, content: flatten(item.content) });
+      turnList.push({ role, content: role === 'user' ? normalizeContent(item.content) : flatten(item.content) });
     }
   }
   const instructions = textField(raw, 'instructions');
@@ -269,6 +367,7 @@ function chatFromGemini(raw: Raw): ChatMessage[] {
     const content = obj(entry);
     const role = content.role === 'model' ? 'assistant' : 'user';
     const texts: string[] = [];
+    const userParts: ChatContentPart[] = [];
     const calls: ChatToolCall[] = [];
     const results: ChatMessage[] = [];
     for (const item of list(content.parts)) {
@@ -288,7 +387,12 @@ function chatFromGemini(raw: Raw): ChatMessage[] {
         const id = pending.get(name)?.shift() ?? `call_${name}`;
         results.push({ role: 'tool', tool_call_id: id, content: JSON.stringify(response.response ?? '') });
       } else if (text(part.text).length > 0) {
-        texts.push(text(part.text));
+        const value = text(part.text);
+        texts.push(value);
+        userParts.push({ type: 'text', text: value });
+      } else {
+        const img = imagePartOf(part);
+        if (img) userParts.push(img);
       }
     }
     if (role === 'assistant') {
@@ -302,7 +406,7 @@ function chatFromGemini(raw: Raw): ChatMessage[] {
       continue;
     }
     turns.push(...results);
-    if (texts.length > 0) turns.push({ role: 'user', content: texts.join('\n') });
+    if (userParts.length > 0) turns.push({ role: 'user', content: collapseParts(userParts) });
   }
   const system = flatten(obj(raw.systemInstruction).parts);
   return system ? [{ role: 'system', content: system }, ...turns] : turns;

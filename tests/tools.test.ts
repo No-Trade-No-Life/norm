@@ -171,8 +171,8 @@ describe('规范形式 → 上游请求（四方言说工具）', () => {
     expect(out.messages[2]).toEqual({ role: 'tool', tool_call_id: 'call_1', content: '{"temp":21}' });
   });
 
-  it('opencode-go：复用 openai-chat 方言编解码器（同一实例，零额外翻译）', () => {
-    expect(dialectCodecFor(protocolFor('opencode-go').dialect)).toBe(dialectCodecFor('openai-chat'));
+  it('opencode-go：复用 openai-responses 方言编解码器（同一实例，零额外翻译）', () => {
+    expect(dialectCodecFor(protocolFor('opencode-go').dialect)).toBe(dialectCodecFor('openai-responses'));
   });
 
   it('openai-responses：工具声明是扁平的，调用与结果各占一条 input 条目', () => {

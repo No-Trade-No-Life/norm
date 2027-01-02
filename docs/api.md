@@ -215,12 +215,12 @@ tps = Σoutput_tokens / Σlatency_ms   // 含首字，算上全部真正产出�
                                             // 的基址由协议给定，不能也不用填
   "provider_key": "sk-…",                     // 明文，只在这一次请求里；服务端立刻 AES-256-GCM 封装
 
-  // 可选。protocol 默认最通用的 openai-chat；
+  // 可选。protocol 默认走现代的 openai-responses；
   // enabled 默认 true——新加的一条上游提供商就是拿来用的，禁用是用户主动做的减法。
-  "protocol": "openai-chat",         // openai-chat | openai-responses
-                                     // | anthropic-messages | google-gemini
+  "protocol": "openai-responses",    // openai-responses | anthropic-messages
+                                     // | google-gemini | openai-chat（Legacy）
                                      // | deepseek（说 Responses，按官方时段分两档计价）
-                                     // | opencode-go（说 Chat，基址是 OpenCode Go 官方推理面，
+                                     // | opencode-go（说 Responses，基址是 OpenCode Go 官方推理面，
                                      //    每个请求自动带 x-opencode-session 与 safety_identifier）
                                      // | naive（说 Chat，基址是 NaiveAI 官方的 /v1，
                                      //    发出去之前剥掉 service_tier）
@@ -580,20 +580,20 @@ fee = price_rate_bps × official_price / 10000        # 按秒时再乘音频秒
 
 ## 转发（只认 Bearer 消费者密钥）
 
-线缆方言只有**四种**（入站与出站共用同一套方言名）；上游协议在方言之上声明厂商契约（`deepseek` 与 `openai-oauth` 复用 `openai-responses`、`opencode-go` 复用 `openai-chat`、`derouter` 在协议内按模型于 `anthropic-messages` 与 `openai-responses` 间分流，新增厂商协议零新增翻译代码）。**直通判定只比线缆上的方言**（`entry.dialect === profile.dialectFor(model)`）：
+线缆方言只有**四种**（入站与出站共用同一套方言名，其中 `openai-chat` 为 Legacy 兼容方言）；上游协议在方言之上声明厂商契约（`deepseek`、`opencode-go` 与 `openai-oauth` 复用 `openai-responses`、`derouter` 在协议内按模型于 `anthropic-messages` 与 `openai-responses` 间分流，新增厂商协议零新增翻译代码）。跨方言桥接同时无损保留文本、工具调用与多模态图片（含工具结果返回的图片）。**直通判定只比线缆上的方言**（`entry.dialect === profile.dialectFor(model)`），同等优先级或同等最低价的多条候选平手时优先同方言直通、其次避开 Legacy `openai-chat`：
 
-| 入口 | 客户端 | 上游方言 `openai-chat`（含 `opencode-go`、`naive`） | `openai-responses`（含 `deepseek`、`openai-oauth`） | `anthropic-messages` | `google-gemini` |
+| 入口 | 客户端 | `openai-responses`（含 `deepseek`、`opencode-go`、`openai-oauth`） | `anthropic-messages` | `google-gemini` | `openai-chat`（Legacy，含 `naive`） |
 |---|---|---|---|---|---|
-| `POST /v1/chat/completions` | OpenAI SDK / curl | 直通 | 桥接 | 桥接 | 桥接 |
-| `POST /v1/responses` | Codex CLI | 桥接 | 直通 | 桥接 | 桥接 |
-| `POST /v1/messages` | Anthropic SDK / Claude Code | 桥接 | 桥接 | 直通 | 桥接 |
-| `POST /v1/models/{model}:generateContent` | Google SDK | 桥接 | 桥接 | 桥接 | 直通 |
+| `POST /v1/responses` | OpenAI SDK / Codex CLI / Cybion | 直通 | 桥接 | 桥接 | 桥接 |
+| `POST /v1/messages` | Anthropic SDK / Claude Code | 桥接 | 直通 | 桥接 | 桥接 |
+| `POST /v1/models/{model}:generateContent` | Google SDK | 桥接 | 桥接 | 直通 | 桥接 |
+| `POST /v1/chat/completions` | Legacy OpenAI Chat 客户端 | 桥接 | 桥接 | 桥接 | 直通 |
 
 **同方言直通不转换。** 入口方言等于上游协议所声明的线缆方言（`dialect`）时，请求体按原始字节发给上游提供商，
 响应体原样返回（只多一个 `norm` 字段）。一个字段都不碰，包括 `tools`、`tool_choice`、
 `response_format` 这些我们没打算理解的字段。
 
-**唯一会改请求体的地方**：流式请求打向 chat 方言的上游（`openai-chat` 与 `opencode-go`）时，Norm 会补一个
+**唯一会改请求体的地方**：流式请求打向 Legacy `openai-chat` 方言的上游时，Norm 会补一个
 `stream_options.include_usage: true`——那种上游默认不回 token 用量，而账本就靠它算钱。
 它额外产生的那条用量帧（`choices: []`，只带 `usage`）由 Norm 吃掉：客户端没要，就不会
 突然收到一条它没预期的帧；客户端本来就要了（`include_usage: true`），就原样转发。

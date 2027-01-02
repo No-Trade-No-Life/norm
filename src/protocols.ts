@@ -18,6 +18,8 @@ import {
   sanitizeGeminiSchema,
   toolArguments,
   type ChatBody,
+  type ChatContentPart,
+  type ChatImagePart,
   type ChatMessage,
   type ChatTool,
   type ChatToolCall,
@@ -95,6 +97,8 @@ export {
   sanitizeGeminiSchema,
   toolArguments,
   type ChatBody,
+  type ChatContentPart,
+  type ChatImagePart,
   type ChatMessage,
   type ChatTool,
   type ChatToolCall,
@@ -214,7 +218,7 @@ export type ProtocolPricing = {
  */
 export type ProtocolSchema = {
   protocol: Protocol;
-  /** 线缆上的方言：`deepseek` 是 `openai-responses`，`opencode-go` 是 `openai-chat`。 */
+  /** 线缆上的方言：`deepseek` 与 `opencode-go` 都是 `openai-responses`。 */
   dialect: Dialect;
   /** 这条协议钉死的上游基址；null = 由用户填。 */
   base_url: string | null;
@@ -460,17 +464,17 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
   },
 
   /**
-   * opencode-go：复用 `openai-chat` 方言，叠加 OpenCode Go 推理面的四条契约：
+   * opencode-go：复用 `openai-responses` 方言，叠加 OpenCode Go 推理面的四条契约：
    *   1. 基址钉死为官方推理面 `https://opencode.ai/inference/go`；
-   *   2. 路径自带版本段 `/openai/v1/chat/completions`（清单同在 `/openai/v1/models`）；
+   *   2. 路径自带版本段 `/openai/v1/responses`（全量 Go 文本模型通用；清单同在 `/openai/v1/models`）；
    *   3. 每个请求必须带 `x-opencode-session: ses_<64 hex>`（缺了上游回 `400 MissingSessionID`）；
    *   4. 出站请求体自动补全 `safety_identifier`（64 位匿名哈希；部分上游模型如 `muse-ember-1.1-free`
    *      缺了它直接 400 `This request requires an end-user identifier`）。
    */
   'opencode-go': {
-    dialect: 'openai-chat',
+    dialect: 'openai-responses',
     base_url: 'https://opencode.ai/inference/go',
-    path: () => '/openai/v1/chat/completions',
+    path: () => '/openai/v1/responses',
     modelsPath: () => '/openai/v1/models',
     embeddingsPath: () => '/openai/v1/embeddings',
     decisionsPath: () => '/systemone/v1/systemone',

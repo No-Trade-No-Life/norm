@@ -17,10 +17,10 @@
  */
 
 export const DIALECTS = [
-  'openai-chat',
   'openai-responses',
   'anthropic-messages',
   'google-gemini',
+  'openai-chat',
 ] as const;
 
 export type Dialect = (typeof DIALECTS)[number];
@@ -58,6 +58,21 @@ export type ChatTool = {
 export type ChatToolChoice =
   | { mode: 'auto' | 'none' | 'required' }
   | { mode: 'tool'; name: string };
+
+/**
+ * 规范中间态里的图片块：四种线缆方言的图片写法（`image_url` / `input_image` / `image` / `inlineData`）
+ * 统一归一为这一种形状，出口编解码器再各自说回去。
+ *
+ * `url` 可以是公网 URL 或 `data:<mime>;base64,<payload>`；后者与 `src/json-blob-splice.ts`
+ * 保留的 `data:<mime>;base64,` 前缀天然对齐，跨方言搬运巨型 base64 图片时依旧零拷贝不炸堆。
+ */
+export type ChatImagePart = {
+  type: 'image';
+  url: string;
+  detail?: string;
+};
+
+export type ChatContentPart = { type: 'text'; text: string } | ChatImagePart;
 
 export type ChatMessage = {
   role?: string;
@@ -267,18 +282,67 @@ function readOpenAiModels(json: unknown): ModelInfo[] {
   });
 }
 
+/** 解析 `data:<mime>;base64,<payload>`：只扫头部前缀，不拷贝大 base64 负载。 */
+function parseDataUrl(url: string): { mediaType: string; data: string } | null {
+  if (!url.startsWith('data:')) return null;
+  const headEnd = Math.min(url.length, 160);
+  const marker = url.indexOf(';base64,', 5);
+  if (marker === -1 || marker > headEnd) return null;
+  const mediaType = url.slice(5, marker).trim() || 'image/png';
+  const data = url.slice(marker + 8);
+  return data.length > 0 ? { mediaType, data } : null;
+}
+
+/** 从规范内容或常见方言块数组里提取有序的文本/图片块；图片信息绝不静默丢弃。 */
+function partsOf(content: unknown): ChatContentPart[] {
+  if (typeof content === 'string') {
+    return content.length > 0 ? [{ type: 'text', text: content }] : [];
+  }
+  if (content === undefined || content === null) return [];
+  if (!Array.isArray(content)) {
+    const serialized = JSON.stringify(content);
+    return serialized ? [{ type: 'text', text: serialized }] : [];
+  }
+  const parts: ChatContentPart[] = [];
+  for (const item of content) {
+    if (typeof item === 'string') {
+      if (item.length > 0) parts.push({ type: 'text', text: item });
+      continue;
+    }
+    const part = recordOf(item);
+    const type = stringOf(part.type);
+    if (type === 'image') {
+      const url = stringOf(part.url);
+      const detail = stringOf(part.detail);
+      if (url.length > 0) parts.push({ type: 'image', url, ...(detail ? { detail } : {}) });
+      continue;
+    }
+    if (type === 'image_url' || type === 'input_image') {
+      const imageObj = typeof part.image_url === 'string' ? { url: part.image_url } : recordOf(part.image_url);
+      const url = stringOf(imageObj.url);
+      const detail = stringOf(imageObj.detail) || stringOf(part.detail);
+      if (url.length > 0) parts.push({ type: 'image', url, ...(detail ? { detail } : {}) });
+      continue;
+    }
+    const text = stringOf(part.text);
+    if (text.length > 0) parts.push({ type: 'text', text });
+  }
+  return parts;
+}
+
+function hasImageParts(content: unknown): boolean {
+  return Array.isArray(content) && partsOf(content).some((part) => part.type === 'image');
+}
+
 const textOf = (content: unknown): string => {
   if (typeof content === 'string') return content;
   // null / undefined 是「没有文本」（带工具调用的 assistant 就是这样），不是字符串 "null"。
   if (content === undefined || content === null) return '';
   // OpenAI 现代客户端常发文本块数组 `[{ type: "text", text: "..." }]`，不能直接 JSON.stringify。
   if (Array.isArray(content)) {
-    return content
-      .map((part) => {
-        if (typeof part === 'string') return part;
-        const text = (part as { text?: unknown } | null)?.text;
-        return typeof text === 'string' ? text : '';
-      })
+    return partsOf(content)
+      .filter((part): part is { type: 'text'; text: string } => part.type === 'text')
+      .map((part) => part.text)
       .filter((value) => value.length > 0)
       .join('\n');
   }
@@ -451,23 +515,69 @@ function chatWireChoice(choice: ChatToolChoice): unknown {
   return choice.mode === 'tool' ? { type: 'function', function: { name: choice.name } } : choice.mode;
 }
 
-function chatWireMessage(message: ChatMessage): unknown {
-  if (message.role === 'tool') {
-    return { role: 'tool', tool_call_id: message.tool_call_id ?? '', content: textOf(message.content) };
+function chatImageBlock(part: ChatImagePart): unknown {
+  return {
+    type: 'image_url',
+    image_url: { url: part.url, ...(part.detail ? { detail: part.detail } : {}) },
+  };
+}
+
+function chatWireContent(content: unknown): unknown {
+  if (!hasImageParts(content)) return textOf(content);
+  return partsOf(content).map((part) =>
+    part.type === 'image' ? chatImageBlock(part) : { type: 'text', text: part.text },
+  );
+}
+
+/**
+ * 把规范消息序列编成 OpenAI Chat `messages[]`：
+ *   - 纯文本消息保持字符串 `content`，兼容只认字符串的旧上游；
+ *   - 含图片的 user 消息编为 `{ type: 'image_url', image_url: { url } }` 内容块数组；
+ *   - 含图片的 `role: 'tool'` 结果（如 `view_image`）：多数 Chat 兼容上游的 tool 角色只可靠接受
+ *     纯文本字符串，因此把工具图片延迟汇总到整批连续 tool 消息结束后的紧邻 `role: 'user'` 消息里，
+ *     既不打断 tool_call/tool_result 序列，也不丢图。
+ */
+function chatWireMessages(messages: ChatMessage[]): unknown[] {
+  const out: unknown[] = [];
+  const deferredToolImages: ChatImagePart[] = [];
+  const flushDeferredToolImages = () => {
+    if (deferredToolImages.length === 0) return;
+    out.push({
+      role: 'user',
+      content: [
+        { type: 'text', text: 'Images returned by the preceding tool call(s):' },
+        ...deferredToolImages.map(chatImageBlock),
+      ],
+    });
+    deferredToolImages.length = 0;
+  };
+  for (const message of messages) {
+    if (message.role === 'tool') {
+      const parts = partsOf(message.content);
+      for (const part of parts) {
+        if (part.type === 'image') deferredToolImages.push(part);
+      }
+      out.push({ role: 'tool', tool_call_id: message.tool_call_id ?? '', content: textOf(message.content) });
+      continue;
+    }
+    flushDeferredToolImages();
+    const calls = message.tool_calls ?? [];
+    if (message.role === 'assistant' && calls.length > 0) {
+      out.push({
+        role: 'assistant',
+        content: textOf(message.content),
+        tool_calls: calls.map((call) => ({
+          id: call.id,
+          type: 'function',
+          function: { name: call.name, arguments: call.arguments },
+        })),
+      });
+      continue;
+    }
+    out.push({ role: message.role ?? 'user', content: chatWireContent(message.content) });
   }
-  const calls = message.tool_calls ?? [];
-  if (message.role === 'assistant' && calls.length > 0) {
-    return {
-      role: 'assistant',
-      content: textOf(message.content),
-      tool_calls: calls.map((call) => ({
-        id: call.id,
-        type: 'function',
-        function: { name: call.name, arguments: call.arguments },
-      })),
-    };
-  }
-  return { role: message.role ?? 'user', content: textOf(message.content) };
+  flushDeferredToolImages();
+  return out;
 }
 
 const openaiChatCodec: DialectCodec = {
@@ -480,7 +590,7 @@ const openaiChatCodec: DialectCodec = {
     const { system, turns: rest } = systemSplit(body.messages, options?.systemSlot);
     return {
     model,
-    messages: [...(system ? [{ role: 'system', content: system } as ChatMessage] : []), ...rest].map(chatWireMessage),
+    messages: chatWireMessages([...(system ? [{ role: 'system', content: system } as ChatMessage] : []), ...rest]),
     stream: body.stream === true,
     ...(body.max_tokens === undefined ? {} : { max_tokens: body.max_tokens }),
     ...(body.temperature === undefined ? {} : { temperature: body.temperature }),
@@ -499,12 +609,27 @@ const openaiChatCodec: DialectCodec = {
 
 /* ── openai-responses：工具调用与结果是两类独立条目，工具声明是扁平的 ── */
 
-/** 一条 chat 消息摊成 Responses 的条目：assistant 的文本与每个调用各占一条。 */
+function responseContent(content: unknown): unknown {
+  if (!hasImageParts(content)) return textOf(content);
+  return partsOf(content).map((part) =>
+    part.type === 'image'
+      ? { type: 'input_image', image_url: part.url, ...(part.detail ? { detail: part.detail } : {}) }
+      : { type: 'input_text', text: part.text },
+  );
+}
+
+/** 一条 chat 消息摊成 Responses 的条目：assistant 的文本与每个调用各占一条，图片保留为 `input_image`。 */
 function responseItems(message: ChatMessage): unknown[] {
   if (message.role === 'tool') {
-    return [{ type: 'function_call_output', call_id: message.tool_call_id ?? '', output: textOf(message.content) }];
+    return [
+      {
+        type: 'function_call_output',
+        call_id: message.tool_call_id ?? '',
+        output: responseContent(message.content),
+      },
+    ];
   }
-  if (message.role !== 'assistant') return [{ role: 'user', content: textOf(message.content) }];
+  if (message.role !== 'assistant') return [{ role: 'user', content: responseContent(message.content) }];
   const items: unknown[] = [];
   const text = textOf(message.content);
   if (text.length > 0) items.push({ role: 'assistant', content: text });
@@ -561,6 +686,24 @@ function anthropicChoice(choice: ChatToolChoice): unknown {
   return { type: choice.mode === 'required' ? 'any' : choice.mode };
 }
 
+function anthropicImageBlock(part: ChatImagePart): unknown {
+  const dataUrl = parseDataUrl(part.url);
+  return {
+    type: 'image',
+    source: dataUrl
+      ? { type: 'base64', media_type: dataUrl.mediaType, data: dataUrl.data }
+      : { type: 'url', url: part.url },
+  };
+}
+
+function anthropicContentBlocks(content: unknown): unknown[] {
+  if (!hasImageParts(content)) return [{ type: 'text', text: textOf(content) }];
+  const blocks = partsOf(content).map((part) =>
+    part.type === 'image' ? anthropicImageBlock(part) : { type: 'text', text: part.text },
+  );
+  return blocks.length > 0 ? blocks : [{ type: 'text', text: '' }];
+}
+
 const anthropicMessagesCodec: DialectCodec = {
   dialect: 'anthropic-messages',
   defaultPath: () => '/v1/messages',
@@ -574,7 +717,13 @@ const anthropicMessagesCodec: DialectCodec = {
       if (message.role === 'tool') {
         // 工具结果是一条 user 轮里的 tool_result 块；连着几条结果会被 pushBlocks 并进同一轮。
         pushBlocks(turnsOut, 'user', [
-          { type: 'tool_result', tool_use_id: message.tool_call_id ?? '', content: textOf(message.content) },
+          {
+            type: 'tool_result',
+            tool_use_id: message.tool_call_id ?? '',
+            content: hasImageParts(message.content)
+              ? anthropicContentBlocks(message.content)
+              : textOf(message.content),
+          },
         ]);
         continue;
       }
@@ -589,7 +738,7 @@ const anthropicMessagesCodec: DialectCodec = {
         pushBlocks(turnsOut, 'assistant', blocks.length > 0 ? blocks : [{ type: 'text', text: '' }]);
         continue;
       }
-      pushBlocks(turnsOut, 'user', [{ type: 'text', text: textOf(message.content) }]);
+      pushBlocks(turnsOut, 'user', anthropicContentBlocks(message.content));
     }
     return {
       model,
@@ -632,6 +781,20 @@ function geminiChoice(choice: ChatToolChoice): unknown {
   return { mode: choice.mode === 'none' ? 'NONE' : 'AUTO' };
 }
 
+function geminiImagePart(part: ChatImagePart): unknown {
+  const dataUrl = parseDataUrl(part.url);
+  if (dataUrl) return { inlineData: { mimeType: dataUrl.mediaType, data: dataUrl.data } };
+  return { fileData: { fileUri: part.url } };
+}
+
+function geminiUserParts(content: unknown): unknown[] {
+  if (!hasImageParts(content)) return [{ text: textOf(content) }];
+  const parts = partsOf(content).map((part) =>
+    part.type === 'image' ? geminiImagePart(part) : { text: part.text },
+  );
+  return parts.length > 0 ? parts : [{ text: '' }];
+}
+
 const googleGeminiCodec: DialectCodec = {
   dialect: 'google-gemini',
   defaultPath: (model) => `/v1beta/models/${encodeURIComponent(model)}:generateContent`,
@@ -647,14 +810,20 @@ const googleGeminiCodec: DialectCodec = {
     const names = new Map<string, string>();
     for (const message of split.turns) {
       if (message.role === 'tool') {
-        pushBlocks(turnsOut, 'user', [
+        const blocks: unknown[] = [
           {
             functionResponse: {
               name: names.get(message.tool_call_id ?? '') ?? 'tool',
-              response: responseOf(message.content),
+              response: responseOf(hasImageParts(message.content) ? textOf(message.content) : message.content),
             },
           },
-        ]);
+        ];
+        if (hasImageParts(message.content)) {
+          for (const part of partsOf(message.content)) {
+            if (part.type === 'image') blocks.push(geminiImagePart(part));
+          }
+        }
+        pushBlocks(turnsOut, 'user', blocks);
         continue;
       }
       if (message.role === 'assistant') {
@@ -668,7 +837,7 @@ const googleGeminiCodec: DialectCodec = {
         pushBlocks(turnsOut, 'model', parts);
         continue;
       }
-      pushBlocks(turnsOut, 'user', [{ text: textOf(message.content) }]);
+      pushBlocks(turnsOut, 'user', geminiUserParts(message.content));
     }
     const system = split.system;
     const tools = body.tools ?? [];

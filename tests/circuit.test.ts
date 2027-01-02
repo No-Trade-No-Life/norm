@@ -451,7 +451,7 @@ describe('端到端熔断与 backup 故障转移（OpenCode Go 周限额场景�
     const body1 = (await res1.json()) as { choices: Array<{ message: { content: string } }> };
     expect(body1.choices[0].message.content).toBe('served-by-backup');
     expect(calledUrls).toEqual([
-      'https://opencode.ai/inference/go/openai/v1/chat/completions',
+      'https://opencode.ai/inference/go/openai/v1/responses',
       'https://backup.example.com/v1/chat/completions',
     ]);
 

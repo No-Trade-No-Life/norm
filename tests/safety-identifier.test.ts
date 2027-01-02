@@ -214,7 +214,7 @@ describe('safety_identifier 协议契约与派生', () => {
 });
 
 describe('转发层对 opencode-go 自动出站补全 safety_identifier', () => {
-  it('Responses 跨方言桥接到 opencode-go（Cybion 路径）：自动补全 64 位 safety_identifier 与 x-opencode-session', async () => {
+  it('Responses 同方言直通到 opencode-go（Cybion 路径）：自动补全 64 位 safety_identifier 与 x-opencode-session', async () => {
     const db = new DatabaseSync(':memory:');
     migrate(db);
     const envs = envOf(db);
@@ -234,12 +234,12 @@ describe('转发层对 opencode-go 自动出站补全 safety_identifier', () => 
       });
       return new Response(
         JSON.stringify({
-          id: 'chatcmpl-test',
-          object: 'chat.completion',
-          created: 1_700_000_000,
+          id: 'resp_test',
+          object: 'response',
+          created_at: 1_700_000_000,
           model: 'muse-ember-1.1-free',
-          choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }],
-          usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 },
+          output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'ok' }] }],
+          usage: { input_tokens: 10, output_tokens: 2, total_tokens: 12 },
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       );
@@ -262,13 +262,13 @@ describe('转发层对 opencode-go 自动出站补全 safety_identifier', () => 
 
     expect(res.status).toBe(200);
     expect(captured).toHaveLength(1);
-    expect(captured[0].url).toBe('https://opencode.ai/inference/go/openai/v1/chat/completions');
+    expect(captured[0].url).toBe('https://opencode.ai/inference/go/openai/v1/responses');
     expect(captured[0].headers.get('x-opencode-session')).toMatch(/^ses_[0-9a-f]{64}$/);
     expect(captured[0].body.safety_identifier).toBe(safetyIdentifierFor({ address: ADDRESS, body: {} }));
     expect(captured[0].body.safety_identifier).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it('Chat 同方言直通到 opencode-go：缺省时补全，调用方带明文时哈希覆写', async () => {
+  it('Chat 跨方言桥接到 opencode-go：缺省时补全，调用方带明文时哈希覆写', async () => {
     const db = new DatabaseSync(':memory:');
     migrate(db);
     const envs = envOf(db);
@@ -284,12 +284,12 @@ describe('转发层对 opencode-go 自动出站补全 safety_identifier', () => 
       bodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
       return new Response(
         JSON.stringify({
-          id: 'chatcmpl-test',
-          object: 'chat.completion',
-          created: 1_700_000_000,
+          id: 'resp_test',
+          object: 'response',
+          created_at: 1_700_000_000,
           model: 'muse-ember-1.1-free',
-          choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }],
-          usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 },
+          output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'ok' }] }],
+          usage: { input_tokens: 10, output_tokens: 2, total_tokens: 12 },
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       );

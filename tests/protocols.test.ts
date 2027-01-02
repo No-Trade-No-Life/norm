@@ -51,10 +51,10 @@ describe('协议契约（protocol schema）', () => {
     }
   });
 
-  it('opencode-go：基址是官方推理面，只要密钥，方言仍是 openai-chat', () => {
+  it('opencode-go：基址是官方推理面，只要密钥，方言走 openai-responses', () => {
     expect(schemaOf('opencode-go')).toEqual({
       protocol: 'opencode-go',
-      dialect: 'openai-chat',
+      dialect: 'openai-responses',
       base_url: 'https://opencode.ai/inference/go',
       fields: ['provider_key'],
       oauth: false,
@@ -223,11 +223,11 @@ describe('协议契约（protocol schema）', () => {
     ]);
   });
 
-  it('决策能力落在六条协议上：openai-chat / openai-responses / google-gemini / opencode-go / github-copilot / typesafe', () => {
+  it('决策能力落在六条协议上：openai-responses / google-gemini / openai-chat / opencode-go / github-copilot / typesafe', () => {
     expect(PROTOCOL_SCHEMAS.filter((schema) => schema.decision).map((schema) => schema.protocol)).toEqual([
-      'openai-chat',
       'openai-responses',
       'google-gemini',
+      'openai-chat',
       'opencode-go',
       'github-copilot',
       'typesafe',
@@ -245,11 +245,11 @@ describe('协议契约（protocol schema）', () => {
     expect(protocolFor('anthropic-messages').decision).toBeUndefined();
   });
 
-  it('向量嵌入能力落在六条协议上：openai-chat / openai-responses / google-gemini / opencode-go / qwen / naive', () => {
+  it('向量嵌入能力落在多条协议上：openai-responses / google-gemini / openai-chat / opencode-go / qwen / naive 等', () => {
     expect(PROTOCOL_SCHEMAS.filter((schema) => schema.embedding).map((schema) => schema.protocol)).toEqual([
-      'openai-chat',
       'openai-responses',
       'google-gemini',
+      'openai-chat',
       'opencode-go',
       'qwen',
       'naive',
@@ -519,7 +519,7 @@ describe('方言编解码与协议契约分层', () => {
     expect(streamPathFor('google-gemini', 'gemini-2.0-flash')).toBe(
       '/v1beta/models/gemini-2.0-flash:streamGenerateContent?alt=sse',
     );
-    expect(streamPathFor('opencode-go', 'glm-5.3-flash')).toBe('/openai/v1/chat/completions');
+    expect(streamPathFor('opencode-go', 'glm-5.3-flash')).toBe('/openai/v1/responses');
     expect(streamPathFor('deepseek', 'deepseek-v4-pro')).toBe('/responses');
   });
 });
@@ -531,10 +531,10 @@ describe('方言编解码与协议契约分层', () => {
 describe('opencode-go 协议', () => {
   it('路径自带版本段，清单也走同一段', () => {
     const profile = protocolFor('opencode-go');
-    expect(profile.path('m')).toBe('/openai/v1/chat/completions');
+    expect(profile.path('m')).toBe('/openai/v1/responses');
     expect(profile.modelsPath()).toBe('/openai/v1/models');
     expect(protocolUrlFor('opencode-go', 'https://opencode.ai/inference/go/', 'glm-5.3-flash', false)).toBe(
-      'https://opencode.ai/inference/go/openai/v1/chat/completions',
+      'https://opencode.ai/inference/go/openai/v1/responses',
     );
   });
 

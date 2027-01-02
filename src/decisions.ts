@@ -135,7 +135,7 @@ function isDualModeDecisionModel(match: string): boolean {
 }
 
 const KIND_ENDPOINT_HINT: Record<Exclude<ModelKind, 'decision'>, string> = {
-  chat: 'POST /v1/chat/completions（或 /v1/responses、/v1/messages）',
+  chat: 'POST /v1/responses（或 /v1/messages、/v1/chat/completions）',
   embedding: 'POST /v1/embeddings',
   image: 'POST /v1/images/generations',
   audio: 'POST /v1/audio/transcriptions 或 /v1/audio/speech',

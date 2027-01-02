@@ -4,7 +4,7 @@ import type { Env } from './env';
 import { audioCodecFor, type AudioAsk } from './audio';
 import { imageCodecFor, type ImageAsk } from './images';
 import { videoCodecFor, type VideoAsk, type VideoJobStatus, type VideoResolution } from './videos';
-import { type Modalities, type ModelInfo, protocolFor, type Protocol } from './protocols';
+import { type Dialect, type Modalities, type ModelInfo, protocolFor, type Protocol } from './protocols';
 import { searchModelFor, type SearchDialect } from './search';
 import { hostOf } from './base-urls';
 import { isOfficialHost, OFFICIAL_HOSTS } from './host-catalog';
@@ -23,6 +23,7 @@ import { logError } from './log';
 import {
   affinityFresh,
   affinityHash,
+  narrowByDialectPreference,
   narrowToHighestPriority,
   narrowToLowestPrice,
   narrowToOwned,
@@ -1418,6 +1419,11 @@ export type ResolveRequest = {
   /** 这次要跑的模型名。空 = 不问模型（只看账户与会话），给「列清单」这类调用留的。 */
   model?: string;
   /**
+   * 入口请求的线缆方言（可选）：同等优先级 / 同等最低价的多条候选平手时，
+   * 优先命中同方言直通，其次避开 Legacy `openai-chat`。
+   */
+  preferredDialect?: Dialect;
+  /**
    * 这个 Worker 对外服务的源（`https://norm.ntnl.io`）。只用于「去哪加白名单」这句话里的
    * 页面地址：调用方手上只有请求，比存储层自己猜一个域名可靠。
    */
@@ -1922,6 +1928,14 @@ export async function resolveProvider(
       failBuyLimitExceeded(model, limitBps, minBps, request.origin, keyIsBinding ? 'consumer' : 'account');
     }
     if (matched.length > 0) candidates = matched;
+  }
+  // 同档候选内的方言偏好：在同等优先级 / 同等最低价下优先同方言直通、其次避开 Legacy `openai-chat`。
+  if (request.preferredDialect !== undefined && candidates.length > 1) {
+    candidates = narrowByDialectPreference(
+      candidates,
+      (row) => protocolFor(row.protocol).dialectFor(model),
+      request.preferredDialect,
+    );
   }
   // 归属一确定就把「这一单能不能垫付 Gas」钉下来：窄化之后候选要么全是自己的、要么全不是，
   // 所以在闸门与写亲和之前就能给出权威判定——余额不足的他人上游请求仍然 0 写库。

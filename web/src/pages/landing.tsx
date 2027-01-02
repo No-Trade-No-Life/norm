@@ -1073,13 +1073,13 @@ function Lane({ tag, path, cred, can, cannot }: { tag: string; path: string; cre
   );
 }
 
-const DIALECTS = ['openai-chat', 'openai-responses', 'anthropic', 'google-gemini'] as const;
+const DIALECTS = ['openai-responses', 'anthropic', 'google-gemini', 'openai-chat'] as const;
 
 const ENTRIES: Array<{ path: string; dialect: (typeof DIALECTS)[number] }> = [
-  { path: 'POST /v1/chat/completions', dialect: 'openai-chat' },
   { path: 'POST /v1/responses', dialect: 'openai-responses' },
   { path: 'POST /v1/messages', dialect: 'anthropic' },
   { path: 'POST /v1/models/{model}:generateContent', dialect: 'google-gemini' },
+  { path: 'POST /v1/chat/completions', dialect: 'openai-chat' },
 ];
 
 function DialectMatrix() {
@@ -1141,11 +1141,11 @@ function DialectMatrix() {
 const SNIPPETS: Array<{ id: string; label: string; code: string }> = [
   {
     id: 'openai',
-    label: 'OpenAI SDK · curl',
-    code: `curl https://norm.ntnl.io/v1/chat/completions \\
+    label: 'OpenAI Responses · curl',
+    code: `curl https://norm.ntnl.io/v1/responses \\
   -H "Authorization: Bearer sk-norm-…" \\
   -H "Content-Type: application/json" \\
-  -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"hi"}]}'`,
+  -d '{"model":"gpt-4o-mini","input":"hi"}'`,
   },
   {
     id: 'anthropic',
