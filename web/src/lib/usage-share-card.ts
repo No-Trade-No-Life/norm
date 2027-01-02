@@ -482,7 +482,7 @@ function drawBillShock(
   ctx.textBaseline = 'top';
   ctx.font = `700 22px ${SANS}`;
   ctx.fillStyle = '#FAFAFA';
-  ctx.fillText(zh ? '年轻人的第一个 API 网关。' : 'AI API Gateway for everyone.', padX + 52, 554);
+  ctx.fillText(zh ? '你唯一需要的 AI 网关。' : 'The only AI gateway you need.', padX + 52, 554);
 
   ctx.font = `400 13px ${SANS}`;
   ctx.fillStyle = '#A1A1AA';
@@ -786,7 +786,7 @@ function drawReceipt(
   ctx.textBaseline = 'top';
   ctx.font = `700 20px ${SANS}`;
   ctx.fillStyle = '#111111';
-  ctx.fillText(zh ? '年轻人的第一个 API 网关。' : 'AI API Gateway for everyone.', qrTextX, qrAreaTop + 14);
+  ctx.fillText(zh ? '你唯一需要的 AI 网关。' : 'The only AI gateway you need.', qrTextX, qrAreaTop + 14);
 
   ctx.font = `600 16px ${MONO}`;
   ctx.fillStyle = '#047857';
@@ -1023,7 +1023,7 @@ function drawPoster(
   ctx.textBaseline = 'top';
   ctx.font = `700 26px ${SANS}`;
   ctx.fillStyle = '#FAFAFA';
-  ctx.fillText(zh ? '年轻人的第一个 API 网关。' : 'AI API Gateway for everyone.', padX + 62, footY + 48);
+  ctx.fillText(zh ? '你唯一需要的 AI 网关。' : 'The only AI gateway you need.', padX + 62, footY + 48);
 
   ctx.font = `500 15px ${MONO}`;
   ctx.fillStyle = '#34D399';
@@ -1283,7 +1283,7 @@ function drawTerminal(
 
   ctx.font = `600 16px ${SANS}`;
   ctx.fillStyle = '#FAFAFA';
-  ctx.fillText(zh ? '年轻人的第一个 API 网关。' : 'AI API Gateway for everyone.', rxCenter, winY + 418);
+  ctx.fillText(zh ? '你唯一需要的 AI 网关。' : 'The only AI gateway you need.', rxCenter, winY + 418);
 
   ctx.font = `400 12px ${SANS}`;
   ctx.fillStyle = '#71717A';
