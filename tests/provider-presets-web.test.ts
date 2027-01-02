@@ -4,6 +4,7 @@ import { PROTOCOL_SCHEMAS } from '../src/protocols';
 import type { ProtocolSchema } from '../web/src/types';
 import {
   CURATED_PROVIDER_PRESETS,
+  PROVIDER_PRESET_CATEGORIES,
   buildProviderPresets,
   filterProviderPresets,
   findPresetForProtocol,
@@ -139,5 +140,27 @@ describe('上游提供商两步分类选择器（provider-presets）', () => {
     expect(naive?.vendor).toBe('naive');
     expect(vendorIconUrl('naive')).toBe('/vendors/naive.svg');
     expect(relays?.items.some((item) => item.protocol === 'naive')).toBe(false);
+  });
+
+  it('分类严格按接入关系划分为四大类，ElevenLabs / Edge TTS / PixVerse / TypeSafe 均归品牌官方', () => {
+    expect(PROVIDER_PRESET_CATEGORIES.map((item) => item.id)).toEqual([
+      'brands',
+      'compatible',
+      'subscriptions',
+      'relays',
+    ]);
+    const presets = buildProviderPresets(schemas);
+    const brands = groupProviderPresets(presets).find((group) => group.meta.id === 'brands');
+    for (const [protocol, vendor] of [
+      ['elevenlabs', 'elevenlabs'],
+      ['edge-tts', 'microsoft'],
+      ['pixverse', 'pixverse'],
+      ['typesafe', 'typesafe'],
+    ] as const) {
+      const hit = brands?.items.find((item) => item.protocol === protocol);
+      expect(hit, `${protocol} should be in brands`).toBeDefined();
+      expect(hit?.vendor).toBe(vendor);
+      expect(vendorIconUrl(vendor)).not.toBeNull();
+    }
   });
 });

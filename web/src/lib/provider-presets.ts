@@ -3,7 +3,7 @@ import type { ProtocolSchema } from '../types';
 import { safeHost } from './format';
 import { protocolLabel } from './labels';
 
-export type ProviderPresetCategory = 'brands' | 'compatible' | 'subscriptions' | 'relays' | 'specialized';
+export type ProviderPresetCategory = 'brands' | 'compatible' | 'subscriptions' | 'relays';
 
 export type ProviderPresetFilter = 'all' | ProviderPresetCategory;
 
@@ -46,7 +46,6 @@ export const PROVIDER_PRESET_CATEGORIES: readonly ProviderPresetCategoryMeta[] =
   { id: 'compatible', labelKey: 'pr.pick_cat_compatible', descKey: 'pr.pick_cat_compatible_desc' },
   { id: 'subscriptions', labelKey: 'pr.pick_cat_subscriptions', descKey: 'pr.pick_cat_subscriptions_desc' },
   { id: 'relays', labelKey: 'pr.pick_cat_relays', descKey: 'pr.pick_cat_relays_desc' },
-  { id: 'specialized', labelKey: 'pr.pick_cat_specialized', descKey: 'pr.pick_cat_specialized_desc' },
 ];
 
 /**
@@ -56,7 +55,7 @@ export const PROVIDER_PRESET_CATEGORIES: readonly ProviderPresetCategoryMeta[] =
  * 1. 品牌官方：主流厂商直接给品牌 Logo 与官方地址（四大通用方言厂商自动预填官方 Base URL）；
  * 2. 第三方兼容：明确标出 4 条核心线缆兼容协议（OpenAI Responses / Gemini Content Generation /
  *    Anthropic Messages / OpenAI Chat）及音频、搜索兼容协议，用于任意自定义或第三方上游；
- * 3. 订阅账号 / 聚合与中转 / 语音视频与专有：按接入形态分组，避免 30+ 项混在同一份下拉清单里。
+ * 3. 订阅账号 / 聚合与中转：按接入主体与来源关系正交分组，所有官方品牌（含语音、视频与决策厂商）均归品牌官方。
  */
 export const CURATED_PROVIDER_PRESETS: readonly ProviderPreset[] = [
   // ── 品牌官方（全球旗舰优先，自带官方地址预填）──────────────────────────────
@@ -213,6 +212,43 @@ export const CURATED_PROVIDER_PRESETS: readonly ProviderPreset[] = [
     vendor: 'naive',
     keywords: ['naive', 'naiveai', 'naive-n0.5', 'naivert', 'api.naive.ai'],
   },
+  {
+    id: 'brand-elevenlabs',
+    protocol: 'elevenlabs',
+    category: 'brands',
+    titleKey: 'pr.preset_brand_elevenlabs',
+    vendor: 'elevenlabs',
+    subtitleKey: 'pr.preset_sub_audio',
+    keywords: ['elevenlabs', 'tts', 'stt', 'voice', 'audio', '语音', '合成', '转写'],
+  },
+  {
+    id: 'brand-edge-tts',
+    protocol: 'edge-tts',
+    category: 'brands',
+    titleKey: 'pr.preset_brand_edge_tts',
+    vendor: 'microsoft',
+    badgeKey: 'pr.preset_badge_keyless',
+    subtitleKey: 'pr.preset_sub_tts_free',
+    keywords: ['edge', 'tts', 'microsoft', 'speech', 'free', 'keyless', '微软', '语音', '免费'],
+  },
+  {
+    id: 'brand-pixverse',
+    protocol: 'pixverse',
+    category: 'brands',
+    titleKey: 'pr.preset_brand_pixverse',
+    vendor: 'pixverse',
+    subtitleKey: 'pr.preset_sub_video',
+    keywords: ['pixverse', 'video', '爱诗', '视频'],
+  },
+  {
+    id: 'brand-typesafe',
+    protocol: 'typesafe',
+    category: 'brands',
+    titleKey: 'pr.preset_brand_typesafe',
+    vendor: 'typesafe',
+    subtitleKey: 'pr.preset_sub_decision',
+    keywords: ['typesafe', 'jev', 'decision', 'system one', '决策'],
+  },
 
   // ── 第三方兼容（自定义 Base URL 标准协议）──────────────────────────────────
   {
@@ -357,40 +393,6 @@ export const CURATED_PROVIDER_PRESETS: readonly ProviderPreset[] = [
     keywords: ['new-api', 'new api', 'one-api', 'one api', 'self-hosted', 'relay', '自建', '中转'],
   },
 
-  // ── 语音、视频与专有能力 ───────────────────────────────────────────────────
-  {
-    id: 'spec-elevenlabs',
-    protocol: 'elevenlabs',
-    category: 'specialized',
-    vendor: 'elevenlabs',
-    subtitleKey: 'pr.preset_sub_audio',
-    keywords: ['elevenlabs', 'tts', 'stt', 'voice', 'audio', '语音', '合成', '转写'],
-  },
-  {
-    id: 'spec-edge-tts',
-    protocol: 'edge-tts',
-    category: 'specialized',
-    vendor: 'microsoft',
-    badgeKey: 'pr.preset_badge_keyless',
-    subtitleKey: 'pr.preset_sub_tts_free',
-    keywords: ['edge', 'tts', 'microsoft', 'speech', 'free', 'keyless', '微软', '语音', '免费'],
-  },
-  {
-    id: 'spec-pixverse',
-    protocol: 'pixverse',
-    category: 'specialized',
-    vendor: 'pixverse',
-    subtitleKey: 'pr.preset_sub_video',
-    keywords: ['pixverse', 'video', '爱诗', '视频'],
-  },
-  {
-    id: 'spec-typesafe',
-    protocol: 'typesafe',
-    category: 'specialized',
-    vendor: 'typesafe',
-    subtitleKey: 'pr.preset_sub_decision',
-    keywords: ['typesafe', 'jev', 'decision', 'system one', '决策'],
-  },
 ];
 
 /**
