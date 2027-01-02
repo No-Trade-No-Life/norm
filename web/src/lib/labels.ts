@@ -11,6 +11,7 @@ const PROTOCOL_KEYS: Record<string, CopyKey> = {
   'opencode-go': 'proto.opencode-go',
   'openai-oauth': 'proto.openai-oauth',
   'openai-audio': 'proto.openai-audio',
+  'openai-search': 'proto.openai-search',
   qwen: 'proto.qwen',
   naive: 'proto.naive',
   elevenlabs: 'proto.elevenlabs',
