@@ -17,6 +17,7 @@ import { nowSeconds } from './ids';
 import { openaiHeaders } from './oauth';
 import { XAI_OAUTH_BILLING_PATH, XAI_OAUTH_USER_PATH, parseXaiOAuthUserId, xaiOAuthHeaders } from './xai-oauth';
 import { PIXVERSE_BALANCE_PATH, pixverseHeaders, unwrapPixVerseEnvelope } from './pixverse';
+import { SAND_AI_BALANCE_PATH } from './sand-ai';
 import {
   DEROUTER_ACCOUNT_BALANCE_PATH,
   DEROUTER_ADMIN_BASE_URL,
@@ -53,6 +54,8 @@ export type BalanceDialect =
   | 'github-copilot'
   | 'xai-oauth'
   | 'pixverse'
+  | 'sand-ai'
+  | 'sand-ai-cn'
   | 'derouter'
   | 'aihubmix'
   | 'sub2api'
@@ -248,6 +251,24 @@ const pixverseAdapter: BalanceAdapter = {
   decode: decodePixVerseBalance,
 };
 
+function sandAiAdapter(dialect: 'sand-ai' | 'sand-ai-cn', defaultCurrency: 'USD' | 'CNY'): BalanceAdapter {
+  return {
+    dialect,
+    async request({ env, address, provider }) {
+      const key = await providerCredential({ env, address, provider });
+      const baseUrl = provider.base_url.replace(/\/+$/, '');
+      return {
+        url: `${baseUrl}${SAND_AI_BALANCE_PATH}`,
+        headers: { Accept: 'application/json', Authorization: `Bearer ${key}` },
+      };
+    },
+    decode: (json) => decodeSandAiBalance(json, defaultCurrency),
+  };
+}
+
+const sandAiIntlAdapter: BalanceAdapter = sandAiAdapter('sand-ai', 'USD');
+const sandAiCnAdapter: BalanceAdapter = sandAiAdapter('sand-ai-cn', 'CNY');
+
 const derouterAdapter: BalanceAdapter = {
   dialect: 'derouter',
   async request({ env, address, provider }) {
@@ -338,6 +359,8 @@ const BALANCE_ADAPTERS: Record<Exclude<BalanceDialect, 'new-api'>, BalanceAdapte
   'github-copilot': githubCopilotAdapter,
   'xai-oauth': xaiOAuthAdapter,
   pixverse: pixverseAdapter,
+  'sand-ai': sandAiIntlAdapter,
+  'sand-ai-cn': sandAiCnAdapter,
   derouter: derouterAdapter,
   aihubmix: aihubmixAdapter,
   sub2api: sub2apiAdapter,
@@ -814,6 +837,33 @@ export function decodePixVerseBalance(json: unknown): DecodeResult {
       plan: null,
       unlimited: false,
       balances,
+      windows: [],
+      raw: body,
+    },
+  };
+}
+
+/**
+ * Sand.AI（国际站 `https://api.sand.ai/v1/balance` · 中国站 `https://api.sandai.cn/v1/balance`）
+ * 形状：`{ availableBalance: "110.50", currency: "USD" | "CNY", asOf: "2027-01-02T12:00:00.000Z" }`
+ * 保留原始十进制字符串精度避免浮点误差，`currency` 缺省按站点默认币种回退。
+ */
+export function decodeSandAiBalance(json: unknown, defaultCurrency: 'USD' | 'CNY' = 'USD'): DecodeResult {
+  const body = asRecord(json);
+  if (body === null) return { ok: false, message: 'Sand.AI 余额响应不是 JSON 对象' };
+  const total = numericString(body.availableBalance);
+  if (total === null) {
+    return { ok: false, message: 'Sand.AI 余额响应缺少有效的 availableBalance' };
+  }
+  const currency =
+    typeof body.currency === 'string' && body.currency.trim() !== '' ? body.currency.trim().toUpperCase() : defaultCurrency;
+  return {
+    ok: true,
+    snapshot: {
+      available: Number(total) > 0,
+      plan: null,
+      unlimited: false,
+      balances: [{ currency, total }],
       windows: [],
       raw: body,
     },

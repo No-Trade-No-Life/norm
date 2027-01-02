@@ -496,6 +496,52 @@
       "checked_at": "2026-12-27"
     },
     {
+      "host": "api.sand.ai",
+      "name": "Sand.AI",
+      "name_zh": "Sand.AI（国际站）",
+      "category": "official",
+      "vendor": "sandai",
+      "tagline": {
+        "zh": "Sand.AI 国际站官方视频生成 API（MAGI-2，美元结算）",
+        "en": "Official Sand.AI international video generation API (MAGI-2, USD)"
+      },
+      "description": {
+        "zh": "Sand.AI 国际开放平台官方直连端点，支持 MAGI-2 1080p 4–30 秒带原生同步音频的文生视频、首尾帧插值与多模态参考融合，并提供只读余额查询。",
+        "en": "Official Sand.AI global API endpoint for MAGI-2 1080p 4–30s video generation with native audio, supporting T2V, first/last frames, multi-reference fusion, and read-only balance queries."
+      },
+      "website": "https://sand.ai",
+      "docs_url": "https://platform.sand.ai/docs/",
+      "tags": [
+        "Official",
+        "Video",
+        "Global"
+      ],
+      "checked_at": "2027-01-02"
+    },
+    {
+      "host": "api.sandai.cn",
+      "name": "Sand.AI China",
+      "name_zh": "Sand.AI（中国站）",
+      "category": "official",
+      "vendor": "sandai",
+      "tagline": {
+        "zh": "Sand.AI 中国站官方视频生成 API（MAGI-2 / MAGI-2.5，人民币结算）",
+        "en": "Official Sand.AI China video generation API (MAGI-2 / MAGI-2.5, CNY)"
+      },
+      "description": {
+        "zh": "Sand.AI 中国开放平台官方直连端点（与国际站密钥独立），支持 MAGI-2 与 MAGI-2.5 1080p 4–30 秒原生音视频生成、首尾帧与最多 70 个多模态参考，并提供只读人民币余额查询。",
+        "en": "Official Sand.AI China API endpoint (separate keys from global) for MAGI-2 and MAGI-2.5 1080p 4–30s native audio-video generation, first/last frames, up to 70 references, and read-only CNY balance queries."
+      },
+      "website": "https://sandai.cn",
+      "docs_url": "https://platform.sandai.cn/docs/",
+      "tags": [
+        "Official",
+        "Video",
+        "China"
+      ],
+      "checked_at": "2027-01-02"
+    },
+    {
       "host": "api.stepfun.ai",
       "name": "StepFun",
       "name_zh": "阶跃星辰（国际站）",

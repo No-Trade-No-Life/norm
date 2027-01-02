@@ -38,6 +38,7 @@ export const HOST_VENDOR_SLUGS = [
   'openai',
   'perplexity',
   'pixverse',
+  'sandai',
   'stepfun',
   'tencent',
   'typesafe',

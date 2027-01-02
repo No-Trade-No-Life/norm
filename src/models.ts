@@ -13,6 +13,7 @@ import { audioCodecFor } from './audio';
 import { decisionCodecFor } from './decisions';
 import { imageCodecFor } from './images';
 import { isPixVerseBalanceOk } from './pixverse';
+import { isSandAiBalanceOk } from './sand-ai';
 import {
   DEROUTER_MODELS_PATH,
   DEROUTER_OPENAI_MODELS_PATH,
@@ -156,6 +157,20 @@ export async function probeProviderModels({
       };
     }
     return { ok: true, items: declaredModelsFor('pixverse'), latency_ms: Date.now() - startedAt };
+  }
+
+  // Sand.AI（国际站 / 中国站）没有 /models 清单端点，改用只读 GET /v1/balance 探活并返回对应站点声明型号。
+  if (provider.protocol === 'sand-ai' || provider.protocol === 'sand-ai-cn') {
+    if (!isSandAiBalanceOk(parsed)) {
+      return {
+        ok: false,
+        kind: 'upstream',
+        status: 502,
+        content_type: 'application/json',
+        body: JSON.stringify(parsed),
+      };
+    }
+    return { ok: true, items: declaredModelsFor(provider.protocol), latency_ms: Date.now() - startedAt };
   }
 
   // Edge TTS 没有 /models 端点：借 Bing voices/list 探活（返回非空神经音色数组）并返回声明的 edge-tts 模型。

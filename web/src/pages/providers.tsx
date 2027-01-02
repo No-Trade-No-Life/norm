@@ -59,6 +59,8 @@ const PROTOCOL_HINTS: Record<string, CopyKey> = {
   'openai-audio': 'pr.protocol_hint_openai-audio',
   'openai-search': 'pr.protocol_hint_openai-search',
   pixverse: 'pr.protocol_hint_pixverse',
+  'sand-ai': 'pr.protocol_hint_sand-ai',
+  'sand-ai-cn': 'pr.protocol_hint_sand-ai-cn',
   derouter: 'pr.protocol_hint_derouter',
   zerouter: 'pr.protocol_hint_zerouter',
   aihubmix: 'pr.protocol_hint_aihubmix',

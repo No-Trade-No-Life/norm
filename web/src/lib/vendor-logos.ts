@@ -30,6 +30,7 @@ export const VENDOR_ICONS: Record<string, string> = {
   meituan: 'meituan',
   elevenlabs: 'elevenlabs',
   pixverse: 'pixverse',
+  sandai: 'sandai',
   microsoft: 'microsoft',
   typesafe: 'typesafe',
   cloudflare: 'cloudflare',

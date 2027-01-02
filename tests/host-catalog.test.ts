@@ -289,3 +289,14 @@ describe('ZeRouter 认证渠道覆盖', () => {
     expect(entry?.name).toBe('ZeRouter');
   });
 });
+
+describe('Sand.AI 国际站与中国站官方主机收录', () => {
+  it('api.sand.ai 与 api.sandai.cn 均收录为 official 主机且绑定 sandai 品牌图标', () => {
+    for (const host of ['api.sand.ai', 'api.sandai.cn']) {
+      const entry = hostCatalogFor(host);
+      expect(entry, `expected ${host} in catalog/hosts.json`).not.toBeNull();
+      expect(entry?.category).toBe('official');
+      expect(entry?.vendor).toBe('sandai');
+    }
+  });
+});

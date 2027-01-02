@@ -37,6 +37,7 @@ import type { EmbeddingDialect } from './embeddings';
 import type { VideoDialect } from './videos';
 import { EDGE_TTS_BASE_URL, edgeHttpHeaders, edgeVoicesPath } from './edge-tts';
 import { PIXVERSE_BALANCE_PATH, PIXVERSE_BASE_URL, pixverseHeaders } from './pixverse';
+import { SAND_AI_BALANCE_PATH, SAND_AI_BASE_URL, SAND_AI_CN_BASE_URL } from './sand-ai';
 import {
   DEROUTER_BASE_URL,
   DEROUTER_MODELS_PATH,
@@ -117,6 +118,8 @@ export type Protocol =
   | 'elevenlabs'
   | 'edge-tts'
   | 'pixverse'
+  | 'sand-ai'
+  | 'sand-ai-cn'
   | 'github-copilot'
   | 'xai-oauth'
   | 'derouter'
@@ -151,6 +154,8 @@ export const PROTOCOLS: Protocol[] = [
   'elevenlabs',
   'edge-tts',
   'pixverse',
+  'sand-ai',
+  'sand-ai-cn',
   'github-copilot',
   'xai-oauth',
   'derouter',
@@ -647,6 +652,35 @@ const PROTOCOL_PROFILES: Record<Protocol, ProtocolProfile> = {
   },
 
   /**
+   * sand-ai：Sand.AI 国际站（`api.sand.ai`）官方异步视频上游（MAGI-2，USD 结算）。
+   * 没有聊天与 `/models` 端点，只有视频生成与只读组织余额查询：
+   *   1. 基址钉死为 `https://api.sand.ai`，鉴权复用标准 `Authorization: Bearer <API_KEY>`；
+   *   2. 转发走方舟兼容接口 `/compatible/ark/api/v3/contents/generations/tasks`（覆盖 T2V / I2V / 首尾帧 / 多参考与 HTTPS 直链）；
+   *   3. 探活与余额查询复用只读的 `GET /v1/balance`（返回 USD 组织可用余额）。
+   */
+  'sand-ai': {
+    dialect: 'openai-chat',
+    base_url: SAND_AI_BASE_URL,
+    modelsPath: () => SAND_AI_BALANCE_PATH,
+    video: 'sand-ai-ark',
+    balance: 'sand-ai',
+  },
+
+  /**
+   * sand-ai-cn：Sand.AI 中国站（`api.sandai.cn`）官方异步视频上游（MAGI-2 / MAGI-2.5，CNY 结算，与国际站密钥独立）。
+   *   1. 基址钉死为 `https://api.sandai.cn`，鉴权复用标准 `Authorization: Bearer <API_KEY>`；
+   *   2. 声明支持 `magi-2` 与 `magi-2-5`（4–30s，1080p，含原生同步音频与最多 70 个多模态参考）；
+   *   3. 探活与余额查询复用只读的 `GET /v1/balance`（返回 CNY 组织可用余额）。
+   */
+  'sand-ai-cn': {
+    dialect: 'openai-chat',
+    base_url: SAND_AI_CN_BASE_URL,
+    modelsPath: () => SAND_AI_BALANCE_PATH,
+    video: 'sand-ai-cn-ark',
+    balance: 'sand-ai-cn',
+  },
+
+  /**
    * github-copilot：把一份 GitHub Copilot 订阅接成一条上游。对外暴露 `openai-responses`
    * 方言，由协议内部的适配器（`src/copilot-responses.ts`）与 Copilot 的 `/chat/completions`
    * 方言（含 `reasoning_text` / `reasoning_opaque` 加密思考签名）等价互译，再交给统一转译层：
@@ -999,6 +1033,8 @@ const RESOLVED_PROTOCOLS: Record<Protocol, ResolvedProtocol> = {
   elevenlabs: resolveProtocol('elevenlabs'),
   'edge-tts': resolveProtocol('edge-tts'),
   pixverse: resolveProtocol('pixverse'),
+  'sand-ai': resolveProtocol('sand-ai'),
+  'sand-ai-cn': resolveProtocol('sand-ai-cn'),
   'github-copilot': resolveProtocol('github-copilot'),
   'xai-oauth': resolveProtocol('xai-oauth'),
   derouter: resolveProtocol('derouter'),

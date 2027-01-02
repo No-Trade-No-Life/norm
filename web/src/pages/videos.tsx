@@ -41,7 +41,7 @@ import {
 import { useModelCatalog } from '../queries';
 
 const MODES: readonly VideoMode[] = ['t2v', 'i2v', 'flf', 'fusion'];
-const VIDEO_PROTOCOLS = ['pixverse'] as const;
+const VIDEO_PROTOCOLS = ['pixverse', 'sand-ai', 'sand-ai-cn'] as const;
 const POLL_INTERVAL_MS = 4000;
 
 function statusVariant(status: VideoJobStatus): 'default' | 'secondary' | 'destructive' | 'outline' {
@@ -57,7 +57,7 @@ export function VideosPage() {
   const catalog = useModelCatalog(true);
 
   const options = useMemo(
-    () => candidateModels(catalog.data, { protocols: ['pixverse'], output: 'video' }),
+    () => candidateModels(catalog.data, { protocols: [...VIDEO_PROTOCOLS], output: 'video' }),
     [catalog.data],
   );
 
@@ -88,6 +88,14 @@ export function VideosPage() {
   useEffect(() => {
     if (!model && options.length > 0) setModel(options[0]);
   }, [model, options]);
+
+  // MAGI-2 / MAGI-2.5 仅支持 1080p；切换至该系列型号时自动对齐默认分辨率，避免误用 720p 触发 400。
+  useEffect(() => {
+    const bare = model.trim().toLowerCase().split(/[/:]/).pop() ?? '';
+    if (bare.startsWith('magi-') && resolution !== '1080p') {
+      setResolution('1080p');
+    }
+  }, [model, resolution]);
 
   const pollJob = useCallback(
     async (jobId: string) => {

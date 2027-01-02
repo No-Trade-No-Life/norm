@@ -1,6 +1,6 @@
 {
   "version": 14,
-  "updated_at": "2026-12-27",
+  "updated_at": "2027-01-02",
   "models": [
     {
       "match": "agnes-2.5-flash",
@@ -4852,6 +4852,42 @@
       "source": "https://norm.ntnl.io",
       "checked_at": "2026-12-27",
       "note": "MindAI 预览型号，官方未公布统一公开美元指导价。"
+    },
+    {
+      "match": "magi-2",
+      "kind": "video",
+      "billing": "duration",
+      "input": [
+        "text",
+        "image",
+        "audio",
+        "video"
+      ],
+      "output": [
+        "video",
+        "audio"
+      ],
+      "source": "https://platform.sand.ai/docs/model-pricing/",
+      "checked_at": "2027-01-02",
+      "note": "Sand.AI 480B 旗舰视频模型，1080p / 25 FPS / 4–30 秒、默认原生同步音频，支持文生、首尾帧与最多 20 个多模态参考；实时价 $0.08/s（国内站 ¥0.50/s），输入参考视频不额外计费。"
+    },
+    {
+      "match": "magi-2-5",
+      "kind": "video",
+      "billing": "duration",
+      "input": [
+        "text",
+        "image",
+        "audio",
+        "video"
+      ],
+      "output": [
+        "video",
+        "audio"
+      ],
+      "source": "https://platform.sandai.cn/docs/model-pricing/",
+      "checked_at": "2027-01-02",
+      "note": "Sand.AI MAGI-2.5 旗舰视频模型，1080p / 25 FPS / 4–30 秒、默认原生同步音频，支持文生、首尾帧与最多 70 个多模态参考（50 图 / 10 视频 / 10 音频）；输出 $0.08/s（¥0.50/s），输入参考视频 $0.048/s（¥0.30/s）。"
     },
     {
       "match": "microsoft-decision-1",

@@ -427,8 +427,15 @@ export type VideoResolutionKey = '480p' | '720p' | '1080p' | '2k';
 export type VideoRate = {
   match: string;
   nanos: Partial<Record<VideoResolutionKey, number>>;
-  /** 开启同步音频时的各分辨率单价；省略表示与无声同价（如 pixverse-v7）。 */
+  /** 开启同步音频时的各分辨率单价；省略表示与无声同价（如 pixverse-v7、magi-2）。 */
   audio_nanos?: Partial<Record<VideoResolutionKey, number>>;
+  /**
+   * 输入参考视频的每秒单价（纳美元 / 秒）：
+   *   - 省略：与输出分辨率单价同价（PixVerse V7 规则：输出秒数 + 参考视频秒数）；
+   *   - 0：参考视频不额外计费（Sand.AI MAGI-2）；
+   *   - 正整数：独立按参考视频输入时长计费（Sand.AI MAGI-2.5：$0.048/s，占输出价 3/5）。
+   */
+  input_video_nanos?: number;
 };
 
 export const VIDEO_RATES: VideoRate[] = [
@@ -453,6 +460,22 @@ export const VIDEO_RATES: VideoRate[] = [
       '720p': 53_333_333,
       '1080p': 102_222_222,
     },
+  },
+  {
+    // Sand.AI MAGI-2 官方实时价：1080p 统一 $0.08/s（含原生同步音频，输入参考视频不计费）。
+    match: 'magi-2',
+    nanos: {
+      '1080p': 80_000_000,
+    },
+    input_video_nanos: 0,
+  },
+  {
+    // Sand.AI MAGI-2.5 官方实时价：1080p 输出 $0.08/s（¥0.50/s），输入参考视频 $0.048/s（¥0.30/s）。
+    match: 'magi-2-5',
+    nanos: {
+      '1080p': 80_000_000,
+    },
+    input_video_nanos: 48_000_000,
   },
 ];
 
@@ -494,13 +517,27 @@ export function quoteVideo(
   const basePerSec = table[usage.resolution];
   if (basePerSec === undefined) return null;
   const perSecond = applyBps(basePerSec, priceRateBps);
-  const billableSeconds = Math.max(usage.durationSeconds, 0) + Math.max(usage.inputVideoSeconds ?? 0, 0);
+  const outputSeconds = Math.max(usage.durationSeconds, 0);
+  const inputVideoSeconds = Math.max(usage.inputVideoSeconds ?? 0, 0);
+  const match = priceRateBps === MAX_PRICE_RATE_BPS ? rate.match : `${rate.match}@${priceRateBps}bps`;
+  if (rate.input_video_nanos === undefined) {
+    const billableSeconds = outputSeconds + inputVideoSeconds;
+    return {
+      match,
+      unit: 'second',
+      per_second_nanos: perSecond,
+      billable_seconds: billableSeconds,
+      nanos: Math.round(perSecond * billableSeconds),
+    };
+  }
+  const inputPerSecond = applyBps(rate.input_video_nanos, priceRateBps);
+  const billedInputSeconds = rate.input_video_nanos > 0 ? inputVideoSeconds : 0;
   return {
-    match: priceRateBps === MAX_PRICE_RATE_BPS ? rate.match : `${rate.match}@${priceRateBps}bps`,
+    match,
     unit: 'second',
     per_second_nanos: perSecond,
-    billable_seconds: billableSeconds,
-    nanos: perSecond * billableSeconds,
+    billable_seconds: outputSeconds + billedInputSeconds,
+    nanos: Math.round(perSecond * outputSeconds + inputPerSecond * billedInputSeconds),
   };
 }
 
