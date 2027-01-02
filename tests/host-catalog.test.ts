@@ -85,6 +85,7 @@ describe('catalog/hosts.json', () => {
       ['api.xiaomimimo.com', 'xiaomi'],
       ['api.longcat.chat', 'meituan'],
       ['api.ant-ling.com', 'ant'],
+      ['api.naive.ai', 'naive'],
     ] as const) {
       const entry = hostCatalogFor(host);
       expect(entry?.category, `${host} should be official`).toBe('official');

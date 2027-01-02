@@ -206,6 +206,13 @@ export const CURATED_PROVIDER_PRESETS: readonly ProviderPreset[] = [
     vendor: 'ant',
     keywords: ['ant', 'ling', 'inclusionai', '蚂蚁', '百灵'],
   },
+  {
+    id: 'brand-naive',
+    protocol: 'naive',
+    category: 'brands',
+    vendor: 'naive',
+    keywords: ['naive', 'naiveai', 'naive-n0.5', 'naivert', 'api.naive.ai'],
+  },
 
   // ── 第三方兼容（自定义 Base URL 标准协议）──────────────────────────────────
   {
@@ -330,14 +337,6 @@ export const CURATED_PROVIDER_PRESETS: readonly ProviderPreset[] = [
     fallbackIcon: 'route',
     subtitleKey: 'pr.preset_sub_aihubmix',
     keywords: ['aihubmix', 'gateway', 'aggregator', '聚合', '网关'],
-  },
-  {
-    id: 'relay-naive',
-    protocol: 'naive',
-    category: 'relays',
-    fallbackIcon: 'route',
-    subtitleKey: 'pr.preset_sub_naive',
-    keywords: ['naive', 'naiveai', '聚合'],
   },
   {
     id: 'relay-sub2api',
