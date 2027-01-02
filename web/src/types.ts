@@ -906,6 +906,8 @@ export const PROTOCOLS = [
   'github-copilot',
   'xai-oauth',
   'pixverse',
+  'sand-ai',
+  'sand-ai-cn',
   'derouter',
   'zerouter',
   'aihubmix',

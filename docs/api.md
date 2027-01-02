@@ -172,7 +172,7 @@ tps = Σoutput_tokens / Σlatency_ms   // 含首字，算上全部真正产出�
 | POST | `/api/v1/providers` | 新建，body 见下 |
 | PATCH | `/api/v1/providers/:id` | 编辑已保存的配置，body 同下（全部可选，密钥留空即不改） |
 | POST | `/api/v1/providers/:id/enabled` | `{enabled: bool}`，禁用/启用 |
-| GET | `/api/v1/providers/:id/balance` | 按协议实时查询上游余额 / 额度，**只答不写**（带 `Cache-Control: no-store`）：`{id, protocol, supported, ok, fetched_at, latency_ms, available, plan, unlimited, balances, windows, raw, error}`；当前支持 `deepseek`（`GET /user/balance`）、`opencode-go`（`GET /v1/usage`）、`openai-oauth`（`GET /backend-api/wham/usage`，自动刷新 OAuth 凭据并复用代理）、`github-copilot`（`GET https://api.github.com/copilot_internal/user`，直用长效 `github_token`）、`pixverse`（`GET /openapi/v2/account/balance`）、`derouter`（`GET https://cf-api.derouter.ai/balance`，401/403 时自动回退 `/sub-key/balance` 兼容 Client Key）、`aihubmix`（`GET /dashboard/billing/remain`，自动识别无上限 Key 的负值与 `100000000` 哨兵）、`sub2api`（`GET /v1/usage`，区分钱包余额、Key 配额与日/周/月订阅窗口）、`new-api`（优先 `GET /api/usage/token/` + `GET /api/status` 按真实单位换算，旧站回退 `/v1/dashboard/billing/subscription` + `usage`）、`moonshot` / `moonshot-intl`（`GET /v1/users/me/balance`）、`xiaomi-mimo`（`GET /v1/platform/balance`）；其余协议回 `supported: false` |
+| GET | `/api/v1/providers/:id/balance` | 按协议实时查询上游余额 / 额度，**只答不写**（带 `Cache-Control: no-store`）：`{id, protocol, supported, ok, fetched_at, latency_ms, available, plan, unlimited, balances, windows, raw, error}`；当前支持 `deepseek`（`GET /user/balance`）、`opencode-go`（`GET /v1/usage`）、`openai-oauth`（`GET /backend-api/wham/usage`，自动刷新 OAuth 凭据并复用代理）、`github-copilot`（`GET https://api.github.com/copilot_internal/user`，直用长效 `github_token`）、`pixverse`（`GET /openapi/v2/account/balance`）、`sand-ai` / `sand-ai-cn`（`GET /v1/balance`）、`derouter`（`GET https://cf-api.derouter.ai/balance`，401/403 时自动回退 `/sub-key/balance` 兼容 Client Key）、`aihubmix`（`GET /dashboard/billing/remain`，自动识别无上限 Key 的负值与 `100000000` 哨兵）、`sub2api`（`GET /v1/usage`，区分钱包余额、Key 配额与日/周/月订阅窗口）、`new-api`（优先 `GET /api/usage/token/` + `GET /api/status` 按真实单位换算，旧站回退 `/v1/dashboard/billing/subscription` + `usage`）、`moonshot` / `moonshot-intl`（`GET /v1/users/me/balance`）、`xiaomi-mimo`（`GET /v1/platform/balance`）；其余协议回 `supported: false` |
 | GET | `/api/v1/providers/:id/models` | 这条上游的清单：`{id, models:[{model, modalities, fetched_at}], models_fetched_at}` |
 | POST | `/api/v1/providers/:id/models` | `{model: string}`，手动加一行（已在清单里 → `409 model_exists`） |
 | DELETE | `/api/v1/providers/:id/models/{model}` | 手动删一行（不在清单里 → `404 model_not_found`） |
@@ -904,7 +904,7 @@ curl -sS https://norm.ntnl.io/v1/decisions \
 
 ## 视频（只认 Bearer 消费者密钥）
 
-统一异步视频转发面，单入口覆盖文生视频、图生视频、首尾帧插值与多参考融合（当前支持 `pixverse` 上游协议的 `pixverse-v7` 与 `pixverse-v6`）：
+统一异步视频转发面，单入口覆盖文生视频、图生视频、首尾帧插值与多参考融合（当前支持 `pixverse` 的 `pixverse-v7` / `pixverse-v6` 与 `sand-ai` / `sand-ai-cn` 的 `magi-2` / `magi-2-5`）：
 
 | 方法 | 路径 | 说明 |
 |---|---|---|

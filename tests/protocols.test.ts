@@ -102,6 +102,8 @@ describe('协议契约（protocol schema）', () => {
       'elevenlabs',
       'edge-tts',
       'pixverse',
+      'sand-ai',
+      'sand-ai-cn',
       'github-copilot',
       'xai-oauth',
       'derouter',
@@ -124,8 +126,12 @@ describe('协议契约（protocol schema）', () => {
     ]);
   });
 
-  it('视频能力只落在 pixverse 上，且基址钉死、鉴权走 API-KEY + Ai-trace-id、支持余额探活', () => {
-    expect(PROTOCOL_SCHEMAS.filter((schema) => schema.video).map((schema) => schema.protocol)).toEqual(['pixverse']);
+  it('视频能力落在 pixverse、sand-ai 与 sand-ai-cn 上，均钉死基址并支持余额探活', () => {
+    expect(PROTOCOL_SCHEMAS.filter((schema) => schema.video).map((schema) => schema.protocol)).toEqual([
+      'pixverse',
+      'sand-ai',
+      'sand-ai-cn',
+    ]);
     expect(protocolFor('pixverse').video).toBe('pixverse-native');
     expect(schemaOf('pixverse')).toEqual({
       protocol: 'pixverse',
@@ -148,6 +154,48 @@ describe('协议契约（protocol schema）', () => {
     expect(h['API-KEY']).toBe('pv_key');
     expect(h['Ai-trace-id']).toMatch(/^[0-9a-f-]{36}$/);
     expect(protocolFor('pixverse').modelsPath()).toBe('/openapi/v2/account/balance');
+
+    expect(protocolFor('sand-ai').video).toBe('sand-ai-ark');
+    expect(schemaOf('sand-ai')).toEqual({
+      protocol: 'sand-ai',
+      dialect: 'openai-chat',
+      base_url: 'https://api.sand.ai',
+      fields: ['provider_key'],
+      oauth: false,
+      oauth_flow: null,
+      stream_only: false,
+      requires_proxy: false,
+      audio: [],
+      image: false,
+      video: true,
+      embedding: false,
+      decision: false,
+      search: false,
+      balance: true,
+    });
+    expect(protocolFor('sand-ai').headers('sand_key')).toEqual({ Authorization: 'Bearer sand_key' });
+    expect(protocolFor('sand-ai').modelsPath()).toBe('/v1/balance');
+
+    expect(protocolFor('sand-ai-cn').video).toBe('sand-ai-cn-ark');
+    expect(schemaOf('sand-ai-cn')).toEqual({
+      protocol: 'sand-ai-cn',
+      dialect: 'openai-chat',
+      base_url: 'https://api.sandai.cn',
+      fields: ['provider_key'],
+      oauth: false,
+      oauth_flow: null,
+      stream_only: false,
+      requires_proxy: false,
+      audio: [],
+      image: false,
+      video: true,
+      embedding: false,
+      decision: false,
+      search: false,
+      balance: true,
+    });
+    expect(protocolFor('sand-ai-cn').headers('sand_cn_key')).toEqual({ Authorization: 'Bearer sand_cn_key' });
+    expect(protocolFor('sand-ai-cn').modelsPath()).toBe('/v1/balance');
   });
 
   it('图像能力只落在 openai-oauth 上：订阅上游没有 Images 端点，出图走 image_generation 工具', () => {
@@ -161,6 +209,8 @@ describe('协议契约（protocol schema）', () => {
       'opencode-go',
       'openai-oauth',
       'pixverse',
+      'sand-ai',
+      'sand-ai-cn',
       'github-copilot',
       'xai-oauth',
       'derouter',

@@ -35,8 +35,7 @@ import {
   tripProviderCooldown,
   updateVideoJobStatus,
 } from '../store';
-import { pixverseModelSpecOf } from '../pixverse';
-import { readVideoAsk, videoCodecFor } from '../videos';
+import { defaultVideoAudio, readVideoAsk, videoCodecFor } from '../videos';
 import {
   failureHeaders,
   receiptHeaders,
@@ -84,7 +83,7 @@ videoRoutes.post('/videos', async (c: VideoContext) => {
     model = ask.model;
 
     // 视频没有兜底价：未收录型号或不支持的分辨率直接 400（外层结算 Gas），绝不打上游。
-    const resolvedAudio = ask.generate_audio ?? pixverseModelSpecOf(ask.model)?.defaultAudio ?? false;
+    const resolvedAudio = ask.generate_audio ?? defaultVideoAudio(ask.model);
     const baseQuote = quoteVideo(ask.model, { resolution: ask.resolution, durationSeconds: ask.duration, generateAudio: resolvedAudio });
     if (baseQuote === null) {
       fail(
@@ -588,22 +587,27 @@ videoRoutes.get('/videos/:id', async (c: VideoContext) => {
   let tokenNanos = 0;
   let settledNow = job.settled === 1;
 
+  const actualDurationSeconds = poll.usage?.outputVideoSeconds ?? job.duration_seconds;
+  const actualInputVideoSeconds = poll.usage?.inputVideoSeconds ?? job.input_video_seconds;
+  let actualBillableSeconds = job.billable_seconds;
+
   if (poll.status === 'completed') {
+    const rateBps = job.listing_rate_bps ?? MAX_PRICE_RATE_BPS;
+    const videoQuote = quoteVideo(
+      job.model,
+      {
+        resolution: job.resolution,
+        durationSeconds: actualDurationSeconds,
+        inputVideoSeconds: actualInputVideoSeconds,
+        generateAudio: job.generate_audio === 1,
+      },
+      rateBps,
+    );
+    if (videoQuote !== null) actualBillableSeconds = videoQuote.billable_seconds;
     if (job.settled === 0) {
       const won = await claimVideoJobSettlement(c.env, address, job.job_id, now, gas);
       settledNow = true;
       if (won) {
-        const rateBps = job.listing_rate_bps ?? MAX_PRICE_RATE_BPS;
-        const videoQuote = quoteVideo(
-          job.model,
-          {
-            resolution: job.resolution,
-            durationSeconds: job.duration_seconds,
-            inputVideoSeconds: job.input_video_seconds,
-            generateAudio: job.generate_audio === 1,
-          },
-          rateBps,
-        );
         tokenNanos = videoQuote?.nanos ?? 0;
       }
     }
@@ -631,11 +635,11 @@ videoRoutes.get('/videos/:id', async (c: VideoContext) => {
       status: poll.status,
       created_at: job.created_at,
       updated_at: now,
-      duration: job.duration_seconds,
+      duration: actualDurationSeconds,
       resolution: job.resolution,
       aspect_ratio: job.aspect_ratio,
-      input_video_seconds: job.input_video_seconds,
-      billable_seconds: job.billable_seconds,
+      input_video_seconds: actualInputVideoSeconds,
+      billable_seconds: actualBillableSeconds,
       urls: poll.urls,
       error: poll.error,
       settled: settledNow,

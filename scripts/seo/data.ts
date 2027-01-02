@@ -186,6 +186,8 @@ const VENDOR_LABELS: Record<string, { en: string; zh: string }> = {
   stepfun: { en: 'StepFun', zh: '阶跃星辰' },
   meituan: { en: 'Meituan (LongCat)', zh: '美团（LongCat）' },
   ant: { en: 'Ant Ling (InclusionAI)', zh: '蚂蚁百灵（Ant Ling）' },
+  pixverse: { en: 'PixVerse', zh: 'PixVerse' },
+  sandai: { en: 'Sand.AI (MAGI)', zh: 'Sand.AI（MAGI）' },
   unknown: { en: 'Other / General', zh: '其他 / 通用' },
 };
 

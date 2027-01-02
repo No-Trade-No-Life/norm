@@ -33,6 +33,9 @@ describe('vendorOf', () => {
     expect(vendorOf('llada2.1-flash')).toBe('ant');
     expect(vendorOf('naive-n0.5-flash')).toBe('naive');
     expect(vendorOf('naive-n0.5-lite')).toBe('naive');
+    expect(vendorOf('magi-2')).toBe('sandai');
+    expect(vendorOf('magi-2-5')).toBe('sandai');
+    expect(vendorOf('sandai/magi-2')).toBe('sandai');
   });
 
   it('剥掉命名空间再读：openai/gpt-4o 与 openai:gpt-4o 是同一家', () => {

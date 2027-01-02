@@ -27,10 +27,20 @@ import {
   pixverseResultPath,
   unwrapPixVerseEnvelope,
 } from './pixverse';
+import { videoRateFor } from './pricing';
+import {
+  SAND_AI_ARK_TASKS_PATH,
+  SAND_AI_ASPECT_RATIOS,
+  extractSandAiError,
+  sandAiArkTaskPath,
+  sandAiCatalogModels,
+  sandAiModelSpecOf,
+  type SandAiRegion,
+} from './sand-ai';
 import { isProxyTunnelError, sendUpstream, type ProxyFailureStage } from './tunnel';
 
 /** 支持的视频上游方言名。 */
-export type VideoDialect = 'pixverse-native';
+export type VideoDialect = 'pixverse-native' | 'sand-ai-ark' | 'sand-ai-cn-ark';
 
 /** 统一输出分辨率档位（小写）。 */
 export const VIDEO_RESOLUTIONS = ['480p', '720p', '1080p', '2k'] as const;
@@ -126,6 +136,11 @@ export type VideoPollOutcome =
       status: VideoJobStatus;
       urls: string[];
       error: { code: string; message: string } | null;
+      /** 上游终态回传的实际计费用量（如 Sand.AI 的 output_video_duration / input_video_duration）。 */
+      usage?: {
+        outputVideoSeconds?: number;
+        inputVideoSeconds?: number;
+      };
     }
   | {
       ok: false;
@@ -147,6 +162,21 @@ export type VideoCodec = {
 export function isVideoModel(model: string): boolean {
   const entry = catalogFor(model);
   return entry?.kind === 'video';
+}
+
+/** 型号的默认同步音频开关（供请求省略 `generate_audio` 时统一解析）。 */
+export function defaultVideoAudio(model: string): boolean {
+  return pixverseModelSpecOf(model)?.defaultAudio ?? sandAiModelSpecOf(model)?.defaultAudio ?? false;
+}
+
+/** 型号在调用方省略 `resolution` 时的默认档位：优先 `720p`，不支持时取该型号支持的最高常规档（如 MAGI-2 为 `1080p`）。 */
+export function defaultVideoResolution(model: string): VideoResolution {
+  const rate = videoRateFor(model);
+  if (rate === null || rate.nanos['720p'] !== undefined) return '720p';
+  for (const candidate of ['1080p', '720p', '480p', '2k'] as const) {
+    if (rate.nanos[candidate] !== undefined) return candidate;
+  }
+  return '720p';
 }
 
 const SIZE_TO_RES_RATIO: Record<string, { resolution: VideoResolution; aspect_ratio: VideoAspectRatio }> = {
@@ -375,7 +405,7 @@ export function readVideoAsk(raw: string): VideoAsk {
     model,
     prompt,
     duration,
-    resolution: resolution ?? '720p',
+    resolution: resolution ?? defaultVideoResolution(model),
     aspect_ratio: aspectRatio,
     generate_audio: generateAudio,
     seed,
@@ -904,8 +934,362 @@ const PIXVERSE_NATIVE_CODEC: VideoCodec = {
   },
 };
 
+// ─────────────────────────── sand-ai-ark ───────────────────────────
+
+async function sandAiJsonRequest({
+  env,
+  address,
+  provider,
+  path,
+  method,
+  apiKey,
+  body,
+  onTrafficBytes,
+}: {
+  env: Env;
+  address: string;
+  provider: VideoUpstreamTarget;
+  path: string;
+  method: 'GET' | 'POST';
+  apiKey: string;
+  body?: unknown;
+  onTrafficBytes?: (bytes: number) => void;
+}): Promise<
+  | { ok: true; data: Record<string, unknown> }
+  | {
+      ok: false;
+      kind: 'upstream' | 'network';
+      status: number;
+      code: string;
+      message: string;
+      retryable: boolean;
+      proxy?: boolean;
+      proxyStage?: ProxyFailureStage;
+    }
+> {
+  const url = `${provider.base_url.replace(/\/+$/, '')}${path}`;
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    Authorization: `Bearer ${apiKey}`,
+    ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+  };
+
+  const serializedBody = body === undefined ? undefined : JSON.stringify(body);
+  if (serializedBody !== undefined) onTrafficBytes?.(utf8ByteLength(serializedBody));
+  let reply: Response;
+  try {
+    reply = await sendUpstream({
+      env,
+      address,
+      provider,
+      url,
+      init: {
+        method,
+        headers,
+        ...(serializedBody === undefined ? {} : { body: serializedBody }),
+      },
+    });
+  } catch (error) {
+    if (isProxyTunnelError(error)) {
+      return {
+        ok: false,
+        kind: 'network',
+        status: 502,
+        code: 'provider_proxy_unreachable',
+        message: `上游代理不可达：${error.message}`,
+        retryable: true,
+        proxy: true,
+        proxyStage: error.stage,
+      };
+    }
+    return {
+      ok: false,
+      kind: 'network',
+      status: 502,
+      code: 'provider_unreachable',
+      message: (error as Error).message,
+      retryable: true,
+    };
+  }
+
+  const text = await reply.text();
+  onTrafficBytes?.(utf8ByteLength(text));
+  let parsed: unknown = null;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    if (!reply.ok) {
+      return {
+        ok: false,
+        kind: 'upstream',
+        status: reply.status,
+        code: `sand_ai_${reply.status}`,
+        message: text.trim().slice(0, 240) || `Sand.AI 返回错误（HTTP ${reply.status}）`,
+        retryable: reply.status >= 500 || reply.status === 429,
+      };
+    }
+    return {
+      ok: false,
+      kind: 'upstream',
+      status: 502,
+      code: 'upstream_invalid_json',
+      message: text.trim().slice(0, 240) || `Sand.AI 返回非 JSON（HTTP ${reply.status}）`,
+      retryable: false,
+    };
+  }
+
+  if (!reply.ok) {
+    const err = extractSandAiError(parsed, reply.status, text);
+    return {
+      ok: false,
+      kind: 'upstream',
+      status: reply.status,
+      code: err.code,
+      message: err.message,
+      retryable: reply.status >= 500 || reply.status === 429,
+    };
+  }
+
+  if (!isRecord(parsed)) {
+    return {
+      ok: false,
+      kind: 'upstream',
+      status: 502,
+      code: 'upstream_invalid_json',
+      message: 'Sand.AI 响应不是 JSON 对象',
+      retryable: false,
+    };
+  }
+  return { ok: true, data: parsed };
+}
+
+function validateSandAiAsk(ask: VideoAsk) {
+  const spec = sandAiModelSpecOf(ask.model);
+  if (spec === null) {
+    fail(400, 'video_model_unsupported', `Sand.AI 不支持视频型号 ${ask.model}`);
+  }
+  if (ask.duration < spec.minDuration || ask.duration > spec.maxDuration) {
+    fail(
+      400,
+      'duration_out_of_range',
+      `${spec.id} 时长必须在 ${spec.minDuration}–${spec.maxDuration} 秒之间（收到 ${ask.duration}）`,
+    );
+  }
+  if (!(spec.resolutions as readonly string[]).includes(ask.resolution)) {
+    fail(
+      400,
+      'resolution_unsupported',
+      `${spec.id} 支持的分辨率为 ${spec.resolutions.join(' / ')}（收到 ${ask.resolution}）`,
+    );
+  }
+  if (
+    ask.aspect_ratio !== null &&
+    ask.aspect_ratio !== 'auto' &&
+    !(SAND_AI_ASPECT_RATIOS as readonly string[]).includes(ask.aspect_ratio)
+  ) {
+    fail(
+      400,
+      'aspect_ratio_unsupported',
+      `${spec.id} 支持的宽高比为 ${SAND_AI_ASPECT_RATIOS.join(' / ')} 或 auto（收到 ${ask.aspect_ratio}）`,
+    );
+  }
+  const images = ask.input_references.filter((r) => r.type === 'image');
+  const videos = ask.input_references.filter((r) => r.type === 'video');
+  const audios = ask.input_references.filter((r) => r.type === 'audio');
+  if (images.length > spec.maxImages) {
+    fail(400, 'input_references_limit', `${spec.id} 最多支持 ${spec.maxImages} 张参考图片`);
+  }
+  if (videos.length > spec.maxVideos) {
+    fail(400, 'input_references_limit', `${spec.id} 最多支持 ${spec.maxVideos} 段参考视频`);
+  }
+  if (audios.length > spec.maxAudios) {
+    fail(400, 'input_references_limit', `${spec.id} 最多支持 ${spec.maxAudios} 段参考音频`);
+  }
+  if (ask.input_references.length > spec.maxReferences) {
+    fail(400, 'input_references_limit', `${spec.id} 合计最多支持 ${spec.maxReferences} 个参考素材`);
+  }
+  return spec;
+}
+
+function createSandAiArkCodec(dialect: 'sand-ai-ark' | 'sand-ai-cn-ark', region: SandAiRegion): VideoCodec {
+  return {
+    dialect,
+    serves: (ask) => sandAiModelSpecOf(ask.model) !== null,
+    catalog: () => sandAiCatalogModels(region),
+    async submit({ env, address, provider, apiKey, ask, onTrafficBytes }) {
+      const spec = validateSandAiAsk(ask);
+      const generateAudio = ask.generate_audio ?? spec.defaultAudio;
+      const content: Array<Record<string, unknown>> = [];
+
+      if (ask.prompt !== '') {
+        content.push({ type: 'text', text: ask.prompt });
+      }
+
+      const firstFrame = ask.frame_images.find((f) => f.frame_type === 'first_frame');
+      const lastFrame = ask.frame_images.find((f) => f.frame_type === 'last_frame');
+
+      if (ask.input_references.length > 0) {
+        for (const ref of ask.input_references) {
+          if (ref.type === 'image') {
+            content.push({ type: 'image_url', role: 'reference_image', image_url: { url: ref.url } });
+          } else if (ref.type === 'video') {
+            content.push({ type: 'video_url', role: 'reference_video', video_url: { url: ref.url } });
+          } else {
+            content.push({ type: 'audio_url', role: 'reference_audio', audio_url: { url: ref.url } });
+          }
+        }
+      } else if (firstFrame) {
+        content.push({ type: 'image_url', role: 'first_frame', image_url: { url: firstFrame.url } });
+        if (lastFrame) {
+          content.push({ type: 'image_url', role: 'last_frame', image_url: { url: lastFrame.url } });
+        }
+      }
+
+      const hasMedia = ask.frame_images.length > 0 || ask.input_references.length > 0;
+      const ratio =
+        ask.aspect_ratio === 'auto'
+          ? 'adaptive'
+          : ask.aspect_ratio !== null
+            ? ask.aspect_ratio
+            : hasMedia
+              ? 'adaptive'
+              : '16:9';
+
+      const payload: Record<string, unknown> = {
+        model: spec.upstreamModel,
+        content,
+        duration: ask.duration,
+        ratio,
+        resolution: ask.resolution,
+        generate_audio: generateAudio,
+        ...(ask.seed === null ? {} : { seed: ask.seed }),
+      };
+
+      const res = await sandAiJsonRequest({
+        env,
+        address,
+        provider,
+        path: SAND_AI_ARK_TASKS_PATH,
+        method: 'POST',
+        apiKey,
+        body: payload,
+        onTrafficBytes,
+      });
+      if (!res.ok) return res;
+
+      const rawId = res.data.id;
+      const upstreamJobId = typeof rawId === 'string' || typeof rawId === 'number' ? String(rawId).trim() : '';
+      if (upstreamJobId === '' || upstreamJobId === '0') {
+        return {
+          ok: false,
+          kind: 'upstream',
+          status: 502,
+          code: 'upstream_missing_job_id',
+          message: 'Sand.AI 创建任务成功但未返回有效的任务 ID',
+          retryable: false,
+        };
+      }
+
+      return {
+        ok: true,
+        upstreamJobId,
+        inputVideoSeconds: 0,
+        upstreamCredits: null,
+      };
+    },
+
+    async poll({ env, address, provider, apiKey, upstreamJobId, onTrafficBytes }) {
+      const res = await sandAiJsonRequest({
+        env,
+        address,
+        provider,
+        path: sandAiArkTaskPath(upstreamJobId),
+        method: 'GET',
+        apiKey,
+        onTrafficBytes,
+      });
+      if (!res.ok) {
+        return {
+          ok: false,
+          kind: res.kind,
+          status: res.status,
+          code: res.code,
+          message: res.message,
+        };
+      }
+
+      const rawStatus = typeof res.data.status === 'string' ? res.data.status.trim().toLowerCase() : '';
+      if (rawStatus === 'succeeded') {
+        const content = isRecord(res.data.content) ? res.data.content : null;
+        const videoUrl = typeof content?.video_url === 'string' ? content.video_url.trim() : '';
+        if (videoUrl === '') {
+          return { ok: true, status: 'in_progress', urls: [], error: null };
+        }
+        const usageObj = isRecord(res.data.usage) ? res.data.usage : null;
+        const details = isRecord(usageObj?.details) ? usageObj.details : null;
+        const outSec =
+          typeof details?.output_video_duration === 'number' &&
+          Number.isFinite(details.output_video_duration) &&
+          details.output_video_duration > 0
+            ? details.output_video_duration
+            : undefined;
+        const inSec =
+          typeof details?.input_video_duration === 'number' &&
+          Number.isFinite(details.input_video_duration) &&
+          details.input_video_duration >= 0
+            ? details.input_video_duration
+            : undefined;
+        const usage =
+          outSec !== undefined || inSec !== undefined
+            ? {
+                ...(outSec === undefined ? {} : { outputVideoSeconds: outSec }),
+                ...(inSec === undefined ? {} : { inputVideoSeconds: inSec }),
+              }
+            : undefined;
+        return { ok: true, status: 'completed', urls: [videoUrl], error: null, ...(usage ? { usage } : {}) };
+      }
+      if (rawStatus === 'failed') {
+        const err = isRecord(res.data.error) ? res.data.error : null;
+        const code = typeof err?.code === 'string' && err.code.trim() ? err.code.trim() : 'generation_failed';
+        const message =
+          typeof err?.message === 'string' && err.message.trim()
+            ? err.message.trim()
+            : '视频生成失败（Sand.AI failed）';
+        return { ok: true, status: 'failed', urls: [], error: { code, message } };
+      }
+      if (rawStatus === 'cancelled' || rawStatus === 'canceled') {
+        const err = isRecord(res.data.error) ? res.data.error : null;
+        const code = typeof err?.code === 'string' && err.code.trim() ? err.code.trim() : 'video_cancelled';
+        const message =
+          typeof err?.message === 'string' && err.message.trim()
+            ? err.message.trim()
+            : '视频任务已取消（Sand.AI cancelled）';
+        return { ok: true, status: 'cancelled', urls: [], error: { code, message } };
+      }
+      if (rawStatus === 'expired') {
+        const err = isRecord(res.data.error) ? res.data.error : null;
+        const code = typeof err?.code === 'string' && err.code.trim() ? err.code.trim() : 'video_expired';
+        const message =
+          typeof err?.message === 'string' && err.message.trim()
+            ? err.message.trim()
+            : '视频任务已过期（Sand.AI expired）';
+        return { ok: true, status: 'expired', urls: [], error: { code, message } };
+      }
+      if (rawStatus === 'queued') {
+        return { ok: true, status: 'pending', urls: [], error: null };
+      }
+      return { ok: true, status: 'in_progress', urls: [], error: null };
+    },
+  };
+}
+
+const SAND_AI_ARK_CODEC = createSandAiArkCodec('sand-ai-ark', 'intl');
+const SAND_AI_CN_ARK_CODEC = createSandAiArkCodec('sand-ai-cn-ark', 'cn');
+
 const VIDEO_CODECS: Record<VideoDialect, VideoCodec> = {
   'pixverse-native': PIXVERSE_NATIVE_CODEC,
+  'sand-ai-ark': SAND_AI_ARK_CODEC,
+  'sand-ai-cn-ark': SAND_AI_CN_ARK_CODEC,
 };
 
 export function videoCodecFor(dialect: VideoDialect): VideoCodec {

@@ -9,6 +9,7 @@ import type { Env } from '../src/env';
 import { sha256Hex, utf8 } from '../src/crypto';
 import { declaredModelsFor, probeProviderModels } from '../src/models';
 import { PIXVERSE_BASE_URL } from '../src/pixverse';
+import { SAND_AI_BASE_URL, SAND_AI_CN_BASE_URL } from '../src/sand-ai';
 import { quoteVideo, videoRateFor, videoRatesAtBps } from '../src/pricing';
 import { sealProviderKey } from '../src/seal';
 import { isVideoModel, readVideoAsk } from '../src/videos';
@@ -584,6 +585,349 @@ describe('异步视频转发面端到端：POST /v1/videos & GET /v1/videos/:id'
     expect(probeOk.ok).toBe(true);
     if (probeOk.ok) {
       expect(probeOk.items.map((m) => m.id)).toEqual(['pixverse-v7', 'pixverse-v6']);
+    }
+  });
+});
+
+describe('Sand.AI（sand-ai 国际站 / sand-ai-cn 中国站）异步视频生成与计费', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  async function seedSandAiUser(
+    db: DatabaseSync,
+    env: Env,
+    address: string,
+    token: string,
+    protocol: 'sand-ai' | 'sand-ai-cn',
+    balanceNanos = 50_000_000_000,
+  ) {
+    db.prepare(
+      `INSERT OR REPLACE INTO principals (address, recharge_nanos, created_at) VALUES (?, ?, 1700000000)`,
+    ).run(address, balanceNanos);
+    const tokenHash = sha256Hex(utf8(token));
+    db.prepare(
+      `INSERT INTO consumers (id, address, name, key_sha256, key_hint, enabled, created_at)
+       VALUES (?, ?, 'sand-key', ?, '...sand', 1, 1700000000)`,
+    ).run(`con_${tokenHash.slice(0, 8)}`, address, tokenHash);
+    const providerId = `prv_${protocol}_${address}`;
+    const baseUrl = protocol === 'sand-ai-cn' ? SAND_AI_CN_BASE_URL : SAND_AI_BASE_URL;
+    const sealed = await sealProviderKey({
+      env,
+      address,
+      providerId,
+      providerKey: `sand-secret-${protocol}`,
+    });
+    db.prepare(
+      `INSERT INTO providers
+         (id, address, label, base_url, sealed_key, kdf, key_hint, protocol, enabled, created_at, models_fetched_at)
+       VALUES (?, ?, ?, ?, ?, 'aes-256-gcm+worker-secret', 'sand...key', ?, 1, 1700000000, 1700000000)`,
+    ).run(providerId, address, `${protocol}-own`, baseUrl, sealed, protocol);
+    const models = declaredModelsFor(protocol).map((m) => m.id);
+    for (const model of models) {
+      db.prepare(
+        `INSERT INTO provider_models (provider_id, model, fetched_at, modalities)
+         VALUES (?, ?, 1700000000, '{"input":["text","image","audio","video"],"output":["video","audio"]}')`,
+      ).run(providerId, model);
+    }
+    return { providerId, models };
+  }
+
+  it('magi-2 / magi-2-5 省略分辨率默认落到 1080p，且定价正确区分输入参考视频费用', () => {
+    const ask2 = readVideoAsk(JSON.stringify({ model: 'magi-2', prompt: 'ocean waves at dawn' }));
+    expect(ask2.resolution).toBe('1080p');
+    expect(ask2.duration).toBe(5);
+
+    const ask25 = readVideoAsk(JSON.stringify({ model: 'magi-2-5', prompt: 'ocean waves at dawn', duration: 8 }));
+    expect(ask25.resolution).toBe('1080p');
+
+    expect(isVideoModel('magi-2')).toBe(true);
+    expect(isVideoModel('magi-2-5')).toBe(true);
+    expect(videoRateFor('magi-2')?.match).toBe('magi-2');
+    expect(videoRateFor('magi-2-5')?.match).toBe('magi-2-5');
+
+    // magi-2：输出 $0.08/s，输入参考视频不计费
+    const q2 = quoteVideo('magi-2', { resolution: '1080p', durationSeconds: 5, inputVideoSeconds: 10 });
+    expect(q2).toEqual({
+      match: 'magi-2',
+      unit: 'second',
+      per_second_nanos: 80_000_000,
+      billable_seconds: 5,
+      nanos: 400_000_000,
+    });
+
+    // magi-2-5：输出 $0.08/s + 输入参考视频 $0.048/s（5s 输出 + 10s 参考 = $0.88）
+    const q25 = quoteVideo('magi-2-5', { resolution: '1080p', durationSeconds: 5, inputVideoSeconds: 10 });
+    expect(q25).toEqual({
+      match: 'magi-2-5',
+      unit: 'second',
+      per_second_nanos: 80_000_000,
+      billable_seconds: 15,
+      nanos: 880_000_000,
+    });
+
+    // 不支持 720p
+    expect(quoteVideo('magi-2', { resolution: '720p', durationSeconds: 5 })).toBeNull();
+    expect(declaredModelsFor('sand-ai').map((m) => m.id)).toEqual(['magi-2']);
+    expect(declaredModelsFor('sand-ai-cn').map((m) => m.id)).toEqual(['magi-2', 'magi-2-5']);
+  });
+
+  it('sand-ai 国际站完整异步闭环：T2V 提交方舟兼容端点、轮询成功按 $0.08/s 幂等结算且省略 watermark', async () => {
+    const db = migrate();
+    const { env } = makeEnv(db);
+    await seedSandAiUser(db, env, ALICE, 'sk-norm-alice-sand-intl', 'sand-ai');
+
+    const sentBodies: Array<Record<string, unknown>> = [];
+    let pollStep = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const headers = new Headers(init?.headers);
+      expect(headers.get('Authorization')).toBe('Bearer sand-secret-sand-ai');
+      if (url === `${SAND_AI_BASE_URL}/compatible/ark/api/v3/contents/generations/tasks` && init?.method === 'POST') {
+        sentBodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        return new Response(JSON.stringify({ id: '900100200' }), { status: 200 });
+      }
+      if (url === `${SAND_AI_BASE_URL}/compatible/ark/api/v3/contents/generations/tasks/900100200`) {
+        pollStep += 1;
+        if (pollStep === 1) {
+          return new Response(JSON.stringify({ id: '900100200', status: 'running' }), { status: 200 });
+        }
+        return new Response(
+          JSON.stringify({
+            id: '900100200',
+            model: 'magi-2',
+            status: 'succeeded',
+            content: { video_url: 'https://files.sand.ai/out/900100200.mp4?sig=abc' },
+            usage: { details: { input_image_count: 0, input_video_count: 0, output_video_duration: 6 } },
+          }),
+          { status: 200 },
+        );
+      }
+      throw new Error(`unexpected url: ${url}`);
+    });
+
+    const createRes = await app.request(
+      'https://norm.ntnl.io/v1/videos',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer sk-norm-alice-sand-intl',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: 'magi-2',
+          prompt: 'waves breaking on rocks at dawn',
+          duration: 6,
+          aspect_ratio: '16:9',
+        }),
+      },
+      env,
+    );
+    expect(createRes.status).toBe(202);
+    const created = (await createRes.json()) as { id: string; resolution: string; status: string };
+    expect(created.resolution).toBe('1080p');
+    expect(created.status).toBe('pending');
+    expect(sentBodies).toEqual([
+      {
+        model: 'magi-2',
+        content: [{ type: 'text', text: 'waves breaking on rocks at dawn' }],
+        duration: 6,
+        ratio: '16:9',
+        resolution: '1080p',
+        generate_audio: true,
+      },
+    ]);
+    // 严禁向国际站发送 watermark 字段
+    expect('watermark' in sentBodies[0]).toBe(false);
+
+    const poll1 = await app.request(
+      `https://norm.ntnl.io/v1/videos/${created.id}`,
+      { headers: { Authorization: 'Bearer sk-norm-alice-sand-intl' } },
+      env,
+    );
+    expect(poll1.status).toBe(200);
+    const p1 = (await poll1.json()) as { status: string; settled: boolean; norm: { token_nanos: number } };
+    expect(p1.status).toBe('in_progress');
+    expect(p1.settled).toBe(false);
+    expect(p1.norm.token_nanos).toBe(0);
+
+    const poll2 = await app.request(
+      `https://norm.ntnl.io/v1/videos/${created.id}`,
+      { headers: { Authorization: 'Bearer sk-norm-alice-sand-intl' } },
+      env,
+    );
+    expect(poll2.status).toBe(200);
+    const p2 = (await poll2.json()) as {
+      status: string;
+      settled: boolean;
+      urls: string[];
+      norm: { token_nanos: number };
+    };
+    expect(p2.status).toBe('completed');
+    expect(p2.settled).toBe(true);
+    expect(p2.urls).toEqual(['https://files.sand.ai/out/900100200.mp4?sig=abc']);
+    // 6s × $0.08/s = 480,000,000 nUSD
+    expect(p2.norm.token_nanos).toBe(480_000_000);
+
+    // 重复轮询已完成任务返回最新签名链接但永不重复扣费
+    const poll3 = await app.request(
+      `https://norm.ntnl.io/v1/videos/${created.id}`,
+      { headers: { Authorization: 'Bearer sk-norm-alice-sand-intl' } },
+      env,
+    );
+    expect(poll3.status).toBe(200);
+    const p3 = (await poll3.json()) as { settled: boolean; norm: { token_nanos: number } };
+    expect(p3.settled).toBe(true);
+    expect(p3.norm.token_nanos).toBe(0);
+  });
+
+  it('sand-ai-cn 中国站 magi-2-5 多参考融合：按上游回传的 output_video_duration + input_video_duration 精确结算', async () => {
+    const db = migrate();
+    const { env } = makeEnv(db);
+    await seedSandAiUser(db, env, ALICE, 'sk-norm-alice-sand-cn', 'sand-ai-cn');
+
+    const sentBodies: Array<Record<string, unknown>> = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === `${SAND_AI_CN_BASE_URL}/compatible/ark/api/v3/contents/generations/tasks` && init?.method === 'POST') {
+        sentBodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        return new Response(JSON.stringify({ id: '888777666' }), { status: 200 });
+      }
+      if (url === `${SAND_AI_CN_BASE_URL}/compatible/ark/api/v3/contents/generations/tasks/888777666`) {
+        return new Response(
+          JSON.stringify({
+            id: '888777666',
+            model: 'magi-2-5',
+            status: 'succeeded',
+            content: { video_url: 'https://files.sandai.cn/out/888777666.mp4' },
+            usage: {
+              details: {
+                input_image_count: 1,
+                input_video_count: 1,
+                input_video_duration: 10,
+                output_video_duration: 5,
+              },
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      throw new Error(`unexpected url: ${url}`);
+    });
+
+    const createRes = await app.request(
+      'https://norm.ntnl.io/v1/videos',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer sk-norm-alice-sand-cn',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: 'magi-2-5',
+          prompt: 'follow @image1 character with @video1 motion and @audio1 ambient',
+          duration: 5,
+          aspect_ratio: 'auto',
+          input_references: [
+            { type: 'image', url: 'https://cdn.example.com/hero.png', name: 'image1' },
+            { type: 'video', url: 'https://cdn.example.com/motion.mp4', name: 'video1' },
+            { type: 'audio', url: 'https://cdn.example.com/amb.mp3', name: 'audio1' },
+          ],
+        }),
+      },
+      env,
+    );
+    expect(createRes.status).toBe(202);
+    const created = (await createRes.json()) as { id: string };
+    expect(sentBodies[0]).toEqual({
+      model: 'magi-2-5',
+      content: [
+        { type: 'text', text: 'follow @image1 character with @video1 motion and @audio1 ambient' },
+        { type: 'image_url', role: 'reference_image', image_url: { url: 'https://cdn.example.com/hero.png' } },
+        { type: 'video_url', role: 'reference_video', video_url: { url: 'https://cdn.example.com/motion.mp4' } },
+        { type: 'audio_url', role: 'reference_audio', audio_url: { url: 'https://cdn.example.com/amb.mp3' } },
+      ],
+      duration: 5,
+      ratio: 'adaptive',
+      resolution: '1080p',
+      generate_audio: true,
+    });
+
+    const pollRes = await app.request(
+      `https://norm.ntnl.io/v1/videos/${created.id}`,
+      { headers: { Authorization: 'Bearer sk-norm-alice-sand-cn' } },
+      env,
+    );
+    expect(pollRes.status).toBe(200);
+    const polled = (await pollRes.json()) as {
+      status: string;
+      input_video_seconds: number;
+      billable_seconds: number;
+      norm: { token_nanos: number };
+    };
+    expect(polled.status).toBe('completed');
+    expect(polled.input_video_seconds).toBe(10);
+    expect(polled.billable_seconds).toBe(15);
+    // 5s × $0.08/s + 10s × $0.048/s = 880,000,000 nUSD
+    expect(polled.norm.token_nanos).toBe(880_000_000);
+  });
+
+  it('probeProviderModels 对 sand-ai 与 sand-ai-cn 走 /v1/balance 探活并返回各自声明型号', async () => {
+    const db = migrate();
+    const { env } = makeEnv(db);
+
+    const sealedIntl = await sealProviderKey({
+      env,
+      address: ALICE,
+      providerId: 'prv_sand_probe_intl',
+      providerKey: 'sand-intl-probe-key',
+    });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ availableBalance: '0.00', currency: 'USD', asOf: '2027-01-02T12:00:00.000Z' }), {
+        status: 200,
+      }),
+    );
+    const probeIntl = await probeProviderModels({
+      env,
+      address: ALICE,
+      provider: {
+        id: 'prv_sand_probe_intl',
+        base_url: SAND_AI_BASE_URL,
+        protocol: 'sand-ai',
+        sealed_key: sealedIntl,
+        sealed_proxy: '',
+      },
+    });
+    expect(probeIntl.ok).toBe(true);
+    if (probeIntl.ok) {
+      expect(probeIntl.items.map((m) => m.id)).toEqual(['magi-2']);
+    }
+
+    const sealedCn = await sealProviderKey({
+      env,
+      address: ALICE,
+      providerId: 'prv_sand_probe_cn',
+      providerKey: 'sand-cn-probe-key',
+    });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ availableBalance: '0.00', currency: 'CNY', asOf: '2027-01-02T12:00:00.000Z' }), {
+        status: 200,
+      }),
+    );
+    const probeCn = await probeProviderModels({
+      env,
+      address: ALICE,
+      provider: {
+        id: 'prv_sand_probe_cn',
+        base_url: SAND_AI_CN_BASE_URL,
+        protocol: 'sand-ai-cn',
+        sealed_key: sealedCn,
+        sealed_proxy: '',
+      },
+    });
+    expect(probeCn.ok).toBe(true);
+    if (probeCn.ok) {
+      expect(probeCn.items.map((m) => m.id)).toEqual(['magi-2', 'magi-2-5']);
     }
   });
 });

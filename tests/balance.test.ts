@@ -15,6 +15,7 @@ import {
   decodeXiaomiMimoBalance,
   decodeAiHubMixBalance,
   decodePixVerseBalance,
+  decodeSandAiBalance,
   decodeOpenAIOAuthBalance,
   decodeOpenCodeGoBalance,
   probeProviderBalance,
@@ -965,5 +966,95 @@ describe('AIHubMix 余额解码（decodeAiHubMixBalance）', () => {
   it('缺少 total_usage 时返回清晰错误', () => {
     expect(decodeAiHubMixBalance({}).ok).toBe(false);
     expect(decodeAiHubMixBalance(null).ok).toBe(false);
+  });
+});
+
+describe('Sand.AI 国际站与中国站余额解码与探活（decodeSandAiBalance / probeProviderBalance）', () => {
+  it('解码国际站 USD 余额与国内站 CNY 余额，保留原始十进制字符串精度', () => {
+    const intl = decodeSandAiBalance(
+      { availableBalance: '110.50', currency: 'USD', asOf: '2027-01-02T12:00:00.000Z' },
+      'USD',
+    );
+    expect(intl.ok).toBe(true);
+    if (intl.ok) {
+      expect(intl.snapshot.available).toBe(true);
+      expect(intl.snapshot.balances).toEqual([{ currency: 'USD', total: '110.50' }]);
+    }
+
+    const cnZero = decodeSandAiBalance(
+      { availableBalance: '0.00', currency: 'CNY', asOf: '2027-01-02T12:00:00.000Z' },
+      'CNY',
+    );
+    expect(cnZero.ok).toBe(true);
+    if (cnZero.ok) {
+      expect(cnZero.snapshot.available).toBe(false);
+      expect(cnZero.snapshot.balances).toEqual([{ currency: 'CNY', total: '0.00' }]);
+    }
+
+    expect(decodeSandAiBalance({}).ok).toBe(false);
+    expect(decodeSandAiBalance(null).ok).toBe(false);
+  });
+
+  it('probeProviderBalance 对 sand-ai 与 sand-ai-cn 携带 Bearer 请求 /v1/balance', async () => {
+    const seen: Array<{ url: string; auth: string | null }> = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const headers = new Headers(init?.headers);
+      seen.push({ url, auth: headers.get('Authorization') });
+      const currency = url.includes('sandai.cn') ? 'CNY' : 'USD';
+      return new Response(
+        JSON.stringify({ availableBalance: '12.34', currency, asOf: '2027-01-02T12:00:00.000Z' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+
+    const sealedIntl = await sealProviderKey({
+      env: TEST_ENV,
+      address: TEST_ADDRESS,
+      providerId: 'prv_sand_intl',
+      providerKey: 'sand-intl-secret',
+    });
+    const probeIntl = await probeProviderBalance({
+      env: TEST_ENV,
+      address: TEST_ADDRESS,
+      provider: {
+        id: 'prv_sand_intl',
+        protocol: 'sand-ai',
+        base_url: 'https://api.sand.ai',
+        sealed_key: sealedIntl,
+        sealed_proxy: '',
+      },
+    });
+    expect(probeIntl.ok).toBe(true);
+    if (probeIntl.ok) {
+      expect(probeIntl.snapshot.balances).toEqual([{ currency: 'USD', total: '12.34' }]);
+    }
+
+    const sealedCn = await sealProviderKey({
+      env: TEST_ENV,
+      address: TEST_ADDRESS,
+      providerId: 'prv_sand_cn',
+      providerKey: 'sand-cn-secret',
+    });
+    const probeCn = await probeProviderBalance({
+      env: TEST_ENV,
+      address: TEST_ADDRESS,
+      provider: {
+        id: 'prv_sand_cn',
+        protocol: 'sand-ai-cn',
+        base_url: 'https://api.sandai.cn',
+        sealed_key: sealedCn,
+        sealed_proxy: '',
+      },
+    });
+    expect(probeCn.ok).toBe(true);
+    if (probeCn.ok) {
+      expect(probeCn.snapshot.balances).toEqual([{ currency: 'CNY', total: '12.34' }]);
+    }
+
+    expect(seen).toEqual([
+      { url: 'https://api.sand.ai/v1/balance', auth: 'Bearer sand-intl-secret' },
+      { url: 'https://api.sandai.cn/v1/balance', auth: 'Bearer sand-cn-secret' },
+    ]);
   });
 });

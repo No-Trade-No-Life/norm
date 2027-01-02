@@ -155,6 +155,8 @@ describe('上游提供商两步分类选择器（provider-presets）', () => {
       ['elevenlabs', 'elevenlabs'],
       ['edge-tts', 'microsoft'],
       ['pixverse', 'pixverse'],
+      ['sand-ai', 'sandai'],
+      ['sand-ai-cn', 'sandai'],
       ['typesafe', 'typesafe'],
     ] as const) {
       const hit = brands?.items.find((item) => item.protocol === protocol);

@@ -88,7 +88,7 @@ flowchart LR
   Worker -.->|"多链 USDC 充提与公开验资"| BV["独立 BaseVault<br/>norm-vault.ntnl.io"]
 ```
 
-- **4 种线缆方言 → 34 种上游协议（[`src/protocols.ts`](src/protocols.ts)）**：OpenAI Responses / Chat、Anthropic Messages、Google Gemini 同方言原始字节直通、跨方言 $4+4$ 互译（支持流式与 Tool Calling），并覆盖 `openai-oauth`、`github-copilot`、`derouter`、`zerouter`、`aihubmix`、`sub2api`、`new-api`、`deepseek`、`qwen`、`minimax*`、`moonshot*`、`zhipu`、`volcengine`、`qianfan`、`hunyuan`、`stepfun`、`xiaomi-mimo`、`longcat`、`ant-ling`、`typesafe`、`pixverse`、`elevenlabs` 与免密钥 `$0` 模型费的 `edge-tts`。
+- **4 种线缆方言 → 36 种上游协议（[`src/protocols.ts`](src/protocols.ts)）**：OpenAI Responses / Chat、Anthropic Messages、Google Gemini 同方言原始字节直通、跨方言 $4+4$ 互译（支持流式与 Tool Calling），并覆盖 `openai-oauth`、`github-copilot`、`derouter`、`zerouter`、`aihubmix`、`sub2api`、`new-api`、`deepseek`、`qwen`、`minimax*`、`moonshot*`、`zhipu`、`volcengine`、`qianfan`、`hunyuan`、`stepfun`、`xiaomi-mimo`、`longcat`、`ant-ling`、`typesafe`、`pixverse`、`sand-ai`、`sand-ai-cn`、`elevenlabs` 与免密钥 `$0` 模型费的 `edge-tts`。
 - **全模态统一入口**：同一把 `sk-norm-…` 覆盖对话、向量嵌入（`/v1/embeddings`）、决策模型（`/v1/decisions`）、图像生成/编辑（`/v1/images/generations`）、异步视频（`/v1/videos`）、语音转写与合成（`/v1/audio/*`）、联网搜索（`/v1/web-search`）与批量费用对账（`POST /v1/requests/query`）。
 - **两份公开评审目录**：[`catalog/models.json`](catalog/models.json)（**378 个型号**官方指导价）与 [`catalog/hosts.json`](catalog/hosts.json)（**45 个认证主机名片**：36 官方直连 + 9 中转站，与个人信任白名单解耦，见 [`docs/hosts.md`](docs/hosts.md)）。
 - **透明经济学**：整数纳美元分账（`1 USD = 10⁹ nUSD`），`0%` Token 抽成 + `1.0×` Cloudflare 成本动态 Gas（每日 UTC 00:00 由双通道水库 PI 控制器自动对账校准，公开于 [`/gas`](https://norm.ntnl.io/#/gas)）；Base / Arbitrum / OP / Polygon 四链同址零扫链充值与 Circle CCTP v2 跨链提现由独立开源 **[BaseVault](https://github.com/zccz14/BaseVault)** 承接。
