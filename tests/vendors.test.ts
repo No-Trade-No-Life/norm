@@ -31,6 +31,8 @@ describe('vendorOf', () => {
     expect(vendorOf('codex-auto-review')).toBe('openai');
     expect(vendorOf('ling-3.2-flash')).toBe('ant');
     expect(vendorOf('llada2.1-flash')).toBe('ant');
+    expect(vendorOf('naive-n0.5-flash')).toBe('naive');
+    expect(vendorOf('naive-n0.5-lite')).toBe('naive');
   });
 
   it('剥掉命名空间再读：openai/gpt-4o 与 openai:gpt-4o 是同一家', () => {

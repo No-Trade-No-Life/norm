@@ -126,5 +126,18 @@ describe('上游提供商两步分类选择器（provider-presets）', () => {
       'brand-anthropic',
     );
     expect(findPresetForProtocol(presets, 'deepseek', 'https://api.deepseek.com')?.id).toBe('brand-deepseek');
+    expect(findPresetForProtocol(presets, 'naive', 'https://api.naive.ai/v1')?.id).toBe('brand-naive');
+  });
+
+  it('NaiveAI 归类在品牌官方分组并配有单色品牌 Logo，而非聚合与中转', () => {
+    const presets = buildProviderPresets(schemas);
+    const groups = groupProviderPresets(presets);
+    const brands = groups.find((group) => group.meta.id === 'brands');
+    const relays = groups.find((group) => group.meta.id === 'relays');
+    const naive = brands?.items.find((item) => item.protocol === 'naive');
+    expect(naive?.id).toBe('brand-naive');
+    expect(naive?.vendor).toBe('naive');
+    expect(vendorIconUrl('naive')).toBe('/vendors/naive.svg');
+    expect(relays?.items.some((item) => item.protocol === 'naive')).toBe(false);
   });
 });

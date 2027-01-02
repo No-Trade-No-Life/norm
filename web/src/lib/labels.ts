@@ -142,6 +142,7 @@ export const VENDOR_KEYS: Record<string, CopyKey> = {
   typesafe: 'vendor.typesafe',
   cloudflare: 'vendor.cloudflare',
   ant: 'vendor.ant',
+  naive: 'vendor.naive',
   unknown: 'vendor.unknown',
 };
 

@@ -34,6 +34,7 @@ export const VENDOR_ICONS: Record<string, string> = {
   typesafe: 'typesafe',
   cloudflare: 'cloudflare',
   ant: 'ant',
+  naive: 'naive',
 };
 
 /** 厂商图标的 URL；没配图标就是 null（不猜、不放占位符）。 */

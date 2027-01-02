@@ -34,6 +34,7 @@ export const HOST_VENDOR_SLUGS = [
   'minimax',
   'mistral',
   'moonshot',
+  'naive',
   'openai',
   'perplexity',
   'pixverse',

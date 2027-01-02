@@ -64,6 +64,8 @@ const VENDOR_PREFIXES: ReadonlyArray<readonly [string, readonly string[]]> = [
   ['cloudflare', ['clef']],
   // 蚂蚁百灵 Ant Ling（ling / ling-3.2-flash / ring-* / llada）。
   ['ant', ['ling', 'ring-', 'llada']],
+  // NaiveAI 自研基座模型（naive-n0.5-flash / naive-n0.5-lite）。
+  ['naive', ['naive-']],
 ];
 
 /**
