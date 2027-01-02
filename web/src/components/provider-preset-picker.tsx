@@ -32,7 +32,7 @@ import { VendorLogo } from './vendor-logo';
 
 /**
  * 上游卡片的视觉锚点图标：
- * - 官方品牌 / 订阅 / 专有能力：实线容器 + 单色品牌 Logo（跟文字同色）；
+ * - 官方品牌 / 订阅账号：实线容器 + 单色品牌 Logo（跟文字同色）；
  * - 第三方兼容协议：虚线边框容器 + 协议对应标记，一眼区分「直连某家官方」与「接入第三方兼容」。
  */
 export function ProviderPresetIcon({
@@ -122,7 +122,6 @@ export function ProviderPresetPicker({
       compatible: 0,
       subscriptions: 0,
       relays: 0,
-      specialized: 0,
     };
     for (const preset of presets) {
       if (!presetMatchesQuery(preset, schemaByProtocol.get(preset.protocol), query, lang)) continue;
