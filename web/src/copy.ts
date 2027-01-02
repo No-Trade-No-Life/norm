@@ -787,7 +787,7 @@ export const COPY = {
   'co.revoke': { zh: '撤销', en: 'Revoke' },
   'co.revoke_confirm': { zh: '确认撤销？', en: 'Confirm revoke?' },
   'co.done': { zh: '我已保存', en: 'I\'ve saved it' },
-  'proto.openai-chat': { zh: 'OpenAI Chat', en: 'OpenAI Chat' },
+  'proto.openai-chat': { zh: 'OpenAI Chat（Legacy）', en: 'OpenAI Chat (Legacy)' },
   'proto.openai-responses': { zh: 'OpenAI Responses', en: 'OpenAI Responses' },
   'proto.anthropic-messages': { zh: 'Anthropic Messages', en: 'Anthropic Messages' },
   'proto.google-gemini': { zh: 'Google Gemini', en: 'Google Gemini' },
@@ -1233,8 +1233,8 @@ export const COPY = {
     en: 'Uses modalities declared by the upstream first, falling back to Norm’s maintained model specs (marked Facts) when omitted.',
   },
   'md.modalities_output_warning': {
-    zh: '输出含非文本模态：这类模型走不了 /v1/chat/completions。',
-    en: 'Non-text output: these models cannot be called through /v1/chat/completions.',
+    zh: '输出含非文本模态：这类模型走不了 /v1/responses 聊天入口。',
+    en: 'Non-text output: these models cannot be called through the /v1/responses chat endpoint.',
   },
   'md.col_providers': { zh: '上游', en: 'Upstreams' },
   'md.col_detail': { zh: '详情', en: 'Details' },
@@ -3105,9 +3105,13 @@ export const COPY = {
     zh: '使用深度求索 DeepSeek 官方地址，只需填写 API Key，自动按官方峰谷时段计费。',
     en: 'Uses DeepSeek’s official endpoint. Enter your API key only; peak/off-peak pricing applies automatically.',
   },
+  'pr.protocol_hint_openai-chat': {
+    zh: 'Legacy 兼容协议：仅用于不支持 OpenAI Responses 的旧上游，新接入优先选择 OpenAI Responses。',
+    en: 'Legacy compatibility protocol: use only for upstreams without OpenAI Responses support; prefer OpenAI Responses for new setups.',
+  },
   'pr.protocol_hint_opencode-go': {
-    zh: '使用 OpenCode Go 官方地址，只需填写 API Key，自动处理会话请求头。',
-    en: 'Uses OpenCode Go’s official endpoint. Enter your API key only; session headers are handled automatically.',
+    zh: '使用 OpenCode Go 官方 Responses 推理面，只需填写 API Key，自动处理会话头与安全标识。',
+    en: 'Uses OpenCode Go’s official Responses endpoint. Enter your API key only; session headers and safety identifiers are handled automatically.',
   },
   'pr.protocol_hint_openai-oauth': {
     zh: '连接个人 ChatGPT 订阅账号（无需手动填地址），支持文本对话与图像生成。',

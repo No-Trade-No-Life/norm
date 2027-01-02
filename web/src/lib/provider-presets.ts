@@ -305,6 +305,7 @@ export const CURATED_PROVIDER_PRESETS: readonly ProviderPreset[] = [
     category: 'compatible',
     titleKey: 'pr.preset_compat_openai_chat',
     subtitle: '{base}/chat/completions',
+    badgeKey: 'cn.direct_legacy',
     vendor: 'openai',
     compatible: true,
     keywords: ['openai', 'chat', 'completions', 'compatible', 'openrouter', 'groq', 'vllm', 'ollama', '兼容', '第三方'],

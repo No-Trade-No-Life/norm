@@ -47,6 +47,7 @@ import { protocolLabel } from '../lib/labels';
 import { buildProviderPresets, findPresetForProtocol, type ProviderPreset } from '../lib/provider-presets';
 
 const PROTOCOL_HINTS: Record<string, CopyKey> = {
+  'openai-chat': 'pr.protocol_hint_openai-chat',
   deepseek: 'pr.protocol_hint_deepseek',
   'opencode-go': 'pr.protocol_hint_opencode-go',
   'openai-oauth': 'pr.protocol_hint_openai-oauth',

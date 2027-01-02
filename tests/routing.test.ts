@@ -10,6 +10,7 @@ import {
   affinityFresh,
   affinityHash,
   affinityKeyOf,
+  narrowByDialectPreference,
   narrowToHighestPriority,
   narrowToOwned,
   narrowToServingModel,
@@ -189,5 +190,32 @@ describe('narrowToHighestPriority', () => {
     const only = { id: 'p-only', priority: -10 };
     expect(narrowToHighestPriority([])).toEqual([]);
     expect(narrowToHighestPriority([only])).toEqual([only]);
+  });
+});
+
+describe('narrowByDialectPreference', () => {
+  const chat = { id: 'p-chat', dialect: 'openai-chat' as const };
+  const responses = { id: 'p-resp', dialect: 'openai-responses' as const };
+  const anthropic = { id: 'p-anth', dialect: 'anthropic-messages' as const };
+
+  it('同档平手时优先保留与入站方言一致的直通候选', () => {
+    expect(narrowByDialectPreference([chat, responses], (c) => c.dialect, 'openai-responses')).toEqual([responses]);
+    expect(narrowByDialectPreference([chat, responses, anthropic], (c) => c.dialect, 'anthropic-messages')).toEqual([
+      anthropic,
+    ]);
+  });
+
+  it('无同方言候选时，优先淘汰 Legacy openai-chat 以避免退化桥接', () => {
+    expect(narrowByDialectPreference([chat, responses], (c) => c.dialect, 'anthropic-messages')).toEqual([responses]);
+  });
+
+  it('全部候选都是 openai-chat 时原样保留兜底', () => {
+    const chat2 = { id: 'p-chat-2', dialect: 'openai-chat' as const };
+    expect(narrowByDialectPreference([chat, chat2], (c) => c.dialect, 'openai-responses')).toEqual([chat, chat2]);
+  });
+
+  it('未传 preferredDialect 或仅剩单条候选时原样返回', () => {
+    expect(narrowByDialectPreference([chat, responses], (c) => c.dialect, undefined)).toEqual([chat, responses]);
+    expect(narrowByDialectPreference([chat], (c) => c.dialect, 'openai-responses')).toEqual([chat]);
   });
 });
