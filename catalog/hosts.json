@@ -608,6 +608,20 @@
       "checked_at": "2026-12-27"
     },
     {
+      "host": "api.unassuming.ai",
+      "name": "Unassuming AI",
+      "category": "relay",
+      "website": "https://unassuming.ai",
+      "docs_url": "https://api.unassuming.ai",
+      "tags": [
+        "Multi-Protocol",
+        "ZDR",
+        "Claude",
+        "GPT"
+      ],
+      "checked_at": "2027-01-02"
+    },
+    {
       "host": "api.us.typesafe.ai",
       "name": "TypeSafe AI (US)",
       "category": "official",
@@ -1045,6 +1059,20 @@
         "TokenHub"
       ],
       "checked_at": "2026-12-28"
+    },
+    {
+      "host": "unassuming.ai",
+      "name": "Unassuming AI (Self-Hosted GPU)",
+      "category": "relay",
+      "website": "https://unassuming.ai",
+      "docs_url": "https://unassuming.ai/report",
+      "tags": [
+        "Self-Hosted",
+        "AMD GPU",
+        "FP8",
+        "ZDR"
+      ],
+      "checked_at": "2027-01-02"
     },
     {
       "host": "zenmux.ai",
