@@ -1,8 +1,9 @@
-import { PlusIcon, RefreshCwIcon } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { ArrowLeftIcon, PlusIcon, RefreshCwIcon } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { Empty, ErrorNote, PageHeader, Section, SkeletonRows } from '../components/page';
+import { ProviderPresetPicker, SelectedProviderBanner } from '../components/provider-preset-picker';
 import { ProviderProxyDialog, ProxyTestControl } from '../components/provider-proxy-dialog';
 import { UpstreamProxyFormDialog } from '../components/upstream-proxy-dialog';
 import { Badge } from '../components/ui/badge';
@@ -43,6 +44,7 @@ import type { CopyKey } from '../copy';
 import type { Provider, ProviderQuotaWindow } from '../types';
 import { latency, providerName, safeHost, when } from '../lib/format';
 import { protocolLabel } from '../lib/labels';
+import { buildProviderPresets, findPresetForProtocol, type ProviderPreset } from '../lib/provider-presets';
 
 const PROTOCOL_HINTS: Record<string, CopyKey> = {
   deepseek: 'pr.protocol_hint_deepseek',
@@ -55,6 +57,7 @@ const PROTOCOL_HINTS: Record<string, CopyKey> = {
   'github-copilot': 'pr.protocol_hint_github-copilot',
   'xai-oauth': 'pr.protocol_hint_xai-oauth',
   'openai-audio': 'pr.protocol_hint_openai-audio',
+  'openai-search': 'pr.protocol_hint_openai-search',
   pixverse: 'pr.protocol_hint_pixverse',
   derouter: 'pr.protocol_hint_derouter',
   zerouter: 'pr.protocol_hint_zerouter',
@@ -884,7 +887,9 @@ function NewProviderDialog({
   const create = useCreateProvider();
   const protocols = useProtocols();
 
-  const [protocol, setProtocol] = useState<string>('openai-chat');
+  const [step, setStep] = useState<'pick' | 'configure'>('pick');
+  const [selectedPreset, setSelectedPreset] = useState<ProviderPreset | null>(null);
+  const [protocol, setProtocol] = useState<string>('openai-responses');
   const [providerKey, setProviderKey] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
   const [label, setLabel] = useState('');
@@ -894,12 +899,21 @@ function NewProviderDialog({
   const [error, setError] = useState<string | null>(null);
 
   const schemas = protocols.data ?? [];
+  const presets = useMemo(() => buildProviderPresets(schemas), [schemas]);
   const schema = schemas.find((item) => item.protocol === protocol) ?? null;
+  const activePreset = useMemo(
+    () => selectedPreset ?? findPresetForProtocol(presets, protocol, baseUrl),
+    [selectedPreset, presets, protocol, baseUrl],
+  );
   const asksBaseUrl = schema?.fields.includes('base_url') === true;
   const asksKey = schema?.fields.includes('provider_key') === true;
   const requiresProxy = schema?.requires_proxy === true;
+  const isPrefilledBrandUrl = Boolean(asksBaseUrl && activePreset?.defaultBaseUrl);
 
   const reset = () => {
+    setStep('pick');
+    setSelectedPreset(null);
+    setProtocol('openai-responses');
     setLabel('');
     setProviderKey('');
     setBaseUrl('');
@@ -907,6 +921,20 @@ function NewProviderDialog({
     setPriorityText('0');
     setProxyId(null);
     setError(null);
+  };
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next) reset();
+    onOpenChange(next);
+  };
+
+  const handleSelectPreset = (preset: ProviderPreset) => {
+    setSelectedPreset(preset);
+    setProtocol(preset.protocol);
+    setBaseUrl(preset.defaultBaseUrl ?? '');
+    setProviderKey('');
+    setError(null);
+    setStep('configure');
   };
 
   const submit = async () => {
@@ -946,146 +974,183 @@ function NewProviderDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className={step === 'pick' ? 'h-[min(42rem,calc(100dvh-2rem))] sm:h-[min(44rem,calc(100dvh-4rem))] sm:max-w-2xl' : 'sm:max-w-lg'}>
         <DialogHeader>
-          <DialogTitle>{t('pr.new_title')}</DialogTitle>
-          <DialogDescription>{t('pr.new_desc')}</DialogDescription>
+          <div className="flex items-center gap-2">
+            <DialogTitle>{step === 'pick' ? t('pr.pick_title') : t('pr.new_title')}</DialogTitle>
+            <Badge variant="outline" className="font-mono text-[10px] font-normal tabular-nums">
+              {t('pr.step_indicator', { step: step === 'pick' ? 1 : 2 })}
+            </Badge>
+          </div>
+          <DialogDescription>{step === 'pick' ? t('pr.pick_desc') : t('pr.new_desc')}</DialogDescription>
         </DialogHeader>
 
-        <DialogBody className="grid gap-3">
-          <div className="flex flex-col gap-1.5">
-            <Label>{t('pr.field_protocol')}</Label>
-            <Select
-              value={protocol}
-              onValueChange={(value) => setProtocol(String(value))}
-              items={schemas.map((item) => ({ value: item.protocol, label: protocolLabel(item.protocol, lang) }))}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {schemas.map((item) => (
-                  <SelectItem key={item.protocol} value={item.protocol}>
-                    {protocolLabel(item.protocol, lang)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <p className="text-[11px] leading-relaxed text-muted-foreground">{t(protocolHintKey(protocol))}</p>
-            {/*
-              音频能力是协议的事实（`GET /api/v1/protocols` 的 audio），前端不留第二份判断。
-              `?? []` 不是防御性编程：那条公开读带 `max-age=60`，浏览器手里的响应可能比这份
-              前端还旧（新前端 + 旧响应），少读一个字段就够把整页打崩一次。
-            */}
-            {schema !== null && (schema.audio ?? []).length > 0 ? (
-              <p className="text-[11px] leading-relaxed text-muted-foreground">
-                {t((schema.audio ?? []).includes('speech') ? 'pr.audio_hint' : 'pr.audio_hint_transcriptions')}
-              </p>
-            ) : null}
-          </div>
-
-          {protocols.isError ? <ErrorNote message={(protocols.error as Error).message} /> : null}
-
-          {/* 协议 contextual 的一段：选完协议才存在，`deepseek` 与通用方言在这里分岔。 */}
-          {schema === null ? (
-            <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.protocol_loading')}</p>
-          ) : (
-            <>
-              {asksBaseUrl ? (
+        {step === 'pick' ? (
+          <>
+            {protocols.isError ? <ErrorNote message={(protocols.error as Error).message} /> : null}
+            {schemas.length === 0 && !protocols.isError ? (
+              <DialogBody>
+                <p className="py-8 text-center text-xs text-muted-foreground">{t('pr.protocol_loading')}</p>
+              </DialogBody>
+            ) : (
+              <ProviderPresetPicker
+                presets={presets}
+                schemas={schemas}
+                selectedId={selectedPreset?.id ?? null}
+                onSelect={handleSelectPreset}
+              />
+            )}
+            <DialogFooter>
+              <Button variant="outline" onClick={() => handleOpenChange(false)}>
+                {t('action.cancel')}
+              </Button>
+            </DialogFooter>
+          </>
+        ) : (
+          <>
+            <DialogBody className="grid gap-3">
+              {activePreset ? (
                 <div className="flex flex-col gap-1.5">
-                  <Label>{t('pr.field_base_url')}</Label>
-                  <Input
-                    value={baseUrl}
-                    onChange={(event) => setBaseUrl(event.target.value)}
-                    placeholder={t('pr.field_base_url_placeholder')}
-                    spellCheck={false}
+                  <SelectedProviderBanner
+                    preset={activePreset}
+                    schema={schema ?? undefined}
+                    onChangeProvider={() => {
+                      setError(null);
+                      setStep('pick');
+                    }}
                   />
-                  <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_base_url_hint')}</p>
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">{t(protocolHintKey(protocol))}</p>
+                  {/*
+                    音频能力是协议的事实（`GET /api/v1/protocols` 的 audio），前端不留第二份判断。
+                    `?? []` 不是防御性编程：那条公开读带 `max-age=60`，浏览器手里的响应可能比这份
+                    前端还旧（新前端 + 旧响应），少读一个字段就够把整页打崩一次。
+                  */}
+                  {schema !== null && (schema.audio ?? []).length > 0 ? (
+                    <p className="text-[11px] leading-relaxed text-muted-foreground">
+                      {t((schema.audio ?? []).includes('speech') ? 'pr.audio_hint' : 'pr.audio_hint_transcriptions')}
+                    </p>
+                  ) : null}
                 </div>
-              ) : (
-                <div className="flex flex-col gap-1.5">
-                  <Label>{t('pr.field_base_url')}</Label>
-                  <p className="rounded-md border border-border bg-muted/40 px-2 py-1.5 font-mono text-xs break-all">
-                    {schema.base_url}
-                  </p>
-                  <p className="text-[11px] leading-relaxed text-muted-foreground">
-                    {t('pr.field_base_url_fixed', { protocol: protocolLabel(protocol, lang) })}
-                  </p>
-                </div>
-              )}
-
-              {!asksKey ? (
-                <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_key_none')}</p>
-              ) : protocol === 'xai-oauth' ? (
-                <XaiOAuthConnect onConnected={setProviderKey} />
-              ) : schema.oauth_flow === 'device' ? (
-                <CopilotConnect onConnected={setProviderKey} />
-              ) : schema.oauth ? (
-                <OAuthConnect onConnected={setProviderKey} />
-              ) : (
-                <div className="flex flex-col gap-1.5">
-                  <Label>{t('pr.field_key')}</Label>
-                  <Input
-                    type="password"
-                    value={providerKey}
-                    onChange={(event) => setProviderKey(event.target.value)}
-                    autoComplete="off"
-                    spellCheck={false}
-                  />
-                  <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_key_hint')}</p>
-                </div>
-              )}
-
-              {schema.stream_only ? (
-                <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.stream_only_hint')}</p>
               ) : null}
-            </>
-          )}
 
-          <ProviderProxySelectField
-            proxyId={proxyId}
-            onChange={(next) => {
-              setProxyId(next);
-              setError(null);
-            }}
-            baseUrl={asksBaseUrl ? baseUrl : (schema?.base_url ?? undefined)}
-            protocol={protocol}
-            required={requiresProxy}
-          />
+              {protocols.isError ? <ErrorNote message={(protocols.error as Error).message} /> : null}
 
-          <div className="flex flex-col gap-1.5">
-            <Label>{t('pr.field_label')}</Label>
-            <Input value={label} onChange={(event) => setLabel(event.target.value)} placeholder={t('pr.field_label_placeholder')} />
-            <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_label_hint')}</p>
-          </div>
+              {/* 协议 contextual 的一段：选完协议才存在，`deepseek` 与通用方言在这里分岔。 */}
+              {schema === null ? (
+                <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.protocol_loading')}</p>
+              ) : (
+                <>
+                  {asksBaseUrl ? (
+                    <div className="flex flex-col gap-1.5">
+                      <Label>{t('pr.field_base_url')}</Label>
+                      <Input
+                        value={baseUrl}
+                        onChange={(event) => setBaseUrl(event.target.value)}
+                        placeholder={activePreset?.defaultBaseUrl ?? t('pr.field_base_url_placeholder')}
+                        spellCheck={false}
+                      />
+                      <p className="text-[11px] leading-relaxed text-muted-foreground">
+                        {isPrefilledBrandUrl ? t('pr.prefilled_url_hint') : t('pr.field_base_url_hint')}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-1.5">
+                      <Label>{t('pr.field_base_url')}</Label>
+                      <p className="rounded-md border border-border bg-muted/40 px-2 py-1.5 font-mono text-xs break-all">
+                        {schema.base_url}
+                      </p>
+                      <p className="text-[11px] leading-relaxed text-muted-foreground">
+                        {t('pr.field_base_url_fixed', { protocol: protocolLabel(protocol, lang) })}
+                      </p>
+                    </div>
+                  )}
 
-          <PriorityField value={priorityText} onChange={setPriorityText} />
+                  {!asksKey ? (
+                    <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_key_none')}</p>
+                  ) : protocol === 'xai-oauth' ? (
+                    <XaiOAuthConnect onConnected={setProviderKey} />
+                  ) : schema.oauth_flow === 'device' ? (
+                    <CopilotConnect onConnected={setProviderKey} />
+                  ) : schema.oauth ? (
+                    <OAuthConnect onConnected={setProviderKey} />
+                  ) : (
+                    <div className="flex flex-col gap-1.5">
+                      <Label>{t('pr.field_key')}</Label>
+                      <Input
+                        type="password"
+                        value={providerKey}
+                        onChange={(event) => setProviderKey(event.target.value)}
+                        autoComplete="off"
+                        spellCheck={false}
+                      />
+                      <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_key_hint')}</p>
+                    </div>
+                  )}
 
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex flex-col gap-1">
-              <Label>{t('pr.field_enabled')}</Label>
-              <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_enabled_hint')}</p>
-            </div>
-            <Switch checked={enabled} onCheckedChange={setEnabled} aria-label={t('pr.field_enabled')} />
-          </div>
+                  {schema.stream_only ? (
+                    <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.stream_only_hint')}</p>
+                  ) : null}
+                </>
+              )}
 
-        </DialogBody>
+              <ProviderProxySelectField
+                proxyId={proxyId}
+                onChange={(next) => {
+                  setProxyId(next);
+                  setError(null);
+                }}
+                baseUrl={asksBaseUrl ? baseUrl : (schema?.base_url ?? undefined)}
+                protocol={protocol}
+                required={requiresProxy}
+              />
 
-        {error ? (
-          <div className="shrink-0">
-            <ErrorNote message={error} />
-          </div>
-        ) : null}
+              <div className="flex flex-col gap-1.5">
+                <Label>{t('pr.field_label')}</Label>
+                <Input value={label} onChange={(event) => setLabel(event.target.value)} placeholder={t('pr.field_label_placeholder')} />
+                <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_label_hint')}</p>
+              </div>
 
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            {t('action.cancel')}
-          </Button>
-          <Button onClick={() => void submit()} disabled={create.isPending || schema === null}>
-            {create.isPending ? t('pr.creating') : t('action.create')}
-          </Button>
-        </DialogFooter>
+              <PriorityField value={priorityText} onChange={setPriorityText} />
+
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex flex-col gap-1">
+                  <Label>{t('pr.field_enabled')}</Label>
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_enabled_hint')}</p>
+                </div>
+                <Switch checked={enabled} onCheckedChange={setEnabled} aria-label={t('pr.field_enabled')} />
+              </div>
+            </DialogBody>
+
+            {error ? (
+              <div className="shrink-0">
+                <ErrorNote message={error} />
+              </div>
+            ) : null}
+
+            <DialogFooter className="sm:justify-between">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  setError(null);
+                  setStep('pick');
+                }}
+              >
+                <ArrowLeftIcon />
+                {t('pr.back_to_pick')}
+              </Button>
+              <div className="flex flex-col-reverse gap-2 sm:flex-row">
+                <Button variant="outline" onClick={() => handleOpenChange(false)}>
+                  {t('action.cancel')}
+                </Button>
+                <Button onClick={() => void submit()} disabled={create.isPending || schema === null}>
+                  {create.isPending ? t('pr.creating') : t('action.create')}
+                </Button>
+              </div>
+            </DialogFooter>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   );
@@ -1102,6 +1167,8 @@ function EditProviderDialog({ provider, onClose }: { provider: Provider; onClose
   const update = useUpdateProvider();
   const protocols = useProtocols();
 
+  const [pickingProtocol, setPickingProtocol] = useState(false);
+  const [selectedPreset, setSelectedPreset] = useState<ProviderPreset | null>(null);
   const [label, setLabel] = useState(provider.label ?? '');
   const [protocol, setProtocol] = useState<string>(provider.protocol);
   const [baseUrl, setBaseUrl] = useState(provider.base_url);
@@ -1112,19 +1179,28 @@ function EditProviderDialog({ provider, onClose }: { provider: Provider; onClose
   const [error, setError] = useState<string | null>(null);
 
   const schemas = protocols.data ?? [];
+  const presets = useMemo(() => buildProviderPresets(schemas), [schemas]);
   const schema = schemas.find((item) => item.protocol === protocol) ?? null;
+  const activePreset = useMemo(
+    () => selectedPreset ?? findPresetForProtocol(presets, protocol, baseUrl),
+    [selectedPreset, presets, protocol, baseUrl],
+  );
   const asksBaseUrl = schema?.fields.includes('base_url') === true;
   const asksKey = schema?.fields.includes('provider_key') === true;
   const requiresProxy = schema?.requires_proxy === true;
 
-  const changeProtocol = (value: string) => {
+  const selectPreset = (preset: ProviderPreset) => {
     const previous = schemas.find((item) => item.protocol === protocol);
-    const next = schemas.find((item) => item.protocol === value);
-    setProtocol(value);
-    // 厂商给的地址不该被当成用户自己的上游：换到通用协议时清空，强迫重新填一次。
-    if (next?.fields.includes('base_url') && previous?.base_url && baseUrl === previous.base_url) {
+    const next = schemas.find((item) => item.protocol === preset.protocol);
+    setSelectedPreset(preset);
+    setProtocol(preset.protocol);
+    if (preset.defaultBaseUrl) {
+      setBaseUrl(preset.defaultBaseUrl);
+    } else if (next?.fields.includes('base_url') && previous?.base_url && baseUrl === previous.base_url) {
+      // 厂商给的地址不该被当成用户自己的上游：换到通用协议时清空，强迫重新填一次。
       setBaseUrl('');
     }
+    setPickingProtocol(false);
   };
 
   const submit = async () => {
@@ -1167,150 +1243,167 @@ function EditProviderDialog({ provider, onClose }: { provider: Provider; onClose
         if (!value) onClose();
       }}
     >
-      <DialogContent>
+      <DialogContent className={pickingProtocol ? 'h-[min(42rem,calc(100dvh-2rem))] sm:h-[min(44rem,calc(100dvh-4rem))] sm:max-w-2xl' : 'sm:max-w-lg'}>
         <DialogHeader>
-          <DialogTitle>{t('pr.edit_title')}</DialogTitle>
-          <DialogDescription>{t('pr.edit_desc')}</DialogDescription>
+          <DialogTitle>{pickingProtocol ? t('pr.edit_pick_title') : t('pr.edit_title')}</DialogTitle>
+          <DialogDescription>{pickingProtocol ? t('pr.edit_pick_desc') : t('pr.edit_desc')}</DialogDescription>
         </DialogHeader>
 
-        <DialogBody className="grid gap-3">
-          <div className="flex flex-col gap-1.5">
-            <Label>{t('pr.field_protocol')}</Label>
-            <Select
-              value={protocol}
-              onValueChange={(value) => changeProtocol(String(value))}
-              items={schemas.map((item) => ({ value: item.protocol, label: protocolLabel(item.protocol, lang) }))}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {schemas.map((item) => (
-                  <SelectItem key={item.protocol} value={item.protocol}>
-                    {protocolLabel(item.protocol, lang)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <p className="text-[11px] leading-relaxed text-muted-foreground">{t(protocolHintKey(protocol))}</p>
-            {/*
-              音频能力是协议的事实（`GET /api/v1/protocols` 的 audio），前端不留第二份判断。
-              `?? []` 不是防御性编程：那条公开读带 `max-age=60`，浏览器手里的响应可能比这份
-              前端还旧（新前端 + 旧响应），少读一个字段就够把整页打崩一次。
-            */}
-            {schema !== null && (schema.audio ?? []).length > 0 ? (
-              <p className="text-[11px] leading-relaxed text-muted-foreground">
-                {t((schema.audio ?? []).includes('speech') ? 'pr.audio_hint' : 'pr.audio_hint_transcriptions')}
-              </p>
-            ) : null}
-          </div>
-
-          {protocols.isError ? <ErrorNote message={(protocols.error as Error).message} /> : null}
-
-          {schema === null ? (
-            <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.protocol_loading')}</p>
-          ) : (
-            <>
-              {asksBaseUrl ? (
-                <div className="flex flex-col gap-1.5">
-                  <Label>{t('pr.field_base_url')}</Label>
-                  <Input
-                    value={baseUrl}
-                    onChange={(event) => setBaseUrl(event.target.value)}
-                    placeholder={t('pr.field_base_url_placeholder')}
-                    spellCheck={false}
+        {pickingProtocol ? (
+          <>
+            {protocols.isError ? <ErrorNote message={(protocols.error as Error).message} /> : null}
+            <ProviderPresetPicker
+              presets={presets}
+              schemas={schemas}
+              selectedId={activePreset?.id ?? null}
+              onSelect={selectPreset}
+            />
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setPickingProtocol(false)}>
+                <ArrowLeftIcon />
+                {t('pr.back_to_edit')}
+              </Button>
+            </DialogFooter>
+          </>
+        ) : (
+          <>
+            <DialogBody className="grid gap-3">
+              <div className="flex flex-col gap-1.5">
+                <Label>{t('pr.field_protocol')}</Label>
+                {activePreset ? (
+                  <SelectedProviderBanner
+                    preset={activePreset}
+                    schema={schema ?? undefined}
+                    onChangeProvider={() => setPickingProtocol(true)}
                   />
-                  <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_base_url_hint')}</p>
-                </div>
-              ) : (
-                <div className="flex flex-col gap-1.5">
-                  <Label>{t('pr.field_base_url')}</Label>
-                  <p className="rounded-md border border-border bg-muted/40 px-2 py-1.5 font-mono text-xs break-all">
-                    {schema.base_url}
-                  </p>
-                  <p className="text-[11px] leading-relaxed text-muted-foreground">
-                    {t('pr.field_base_url_fixed', { protocol: protocolLabel(protocol, lang) })}
-                  </p>
-                </div>
-              )}
-
-              {!asksKey ? (
-                <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_key_none')}</p>
-              ) : (
-                <div className="flex flex-col gap-1.5">
-                  {/* 已保存的密钥只以提示的形式露一半：可核对、可替换，但读不出明文。 */}
-                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <span>{t('pr.field_key_current')}</span>
-                    <code className="rounded bg-muted/60 px-1.5 py-0.5 text-foreground">{provider.key_hint}</code>
+                ) : (
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2">
+                    <span className="text-xs font-medium text-foreground">{protocolLabel(protocol, lang)}</span>
+                    <Button type="button" variant="outline" size="sm" onClick={() => setPickingProtocol(true)}>
+                      {t('pr.change_provider')}
+                    </Button>
                   </div>
-                  {protocol === 'xai-oauth' ? (
-                    <XaiOAuthConnect onConnected={setProviderKey} />
-                  ) : schema.oauth_flow === 'device' ? (
-                    <CopilotConnect onConnected={setProviderKey} />
-                  ) : schema.oauth ? (
-                    <OAuthConnect onConnected={setProviderKey} />
-                  ) : (
-                    <>
-                      <Label>{t('pr.field_key')}</Label>
+                )}
+                <p className="text-[11px] leading-relaxed text-muted-foreground">{t(protocolHintKey(protocol))}</p>
+                {/*
+                  音频能力是协议的事实（`GET /api/v1/protocols` 的 audio），前端不留第二份判断。
+                  `?? []` 不是防御性编程：那条公开读带 `max-age=60`，浏览器手里的响应可能比这份
+                  前端还旧（新前端 + 旧响应），少读一个字段就够把整页打崩一次。
+                */}
+                {schema !== null && (schema.audio ?? []).length > 0 ? (
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">
+                    {t((schema.audio ?? []).includes('speech') ? 'pr.audio_hint' : 'pr.audio_hint_transcriptions')}
+                  </p>
+                ) : null}
+              </div>
+
+              {protocols.isError ? <ErrorNote message={(protocols.error as Error).message} /> : null}
+
+              {schema === null ? (
+                <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.protocol_loading')}</p>
+              ) : (
+                <>
+                  {asksBaseUrl ? (
+                    <div className="flex flex-col gap-1.5">
+                      <Label>{t('pr.field_base_url')}</Label>
                       <Input
-                        type="password"
-                        value={providerKey}
-                        onChange={(event) => setProviderKey(event.target.value)}
-                        placeholder={t('pr.field_key_keep')}
-                        autoComplete="off"
+                        value={baseUrl}
+                        onChange={(event) => setBaseUrl(event.target.value)}
+                        placeholder={t('pr.field_base_url_placeholder')}
                         spellCheck={false}
                       />
-                      <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_key_edit_hint')}</p>
-                    </>
+                      <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_base_url_hint')}</p>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-1.5">
+                      <Label>{t('pr.field_base_url')}</Label>
+                      <p className="rounded-md border border-border bg-muted/40 px-2 py-1.5 font-mono text-xs break-all">
+                        {schema.base_url}
+                      </p>
+                      <p className="text-[11px] leading-relaxed text-muted-foreground">
+                        {t('pr.field_base_url_fixed', { protocol: protocolLabel(protocol, lang) })}
+                      </p>
+                    </div>
                   )}
-                </div>
+
+                  {!asksKey ? (
+                    <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_key_none')}</p>
+                  ) : (
+                    <div className="flex flex-col gap-1.5">
+                      {/* 已保存的密钥只以提示的形式露一半：可核对、可替换，但读不出明文。 */}
+                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <span>{t('pr.field_key_current')}</span>
+                        <code className="rounded bg-muted/60 px-1.5 py-0.5 text-foreground">{provider.key_hint}</code>
+                      </div>
+                      {protocol === 'xai-oauth' ? (
+                        <XaiOAuthConnect onConnected={setProviderKey} />
+                      ) : schema.oauth_flow === 'device' ? (
+                        <CopilotConnect onConnected={setProviderKey} />
+                      ) : schema.oauth ? (
+                        <OAuthConnect onConnected={setProviderKey} />
+                      ) : (
+                        <>
+                          <Label>{t('pr.field_key')}</Label>
+                          <Input
+                            type="password"
+                            value={providerKey}
+                            onChange={(event) => setProviderKey(event.target.value)}
+                            placeholder={t('pr.field_key_keep')}
+                            autoComplete="off"
+                            spellCheck={false}
+                          />
+                          <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_key_edit_hint')}</p>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </>
               )}
-            </>
-          )}
 
-          <div className="flex flex-col gap-1.5">
-            <Label>{t('pr.field_label')}</Label>
-            <Input value={label} onChange={(event) => setLabel(event.target.value)} placeholder={t('pr.field_label_placeholder')} />
-            <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_label_hint')}</p>
-          </div>
+              <div className="flex flex-col gap-1.5">
+                <Label>{t('pr.field_label')}</Label>
+                <Input value={label} onChange={(event) => setLabel(event.target.value)} placeholder={t('pr.field_label_placeholder')} />
+                <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_label_hint')}</p>
+              </div>
 
-          <ProviderProxySelectField
-            proxyId={proxyId}
-            onChange={(next) => {
-              setProxyId(next);
-              setError(null);
-            }}
-            baseUrl={asksBaseUrl ? baseUrl : (schema?.base_url ?? undefined)}
-            protocol={protocol}
-            required={requiresProxy}
-          />
+              <ProviderProxySelectField
+                proxyId={proxyId}
+                onChange={(next) => {
+                  setProxyId(next);
+                  setError(null);
+                }}
+                baseUrl={asksBaseUrl ? baseUrl : (schema?.base_url ?? undefined)}
+                protocol={protocol}
+                required={requiresProxy}
+              />
 
-          <PriorityField value={priorityText} onChange={setPriorityText} />
+              <PriorityField value={priorityText} onChange={setPriorityText} />
 
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex flex-col gap-1">
-              <Label>{t('pr.field_enabled')}</Label>
-              <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_enabled_hint')}</p>
-            </div>
-            <Switch checked={enabled} onCheckedChange={setEnabled} aria-label={t('pr.field_enabled')} />
-          </div>
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex flex-col gap-1">
+                  <Label>{t('pr.field_enabled')}</Label>
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">{t('pr.field_enabled_hint')}</p>
+                </div>
+                <Switch checked={enabled} onCheckedChange={setEnabled} aria-label={t('pr.field_enabled')} />
+              </div>
+            </DialogBody>
 
-        </DialogBody>
+            {error ? (
+              <div className="shrink-0">
+                <ErrorNote message={error} />
+              </div>
+            ) : null}
 
-        {error ? (
-          <div className="shrink-0">
-            <ErrorNote message={error} />
-          </div>
-        ) : null}
-
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
-            {t('action.cancel')}
-          </Button>
-          <Button onClick={() => void submit()} disabled={update.isPending || schema === null}>
-            {update.isPending ? t('pr.saving') : t('action.save')}
-          </Button>
-        </DialogFooter>
+            <DialogFooter>
+              <Button variant="outline" onClick={onClose}>
+                {t('action.cancel')}
+              </Button>
+              <Button onClick={() => void submit()} disabled={update.isPending || schema === null}>
+                {update.isPending ? t('pr.saving') : t('action.save')}
+              </Button>
+            </DialogFooter>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   );
